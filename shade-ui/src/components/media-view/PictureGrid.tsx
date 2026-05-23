@@ -470,15 +470,15 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
         tabIndex={0}
       >
         {renderRows()}
-        <Show when={isScrolling() && scrollLabel()}>
-          <div
-            class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-[var(--panel-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] shadow-md ring-1 ring-[var(--border-medium)] @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
-            style={{ top: `${tooltipTop()}px` }}
-          >
-            {scrollLabel()}
-          </div>
-        </Show>
       </div>
+      <Show when={isScrolling() && scrollLabel()}>
+        <div
+          class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-[var(--panel-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] shadow-md ring-1 ring-[var(--border-medium)] @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
+          style={{ top: `${tooltipTop()}px` }}
+        >
+          {scrollLabel()}
+        </div>
+      </Show>
     </div>
   );
 };
