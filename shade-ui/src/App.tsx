@@ -1,7 +1,6 @@
 import {
   createEffect,
   createMemo,
-  onCleanup,
   type Component,
   onMount,
   Show,
@@ -107,15 +106,6 @@ const App: Component = () => {
   });
 
   const selectedLibrary = useCurrentLibrary();
-
-  onMount(() => {
-    const libraryRefreshTimer = window.setInterval(() => {
-      void Promise.resolve(mediaLibraryStore.refetchLibraries()).catch(() => undefined);
-    }, 3000);
-    onCleanup(() => {
-      window.clearInterval(libraryRefreshTimer);
-    });
-  });
 
   createEffect(() => {
     mediaLibraryStore.selectedLibraryId();
