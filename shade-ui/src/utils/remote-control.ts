@@ -3,9 +3,10 @@ import { useLayerStack } from "./use-layer-stack";
 import { loadLibraryData, type MediaItem } from "./use-library-items";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
-import { mediaLibraryStore } from "./media-library-store";
+import { useMediaLibrary } from "./use-media-library";
 
 const layers = useLayerStack();
+const mediaLibrary = useMediaLibrary();
 const {
   addLayer,
   applyEdit,
@@ -342,11 +343,11 @@ async function handleShowView(args: unknown) {
 async function handleSelectMediaLibrary(args: unknown) {
   const parsed = assertObject(args, "select_media_library arguments");
   const libraryId = readString(parsed, "libraryId");
-  mediaLibraryStore.setSelectedLibraryId(libraryId);
+  mediaLibrary.setSelectedLibraryId(libraryId);
   showMediaView();
   return {
     currentView: state.currentView,
-    selectedLibraryId: mediaLibraryStore.selectedLibraryId(),
+    selectedLibraryId: mediaLibrary.selectedLibraryId(),
   };
 }
 
@@ -379,7 +380,7 @@ async function handleOpenLibraryImage(args: unknown) {
   }
   const libraryData = await loadLibraryData(libraryId);
   const item = resolveMediaItem(libraryData.items, parsed);
-  mediaLibraryStore.setSelectedLibraryId(libraryId);
+  mediaLibrary.setSelectedLibraryId(libraryId);
   await openMediaItem(item, libraryId, null, mode);
   return {
     opened: mediaItemKey(item),
@@ -649,7 +650,7 @@ function appStateSnapshot() {
   const fitRef = useOpenImage().getViewportFitRef();
   return {
     currentView: state.currentView,
-    selectedLibraryId: mediaLibraryStore.selectedLibraryId(),
+    selectedLibraryId: mediaLibrary.selectedLibraryId(),
     activeMediaLibraryId: state.activeMediaLibraryId,
     activeMediaItemId: state.activeMediaItemId,
     selectedArtboardId: state.selectedArtboardId,

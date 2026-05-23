@@ -2,12 +2,12 @@ import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
 import { useMediaItemActions } from "../../utils/use-media-item-actions";
 import { Button } from "../Button";
-import { mediaCollectionsStore } from "../../utils/media-collections-store";
-import { mediaItemsStore } from "../../utils/media-items-store";
-import { mediaLibraryStore } from "../../utils/media-library-store";
-import { mediaPresetStore } from "../../utils/media-preset-store";
-import { mediaSelectionState } from "../../utils/media-selection-state";
-import { mediaUiStore } from "../../utils/media-ui-store";
+import { useCollections } from "../../utils/use-collections";
+import { useMediaItems } from "../../utils/use-media-items";
+import { useMediaLibrary } from "../../utils/use-media-library";
+import { usePresets } from "../../utils/use-presets";
+import { useMediaUi } from "../../utils/use-media-ui";
+import { useMediaSelection } from "../../utils/use-media-selection";
 
 const buttonClass =
   "h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40";
@@ -16,13 +16,18 @@ const dangerButtonClass =
   "h-8 rounded-md border border-[var(--danger-border)] bg-transparent px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] transition-colors hover:border-[var(--danger-hover-border)] hover:text-[var(--danger-hover-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--danger-hover-border)] disabled:opacity-40";
 
 export const SelectionBar: Component = () => {
-  const collections = mediaCollectionsStore;
+  const collections = useCollections();
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaSelection = useMediaSelection();
+  const mediaUi = useMediaUi();
+  const presetStore = usePresets();
   const itemActions = useMediaItemActions();
-  const selectedCount = () => mediaSelectionState.selectedMediaItemIds().length;
-  const presets = () => mediaPresetStore.presets() ?? [];
+  const selectedCount = () => mediaSelection.selectedMediaItemIds().length;
+  const presets = () => presetStore.presets() ?? [];
   const selectedCollectionFileHashes = () =>
-    mediaSelectionState.selectedMediaItemIds().map((itemId) => {
-      const item = mediaItemsStore.itemsById().get(itemId);
+    mediaSelection.selectedMediaItemIds().map((itemId) => {
+      const item = mediaItems.itemsById().get(itemId);
       if (!item) {
         throw new Error(`selected media item not found: ${itemId}`);
       }
@@ -32,9 +37,9 @@ export const SelectionBar: Component = () => {
       return item.fingerprint ?? item.path;
     });
   const clearSelection = () => {
-    mediaSelectionState.setSelectedMediaItemIds([]);
-    mediaUiStore.setShowApplyPresetMenu(false);
-    mediaUiStore.setMediaActionStatus(null);
+    mediaSelection.setSelectedMediaItemIds([]);
+    mediaUi.setShowApplyPresetMenu(false);
+    mediaUi.setMediaActionStatus(null);
   };
 
   return (
@@ -54,7 +59,7 @@ export const SelectionBar: Component = () => {
           <Button
             type="button"
             class={buttonClass}
-            disabled={mediaUiStore.isSubmitting()}
+            disabled={mediaUi.isSubmitting()}
             onClick={() => void itemActions.handleExportSelected()}
           >
             Export Selected
@@ -63,17 +68,17 @@ export const SelectionBar: Component = () => {
             <Button
               type="button"
               class={buttonClass}
-              disabled={mediaUiStore.isSubmitting() || selectedCount() === 0}
+              disabled={mediaUi.isSubmitting() || selectedCount() === 0}
               onClick={() => {
-                mediaUiStore.setShowApplyPresetMenu(!mediaUiStore.showApplyPresetMenu());
-                if (!mediaPresetStore.presets()) {
-                  void mediaPresetStore.refetch();
+                mediaUi.setShowApplyPresetMenu(!mediaUi.showApplyPresetMenu());
+                if (!presetStore.presets()) {
+                  void presetStore.refetch();
                 }
               }}
             >
               Apply Preset
             </Button>
-            <Show when={mediaUiStore.showApplyPresetMenu()}>
+            <Show when={mediaUi.showApplyPresetMenu()}>
               <div class="absolute bottom-full right-0 mb-1 min-w-[180px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
                 <Show
                   when={presets().length > 0}
@@ -88,7 +93,7 @@ export const SelectionBar: Component = () => {
                       <button
                         type="button"
                         class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40"
-                        disabled={mediaUiStore.isSubmitting()}
+                        disabled={mediaUi.isSubmitting()}
                         onClick={() =>
                           void itemActions.handleApplyPresetToSelected(preset.name)
                         }
@@ -100,7 +105,7 @@ export const SelectionBar: Component = () => {
                   <button
                     type="button"
                     class="flex h-7 w-full items-center border-t border-[var(--border)] px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
-                    disabled={mediaUiStore.isSubmitting()}
+                    disabled={mediaUi.isSubmitting()}
                     onClick={() => void itemActions.handleClearEditsForSelected()}
                   >
                     Clear Edits
@@ -114,14 +119,14 @@ export const SelectionBar: Component = () => {
               type="button"
               class={buttonClass}
               onClick={() =>
-                mediaUiStore.setShowAddToCollectionMenu(
-                  !mediaUiStore.showAddToCollectionMenu(),
+                mediaUi.setShowAddToCollectionMenu(
+                  !mediaUi.showAddToCollectionMenu(),
                 )
               }
             >
               Add to Collection
             </Button>
-            <Show when={mediaUiStore.showAddToCollectionMenu()}>
+            <Show when={mediaUi.showAddToCollectionMenu()}>
               <div class="absolute bottom-full right-0 mb-1 min-w-[160px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
                 <For each={collections.collections()}>
                   {(col) => (
@@ -160,17 +165,17 @@ export const SelectionBar: Component = () => {
               onClick={() =>
                 void collections
                   .handleRemoveFromCollection(selectedCollectionFileHashes())
-                  .then(() => mediaSelectionState.setSelectedMediaItemIds([]))
+                  .then(() => mediaSelection.setSelectedMediaItemIds([]))
               }
             >
               Remove from Collection
             </Button>
           </Show>
-          <Show when={mediaLibraryStore.canWriteSelectedLibrary()}>
+          <Show when={mediaLibrary.canWriteSelectedLibrary()}>
             <Button
               type="button"
               class={dangerButtonClass}
-              disabled={mediaUiStore.isSubmitting()}
+              disabled={mediaUi.isSubmitting()}
               onClick={() => void itemActions.handleDeleteSelectedItems()}
             >
               Delete Selected

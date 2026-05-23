@@ -1,4 +1,11 @@
-import { type Accessor, createResource, onCleanup, type Resource } from "solid-js";
+import {
+  type Accessor,
+  createResource,
+  createRoot,
+  createSignal,
+  onCleanup,
+  type Resource,
+} from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import {
@@ -10,7 +17,16 @@ import {
   loadPeerLibraryItemsCachedOrRemote,
 } from "../bridge/index";
 import type { LibraryImage, SharedPicture } from "../types";
+import type { LibrarySyncProgress } from "../types";
 import { normalizeModifiedAt, normalizeRating, normalizeTags } from "../utils";
+
+export const librarySyncProgress = createRoot(() => {
+  const [progress, setProgress] = createSignal<LibrarySyncProgress | null>(null);
+  bridge.listenLibrarySyncProgress((next) => {
+    setProgress(next.completed >= next.total ? null : next);
+  });
+  return progress;
+});
 
 export type MediaItemMetadata = {
   hasSnapshots: boolean;

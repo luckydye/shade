@@ -1,12 +1,12 @@
 import type { ActionDef } from "../utils/actions";
-import { mediaUiStore } from "../utils/media-ui-store";
+import { useMediaUi } from "../utils/use-media-ui";
 
 export const MediaZoomIn = {
   id: "media.zoom-in",
   title: "Zoom In",
   group: "Media",
   run: () => {
-    mediaUiStore.zoomPictureGridIn();
+    useMediaUi().zoomPictureGridIn();
   },
 } satisfies ActionDef;
 
@@ -15,6 +15,6 @@ export const MediaZoomOut = {
   title: "Zoom Out",
   group: "Media",
   run: () => {
-    mediaUiStore.zoomPictureGridOut();
+    useMediaUi().zoomPictureGridOut();
   },
 } satisfies ActionDef;

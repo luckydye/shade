@@ -1,17 +1,13 @@
-import { type Accessor, createMemo } from "solid-js";
-import { mediaItemKey } from "./media-utils";
+import { createMemo, createRoot } from "solid-js";
 import { state } from "./editor-store";
+import { mediaItemKey } from "./media-utils";
+import { useCollections } from "./use-collections";
 import { useLibraryItems } from "./use-library-items";
+import { useMediaLibrary } from "./use-media-library";
 
-type CollectionFilter = {
-  selectedCollectionId: Accessor<string | null>;
-  collectionItemPaths: Accessor<Set<string>>;
-};
-
-export function useMediaItemsView(params: {
-  selectedLibraryId: Accessor<string | null>;
-  collections: CollectionFilter;
-}) {
+const mediaItemsStore = createRoot(() => {
+  const mediaLibrary = useMediaLibrary();
+  const collections = useCollections();
   const {
     items,
     cached: cachedLibraryItems,
@@ -20,28 +16,25 @@ export function useMediaItemsView(params: {
     uploadMediaLibraryFile,
     uploadMediaLibraryPath,
     uploadMediaLibraryUrl,
-  } = useLibraryItems(params.selectedLibraryId);
+  } = useLibraryItems(mediaLibrary.selectedLibraryId);
   const refetchItems = () => refetchLibraryItems();
 
   const activeMediaItemId = createMemo(() =>
-    state.activeMediaLibraryId === params.selectedLibraryId()
+    state.activeMediaLibraryId === mediaLibrary.selectedLibraryId()
       ? state.activeMediaItemId
       : null,
   );
   const availableItems = createMemo(() => {
     const current = items();
-    if (current?.libraryId === params.selectedLibraryId()) {
+    if (current?.libraryId === mediaLibrary.selectedLibraryId()) {
       return current.items;
     }
     return cachedLibraryItems() ?? [];
   });
   const displayedItems = createMemo(() => {
     const items = availableItems();
-    const fingerprints = params.collections.collectionItemPaths();
-    if (
-      params.collections.selectedCollectionId() === null ||
-      fingerprints.size === 0
-    ) {
+    const fingerprints = collections.collectionItemPaths();
+    if (collections.selectedCollectionId() === null || fingerprints.size === 0) {
       return items;
     }
     return items.filter(
@@ -55,7 +48,7 @@ export function useMediaItemsView(params: {
     () => new Map(displayedItems().map((item) => [mediaItemKey(item), item])),
   );
   const isLibraryScanComplete = createMemo(() => {
-    const selectedLibraryId = params.selectedLibraryId();
+    const selectedLibraryId = mediaLibrary.selectedLibraryId();
     const current = items();
     if (!selectedLibraryId || selectedLibraryId.startsWith("peer:")) {
       return true;
@@ -81,4 +74,8 @@ export function useMediaItemsView(params: {
     uploadMediaLibraryPath,
     uploadMediaLibraryUrl,
   };
+});
+
+export function useMediaItems() {
+  return mediaItemsStore;
 }

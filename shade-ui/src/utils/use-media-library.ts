@@ -9,7 +9,7 @@ import {
 import { useMediaLibraryList } from "./use-media-library-list";
 import { usePeerDiscovery } from "./use-peer-discovery";
 
-export const mediaLibraryStore = createRoot(() => {
+const mediaLibraryStore = createRoot(() => {
   const {
     libraries,
     refetch: refetchLibraries,
@@ -63,3 +63,7 @@ export const mediaLibraryStore = createRoot(() => {
     canWriteSelectedLibrary,
   };
 });
+
+export function useMediaLibrary() {
+  return mediaLibraryStore;
+}

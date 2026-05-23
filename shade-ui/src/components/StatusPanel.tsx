@@ -1,6 +1,6 @@
 import { type Accessor, type Component, createMemo, Show } from "solid-js";
 import { useBatchOperations } from "../utils/use-batch-operations";
-import { useLibrarySyncProgress } from "../utils/use-library-sync-progress";
+import { librarySyncProgress } from "../utils/use-library-items";
 import { uploadProgress } from "../utils/use-media-upload-handlers";
 
 type ProgressPanelProps = {
@@ -54,13 +54,12 @@ export const StatusPanel: Component<{
   mediaViewError: Accessor<string | null>;
 }> = (props) => {
   const { exportProgress } = useBatchOperations();
-  const syncProgress = useLibrarySyncProgress();
   const hasStatus = createMemo(
     () =>
       props.mediaViewActionStatus() !== null ||
       props.mediaViewError() !== null ||
       uploadProgress() !== null ||
-      syncProgress() !== null ||
+      librarySyncProgress() !== null ||
       exportProgress() !== null,
   );
 
@@ -85,7 +84,7 @@ export const StatusPanel: Component<{
             />
           )}
         </Show>
-        <Show when={syncProgress()}>
+        <Show when={librarySyncProgress()}>
           {(progress) => (
             <ProgressPanel
               title="Syncing Library"

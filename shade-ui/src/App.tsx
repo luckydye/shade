@@ -1,8 +1,10 @@
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
   type Component,
+  onCleanup,
   onMount,
   Show,
 } from "solid-js";
@@ -20,13 +22,10 @@ import { Toolbar } from "./components/Toolbar";
 import { isAdjustmentSliderActive, setState, showMediaView, state } from "./utils/editor-store";
 import { useEdgeSwipe } from "./utils/use-edge-swipe";
 import { useKeybinds } from "./utils/use-keybinds";
-import { mediaCollectionsStore } from "./utils/media-collections-store";
-import { mediaItemsStore } from "./utils/media-items-store";
-import { mediaLibraryStore } from "./utils/media-library-store";
-import { mediaSelectionState } from "./utils/media-selection-state";
-import { mediaUiStore } from "./utils/media-ui-store";
-import { mediaSelectionStore } from "./utils/use-media-selection";
-import { useMediaViewActions } from "./utils/use-media-view-actions";
+import { useMediaItems } from "./utils/use-media-items";
+import { useMediaLibrary } from "./utils/use-media-library";
+import { useMediaUi } from "./utils/use-media-ui";
+import { useMediaSelection } from "./utils/use-media-selection";
 import { useNavigationHistory } from "./utils/use-navigation-history";
 import { checkWebGPU } from "./utils/webgpu-check";
 import { Viewport } from "./components/Viewport";
@@ -40,6 +39,11 @@ import {
   type LibraryEntry,
   normalizeFilenameFilter,
 } from "./utils/media-utils";
+import { actions } from "./utils/actions";
+import { MediaSelectAll } from "./actions/media-select-all";
+import { MediaToggleSelection } from "./actions/media-toggle-selection";
+import { MediaNextLibrary, MediaPreviousLibrary } from "./actions/media-switch-library";
+import { MediaZoomIn, MediaZoomOut } from "./actions/media-zoom";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -155,37 +159,41 @@ const EmptyLibraryState: Component<{
 );
 
 const MediaLibraryView: Component<{
-  selectedLibrary: typeof mediaLibraryStore.selectedLibrary;
+  selectedLibrary: Accessor<LibraryEntry | null>;
 }> = (props) => {
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaSelection = useMediaSelection();
+  const mediaUi = useMediaUi();
   const [filenameFilter, setFilenameFilter] = createSignal("");
   const { addMediaLibrary, pickDirectory } = useMediaLibraryList();
   const itemActions = useMediaItemActions();
   const handleMediaEdgeSwipe = useEdgeSwipe({
-    onSwipe: () => mediaUiStore.setCollectionsMobileSidebarOpen(true),
+    onSwipe: () => mediaUi.setCollectionsMobileSidebarOpen(true),
   });
   const normalizedFilenameFilter = createMemo(() =>
     normalizeFilenameFilter(filenameFilter()),
   );
   const visibleItems = createMemo(() =>
     filterMediaItemsByFilename(
-      mediaItemsStore.displayedItems(),
+      mediaItems.displayedItems(),
       normalizedFilenameFilter(),
     ),
   );
   const shouldShowLibraryScanState = createMemo(
-    () => mediaItemsStore.itemsLoading() || !mediaItemsStore.isLibraryScanComplete(),
+    () => mediaItems.itemsLoading() || !mediaItems.isLibraryScanComplete(),
   );
 
   async function withSubmitting(fn: () => Promise<void>) {
-    if (mediaUiStore.isSubmitting()) return;
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
+    if (mediaUi.isSubmitting()) return;
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
     try {
       await fn();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     } finally {
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
@@ -194,9 +202,9 @@ const MediaLibraryView: Component<{
       const selectedPath = await pickDirectory();
       if (selectedPath === null) return;
       const library = await addMediaLibrary(selectedPath);
-      await mediaLibraryStore.refetchLibraries();
-      mediaLibraryStore.setSelectedLibraryId(library.id);
-      await mediaItemsStore.refetchItems();
+      await mediaLibrary.refetchLibraries();
+      mediaLibrary.setSelectedLibraryId(library.id);
+      await mediaItems.refetchItems();
     });
   }
 
@@ -208,10 +216,10 @@ const MediaLibraryView: Component<{
         <LibrarySelector
           filenameFilter={filenameFilter()}
           setFilenameFilter={setFilenameFilter}
-          canZoomIn={mediaUiStore.canZoomPictureGridIn()}
-          canZoomOut={mediaUiStore.canZoomPictureGridOut()}
-          onZoomIn={mediaUiStore.zoomPictureGridIn}
-          onZoomOut={mediaUiStore.zoomPictureGridOut}
+          canZoomIn={mediaUi.canZoomPictureGridIn()}
+          canZoomOut={mediaUi.canZoomPictureGridOut()}
+          onZoomIn={mediaUi.zoomPictureGridIn}
+          onZoomOut={mediaUi.zoomPictureGridOut}
         />
       </div>
 
@@ -220,9 +228,9 @@ const MediaLibraryView: Component<{
           <CollectionSidebar />
         </Show>
         <div class="relative flex-1 min-h-0 flex flex-col">
-          <Show when={mediaLibraryStore.hasLibraries()} fallback={
+          <Show when={mediaLibrary.hasLibraries()} fallback={
             <AddLibraryEmptyState
-              isSubmitting={mediaUiStore.isSubmitting()}
+              isSubmitting={mediaUi.isSubmitting()}
               onAddLibrary={() => void handleAddLibrary()}
             />
           }>
@@ -230,43 +238,43 @@ const MediaLibraryView: Component<{
               when={visibleItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibraryStore.selectedLibraryIsOffline()}
+                  when={!mediaLibrary.selectedLibraryIsOffline()}
                   fallback={<OfflineLibraryState />}
                 >
                   <Show
                     when={!shouldShowLibraryScanState()}
                     fallback={
                       <LibraryScanState
-                        availableItemCount={mediaItemsStore.availableItemCount()}
-                        itemsLoading={mediaItemsStore.itemsLoading()}
+                        availableItemCount={mediaItems.availableItemCount()}
+                        itemsLoading={mediaItems.itemsLoading()}
                       />
                     }
                   >
                     <EmptyLibraryState
                       filenameFilter={filenameFilter()}
-                      selectedLibrary={mediaLibraryStore.selectedLibrary()}
+                      selectedLibrary={mediaLibrary.selectedLibrary()}
                     />
                   </Show>
                 </Show>
               }
             >
               <PictureGrid
-                zoomIndex={mediaUiStore.pictureGridZoomIndex()}
-                activeMediaItemId={mediaItemsStore.activeMediaItemId()}
+                zoomIndex={mediaUi.pictureGridZoomIndex()}
+                activeMediaItemId={mediaItems.activeMediaItemId()}
                 items={visibleItems()}
-                selectedMediaItemIdSet={mediaSelectionState.selectedMediaItemIdSet()}
-                focusedItemId={mediaSelectionState.focusedItemId()}
+                selectedMediaItemIdSet={mediaSelection.selectedMediaItemIdSet()}
+                focusedItemId={mediaSelection.focusedItemId()}
                 onOpenItem={(item, src) => {
-                  const libraryId = mediaLibraryStore.selectedLibraryId();
+                  const libraryId = mediaLibrary.selectedLibraryId();
                   if (!libraryId) {
                     throw new Error("selected library is required");
                   }
                   void itemActions.handleOpenItem(item, libraryId, src);
                 }}
-                onToggleSelection={mediaSelectionStore.toggleMediaSelection}
-                onRangeSelect={mediaSelectionStore.rangeSelectMedia}
+                onToggleSelection={mediaSelection.toggleMediaSelection}
+                onRangeSelect={mediaSelection.rangeSelectMedia}
                 onFocusItem={(id) => {
-                  mediaSelectionState.setFocusedItemId(id);
+                  mediaSelection.setFocusedItemId(id);
                 }}
               />
             </Show>
@@ -289,9 +297,12 @@ const MediaLibraryView: Component<{
 };
 
 const EditorMediaStrip: Component = () => {
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaSelection = useMediaSelection();
   const itemActions = useMediaItemActions();
   const shouldShowLibraryScanState = createMemo(
-    () => mediaItemsStore.itemsLoading() || !mediaItemsStore.isLibraryScanComplete(),
+    () => mediaItems.itemsLoading() || !mediaItems.isLibraryScanComplete(),
   );
 
   return (
@@ -308,7 +319,7 @@ const EditorMediaStrip: Component = () => {
       <div class="relative flex-1 min-h-0 flex">
         <div class="relative flex-1 min-h-0 flex flex-col">
           <Show
-            when={mediaLibraryStore.hasLibraries()}
+            when={mediaLibrary.hasLibraries()}
             fallback={
               <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto px-2 py-3">
                 <div class="px-3 py-4 text-sm text-[var(--text-faint)] mx-1 text-xs">
@@ -318,43 +329,43 @@ const EditorMediaStrip: Component = () => {
             }
           >
             <Show
-              when={mediaItemsStore.displayedItems().length > 0}
+              when={mediaItems.displayedItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibraryStore.selectedLibraryIsOffline()}
+                  when={!mediaLibrary.selectedLibraryIsOffline()}
                   fallback={<OfflineLibraryState />}
                 >
                   <Show
                     when={!shouldShowLibraryScanState()}
                     fallback={
                       <LibraryScanState
-                        availableItemCount={mediaItemsStore.availableItemCount()}
-                        itemsLoading={mediaItemsStore.itemsLoading()}
+                        availableItemCount={mediaItems.availableItemCount()}
+                        itemsLoading={mediaItems.itemsLoading()}
                       />
                     }
                   >
-                    <EmptyLibraryState selectedLibrary={mediaLibraryStore.selectedLibrary()} />
+                    <EmptyLibraryState selectedLibrary={mediaLibrary.selectedLibrary()} />
                   </Show>
                 </Show>
               }
             >
               <PictureGrid
                 zoomIndex={3}
-                activeMediaItemId={mediaItemsStore.activeMediaItemId()}
-                items={mediaItemsStore.displayedItems()}
-                selectedMediaItemIdSet={mediaSelectionState.selectedMediaItemIdSet()}
-                focusedItemId={mediaSelectionState.focusedItemId()}
+                activeMediaItemId={mediaItems.activeMediaItemId()}
+                items={mediaItems.displayedItems()}
+                selectedMediaItemIdSet={mediaSelection.selectedMediaItemIdSet()}
+                focusedItemId={mediaSelection.focusedItemId()}
                 onOpenItem={(item, src) => {
-                  const libraryId = mediaLibraryStore.selectedLibraryId();
+                  const libraryId = mediaLibrary.selectedLibraryId();
                   if (!libraryId) {
                     throw new Error("selected library is required");
                   }
                   void itemActions.handleOpenItem(item, libraryId, src);
                 }}
-                onToggleSelection={mediaSelectionStore.toggleMediaSelection}
-                onRangeSelect={mediaSelectionStore.rangeSelectMedia}
+                onToggleSelection={mediaSelection.toggleMediaSelection}
+                onRangeSelect={mediaSelection.rangeSelectMedia}
                 onFocusItem={(id) => {
-                  mediaSelectionState.setFocusedItemId(id);
+                  mediaSelection.setFocusedItemId(id);
                 }}
               />
             </Show>
@@ -366,38 +377,65 @@ const EditorMediaStrip: Component = () => {
 };
 
 const App: Component = () => {
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaSelection = useMediaSelection();
+  const mediaUi = useMediaUi();
   const displayedMediaViewError = createMemo(() => {
-    if (mediaLibraryStore.selectedLibraryIsOffline()) {
+    if (mediaLibrary.selectedLibraryIsOffline()) {
       return null;
     }
-    const current = mediaItemsStore.items();
+    const current = mediaItems.items();
     if (
       current &&
-      current.libraryId === mediaLibraryStore.selectedLibraryId() &&
+      current.libraryId === mediaLibrary.selectedLibraryId() &&
       current.error
     ) {
       return current.error;
     }
-    return mediaUiStore.error();
+    return mediaUi.error();
   });
 
   createEffect(() => {
-    mediaLibraryStore.selectedLibraryId();
-    mediaSelectionState.setSelectedMediaItemIds([]);
+    mediaLibrary.selectedLibraryId();
+    mediaSelection.setSelectedMediaItemIds([]);
   });
 
   createEffect(() => {
-    if (state.currentView !== "media" || !mediaLibraryStore.selectedLibraryId()) {
+    if (state.currentView !== "media" || !mediaLibrary.selectedLibraryId()) {
       return;
     }
-    void mediaItemsStore.refetchItems();
+    void mediaItems.refetchItems();
   });
 
   useNavigationHistory();
   useKeybinds();
 
-  useMediaViewActions();
   useEditorActions();
+  
+  const MEDIA_ACTION_IDS = [
+    "media.select-all",
+    "media.toggle-selection",
+    "media.prev-library",
+    "media.next-library",
+    "media.zoom-in",
+    "media.zoom-out",
+  ];
+
+  onMount(() => {
+    actions.register(MediaSelectAll);
+    actions.register(MediaToggleSelection);
+    actions.register(MediaPreviousLibrary);
+    actions.register(MediaNextLibrary);
+    actions.register(MediaZoomIn);
+    actions.register(MediaZoomOut);
+
+    onCleanup(() => {
+      for (const id of MEDIA_ACTION_IDS) {
+        actions.unregister(id);
+      }
+    });
+  });
 
   onMount(async () => {
     const webgpu = await checkWebGPU();
@@ -421,7 +459,7 @@ const App: Component = () => {
       <div class="flex min-h-0 flex-1">
         <Show
           when={state.currentView === "editor"}
-          fallback={<MediaLibraryView selectedLibrary={mediaLibraryStore.selectedLibrary} />}
+          fallback={<MediaLibraryView selectedLibrary={mediaLibrary.selectedLibrary} />}
         >
           <EditorMediaStrip />
         </Show>
@@ -434,7 +472,7 @@ const App: Component = () => {
         </Show>
       </div>
       <StatusPanel
-        mediaViewActionStatus={mediaUiStore.mediaActionStatus}
+        mediaViewActionStatus={mediaUi.mediaActionStatus}
         mediaViewError={displayedMediaViewError}
       />
       <Toast />

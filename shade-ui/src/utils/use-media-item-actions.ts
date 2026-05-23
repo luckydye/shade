@@ -6,10 +6,10 @@ import { useBatchOperations } from "./use-batch-operations";
 import { useLayerStack } from "./use-layer-stack";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
-import { mediaItemsStore } from "./media-items-store";
-import { mediaLibraryStore } from "./media-library-store";
-import { mediaSelectionState } from "./media-selection-state";
-import { mediaUiStore } from "./media-ui-store";
+import { useMediaItems } from "./use-media-items";
+import { useMediaLibrary } from "./use-media-library";
+import { useMediaSelection } from "./use-media-selection";
+import { useMediaUi } from "./use-media-ui";
 
 const mediaBatchStore = createRoot(() => useBatchOperations());
 
@@ -20,60 +20,64 @@ function toErrorMessage(err: unknown): string {
 }
 
 export function useMediaItemActions() {
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaSelection = useMediaSelection();
+  const mediaUi = useMediaUi();
   const layerOps = useLayerStack();
   const { pickDirectory } = useMediaLibraryList();
   const selectedItems = () =>
-    mediaSelectionState
+    mediaSelection
       .selectedMediaItemIds()
-      .map((id) => mediaItemsStore.itemsById().get(id))
+      .map((id) => mediaItems.itemsById().get(id))
       .filter(Boolean) as MediaItem[];
 
   async function handleOpenItem(item: MediaItem, libraryId: string, src: string | null) {
-    mediaSelectionState.setSelectedMediaItemIds([]);
-    mediaUiStore.setError(null);
+    mediaSelection.setSelectedMediaItemIds([]);
+    mediaUi.setError(null);
     try {
       await openMediaItem(item, libraryId, src);
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     }
   }
 
   async function handleOpenSelectedItems() {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot open selected media without a library");
     }
-    const itemIds = mediaSelectionState.selectedMediaItemIds();
+    const itemIds = mediaSelection.selectedMediaItemIds();
     if (itemIds.length === 0) {
       return;
     }
-    mediaUiStore.setError(null);
+    mediaUi.setError(null);
     try {
       for (const [index, itemId] of itemIds.entries()) {
-        const item = mediaItemsStore.itemsById().get(itemId);
+        const item = mediaItems.itemsById().get(itemId);
         if (!item) {
           throw new Error(`selected media item not found: ${itemId}`);
         }
         await openMediaItem(item, libraryId, null, index === 0 ? "replace" : "append");
       }
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     }
   }
 
   async function handleApplyPresetToSelected(name: string) {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot apply a preset without a selected library");
     }
-    const itemIds = mediaSelectionState.selectedMediaItemIds();
+    const itemIds = mediaSelection.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to apply a preset");
     }
-    mediaUiStore.setShowApplyPresetMenu(false);
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
-    mediaUiStore.setMediaActionStatus(
+    mediaUi.setShowApplyPresetMenu(false);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
+    mediaUi.setMediaActionStatus(
       `Applying ${name} to ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -89,7 +93,7 @@ export function useMediaItemActions() {
           fingerprint: item.fingerprint,
         }));
         const count = await mediaBatchStore.applyPresetSnapshot(batchItems, name);
-        mediaUiStore.setMediaActionStatus(
+        mediaUi.setMediaActionStatus(
           `Applied ${name} and saved ${count} snapshot${count > 1 ? "s" : ""}`,
         );
       } else {
@@ -108,36 +112,36 @@ export function useMediaItemActions() {
             await useOpenImage().open(item.path);
             await layerOps.applyPresetSnapshot(name, item.path);
           }
-          mediaUiStore.setMediaActionStatus(
+          mediaUi.setMediaActionStatus(
             `Applying ${name}... (${index + 1}/${items.length})`,
           );
         }
-        mediaUiStore.setMediaActionStatus(
+        mediaUi.setMediaActionStatus(
           `Applied ${name} and saved ${items.length} snapshot${items.length > 1 ? "s" : ""}`,
         );
       }
-      await mediaItemsStore.refetchItems();
+      await mediaItems.refetchItems();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
-      mediaUiStore.setMediaActionStatus(null);
+      mediaUi.setError(toErrorMessage(err));
+      mediaUi.setMediaActionStatus(null);
     } finally {
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   async function handleClearEditsForSelected() {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot clear edits without a selected library");
     }
-    const itemIds = mediaSelectionState.selectedMediaItemIds();
+    const itemIds = mediaSelection.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to clear edits");
     }
-    mediaUiStore.setShowApplyPresetMenu(false);
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
-    mediaUiStore.setMediaActionStatus(
+    mediaUi.setShowApplyPresetMenu(false);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
+    mediaUi.setMediaActionStatus(
       `Clearing edits for ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -146,57 +150,57 @@ export function useMediaItemActions() {
       if (isTauri) {
         const paths = items.flatMap((item) => (item.kind === "local" ? [item.path] : []));
         const count = await mediaBatchStore.clearEdits(paths);
-        mediaUiStore.setMediaActionStatus(
+        mediaUi.setMediaActionStatus(
           `Cleared edits for ${count} image${count > 1 ? "s" : ""}`,
         );
       } else {
-        mediaUiStore.setMediaActionStatus("Clear edits is only supported in the native app");
+        mediaUi.setMediaActionStatus("Clear edits is only supported in the native app");
       }
-      await mediaItemsStore.refetchItems();
+      await mediaItems.refetchItems();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
-      mediaUiStore.setMediaActionStatus(null);
+      mediaUi.setError(toErrorMessage(err));
+      mediaUi.setMediaActionStatus(null);
     } finally {
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   async function handleDeleteSelectedItems() {
-    if (!mediaLibraryStore.canWriteSelectedLibrary()) {
+    if (!mediaLibrary.canWriteSelectedLibrary()) {
       throw new Error("selected library is readonly");
     }
-    const itemIds = mediaSelectionState.selectedMediaItemIds();
+    const itemIds = mediaSelection.selectedMediaItemIds();
     if (itemIds.length === 0) {
       return;
     }
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
     try {
       for (const itemId of itemIds) {
-        const item = mediaItemsStore.itemsById().get(itemId);
+        const item = mediaItems.itemsById().get(itemId);
         if (!item) {
           throw new Error(`selected media item not found: ${itemId}`);
         }
         if (item.kind !== "local") {
           throw new Error(`media item is not deletable: ${itemId}`);
         }
-        await mediaItemsStore.deleteMediaLibraryItem(item.path);
+        await mediaItems.deleteMediaLibraryItem(item.path);
       }
-      mediaSelectionState.setSelectedMediaItemIds([]);
-      await mediaItemsStore.refetchItems();
+      mediaSelection.setSelectedMediaItemIds([]);
+      await mediaItems.refetchItems();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     } finally {
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   async function handleExportSelected() {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot export without a selected library");
     }
-    const itemIds = mediaSelectionState.selectedMediaItemIds();
+    const itemIds = mediaSelection.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to export");
     }
@@ -204,9 +208,9 @@ export function useMediaItemActions() {
     if (!targetDir || typeof targetDir !== "string") {
       return;
     }
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
-    mediaUiStore.setMediaActionStatus(
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
+    mediaUi.setMediaActionStatus(
       `Exporting ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -216,7 +220,7 @@ export function useMediaItemActions() {
       }
       const isTauri = isTauriRuntime();
       if (!isTauri) {
-        mediaUiStore.setMediaActionStatus("Export is only supported in the native app");
+        mediaUi.setMediaActionStatus("Export is only supported in the native app");
         return;
       }
       const batchItems = localItems.map((item) => ({
@@ -225,14 +229,14 @@ export function useMediaItemActions() {
         name: item.name,
       }));
       const count = await mediaBatchStore.exportImages(batchItems, targetDir);
-      mediaUiStore.setMediaActionStatus(
+      mediaUi.setMediaActionStatus(
         `Exported ${count} image${count > 1 ? "s" : ""} to ${targetDir}`,
       );
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
-      mediaUiStore.setMediaActionStatus(null);
+      mediaUi.setError(toErrorMessage(err));
+      mediaUi.setMediaActionStatus(null);
     } finally {
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 

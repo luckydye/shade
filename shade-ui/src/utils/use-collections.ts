@@ -9,16 +9,18 @@ import {
 } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
-import { mediaLibraryStore } from "./media-library-store";
-import { mediaUiStore } from "./media-ui-store";
+import { useMediaLibrary } from "./use-media-library";
+import { useMediaUi } from "./use-media-ui";
 
-export const mediaCollectionsStore = createRoot(() => {
+const mediaCollectionsStore = createRoot(() => {
+  const mediaLibrary = useMediaLibrary();
+  const mediaUi = useMediaUi();
   const [selectedCollectionId, setSelectedCollectionId] = createSignal<string | null>(
     null,
   );
 
   const [collectionList, { refetch: refetchCollections }] = createResource(
-    mediaLibraryStore.selectedLibraryId,
+    mediaLibrary.selectedLibraryId,
     (libraryId) =>
       libraryId ? bridge.listCollections(libraryId) : Promise.resolve([]),
   );
@@ -61,7 +63,7 @@ export const mediaCollectionsStore = createRoot(() => {
   };
 
   async function handleCreateCollection() {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) return;
     const collection = await bridge.createCollection(libraryId, "Untitled");
     await refreshCollections();
@@ -84,7 +86,7 @@ export const mediaCollectionsStore = createRoot(() => {
   async function handleAddToCollection(collectionId: string, fingerprints: string[]) {
     if (fingerprints.length === 0) return;
     await bridge.addToCollection(collectionId, fingerprints);
-    mediaUiStore.setShowAddToCollectionMenu(false);
+    mediaUi.setShowAddToCollectionMenu(false);
     if (selectedCollectionId() === collectionId) {
       await refreshCollectionItems();
     }
@@ -100,7 +102,7 @@ export const mediaCollectionsStore = createRoot(() => {
   }
 
   async function handleCreateAndAddToCollection(fingerprints: string[]) {
-    const libraryId = mediaLibraryStore.selectedLibraryId();
+    const libraryId = mediaLibrary.selectedLibraryId();
     if (!libraryId) return;
     const collection = await bridge.createCollection(libraryId, "Untitled");
     await refreshCollections();
@@ -108,7 +110,7 @@ export const mediaCollectionsStore = createRoot(() => {
   }
 
   createEffect(
-    on(mediaLibraryStore.selectedLibraryId, () => {
+    on(mediaLibrary.selectedLibraryId, () => {
       setSelectedCollectionId(null);
     }),
   );
@@ -128,3 +130,7 @@ export const mediaCollectionsStore = createRoot(() => {
     handleCreateAndAddToCollection,
   };
 });
+
+export function useCollections() {
+  return mediaCollectionsStore;
+}

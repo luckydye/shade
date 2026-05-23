@@ -23,7 +23,7 @@ export type MediaUiStore = {
   setShowAddToCollectionMenu: Setter<boolean>;
 };
 
-export const mediaUiStore = createRoot(() => {
+const mediaUiStore = createRoot(() => {
   const [isSubmitting, setIsSubmitting] = createSignal(false);
   const [showApplyPresetMenu, setShowApplyPresetMenu] = createSignal(false);
   const [mediaActionStatus, setMediaActionStatus] = createSignal<string | null>(null);
@@ -58,3 +58,7 @@ export const mediaUiStore = createRoot(() => {
     setShowAddToCollectionMenu,
   } satisfies MediaUiStore;
 });
+
+export function useMediaUi() {
+  return mediaUiStore;
+}

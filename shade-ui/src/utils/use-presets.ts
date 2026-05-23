@@ -17,7 +17,7 @@ export type MediaPresetStore = {
   ) => Promise<string | null>;
 };
 
-export const mediaPresetStore = createRoot(() => {
+const mediaPresetStore = createRoot(() => {
   const [presets, { refetch }] = createResource(bridge.listPresets, {
     initialValue: [] as PresetInfo[],
   });
@@ -41,3 +41,7 @@ export const mediaPresetStore = createRoot(() => {
     getSnapshotPresetJson: bridge.getSnapshotPresetJson,
   } satisfies MediaPresetStore;
 });
+
+export function usePresets() {
+  return mediaPresetStore;
+}

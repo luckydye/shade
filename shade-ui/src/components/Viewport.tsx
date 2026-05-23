@@ -29,11 +29,9 @@ import {
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
-import { useElementSize } from "../utils/use-element-size";
 import { useFileDrop } from "../utils/use-file-drop";
 import { useLayerStack } from "../utils/use-layer-stack";
-import { useOpenImage } from "../utils/use-open-image";
-import { useArtboardRating } from "../utils/use-rating";
+import { useArtboardRating, useOpenImage } from "../utils/use-open-image";
 import { useToneSmoothing } from "../utils/use-tone-smoothing";
 import { Button } from "./Button";
 import { MediaRating } from "./MediaRating";
@@ -1003,7 +1001,37 @@ export const Viewport: Component = () => {
     setDraftCrop(cropLayer?.crop ?? null);
   });
 
-  useElementSize(containerRef, image.setViewportScreenSize);
+  createEffect(() => {
+    const element = containerRef();
+    if (!element) return;
+
+    let frame = 0;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+
+    const flush = () => {
+      frame = 0;
+      timeout = null;
+      image.setViewportScreenSize(element.clientWidth, element.clientHeight);
+    };
+
+    flush();
+
+    const observer = new ResizeObserver(() => {
+      if (frame !== 0) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (timeout !== null) clearTimeout(timeout);
+        timeout = setTimeout(flush, 60);
+      });
+    });
+    observer.observe(element);
+
+    onCleanup(() => {
+      observer.disconnect();
+      if (frame !== 0) cancelAnimationFrame(frame);
+      if (timeout !== null) clearTimeout(timeout);
+    });
+  });
 
   function artboardAtPoint(sx: number, sy: number): ArtboardState | null {
     if (!stageRef) return null;

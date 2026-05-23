@@ -17,9 +17,9 @@ import {
   targetAcceptsTextInput,
   type UploadDragFeedback,
 } from "./media-utils";
-import { mediaItemsStore } from "./media-items-store";
-import { mediaLibraryStore } from "./media-library-store";
-import { mediaUiStore } from "./media-ui-store";
+import { useMediaItems } from "./use-media-items";
+import { useMediaLibrary } from "./use-media-library";
+import { useMediaUi } from "./use-media-ui";
 import {
   filenameFromUrl,
   transformImageUrl,
@@ -45,6 +45,9 @@ function toErrorMessage(err: unknown): string {
 }
 
 export function useMediaUploadHandlers() {
+  const mediaItems = useMediaItems();
+  const mediaLibrary = useMediaLibrary();
+  const mediaUi = useMediaUi();
   const [uploadDragFeedback, setUploadDragFeedback] =
     createSignal<UploadDragFeedback | null>(null);
   const [usesNativeDragDrop, setUsesNativeDragDrop] = createSignal(false);
@@ -64,7 +67,7 @@ export function useMediaUploadHandlers() {
   });
 
   createEffect(() => {
-    if (mediaLibraryStore.canWriteSelectedLibrary()) {
+    if (mediaLibrary.canWriteSelectedLibrary()) {
       return;
     }
     setUploadDragFeedback(null);
@@ -78,28 +81,28 @@ export function useMediaUploadHandlers() {
       currentFileName: null,
     });
     if (isS3Library(library)) {
-      await mediaLibraryStore.refreshLibraryIndex(library.id);
+      await mediaLibrary.refreshLibraryIndex(library.id);
     }
-    await mediaItemsStore.refetchItems();
+    await mediaItems.refetchItems();
   }
 
   async function handleUploadLibraryFiles(
     files: File[],
     appendTimestampOnConflict = false,
   ) {
-    const library = mediaLibraryStore.selectedLibrary();
+    const library = mediaLibrary.selectedLibrary();
     if (!library || !libraryIsWritable(library)) {
       throw new Error("selected library is readonly");
     }
     if (files.length === 0) {
       return;
     }
-    if (mediaUiStore.isSubmitting()) {
-      mediaUiStore.setError("media library operation already in progress");
+    if (mediaUi.isSubmitting()) {
+      mediaUi.setError("media library operation already in progress");
       return;
     }
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
     try {
       for (const [index, file] of files.entries()) {
         setUploadProgress({
@@ -108,7 +111,7 @@ export function useMediaUploadHandlers() {
           completedFiles: index,
           currentFileName: file.name,
         });
-        await mediaItemsStore.uploadMediaLibraryFile(
+        await mediaItems.uploadMediaLibraryFile(
           library.id,
           file,
           appendTimestampOnConflict,
@@ -121,31 +124,31 @@ export function useMediaUploadHandlers() {
         currentFileName: null,
       });
       if (isS3Library(library)) {
-        await mediaLibraryStore.refreshLibraryIndex(library.id);
+        await mediaLibrary.refreshLibraryIndex(library.id);
       }
-      await mediaItemsStore.refetchItems();
+      await mediaItems.refetchItems();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     } finally {
       setUploadProgress(null);
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   async function handleUploadLibraryPaths(paths: string[]) {
-    const library = mediaLibraryStore.selectedLibrary();
+    const library = mediaLibrary.selectedLibrary();
     if (!library || !libraryIsWritable(library)) {
       throw new Error("selected library is readonly");
     }
     if (paths.length === 0) {
       return;
     }
-    if (mediaUiStore.isSubmitting()) {
-      mediaUiStore.setError("media library operation already in progress");
+    if (mediaUi.isSubmitting()) {
+      mediaUi.setError("media library operation already in progress");
       return;
     }
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
     try {
       for (const [index, path] of paths.entries()) {
         setUploadProgress({
@@ -154,7 +157,7 @@ export function useMediaUploadHandlers() {
           completedFiles: index,
           currentFileName: path.split(/[/\\\\]/).pop() ?? path,
         });
-        await mediaItemsStore.uploadMediaLibraryPath(library.id, path);
+        await mediaItems.uploadMediaLibraryPath(library.id, path);
       }
       setUploadProgress({
         phase: "refreshing",
@@ -163,26 +166,26 @@ export function useMediaUploadHandlers() {
         currentFileName: null,
       });
       if (isS3Library(library)) {
-        await mediaLibraryStore.refreshLibraryIndex(library.id);
+        await mediaLibrary.refreshLibraryIndex(library.id);
       }
-      await mediaItemsStore.refetchItems();
+      await mediaItems.refetchItems();
     } catch (err) {
-      mediaUiStore.setError(toErrorMessage(err));
+      mediaUi.setError(toErrorMessage(err));
     } finally {
       setUploadProgress(null);
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   async function handleUploadFromUrl(fetchUrl: string, originalUrl: string) {
-    const library = mediaLibraryStore.selectedLibrary();
+    const library = mediaLibrary.selectedLibrary();
     if (!library || !libraryIsWritable(library)) return;
-    if (mediaUiStore.isSubmitting()) {
-      mediaUiStore.setError("media library operation already in progress");
+    if (mediaUi.isSubmitting()) {
+      mediaUi.setError("media library operation already in progress");
       return;
     }
-    mediaUiStore.setIsSubmitting(true);
-    mediaUiStore.setError(null);
+    mediaUi.setIsSubmitting(true);
+    mediaUi.setError(null);
     const fileName = filenameFromUrl(originalUrl);
     setUploadProgress({
       phase: "uploading",
@@ -191,18 +194,18 @@ export function useMediaUploadHandlers() {
       currentFileName: fileName,
     });
     try {
-      await mediaItemsStore.uploadMediaLibraryUrl(library.id, fetchUrl, fileName);
+      await mediaItems.uploadMediaLibraryUrl(library.id, fetchUrl, fileName);
       await refreshAfterUpload(library);
     } catch (error) {
-      mediaUiStore.setError(toErrorMessage(error));
+      mediaUi.setError(toErrorMessage(error));
     } finally {
       setUploadProgress(null);
-      mediaUiStore.setIsSubmitting(false);
+      mediaUi.setIsSubmitting(false);
     }
   }
 
   function handleUploadDragEnter(event: DragEvent) {
-    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibrary.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
@@ -212,7 +215,7 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDragOver(event: DragEvent) {
-    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibrary.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
@@ -225,7 +228,7 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDragLeave(event: DragEvent) {
-    if (!mediaLibraryStore.canWriteSelectedLibrary() || usesNativeDragDrop()) {
+    if (!mediaLibrary.canWriteSelectedLibrary() || usesNativeDragDrop()) {
       return;
     }
     if (event.relatedTarget !== null) {
@@ -235,14 +238,14 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDrop(event: DragEvent) {
-    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibrary.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
     setUploadDragFeedback(null);
     const files = droppedFiles(event.dataTransfer);
     if (files.length === 0) {
-      mediaUiStore.setError("drop did not contain files");
+      mediaUi.setError("drop did not contain files");
       return;
     }
     void handleUploadLibraryFiles(files);
@@ -250,7 +253,7 @@ export function useMediaUploadHandlers() {
 
   function handleUploadPaste(event: ClipboardEvent) {
     if (
-      !mediaLibraryStore.canWriteSelectedLibrary() ||
+      !mediaLibrary.canWriteSelectedLibrary() ||
       targetAcceptsTextInput(event.target)
     ) {
       return;
@@ -260,7 +263,7 @@ export function useMediaUploadHandlers() {
       files = clipboardImageFiles(event.clipboardData);
     } catch (error) {
       event.preventDefault();
-      mediaUiStore.setError(toErrorMessage(error));
+      mediaUi.setError(toErrorMessage(error));
       return;
     }
     if (files.length > 0) {
@@ -281,7 +284,7 @@ export function useMediaUploadHandlers() {
     if (isTauriRuntime()) {
       setUsesNativeDragDrop(true);
       void listenNativeDragDrop((payload) => {
-        if (!mediaLibraryStore.canWriteSelectedLibrary()) {
+        if (!mediaLibrary.canWriteSelectedLibrary()) {
           setUploadDragFeedback(null);
           return;
         }
@@ -301,7 +304,7 @@ export function useMediaUploadHandlers() {
         }
         setUploadDragFeedback(null);
         if (payload.paths.length === 0) {
-          mediaUiStore.setError("drop did not contain files");
+          mediaUi.setError("drop did not contain files");
           return;
         }
         void handleUploadLibraryPaths(payload.paths);

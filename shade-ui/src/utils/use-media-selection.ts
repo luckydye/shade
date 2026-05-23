@@ -1,8 +1,7 @@
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import { mediaItemKey } from "./media-utils";
-import { mediaItemsStore } from "./media-items-store";
-import { mediaSelectionState } from "./media-selection-state";
-import { mediaUiStore } from "./media-ui-store";
+import { useMediaItems } from "./use-media-items";
+import { useMediaUi } from "./use-media-ui";
 import type { MediaItem } from "./use-library-items";
 
 type MediaBatchItem = {
@@ -25,28 +24,33 @@ function mediaItemToBatchItem(item: MediaItem): MediaBatchItem {
     : { path: item.path, fingerprint: item.fingerprint, kind: "local" as const };
 }
 
-export const mediaSelectionStore = createRoot(() => {
+const mediaSelectionStore = createRoot(() => {
+  const mediaItems = useMediaItems();
+  const mediaUi = useMediaUi();
+  const [selectedMediaItemIds, setSelectedMediaItemIds] = createSignal<string[]>([]);
+  const selectedMediaItemIdSet = createMemo(() => new Set(selectedMediaItemIds()));
+  const [focusedItemId, setFocusedItemId] = createSignal<string | null>(null);
   const [lastSelectedMediaItemId, setLastSelectedMediaItemId] = createSignal<
     string | null
   >(null);
 
   const focusedBatchItem = createMemo(() => {
-    const id = mediaSelectionState.focusedItemId();
-    const item = id ? mediaItemsStore.itemsById().get(id) : undefined;
+    const id = focusedItemId();
+    const item = id ? mediaItems.itemsById().get(id) : undefined;
     return item ? mediaItemToBatchItem(item) : null;
   });
 
   const toggleMediaSelection = (itemId: string) => {
     setLastSelectedMediaItemId(itemId);
-    mediaUiStore.setMediaActionStatus(null);
-    mediaSelectionState.setSelectedMediaItemIds((current) =>
+    mediaUi.setMediaActionStatus(null);
+    setSelectedMediaItemIds((current) =>
       current.includes(itemId)
         ? current.filter((candidate) => candidate !== itemId)
         : [...current, itemId],
     );
   };
 
-  const rangeSelectMedia = (itemId: string, itemIds = mediaItemsStore.flatItemIds()) => {
+  const rangeSelectMedia = (itemId: string, itemIds = mediaItems.flatItemIds()) => {
     const lastId = lastSelectedMediaItemId();
     const fromIndex = lastId != null ? itemIds.indexOf(lastId) : -1;
     const toIndex = itemIds.indexOf(itemId);
@@ -57,35 +61,44 @@ export const mediaSelectionStore = createRoot(() => {
     const [start, end] =
       fromIndex <= toIndex ? [fromIndex, toIndex] : [toIndex, fromIndex];
     const rangeIds = itemIds.slice(start, end + 1);
-    mediaSelectionState.setSelectedMediaItemIds((current) => {
+    setSelectedMediaItemIds((current) => {
       const result = new Set(current);
       for (const id of rangeIds) result.add(id);
       return [...result];
     });
-    mediaUiStore.setMediaActionStatus(null);
+    mediaUi.setMediaActionStatus(null);
     setLastSelectedMediaItemId(itemId);
   };
 
   createEffect(() => {
-    const availableItemIds = new Set(mediaItemsStore.flatItemIds());
-    mediaSelectionState.setSelectedMediaItemIds((current) => {
+    const availableItemIds = new Set(mediaItems.flatItemIds());
+    setSelectedMediaItemIds((current) => {
       const next = current.filter((id) => availableItemIds.has(id));
       return next.length === current.length ? current : next;
     });
   });
 
   createEffect(() => {
-    const id = mediaSelectionState.focusedItemId();
+    const id = focusedItemId();
     if (!id) return;
-    const ids = new Set(mediaItemsStore.flatItemIds());
+    const ids = new Set(mediaItems.flatItemIds());
     if (!ids.has(id)) {
-      mediaSelectionState.setFocusedItemId(null);
+      setFocusedItemId(null);
     }
   });
 
   return {
+    selectedMediaItemIds,
+    setSelectedMediaItemIds,
+    selectedMediaItemIdSet,
+    focusedItemId,
+    setFocusedItemId,
     focusedBatchItem,
     toggleMediaSelection,
     rangeSelectMedia,
   };
 });
+
+export function useMediaSelection() {
+  return mediaSelectionStore;
+}

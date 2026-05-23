@@ -1,7 +1,7 @@
 import type { ActionDef } from "../utils/actions";
-import { mediaPresetStore } from "../utils/media-preset-store";
+import { usePresets } from "../utils/use-presets";
 import { showToast } from "../utils/toast";
-import { mediaSelectionStore } from "../utils/use-media-selection";
+import { useMediaSelection } from "../utils/use-media-selection";
 
 export const EditorCopy = {
   id: "editor.copy-edits",
@@ -11,17 +11,19 @@ export const EditorCopy = {
     (ctx.hasImage && ctx.currentView === "editor") ||
     (ctx.currentView === "media" && ctx.mediaViewFocusedItemId !== null),
   run: async (ctx) => {
+    const mediaSelection = useMediaSelection();
+    const presets = usePresets();
     let json: string | null;
     if (ctx.currentView === "media") {
-      const item = mediaSelectionStore.focusedBatchItem();
+      const item = mediaSelection.focusedBatchItem();
       if (!item) return;
-      json = await mediaPresetStore.getSnapshotPresetJson(item.fingerprint, item.path);
+      json = await presets.getSnapshotPresetJson(item.fingerprint, item.path);
       if (!json) {
         showToast("No edits to copy");
         return;
       }
     } else {
-      json = await mediaPresetStore.serializeCurrentPreset();
+      json = await presets.serializeCurrentPreset();
     }
     await navigator.clipboard.writeText(json);
     showToast("Edits copied");

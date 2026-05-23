@@ -1,9 +1,9 @@
 import type { Component } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "../Button";
-import { mediaCollectionsStore } from "../../utils/media-collections-store";
-import { mediaItemsStore } from "../../utils/media-items-store";
-import { mediaUiStore } from "../../utils/media-ui-store";
+import { useCollections } from "../../utils/use-collections";
+import { useMediaItems } from "../../utils/use-media-items";
+import { useMediaUi } from "../../utils/use-media-ui";
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
@@ -17,7 +17,9 @@ const SIDEBAR_ITEM_INACTIVE =
   "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]";
 
 export const CollectionSidebar: Component = () => {
-  const collections = mediaCollectionsStore;
+  const collections = useCollections();
+  const mediaItems = useMediaItems();
+  const mediaUi = useMediaUi();
   const [contextMenuId, setContextMenuId] = createSignal<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = createSignal({ x: 0, y: 0 });
   const [renamingId, setRenamingId] = createSignal<string | null>(null);
@@ -51,15 +53,15 @@ export const CollectionSidebar: Component = () => {
 
   return (
     <>
-      <Show when={mediaUiStore.collectionsMobileSidebarOpen()}>
+      <Show when={mediaUi.collectionsMobileSidebarOpen()}>
         <div
           class="fixed inset-0 z-30 hidden touch-mobile:block bg-black/40"
-          onClick={() => mediaUiStore.setCollectionsMobileSidebarOpen(false)}
+          onClick={() => mediaUi.setCollectionsMobileSidebarOpen(false)}
         />
       </Show>
       <div
         class={`flex w-[180px] shrink-0 flex-col border-r border-[var(--border)] py-4 pl-4 touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-[var(--panel-bg)] touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
-          mediaUiStore.collectionsMobileSidebarOpen()
+          mediaUi.collectionsMobileSidebarOpen()
             ? "touch-mobile:translate-x-0"
             : "touch-mobile:-translate-x-full"
         }`}
@@ -74,12 +76,12 @@ export const CollectionSidebar: Component = () => {
             }`}
             onClick={() => {
               collections.setSelectedCollectionId(null);
-              mediaUiStore.setCollectionsMobileSidebarOpen(false);
+              mediaUi.setCollectionsMobileSidebarOpen(false);
             }}
           >
             All Photos
             <span class="shrink-0 text-[10px] text-[var(--text-faint)]">
-              {formatCount(mediaItemsStore.availableItemCount())}
+              {formatCount(mediaItems.availableItemCount())}
             </span>
           </Button>
 
@@ -113,7 +115,7 @@ export const CollectionSidebar: Component = () => {
                   }`}
                   onClick={() => {
                     collections.setSelectedCollectionId(collection.id);
-                    mediaUiStore.setCollectionsMobileSidebarOpen(false);
+                    mediaUi.setCollectionsMobileSidebarOpen(false);
                   }}
                   onDblClick={() => startRename(collection.id)}
                   onContextMenu={(e: MouseEvent) => handleContextMenu(e, collection.id)}
