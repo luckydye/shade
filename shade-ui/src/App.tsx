@@ -1,7 +1,11 @@
-import { type Component, onMount, Show } from "solid-js";
+import {
+  createMemo,
+  type Component,
+  onMount,
+  Show,
+} from "solid-js";
 import backSvg from "./assets/icons/back.svg?raw";
 import { ActionButton } from "./components/ActionButton";
-import { useCollections } from "./utils/use-collection-membership";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
 import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
@@ -15,25 +19,14 @@ import { setState, showMediaView, state } from "./utils/editor-store";
 import { useCurrentLibrary } from "./utils/use-current-library";
 import { useEdgeSwipe } from "./utils/use-edge-swipe";
 import { useKeybinds } from "./utils/use-keybinds";
-import { createMemo, createSignal } from "solid-js";
-import { provideMediaViewStore } from "./utils/media-view-store";
-import { useBatchOperations } from "./utils/use-batch-operations";
 import {
-  provideCollectionMembershipStore,
-  useCollectionMembership,
-} from "./utils/use-collection-membership";
-import { useLibrarySyncProgress } from "./utils/use-library-sync-progress";
-import { useMediaItemsView } from "./utils/use-media-items-view";
-import { useMediaItemActions } from "./utils/use-media-item-actions";
-import { useMediaLibraryState } from "./utils/use-media-library-state";
-import {
-  provideMediaSelectionStore,
-  useMediaSelection,
-} from "./utils/use-media-selection";
+  mediaCollectionsStore,
+  mediaItemsStore,
+  mediaLibraryStore,
+  mediaUiStore,
+} from "./utils/media-stores";
 import { useMediaViewEffects } from "./utils/use-media-view-effects";
 import { useMediaViewActions } from "./utils/use-media-view-actions";
-import { useMediaViewStatusSync } from "./utils/use-media-view-status-sync";
-import { usePresetList } from "./utils/use-preset-list";
 import { useNavigationHistory } from "./utils/use-navigation-history";
 import { checkWebGPU } from "./utils/webgpu-check";
 import { Viewport } from "./components/Viewport";
@@ -43,9 +36,8 @@ import { useEditorActions } from "./utils/use-editor-actions";
 const MediaLibraryView: Component<{
   selectedLibrary: ReturnType<typeof useCurrentLibrary>;
 }> = (props) => {
-  const collections = useCollections();
   const handleMediaEdgeSwipe = useEdgeSwipe({
-    onSwipe: () => collections.setMobileSidebarOpen(true),
+    onSwipe: () => mediaCollectionsStore.setMobileSidebarOpen(true),
   });
 
   return (
@@ -96,116 +88,23 @@ const EditorMediaStrip: Component = () => (
 );
 
 const App: Component = () => {
-  const batchOps = useBatchOperations();
-  const library = useMediaLibraryState();
-  const { presets, refetch: refetchPresets } = usePresetList();
-  const [isSubmitting, setIsSubmitting] = createSignal(false);
-  const [showApplyPresetMenu, setShowApplyPresetMenu] = createSignal(false);
-  const [mediaActionStatus, setMediaActionStatus] = createSignal<string | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
-  const syncProgress = useLibrarySyncProgress();
+  useMediaViewActions();
 
-  const collections = useCollectionMembership({
-    selectedLibraryId: library.selectedLibraryId,
-  });
-  provideCollectionMembershipStore(collections);
-  const mediaItems = useMediaItemsView({
-    selectedLibraryId: library.selectedLibraryId,
-    collections,
-  });
-  const displayedError = createMemo(() => {
-    if (library.selectedLibraryIsOffline()) {
+  useMediaViewEffects();
+
+  const displayedMediaViewError = createMemo(() => {
+    if (mediaLibraryStore.selectedLibraryIsOffline()) {
       return null;
     }
-    const current = mediaItems.items();
+    const current = mediaItemsStore.items();
     if (
       current &&
-      current.libraryId === library.selectedLibraryId() &&
+      current.libraryId === mediaLibraryStore.selectedLibraryId() &&
       current.error
     ) {
       return current.error;
     }
-    return error();
-  });
-
-  const libraryStore = {
-    selectedLibraryId: library.selectedLibraryId,
-    setSelectedLibraryId: library.setSelectedLibraryId,
-    selectedLibrary: library.selectedLibrary,
-    libraryEntries: library.libraryEntries,
-    refetchLibraries: library.refetchLibraries,
-    hasLibraries: library.hasLibraries,
-    selectedLibraryIsOffline: library.selectedLibraryIsOffline,
-    canWriteSelectedLibrary: library.canWriteSelectedLibrary,
-    shouldDeferEditorStripThumbnails: library.shouldDeferEditorStripThumbnails,
-  };
-  const mediaItemsStore = {
-    activeFilenameFilter: mediaItems.activeFilenameFilter,
-    activeMediaItemId: mediaItems.activeMediaItemId,
-    availableItemCount: mediaItems.availableItemCount,
-    displayedItems: mediaItems.displayedItems,
-    flatItemIds: mediaItems.flatItemIds,
-    isLibraryScanComplete: mediaItems.isLibraryScanComplete,
-    itemsLoading: mediaItems.itemsLoading,
-    itemsById: mediaItems.itemsById,
-    refetchItems: mediaItems.refetchItems,
-  };
-  const mediaUiStore = {
-    filenameFilter: mediaItems.filenameFilter,
-    setFilenameFilter: mediaItems.setFilenameFilter,
-    isSubmitting,
-    setIsSubmitting,
-    showApplyPresetMenu,
-    setError,
-    setMediaActionStatus,
-    setShowApplyPresetMenu,
-  };
-  const presetStore = {
-    presets,
-    refetchPresets,
-  };
-  const mediaLibraryActions = {
-    deleteMediaLibraryItem: mediaItems.deleteMediaLibraryItem,
-    uploadMediaLibraryFile: mediaItems.uploadMediaLibraryFile,
-    uploadMediaLibraryPath: mediaItems.uploadMediaLibraryPath,
-    uploadMediaLibraryUrl: mediaItems.uploadMediaLibraryUrl,
-    refreshLibraryIndex: library.refreshLibraryIndex,
-  };
-
-  provideMediaViewStore({
-    ...libraryStore,
-    ...mediaItemsStore,
-    ...mediaUiStore,
-    ...presetStore,
-    ...mediaLibraryActions,
-    batchOps,
-  });
-
-  const selection = useMediaSelection();
-  provideMediaSelectionStore(selection);
-  const itemActions = useMediaItemActions();
-  useMediaViewActions({
-    toggleMediaSelection: selection.toggleMediaSelection,
-    navigateFocus: selection.navigateFocus,
-    pasteEdits: itemActions.handleApplyPresetToSelected,
-  });
-
-  useMediaViewStatusSync({
-    displayedError,
-    mediaActionStatus,
-  });
-  useMediaViewEffects({
-    selectedLibraryId: library.selectedLibraryId,
-    selectedLibrary: library.selectedLibrary,
-    selectedLibraryIsRefreshing: library.selectedLibraryIsRefreshing,
-    items: mediaItems.items,
-    normalizedFilenameFilter: mediaItems.normalizedFilenameFilter,
-    refetchItems: mediaItems.refetchItems,
-    refetchLibraries: library.refetchLibraries,
-    syncLibrary: library.syncLibrary,
-    syncProgress,
-    setError,
-    selection,
+    return mediaUiStore.error();
   });
 
   const selectedLibrary = useCurrentLibrary();
@@ -240,7 +139,10 @@ const App: Component = () => {
           </div>
         </Show>
       </div>
-      <StatusPanel />
+      <StatusPanel
+        mediaViewActionStatus={mediaUiStore.mediaActionStatus}
+        mediaViewError={displayedMediaViewError}
+      />
       <Toast />
     </div>
   );

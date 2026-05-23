@@ -3,6 +3,7 @@ import { useLayerStack } from "./use-layer-stack";
 import { loadLibraryData, type MediaItem } from "./use-library-items";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
+import { mediaLibraryStore } from "./media-stores";
 
 const layers = useLayerStack();
 const {
@@ -28,7 +29,6 @@ import {
   showMediaView,
   state,
 } from "./editor-store";
-import { getMediaBrowserController } from "./media-browser-control";
 
 type JsonObject = Record<string, unknown>;
 
@@ -342,11 +342,11 @@ async function handleShowView(args: unknown) {
 async function handleSelectMediaLibrary(args: unknown) {
   const parsed = assertObject(args, "select_media_library arguments");
   const libraryId = readString(parsed, "libraryId");
-  getMediaBrowserController().selectLibrary(libraryId);
+  mediaLibraryStore.setSelectedLibraryId(libraryId);
   showMediaView();
   return {
     currentView: state.currentView,
-    selectedLibraryId: getMediaBrowserController().getSelectedLibraryId(),
+    selectedLibraryId: mediaLibraryStore.selectedLibraryId(),
   };
 }
 
@@ -379,7 +379,7 @@ async function handleOpenLibraryImage(args: unknown) {
   }
   const libraryData = await loadLibraryData(libraryId);
   const item = resolveMediaItem(libraryData.items, parsed);
-  getMediaBrowserController().selectLibrary(libraryId);
+  mediaLibraryStore.setSelectedLibraryId(libraryId);
   await openMediaItem(item, libraryId, null, mode);
   return {
     opened: mediaItemKey(item),
@@ -649,7 +649,7 @@ function appStateSnapshot() {
   const fitRef = useOpenImage().getViewportFitRef();
   return {
     currentView: state.currentView,
-    selectedLibraryId: getMediaBrowserController().getSelectedLibraryId(),
+    selectedLibraryId: mediaLibraryStore.selectedLibraryId(),
     activeMediaLibraryId: state.activeMediaLibraryId,
     activeMediaItemId: state.activeMediaItemId,
     selectedArtboardId: state.selectedArtboardId,

@@ -1,47 +1,36 @@
-import { type Accessor, createEffect, onCleanup, onMount, type Setter } from "solid-js";
-import {
-  isCameraLibrary,
-  type LibraryEntry,
-} from "../components/media-view/media-utils";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { isCameraLibrary } from "../components/media-view/media-utils";
 import { actions, buildActionContext } from "./actions";
 import { state } from "./editor-store";
-import type { LibraryData } from "./use-library-items";
-import type { useMediaSelection } from "./use-media-selection";
-
-type MediaSelection = ReturnType<typeof useMediaSelection>;
+import {
+  mediaItemsStore,
+  mediaLibraryStore,
+  mediaUiStore,
+} from "./media-stores";
+import { mediaSelectionStore } from "./use-media-selection";
+import { useLibrarySyncProgress } from "./use-library-sync-progress";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function useMediaViewEffects(params: {
-  selectedLibraryId: Accessor<string | null>;
-  selectedLibrary: Accessor<LibraryEntry | null>;
-  selectedLibraryIsRefreshing: Accessor<boolean>;
-  items: Accessor<LibraryData | undefined> & { loading: boolean };
-  normalizedFilenameFilter: Accessor<string[]>;
-  refetchItems: () => unknown;
-  refetchLibraries: () => unknown;
-  syncLibrary: (libraryId: string) => Promise<unknown>;
-  syncProgress: Accessor<unknown>;
-  setError: Setter<string | null>;
-  selection: MediaSelection;
-}) {
+export function useMediaViewEffects() {
+  const syncProgress = useLibrarySyncProgress();
   let isDisposed = false;
 
   function syncSelectedLibraryIfNeeded() {
-    const library = params.selectedLibrary();
-    if (!library || library.mode !== "sync" || params.syncProgress()) {
+    const library = mediaLibraryStore.selectedLibrary();
+    if (!library || library.mode !== "sync" || syncProgress()) {
       return;
     }
-    void params.syncLibrary(library.id).catch((err) => {
-      params.setError(toErrorMessage(err));
+    void mediaLibraryStore.syncLibrary(library.id).catch((err) => {
+      mediaUiStore.setError(toErrorMessage(err));
     });
   }
 
   onMount(() => {
     const libraryRefreshTimer = window.setInterval(() => {
-      void Promise.resolve(params.refetchLibraries()).catch(() => undefined);
+      void Promise.resolve(mediaLibraryStore.refetchLibraries()).catch(() => undefined);
       syncSelectedLibraryIfNeeded();
     }, 3000);
     onCleanup(() => {
@@ -50,35 +39,41 @@ export function useMediaViewEffects(params: {
     });
   });
 
+  createEffect(
+    on(syncProgress, (current, prev) => {
+      if (prev && !current) void mediaItemsStore.refetchItems();
+    }),
+  );
+
   createEffect(() => {
-    params.selectedLibraryId();
+    mediaLibraryStore.selectedLibraryId();
     // actions.run("media.grid.reset-scroll", buildActionContext());
-    params.selection.setSelectedMediaItemIds([]);
+    mediaSelectionStore.setSelectedMediaItemIds([]);
   });
 
   createEffect(() => {
-    params.normalizedFilenameFilter();
+    mediaItemsStore.normalizedFilenameFilter();
     // actions.run("media.grid.reset-scroll", buildActionContext());
   });
 
   createEffect(() => {
-    if (state.currentView !== "media" || !params.selectedLibraryId()) {
+    if (state.currentView !== "media" || !mediaLibraryStore.selectedLibraryId()) {
       return;
     }
-    void params.refetchItems();
+    void mediaItemsStore.refetchItems();
   });
 
   createEffect(() => {
-    const library = params.selectedLibrary();
+    const library = mediaLibraryStore.selectedLibrary();
     if (!library || !isCameraLibrary(library)) {
       return;
     }
-    const current = params.items();
+    const current = mediaItemsStore.items();
     if (
-      params.items.loading ||
+      mediaItemsStore.items.loading ||
       !current ||
       current.libraryId !== library.id ||
-      (current.isComplete && !params.selectedLibraryIsRefreshing())
+      (current.isComplete && !mediaLibraryStore.selectedLibraryIsRefreshing())
     ) {
       return;
     }
@@ -86,16 +81,16 @@ export function useMediaViewEffects(params: {
       if (isDisposed) {
         return;
       }
-      void Promise.resolve(params.refetchItems()).catch((error) => {
-        params.setError(toErrorMessage(error));
+      void Promise.resolve(mediaItemsStore.refetchItems()).catch((error) => {
+        mediaUiStore.setError(toErrorMessage(error));
       });
     }, 300);
     onCleanup(() => clearTimeout(timer));
   });
 
   createEffect(() => {
-    const id = params.selection.focusedItemId();
-    if (!id || !params.selection.keyboardNavActive()) return;
+    const id = mediaSelectionStore.focusedItemId();
+    if (!id || !mediaSelectionStore.keyboardNavActive()) return;
     actions.run("media.grid.scroll-focused-into-view", buildActionContext());
   });
 }

@@ -1,8 +1,8 @@
 import { deletePreset, savePresetFromJson } from "#bridge";
 import type { ActionDef } from "../utils/actions";
-import { getMediaBrowserController } from "../utils/media-browser-control";
 import { showToast } from "../utils/toast";
 import { useLayerStack } from "../utils/use-layer-stack";
+import { useMediaItemActions } from "../utils/use-media-item-actions";
 
 const CLIPBOARD_PRESET_NAME = "__clipboard__";
 
@@ -30,7 +30,7 @@ export const EditorPaste = {
         await useLayerStack().loadPreset(CLIPBOARD_PRESET_NAME);
         showToast("Edits pasted");
       } else {
-        await getMediaBrowserController().pasteEdits(CLIPBOARD_PRESET_NAME);
+        await useMediaItemActions().handleApplyPresetToSelected(CLIPBOARD_PRESET_NAME);
         showToast(
           `Edits pasted to ${ctx.mediaViewSelectedItemIds.length} image${ctx.mediaViewSelectedItemIds.length > 1 ? "s" : ""}`,
         );

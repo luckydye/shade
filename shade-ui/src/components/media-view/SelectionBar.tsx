@@ -2,7 +2,7 @@ import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
 import { useMediaItemActions } from "../../utils/use-media-item-actions";
 import { Button } from "../Button";
-import { useCollections } from "../../utils/use-collection-membership";
+import { mediaCollectionsStore } from "../../utils/media-stores";
 import { useMediaViewStore } from "../../utils/media-view-store";
 
 const buttonClass =
@@ -13,7 +13,7 @@ const dangerButtonClass =
 
 export const SelectionBar: Component = () => {
   const store = useMediaViewStore();
-  const collections = useCollections();
+  const collections = mediaCollectionsStore;
   const itemActions = useMediaItemActions();
   const selectedCount = () => store.selectedMediaItemIds().length;
   const presets = () => store.presets() ?? [];

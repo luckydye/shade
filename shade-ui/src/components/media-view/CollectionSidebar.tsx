@@ -1,7 +1,7 @@
 import type { Component } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "../Button";
-import { useCollections } from "../../utils/use-collection-membership";
+import { mediaCollectionsStore } from "../../utils/media-stores";
 import { useMediaViewStore } from "../../utils/media-view-store";
 
 function formatCount(n: number): string {
@@ -16,7 +16,7 @@ const SIDEBAR_ITEM_INACTIVE =
   "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]";
 
 export const CollectionSidebar: Component = () => {
-  const collections = useCollections();
+  const collections = mediaCollectionsStore;
   const store = useMediaViewStore();
   const [contextMenuId, setContextMenuId] = createSignal<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = createSignal({ x: 0, y: 0 });

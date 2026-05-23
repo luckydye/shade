@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import { mediaItemKey } from "../components/media-view/media-utils";
 import { useMediaViewStore } from "./media-view-store";
 import { pictureGridColumns } from "./picture-grid-state";
@@ -13,16 +13,9 @@ import type { MediaItem } from "./use-library-items";
 
 export type MediaSelectionStore = ReturnType<typeof useMediaSelection>;
 
-let mediaSelectionStore: MediaSelectionStore | null = null;
-
-export function provideMediaSelectionStore(store: MediaSelectionStore) {
-  mediaSelectionStore = store;
-}
+export const mediaSelectionStore = createRoot(() => useMediaSelection());
 
 export function useMediaSelectionStore() {
-  if (!mediaSelectionStore) {
-    throw new Error("media selection store has not been provided");
-  }
   return mediaSelectionStore;
 }
 

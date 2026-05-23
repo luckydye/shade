@@ -1,8 +1,7 @@
-import { type Component, createMemo, Show } from "solid-js";
+import { type Accessor, type Component, createMemo, Show } from "solid-js";
 import { useBatchOperations } from "../utils/use-batch-operations";
 import { useLibrarySyncProgress } from "../utils/use-library-sync-progress";
 import { useMediaUploadProgress } from "../utils/use-media-upload-progress";
-import { useMediaViewStatus } from "../utils/use-media-view-status";
 
 type ProgressPanelProps = {
   title: string;
@@ -50,15 +49,17 @@ const MessagePanel: Component<{ message: string }> = (props) => (
   </div>
 );
 
-export const StatusPanel: Component = () => {
+export const StatusPanel: Component<{
+  mediaViewActionStatus: Accessor<string | null>;
+  mediaViewError: Accessor<string | null>;
+}> = (props) => {
   const { exportProgress } = useBatchOperations();
   const syncProgress = useLibrarySyncProgress();
   const { uploadProgress } = useMediaUploadProgress();
-  const { mediaViewActionStatus, mediaViewError } = useMediaViewStatus();
   const hasStatus = createMemo(
     () =>
-      mediaViewActionStatus() !== null ||
-      mediaViewError() !== null ||
+      props.mediaViewActionStatus() !== null ||
+      props.mediaViewError() !== null ||
       uploadProgress() !== null ||
       syncProgress() !== null ||
       exportProgress() !== null,
@@ -67,10 +68,10 @@ export const StatusPanel: Component = () => {
   return (
     <Show when={hasStatus()}>
       <div class="pointer-events-none absolute bottom-4 right-4 z-30 flex w-[min(20rem,calc(100%-2rem))] flex-col gap-2">
-        <Show when={mediaViewActionStatus()}>
+        <Show when={props.mediaViewActionStatus()}>
           {(message) => <MessagePanel message={message()} />}
         </Show>
-        <Show when={mediaViewError()}>
+        <Show when={props.mediaViewError()}>
           {(message) => <ErrorPanel message={message()} />}
         </Show>
         <Show when={uploadProgress()}>
