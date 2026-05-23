@@ -90,7 +90,25 @@ pub fn spawn_render_worker() -> crossbeam_channel::Sender<RenderJob> {
                         match receiver.try_recv() {
                             Ok(next_job) => match next_job {
                                 RenderJob::ViewportPreview { .. } => {
-                                    job = next_job;
+                                    let same_preview_target = match (&job, &next_job) {
+                                        (
+                                            RenderJob::ViewportPreview {
+                                                artboard_id: current_id,
+                                                ..
+                                            },
+                                            RenderJob::ViewportPreview {
+                                                artboard_id: next_id,
+                                                ..
+                                            },
+                                        ) => current_id == next_id,
+                                        _ => false,
+                                    };
+                                    if same_preview_target {
+                                        job = next_job;
+                                    } else {
+                                        deferred_job = Some(next_job);
+                                        break;
+                                    }
                                 }
                                 _ => {
                                     deferred_job = Some(next_job);

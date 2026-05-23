@@ -12,7 +12,12 @@ import { Button } from "./Button";
 export const Toolbar: Component = () => {
   const canResumeEditor = () =>
     state.artboards.length > 0 && state.currentView === "media";
-  const canExport = () => state.canvasWidth > 0 && state.canvasHeight > 0;
+  const hasLoadedImage = () =>
+    state.artboards.length > 0 &&
+    state.selectedArtboardId !== null &&
+    state.canvasWidth > 0 &&
+    state.canvasHeight > 0;
+  const canExport = () => hasLoadedImage();
   const showMobileLibraryButton = () => state.currentView === "editor";
   const runAction = (id: string) => actions.run(id, buildActionContext());
 
@@ -21,7 +26,7 @@ export const Toolbar: Component = () => {
     if (!state.webgpuAvailable) {
       return state.webgpuReason ?? "WebGPU unavailable";
     }
-    if (state.canvasWidth <= 0 || state.canvasHeight <= 0) return "No image loaded";
+    if (!hasLoadedImage()) return "No image loaded";
     const previewResolution =
       state.previewRenderWidth > 0 && state.previewRenderHeight > 0
         ? `${state.previewRenderWidth} × ${state.previewRenderHeight}`

@@ -11,8 +11,8 @@
 
 import type { PreviewQuality } from "../types";
 
-type PreviewFrameKind = "rgba" | "rgba-float16";
-type PreviewColorSpace = "srgb" | "display-p3";
+type PreviewFrameKind = "rgba" | "rgba-float16" | "rgba_float16";
+type PreviewColorSpace = "srgb" | "display-p3" | "display_p3";
 
 interface PreviewFramePush {
   artboard_id: string;
@@ -38,6 +38,7 @@ export interface RenderedTile {
 }
 
 interface ArtboardTiles {
+  generation: number;
   interactive: RenderedTile | null;
   final: RenderedTile | null;
 }
@@ -90,7 +91,8 @@ function parseFrameHeader(buffer: ArrayBuffer): {
 }
 
 function frameToImageData(frame: PreviewFramePush): ImageData {
-  if (frame.kind === "rgba-float16") {
+  const colorSpace = frame.color_space === "display_p3" ? "display-p3" : frame.color_space;
+  if (frame.kind === "rgba-float16" || frame.kind === "rgba_float16") {
     const Float16 = (
       globalThis as unknown as {
         Float16Array?: new (
@@ -110,7 +112,7 @@ function frameToImageData(frame: PreviewFramePush): ImageData {
     );
     return new ImageData(pixels as never, frame.width, frame.height, {
       pixelFormat: "rgba-float16",
-      colorSpace: frame.color_space,
+      colorSpace,
     } as ImageDataSettings);
   }
   // Copy into a freshly-owned ArrayBuffer to satisfy ImageData's typing.
@@ -131,10 +133,15 @@ function applyFrame(frame: PreviewFramePush) {
     width: frame.crop_width,
     height: frame.crop_height,
   };
-  const existing = tileMap.get(frame.artboard_id) ?? {
-    interactive: null,
-    final: null,
-  };
+  const current = tileMap.get(frame.artboard_id);
+  const existing =
+    current && current.generation === frame.generation
+      ? current
+      : {
+          generation: frame.generation,
+          interactive: null,
+          final: null,
+        };
   if (frame.quality === "final") {
     existing.final = tile;
   } else {
@@ -156,8 +163,13 @@ export async function installPreviewChannel(
   if (previewInstalled) return;
   previewInstalled = true;
   await register((buffer) => {
-    const { header, pixelOffset } = parseFrameHeader(buffer);
-    const pixels = new Uint8Array(buffer, pixelOffset, buffer.byteLength - pixelOffset);
-    applyFrame({ ...header, pixels });
+    try {
+      const { header, pixelOffset } = parseFrameHeader(buffer);
+      const pixels = new Uint8Array(buffer, pixelOffset, buffer.byteLength - pixelOffset);
+      applyFrame({ ...header, pixels });
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("[preview] failed to decode preview frame", error);
+    }
   });
 }

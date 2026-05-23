@@ -151,7 +151,12 @@ export function buildActionContext(): ActionContext {
     mediaViewFocusedItemId: mediaSelection.focusedItemId(),
     mediaViewSelectedItemIds: mediaSelection.selectedMediaItemIds(),
     selectedLibraryId: mediaLibrary.selectedLibraryId(),
-    hasImage: state.canvasWidth > 0 || state.isLoading,
+    hasImage:
+      state.isLoading ||
+      (state.artboards.length > 0 &&
+        state.selectedArtboardId !== null &&
+        state.canvasWidth > 0 &&
+        state.canvasHeight > 0),
     selectedLayerIdx: state.selectedLayerIdx,
     selectedLayerPart: state.selectedLayerPart,
     isCropMode: state.isCropMode,

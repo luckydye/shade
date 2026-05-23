@@ -57,6 +57,28 @@ function reportFatalError(error: unknown) {
   return message;
 }
 
+function previewPayloadToArrayBuffer(payload: unknown): ArrayBuffer | null {
+  if (payload instanceof ArrayBuffer) {
+    return payload;
+  }
+  if (payload instanceof Uint8Array) {
+    return payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength);
+  }
+  if (Array.isArray(payload) && payload.every((value) => typeof value === "number")) {
+    return new Uint8Array(payload).buffer;
+  }
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    "data" in payload &&
+    Array.isArray(payload.data) &&
+    payload.data.every((value) => typeof value === "number")
+  ) {
+    return new Uint8Array(payload.data).buffer;
+  }
+  return null;
+}
+
 window.addEventListener("error", (event) => {
   reportFatalError(event.error ?? event.message);
 });
@@ -65,16 +87,21 @@ window.addEventListener("unhandledrejection", (event) => {
   reportFatalError(event.reason);
 });
 
-try {
+async function bootstrap() {
   setTransport(createTauriTransport());
   setHostHooks(tauriHostHooks);
   void installCoordinationChannelFromTransport().catch(reportFatalError);
-  void installPreviewChannel(async (handler) => {
-    const channel = new Channel<ArrayBuffer>((buffer) => {
-      if (buffer instanceof ArrayBuffer) handler(buffer);
+  await installPreviewChannel(async (handler) => {
+    const channel = new Channel<unknown>((payload) => {
+      const buffer = previewPayloadToArrayBuffer(payload);
+      if (buffer) {
+        handler(buffer);
+      } else {
+        console.error("[preview] unexpected preview payload", payload);
+      }
     });
     await invoke("register_preview_channel", { channel });
-  }).catch(reportFatalError);
+  });
 
   void startRemoteControlBridge().catch(reportFatalError);
 
@@ -92,7 +119,9 @@ try {
     ),
     root,
   );
-} catch (error) {
+}
+
+void bootstrap().catch((error) => {
   reportFatalError(error);
   throw error;
-}
+});

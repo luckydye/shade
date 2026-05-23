@@ -1,12 +1,21 @@
 import { type Accessor, createEffect, createSignal } from "solid-js";
 import { state } from "./editor-store";
-import { getMaskThumbnail } from "./use-mask-thumbnail";
+import * as bridge from "../bridge/index";
+import type { MaskThumbnail } from "../types";
 
 const MAX_SIZE = 512;
 const OVERLAY_R = 220;
 const OVERLAY_G = 30;
 const OVERLAY_B = 30;
 const OVERLAY_ALPHA = 0.65;
+
+export function getMaskThumbnail(
+  layerIdx: number,
+  maxW: number,
+  maxH: number,
+): Promise<MaskThumbnail> {
+  return bridge.getMaskThumbnail(layerIdx, maxW, maxH);
+}
 
 export function useBrushOverlay(active: Accessor<boolean>): {
   stamp: (

@@ -23,7 +23,7 @@ import { useMediaUi } from "./use-media-ui";
 import {
   filenameFromUrl,
   transformImageUrl,
-} from "../components/media-view/url-transformers";
+} from "../utils/url-transformers";
 import { isTauriRuntime } from "../utils";
 import { listenNativeDragDrop } from "./use-native-drag-drop";
 

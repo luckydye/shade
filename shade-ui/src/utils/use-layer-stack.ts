@@ -32,10 +32,11 @@ function applyLayerStackInfo(info: LayerStackInfoLike) {
   const layers = info.layers;
   const selectedLayerIdx =
     layers.length === 0 ? -1 : resolveSelectedLayerIdx(layers, state.selectedLayerIdx);
+  const hasEditorContent = layers.length > 0 || state.artboards.length > 0;
   setState({
     layers,
-    canvasWidth: info.canvas_width,
-    canvasHeight: info.canvas_height,
+    canvasWidth: hasEditorContent ? info.canvas_width : 0,
+    canvasHeight: hasEditorContent ? info.canvas_height : 0,
     previewContentVersion: info.generation,
     selectedLayerIdx,
     selectedLayerPart: resolveSelectedLayerPart(
