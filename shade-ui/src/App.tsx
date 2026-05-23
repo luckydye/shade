@@ -6,7 +6,6 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { isCameraLibrary } from "./components/media-view/media-utils";
 import backSvg from "./assets/icons/back.svg?raw";
 import { ActionButton } from "./components/ActionButton";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
@@ -36,10 +35,6 @@ import { checkWebGPU } from "./utils/webgpu-check";
 import { Viewport } from "./components/Viewport";
 import { Inspector } from "./components/Inspector";
 import { useEditorActions } from "./utils/use-editor-actions";
-
-function toErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 const MediaLibraryView: Component<{
   selectedLibrary: ReturnType<typeof useCurrentLibrary>;
@@ -96,8 +91,6 @@ const EditorMediaStrip: Component = () => (
 );
 
 const App: Component = () => {
-  let isDisposed = false;
-
   const displayedMediaViewError = createMemo(() => {
     if (mediaLibraryStore.selectedLibraryIsOffline()) {
       return null;
@@ -120,7 +113,6 @@ const App: Component = () => {
       void Promise.resolve(mediaLibraryStore.refetchLibraries()).catch(() => undefined);
     }, 3000);
     onCleanup(() => {
-      isDisposed = true;
       window.clearInterval(libraryRefreshTimer);
     });
   });
@@ -136,31 +128,6 @@ const App: Component = () => {
       return;
     }
     void mediaItemsStore.refetchItems();
-  });
-
-  createEffect(() => {
-    const library = mediaLibraryStore.selectedLibrary();
-    if (!library || !isCameraLibrary(library)) {
-      return;
-    }
-    const current = mediaItemsStore.items();
-    if (
-      mediaItemsStore.items.loading ||
-      !current ||
-      current.libraryId !== library.id ||
-      (current.isComplete && !mediaLibraryStore.selectedLibraryIsRefreshing())
-    ) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      if (isDisposed) {
-        return;
-      }
-      void Promise.resolve(mediaItemsStore.refetchItems()).catch((error) => {
-        mediaUiStore.setError(toErrorMessage(error));
-      });
-    }, 300);
-    onCleanup(() => clearTimeout(timer));
   });
 
   createEffect(() => {
