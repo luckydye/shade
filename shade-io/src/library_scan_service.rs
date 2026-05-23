@@ -1,6 +1,7 @@
 use crate::library_index::{
-    is_supported_library_image, library_index_root_key, load_persisted_library_index,
-    picture_display_name, replace_persisted_library_index, sort_indexed_library_items,
+    delete_persisted_library_index_item, is_supported_library_image,
+    library_index_root_key, load_persisted_library_index, picture_display_name,
+    replace_persisted_library_index, sort_indexed_library_items,
     upsert_library_index_items, IndexedLibraryImage, LibraryIndexDb,
 };
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -181,6 +182,21 @@ impl LibraryScanService {
         Err(format!(
             "library index refresh already running: {library_id}"
         ))
+    }
+
+    /// Remove a single item from the in-memory snapshot and persisted index.
+    /// Used by callers that mutate the library themselves (e.g. file
+    /// deletion) so they don't need to trigger a full rescan.
+    pub async fn remove_item(&self, library_id: &str, path: &str) -> Result<(), String> {
+        delete_persisted_library_index_item(&self.index_db, library_id, path).await?;
+        if let Ok(scans) = self.scans.lock() {
+            if let Some(snapshot) = scans.get(library_id) {
+                if let Ok(mut guard) = snapshot.lock() {
+                    guard.items.retain(|item| item.path != path);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn remove_library(&self, library_id: &str) -> Result<(), String> {

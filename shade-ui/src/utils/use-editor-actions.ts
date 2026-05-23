@@ -2,6 +2,7 @@ import { onCleanup, onMount } from "solid-js";
 import { EditorCopy } from "../actions/editor-copy";
 import { EditorPaste } from "../actions/editor-paste";
 import { EditorRedo } from "../actions/editor-redo";
+import { EditorNextImage, EditorPreviousImage } from "../actions/editor-switch-image";
 import { EditorUndo } from "../actions/editor-undo";
 import { actions } from "./actions";
 
@@ -11,12 +12,16 @@ export function useEditorActions() {
     actions.register(EditorRedo);
     actions.register(EditorCopy);
     actions.register(EditorPaste);
+    actions.register(EditorPreviousImage);
+    actions.register(EditorNextImage);
 
     onCleanup(() => {
       actions.unregister("editor.undo");
       actions.unregister("editor.redo");
       actions.unregister("editor.copy-edits");
       actions.unregister("editor.paste-edits");
+      actions.unregister("editor.prev-image");
+      actions.unregister("editor.next-image");
     });
   });
 }

@@ -1164,10 +1164,17 @@ pub async fn delete_media_library_item<R: tauri::Runtime>(
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         let (library_id, canonical_item_path) = resolve_local_library_item(&path)?;
-        let library_root =
+        let _library_root =
             require_local_library_path(resolve_desktop_library_path(&library_id)?)?;
         std::fs::remove_file(&canonical_item_path).map_err(|error| error.to_string())?;
-        refresh_desktop_local_library(&_app, &library_id, library_root).await
+        _app.state::<crate::LibraryScanService>()
+            .0
+            .remove_item(&library_id, &path)
+            .await?;
+        crate::channel_server::channel_from_app(&_app)
+            .send(crate::ChannelMessage::LibraryScanComplete { library_id })
+            .await;
+        Ok(())
     }
 }
 #[tauri::command]
