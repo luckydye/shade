@@ -51,6 +51,7 @@ pub struct ThumbnailService {
 }
 pub struct LibraryScanService(pub std::sync::Arc<shade_io::LibraryScanService>);
 pub struct S3LibraryScanService(pub std::sync::Arc<s3_scan::S3LibraryScanState>);
+pub struct LibrarySyncSchedulerService(pub sync::LibrarySyncScheduler);
 pub struct CameraDiscoveryService(pub std::sync::Arc<shade_io::CameraDiscoveryService>);
 pub struct CameraThumbnailService(pub std::sync::Arc<shade_io::CameraThumbnailService>);
 pub struct ThumbnailCacheDb(pub std::sync::Arc<shade_io::ThumbnailCacheDb>);
@@ -151,6 +152,9 @@ pub fn run() {
             });
             camera_discovery::spawn_camera_discovery(app.handle().clone());
             s3_scan::prime_missing_library_indexes(&app.handle().clone())?;
+            app.manage(LibrarySyncSchedulerService(
+                sync::spawn_library_sync_scheduler(app.handle().clone()),
+            ));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

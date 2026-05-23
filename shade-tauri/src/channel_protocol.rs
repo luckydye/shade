@@ -368,9 +368,6 @@ pub enum MutationRequest {
         #[serde(default)]
         sync_target: Option<String>,
     },
-    SyncLibrary {
-        library_id: String,
-    },
     RefreshLibraryIndex {
         library_id: String,
     },

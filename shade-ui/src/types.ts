@@ -617,7 +617,6 @@ export type MutationRequest =
       mode: string;
       sync_target: string | null;
     }
-  | { type: "sync_library"; library_id: string }
   | { type: "refresh_library_index"; library_id: string }
   | { type: "delete_media_library_item"; path: string }
   | { type: "remove_media_library"; id: string }

@@ -37,13 +37,13 @@ use crate::presets::{
 use crate::snapshots::{
     list_snapshots, load_snapshot, save_snapshot, LoadSnapshotParams,
 };
-use crate::sync::sync_library;
 use crate::text_layers::{
     add_font, add_text_layer, list_fonts, prune_unused_fonts, set_text_transform,
     update_text_content, update_text_style, AddFontParams, AddTextLayerParams,
     SetTextTransformParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use std::sync::Mutex;
+use tauri::Manager;
 
 /// Single JS → Rust read dispatcher. Each variant of
 /// [`ReadRequest`](crate::channel_protocol::ReadRequest) is routed to the
@@ -577,12 +577,7 @@ pub async fn dispatch_mutation<R: tauri::Runtime>(
             sync_target,
         } => {
             set_library_mode(library_id, mode, sync_target).await?;
-            crate::channel_server::channel_from_app(&app)
-                .send(crate::ChannelMessage::MediaLibrariesChanged)
-                .await;
-        }
-        M::SyncLibrary { library_id } => {
-            sync_library(app.clone(), library_id, p2p).await?;
+            app.state::<crate::LibrarySyncSchedulerService>().0.wake();
             crate::channel_server::channel_from_app(&app)
                 .send(crate::ChannelMessage::MediaLibrariesChanged)
                 .await;

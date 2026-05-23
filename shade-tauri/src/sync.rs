@@ -6,9 +6,92 @@ use crate::media_libraries::{
 use crate::paths::library_sync_dir;
 use crate::peers::require_p2p;
 use shade_io::{is_supported_library_image, scan_directory_images};
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::Manager;
 
-#[tauri::command]
+const LIBRARY_SYNC_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const BETWEEN_LIBRARY_SYNC_DELAY: Duration = Duration::from_secs(2);
+
+#[derive(Clone)]
+pub struct LibrarySyncScheduler {
+    wake: Arc<tokio::sync::Notify>,
+}
+
+impl LibrarySyncScheduler {
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
+    }
+}
+
+pub(crate) fn spawn_library_sync_scheduler<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> LibrarySyncScheduler {
+    let scheduler = LibrarySyncScheduler {
+        wake: Arc::new(tokio::sync::Notify::new()),
+    };
+    let wake = scheduler.wake.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            sync_configured_libraries(&app).await;
+            tokio::select! {
+                _ = tokio::time::sleep(LIBRARY_SYNC_INTERVAL) => {}
+                _ = wake.notified() => {}
+            }
+        }
+    });
+    scheduler
+}
+
+async fn sync_configured_libraries<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let library_ids = match configured_sync_library_ids() {
+        Ok(library_ids) => library_ids,
+        Err(error) => {
+            eprintln!("failed to load sync library configuration: {error}");
+            return;
+        }
+    };
+    for (index, library_id) in library_ids.iter().enumerate() {
+        if index > 0 {
+            tokio::time::sleep(BETWEEN_LIBRARY_SYNC_DELAY).await;
+        }
+        let p2p = app.state::<crate::P2pState>();
+        if let Err(error) = sync_library(app.clone(), library_id.clone(), p2p).await {
+            eprintln!("failed to sync library {library_id}: {error}");
+        }
+    }
+}
+
+fn configured_sync_library_ids() -> Result<Vec<String>, String> {
+    let config = load_app_config()?;
+    let mut known_library_ids = HashSet::from(["pictures".to_string()]);
+    for library in &config.libraries {
+        known_library_ids.insert(shade_io::library_config_id(library));
+    }
+
+    let mut ordered_ids = config.library_order.clone();
+    for library_id in &known_library_ids {
+        if !ordered_ids.iter().any(|candidate| candidate == library_id) {
+            ordered_ids.push(library_id.clone());
+        }
+    }
+
+    Ok(ordered_ids
+        .into_iter()
+        .filter(|library_id| known_library_ids.contains(library_id))
+        .filter(|library_id| {
+            config.library_modes.get(library_id) == Some(&shade_io::LibraryMode::Sync)
+        })
+        .filter(|library_id| {
+            library_id.starts_with("s3:")
+                || library_id.starts_with("peer:")
+                || config.sync_targets.contains_key(library_id)
+        })
+        .collect())
+}
+
 pub async fn sync_library<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     library_id: String,
