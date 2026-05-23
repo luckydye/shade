@@ -362,9 +362,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     thumbnailMemoryBuffer.clear();
   });
 
-  createEffect(() => {
-    scrollFocusedItemIntoView(props.focusedItemId);
-  });
+  createEffect(on(() => props.focusedItemId, scrollFocusedItemIntoView));
 
   const handleKeyDown = (event: KeyboardEvent) => {
     const direction =
