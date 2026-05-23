@@ -29,7 +29,6 @@ import {
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
-import { useFileDrop } from "../utils/use-file-drop";
 import { useLayerStack } from "../utils/use-layer-stack";
 import { useArtboardRating, useOpenImage } from "../utils/use-open-image";
 import { useToneSmoothing } from "../utils/use-tone-smoothing";
@@ -216,7 +215,6 @@ export const Viewport: Component = () => {
   let canvasRef: HTMLCanvasElement | undefined;
   let stageRef: HTMLDivElement | undefined;
   const [containerRef, setContainerRef] = createSignal<HTMLDivElement | null>(null);
-  const fileDrop = useFileDrop();
   const layers = useLayerStack();
   const [pressedArtboardChrome, setPressedArtboardChrome] =
     createSignal<PressedArtboardChrome>(null);
@@ -311,6 +309,79 @@ export const Viewport: Component = () => {
     if (sw <= 0 || sh <= 0 || cw <= 0 || ch <= 0) return "none";
     const fitScale = Math.min(sw / cw, sh / ch) * state.viewportZoom;
     return makeBrushCursor(brushSize(), fitScale);
+  });
+
+  const previewDebugMap = createMemo(() => {
+    const canvasWidth = state.canvasWidth;
+    const canvasHeight = state.canvasHeight;
+    const viewportWidth = state.viewportScreenWidth;
+    const viewportHeight = state.viewportScreenHeight;
+    if (canvasWidth <= 0 || canvasHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+      return null;
+    }
+
+    const fit = image.getViewportFitRef();
+    if (fit.width <= 0 || fit.height <= 0) return null;
+    const fitScale = Math.min(viewportWidth / fit.width, viewportHeight / fit.height);
+    const imageScale = fitScale * state.viewportZoom;
+    if (imageScale <= 0) return null;
+
+    const imageX = viewportWidth * 0.5 - (state.viewportCenterX - fit.x) * imageScale;
+    const imageY = viewportHeight * 0.5 - (state.viewportCenterY - fit.y) * imageScale;
+    const screenLeft = Math.max(0, imageX);
+    const screenTop = Math.max(0, imageY);
+    const screenRight = Math.min(viewportWidth, imageX + fit.width * imageScale);
+    const screenBottom = Math.min(viewportHeight, imageY + fit.height * imageScale);
+    const visible =
+      screenRight > screenLeft && screenBottom > screenTop
+        ? {
+            x: fit.x + (screenLeft - imageX) / imageScale,
+            y: fit.y + (screenTop - imageY) / imageScale,
+            width: (screenRight - screenLeft) / imageScale,
+            height: (screenBottom - screenTop) / imageScale,
+          }
+        : null;
+
+    const mapWidth = 180;
+    const mapHeight = 120;
+    const scale = Math.min(mapWidth / canvasWidth, mapHeight / canvasHeight);
+    const contentWidth = canvasWidth * scale;
+    const contentHeight = canvasHeight * scale;
+    const offsetX = (mapWidth - contentWidth) * 0.5;
+    const offsetY = (mapHeight - contentHeight) * 0.5;
+    const rect = (source: { x: number; y: number; width: number; height: number } | null) =>
+      source
+        ? {
+            x: offsetX + source.x * scale,
+            y: offsetY + source.y * scale,
+            width: source.width * scale,
+            height: source.height * scale,
+          }
+        : null;
+
+    const previewTile = image.previewTile();
+    const backdropTile = image.backdropTile();
+    return {
+      mapWidth,
+      mapHeight,
+      canvas: { x: offsetX, y: offsetY, width: contentWidth, height: contentHeight },
+      visible: rect(visible),
+      preview: rect(previewTile),
+      backdrop: rect(backdropTile),
+      visibleLabel: visible
+        ? `${Math.round(visible.width)}x${Math.round(visible.height)} @ ${Math.round(
+            visible.x,
+          )},${Math.round(visible.y)}`
+        : "none",
+      previewLabel: previewTile
+        ? `${previewTile.image.width}x${previewTile.image.height} / ${Math.round(
+            previewTile.width,
+          )}x${Math.round(previewTile.height)}`
+        : "none",
+      backdropLabel: backdropTile
+        ? `${backdropTile.image.width}x${backdropTile.image.height}`
+        : "none",
+    };
   });
 
   function handleViewportArtboardActionError(error: unknown) {
@@ -1707,9 +1778,6 @@ export const Viewport: Component = () => {
         class="relative flex-1 overflow-hidden"
         style={{ "touch-action": "none", cursor: brushCursorStyle() }}
         onContextMenu={(e) => e.preventDefault()}
-        onDragOver={fileDrop.onDragOver}
-        onDragLeave={fileDrop.onDragLeave}
-        onDrop={fileDrop.onDrop}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -1744,6 +1812,79 @@ export const Viewport: Component = () => {
                 : "opacity-100"
             }`}
           />
+
+          <Show when={previewDebugMap()} keyed>
+            {(debug) => (
+              <div class="pointer-events-none absolute right-4 top-4 w-[220px] rounded-md border border-white/15 bg-black/70 p-2 font-mono text-[10px] leading-4 text-white/75 shadow-lg backdrop-blur">
+                <svg
+                  width={debug.mapWidth}
+                  height={debug.mapHeight}
+                  viewBox={`0 0 ${debug.mapWidth} ${debug.mapHeight}`}
+                  class="block rounded bg-black/45"
+                >
+                  <rect
+                    x={debug.canvas.x}
+                    y={debug.canvas.y}
+                    width={debug.canvas.width}
+                    height={debug.canvas.height}
+                    fill="rgba(255,255,255,0.06)"
+                    stroke="rgba(255,255,255,0.45)"
+                    stroke-width="1"
+                  />
+                  <Show when={debug.backdrop}>
+                    {(rect) => (
+                      <rect
+                        x={rect().x}
+                        y={rect().y}
+                        width={rect().width}
+                        height={rect().height}
+                        fill="rgba(56,189,248,0.10)"
+                        stroke="rgba(56,189,248,0.95)"
+                        stroke-width="1.5"
+                      />
+                    )}
+                  </Show>
+                  <Show when={debug.preview}>
+                    {(rect) => (
+                      <rect
+                        x={rect().x}
+                        y={rect().y}
+                        width={rect().width}
+                        height={rect().height}
+                        fill="rgba(34,197,94,0.14)"
+                        stroke="rgba(34,197,94,0.95)"
+                        stroke-width="1.5"
+                      />
+                    )}
+                  </Show>
+                  <Show when={debug.visible}>
+                    {(rect) => (
+                      <rect
+                        x={rect().x}
+                        y={rect().y}
+                        width={rect().width}
+                        height={rect().height}
+                        fill="none"
+                        stroke="rgba(250,204,21,0.98)"
+                        stroke-width="2"
+                        stroke-dasharray="4 3"
+                      />
+                    )}
+                  </Show>
+                </svg>
+                <div class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+                  <span class="text-yellow-300">view</span>
+                  <span class="truncate">{debug.visibleLabel}</span>
+                  <span class="text-green-300">prev</span>
+                  <span class="truncate">{debug.previewLabel}</span>
+                  <span class="text-sky-300">back</span>
+                  <span class="truncate">{debug.backdropLabel}</span>
+                  <span class="text-white/45">zoom</span>
+                  <span>{state.viewportZoom.toFixed(3)}</span>
+                </div>
+              </div>
+            )}
+          </Show>
 
           {selectedCropLayer() && activeCrop() && (
             <div class="absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
@@ -1867,13 +2008,6 @@ export const Viewport: Component = () => {
           )}
         </div>
 
-        {fileDrop.dragging() && (
-          <div class="absolute inset-4 flex items-center justify-center rounded-[24px] border border-dashed border-white/35 bg-black/55 backdrop-blur-sm">
-            <span class="rounded-full border border-white/15 bg-white/8 px-4 py-2 text-sm font-medium text-white">
-              Release to open image
-            </span>
-          </div>
-        )}
       </div>
     </section>
   );

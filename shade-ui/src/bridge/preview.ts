@@ -122,8 +122,15 @@ function frameToImageData(frame: PreviewFramePush): ImageData {
 }
 
 function applyFrame(frame: PreviewFramePush) {
-  if (frame.generation < currentGeneration) {
-    return; // stale
+  const current = tileMap.get(frame.artboard_id);
+  // Discard only if a strictly newer frame for THIS artboard has already
+  // landed. A global stale check vs. `currentGeneration` would reject every
+  // frame during rapid zoom, because the JS generation counter is bumped per
+  // refresh (preview + backdrop interleaved) and the render worker only
+  // coalesces same-artboard jobs, so most renders complete several
+  // generations behind.
+  if (current && frame.generation < current.generation) {
+    return;
   }
   const image = frameToImageData(frame);
   const tile: RenderedTile = {
@@ -133,7 +140,6 @@ function applyFrame(frame: PreviewFramePush) {
     width: frame.crop_width,
     height: frame.crop_height,
   };
-  const current = tileMap.get(frame.artboard_id);
   const existing =
     current && current.generation === frame.generation
       ? current

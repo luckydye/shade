@@ -76,9 +76,10 @@ pub fn spawn_render_worker() -> crossbeam_channel::Sender<RenderJob> {
                 }
             };
             eprintln!("render worker: ready");
-            let mut deferred_job = None;
+            let mut deferred: std::collections::VecDeque<RenderJob> =
+                std::collections::VecDeque::new();
             loop {
-                let mut job = match deferred_job.take() {
+                let mut job = match deferred.pop_front() {
                     Some(job) => job,
                     None => match receiver.recv() {
                         Ok(job) => job,
@@ -86,38 +87,60 @@ pub fn spawn_render_worker() -> crossbeam_channel::Sender<RenderJob> {
                     },
                 };
                 if matches!(job, RenderJob::ViewportPreview { .. }) {
+                    // Drain all currently-queued preview jobs (stopping at the
+                    // first non-preview, which we defer). Then keep only the
+                    // latest generation per artboard so a rapid burst of zoom
+                    // updates skips straight to the latest viewport instead of
+                    // rendering every intermediate frame.
+                    let mut pending: Vec<RenderJob> = Vec::new();
+                    pending.push(job);
                     loop {
                         match receiver.try_recv() {
-                            Ok(next_job) => match next_job {
+                            Ok(next_job) => match &next_job {
                                 RenderJob::ViewportPreview { .. } => {
-                                    let same_preview_target = match (&job, &next_job) {
-                                        (
-                                            RenderJob::ViewportPreview {
-                                                artboard_id: current_id,
-                                                ..
-                                            },
-                                            RenderJob::ViewportPreview {
-                                                artboard_id: next_id,
-                                                ..
-                                            },
-                                        ) => current_id == next_id,
-                                        _ => false,
-                                    };
-                                    if same_preview_target {
-                                        job = next_job;
-                                    } else {
-                                        deferred_job = Some(next_job);
-                                        break;
-                                    }
+                                    pending.push(next_job);
                                 }
                                 _ => {
-                                    deferred_job = Some(next_job);
+                                    deferred.push_back(next_job);
                                     break;
                                 }
                             },
                             Err(crossbeam_channel::TryRecvError::Empty) => break,
                             Err(crossbeam_channel::TryRecvError::Disconnected) => break,
                         }
+                    }
+                    use std::collections::HashMap;
+                    let mut latest: HashMap<String, RenderJob> = HashMap::new();
+                    for p in pending {
+                        if let RenderJob::ViewportPreview {
+                            ref artboard_id,
+                            generation,
+                            ..
+                        } = p
+                        {
+                            let aid = artboard_id.clone();
+                            let keep = match latest.get(&aid) {
+                                Some(RenderJob::ViewportPreview {
+                                    generation: existing_gen,
+                                    ..
+                                }) => generation >= *existing_gen,
+                                _ => true,
+                            };
+                            if keep {
+                                latest.insert(aid, p);
+                            }
+                        }
+                    }
+                    let mut kept: Vec<RenderJob> = latest.into_values().collect();
+                    job = match kept.pop() {
+                        Some(j) => j,
+                        None => continue,
+                    };
+                    // Stash the rest to be processed next loop iterations.
+                    // Front of `deferred` may hold a non-preview we just saw;
+                    // push the remaining previews behind it so it still wins.
+                    for remaining in kept {
+                        deferred.push_back(remaining);
                     }
                 }
                 match job {

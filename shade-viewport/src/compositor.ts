@@ -3,11 +3,7 @@ import type { Artboard, ArtboardClip, RenderedTile } from "./types";
 
 type TileSurface = HTMLCanvasElement | OffscreenCanvas;
 
-const tileSurfaceCache = new WeakMap<ImageData, TileSurface>();
-
 function createTileSurface(image: ImageData): TileSurface {
-  const cached = tileSurfaceCache.get(image);
-  if (cached) return cached;
   const surface =
     typeof OffscreenCanvas === "function"
       ? new OffscreenCanvas(image.width, image.height)
@@ -19,17 +15,11 @@ function createTileSurface(image: ImageData): TileSurface {
     throw new Error("tile surface 2d context required");
   }
   surfaceCtx.putImageData(image, 0, 0);
-  tileSurfaceCache.set(image, surface);
   return surface;
 }
 
 export function releaseTileSurface(image: ImageData | null) {
-  if (!image) return;
-  const surface = tileSurfaceCache.get(image);
-  if (!surface) return;
-  tileSurfaceCache.delete(image);
-  surface.width = 0;
-  surface.height = 0;
+  void image;
 }
 
 // Draw one tile onto a canvas context at its correct screen position for the
