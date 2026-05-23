@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { executeRemoteControlTool } from "../../shade-ui/src/store/remote-control";
+import { executeRemoteControlTool } from "../../shade-ui/src/utils/remote-control";
 
 type RemoteControlRequest = {
   request_id: string;

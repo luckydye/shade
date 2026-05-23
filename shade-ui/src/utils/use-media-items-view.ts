@@ -1,9 +1,5 @@
-import { type Accessor, createMemo, createSignal } from "solid-js";
-import {
-  filterMediaItemsByFilename,
-  mediaItemKey,
-  normalizeFilenameFilter,
-} from "../components/media-view/media-utils";
+import { type Accessor, createMemo } from "solid-js";
+import { mediaItemKey } from "../components/media-view/media-utils";
 import { state } from "./editor-store";
 import { useLibraryItems } from "./use-library-items";
 
@@ -26,7 +22,6 @@ export function useMediaItemsView(params: {
     uploadMediaLibraryUrl,
   } = useLibraryItems(params.selectedLibraryId);
   const refetchItems = () => refetchLibraryItems();
-  const [filenameFilter, setFilenameFilter] = createSignal("");
 
   const activeMediaItemId = createMemo(() =>
     state.activeMediaLibraryId === params.selectedLibraryId()
@@ -40,17 +35,8 @@ export function useMediaItemsView(params: {
     }
     return cachedLibraryItems() ?? [];
   });
-  const normalizedFilenameFilter = createMemo(() =>
-    normalizeFilenameFilter(filenameFilter()),
-  );
-  const activeFilenameFilter = createMemo(() =>
-    state.currentView === "editor" ? [] : normalizedFilenameFilter(),
-  );
-  const filteredByFilename = createMemo(() =>
-    filterMediaItemsByFilename(availableItems(), activeFilenameFilter()),
-  );
   const displayedItems = createMemo(() => {
-    const items = filteredByFilename();
+    const items = availableItems();
     const fingerprints = params.collections.collectionItemPaths();
     if (
       params.collections.selectedCollectionId() === null ||
@@ -82,17 +68,13 @@ export function useMediaItemsView(params: {
 
   return {
     items,
-    activeFilenameFilter,
     activeMediaItemId,
     availableItemCount: () => availableItems().length,
     displayedItems,
-    filenameFilter,
-    setFilenameFilter,
     flatItemIds,
     isLibraryScanComplete,
     itemsLoading: () => items.loading,
     itemsById,
-    normalizedFilenameFilter,
     refetchItems,
     deleteMediaLibraryItem,
     uploadMediaLibraryFile,

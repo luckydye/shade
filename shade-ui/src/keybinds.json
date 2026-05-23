@@ -17,18 +17,6 @@
   "media.toggle-selection": [
     " "
   ],
-  "media.navigate-up": [
-    "arrowup"
-  ],
-  "media.navigate-down": [
-    "arrowdown"
-  ],
-  "media.navigate-left": [
-    "arrowleft"
-  ],
-  "media.navigate-right": [
-    "arrowright"
-  ],
   "media.zoom-in": ["+", "="],
   "media.zoom-out": ["-"]
 }

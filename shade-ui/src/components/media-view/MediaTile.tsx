@@ -12,12 +12,10 @@ import { loadItemSrc } from "./media-utils";
 type MediaTileProps = {
   item: MediaItem;
   cachedSrc?: string;
-  compact?: boolean;
   active?: boolean;
   selected?: boolean;
   focused?: boolean;
   showSelectionControls?: boolean;
-  offline?: boolean;
   disableThumbnailLoad?: boolean;
   onActivate: (src: string | null) => void;
   onThumbnailLoaded?: (src: string) => void;
@@ -95,7 +93,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
         props.onThumbnailLoaded?.(nextSrc);
       })
       .catch((error) => {
-        if (controller.signal.aborted || props.offline) {
+        if (controller.signal.aborted) {
           return;
         }
         console.error("thumbnail load failed", props.item, error);
@@ -139,21 +137,13 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
       ? "ring-2 ring-[var(--border-active)] ring-offset-2 ring-offset-[var(--surface)]"
       : "";
   const buttonClass = () =>
-    props.compact
-      ? `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
-          isHighlighted()
-            ? "border border-[var(--border-active)] bg-[var(--surface-active)]"
-            : loadError()
-              ? "border-red-500/40 bg-[var(--surface-subtle)]"
-              : "border-[var(--border-subtle)] bg-[var(--surface-subtle)] hover:border-[var(--border)] hover:bg-[var(--surface-hover)] data-[pressed=true]:bg-[var(--surface-active)]"
-        } ${keyboardFocusClass()}`
-      : `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
-          isHighlighted()
-            ? "border border-[var(--border-active)] bg-[var(--surface-active)]"
-            : loadError()
-              ? "border-red-500/50 bg-[var(--surface-subtle)]"
-              : "border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-hover)] data-[pressed=true]:bg-[var(--surface-active)]"
-        } ${keyboardFocusClass()}`;
+    `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] @max-[140px]:border-[var(--border-subtle)] @max-[140px]:bg-[var(--surface-subtle)] ${
+      isHighlighted()
+        ? "border border-[var(--border-active)] bg-[var(--surface-active)]"
+        : loadError()
+          ? "border-red-500/50 bg-[var(--surface-subtle)]"
+          : "border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-hover)] data-[pressed=true]:bg-[var(--surface-active)]"
+    } ${keyboardFocusClass()}`;
 
   return (
     <div
@@ -170,25 +160,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
         title={loadError() ?? props.item.name}
       >
         <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-[var(--surface)]">
-          {!src() && !loadError() && props.offline && (
-            <div class="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                class="h-8 w-8"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
-                <path d="M8 14.5 10.5 12l2 2 2-2 2.5 2.5" />
-                <path d="M9 9.5h.01" />
-              </svg>
-            </div>
-          )}
-          {!src() && !loadError() && !props.offline && (
+          {!src() && !loadError() && (
             <div class="h-full w-full animate-pulse bg-[var(--surface-hover)]" />
           )}
           {src() && (
@@ -216,7 +188,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
           </Show>
         </div>
         <div
-          class={`w-full min-w-0 items-center gap-1 touch-mobile:hidden my-1 px-1 ${props.compact ? "hidden" : "flex"}`}
+          class="w-full min-w-0 items-center gap-1 touch-mobile:hidden my-1 px-1 flex @max-[140px]:hidden"
         >
           <span
             class={`block min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis text-[10px] font-medium ${isHighlighted() ? "text-[var(--text)]" : "text-[var(--text-faint)]"}`}

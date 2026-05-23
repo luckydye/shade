@@ -11,8 +11,6 @@ import { usePresetList } from "./use-preset-list";
 export type MediaSelectionState = {
   selectedMediaItemIds: () => string[];
   setSelectedMediaItemIds: Setter<string[]>;
-  keyboardNavActive: () => boolean;
-  setKeyboardNavActive: Setter<boolean>;
   focusedItemId: () => string | null;
   setFocusedItemId: Setter<string | null>;
 };
@@ -56,13 +54,10 @@ const stores = createRoot(() => {
   };
 
   const [selectedMediaItemIds, setSelectedMediaItemIds] = createSignal<string[]>([]);
-  const [keyboardNavActive, setKeyboardNavActive] = createSignal(false);
   const [focusedItemId, setFocusedItemId] = createSignal<string | null>(null);
   const mediaSelectionState: MediaSelectionState = {
     selectedMediaItemIds,
     setSelectedMediaItemIds,
-    keyboardNavActive,
-    setKeyboardNavActive,
     focusedItemId,
     setFocusedItemId,
   };
@@ -94,19 +89,15 @@ export type MediaViewStore = {
   selectedLibrary: () => LibraryEntry | null;
   libraryEntries: () => LibraryEntry[];
   refetchLibraries: () => unknown;
-  activeFilenameFilter: () => string[];
   activeMediaItemId: () => string | null;
   availableItemCount: () => number;
   displayedItems: () => MediaItem[];
-  filenameFilter: () => string;
-  setFilenameFilter: Setter<string>;
   flatItemIds: () => string[];
   hasLibraries: () => boolean;
   isLibraryScanComplete: () => boolean;
   itemsLoading: () => boolean;
   itemsById: () => Map<string, MediaItem>;
   selectedLibraryIsOffline: () => boolean;
-  shouldDeferEditorStripThumbnails: () => boolean;
   canWriteSelectedLibrary: () => boolean;
   isSubmitting: () => boolean;
   setIsSubmitting: Setter<boolean>;
@@ -139,20 +130,15 @@ export const mediaViewStore: MediaViewStore = {
   selectedLibrary: mediaLibraryStore.selectedLibrary,
   libraryEntries: mediaLibraryStore.libraryEntries,
   refetchLibraries: mediaLibraryStore.refetchLibraries,
-  activeFilenameFilter: mediaItemsStore.activeFilenameFilter,
   activeMediaItemId: mediaItemsStore.activeMediaItemId,
   availableItemCount: mediaItemsStore.availableItemCount,
   displayedItems: mediaItemsStore.displayedItems,
-  filenameFilter: mediaItemsStore.filenameFilter,
-  setFilenameFilter: mediaItemsStore.setFilenameFilter,
   flatItemIds: mediaItemsStore.flatItemIds,
   hasLibraries: mediaLibraryStore.hasLibraries,
   isLibraryScanComplete: mediaItemsStore.isLibraryScanComplete,
   itemsLoading: mediaItemsStore.itemsLoading,
   itemsById: mediaItemsStore.itemsById,
   selectedLibraryIsOffline: mediaLibraryStore.selectedLibraryIsOffline,
-  shouldDeferEditorStripThumbnails:
-    mediaLibraryStore.shouldDeferEditorStripThumbnails,
   canWriteSelectedLibrary: mediaLibraryStore.canWriteSelectedLibrary,
   isSubmitting: mediaUiStore.isSubmitting,
   setIsSubmitting: mediaUiStore.setIsSubmitting,

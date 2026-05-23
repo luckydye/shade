@@ -1,4 +1,4 @@
-import type { Component, JSX } from "solid-js";
+import type { Component, JSX, Setter } from "solid-js";
 import {
   createEffect,
   createMemo,
@@ -26,18 +26,19 @@ import {
   peerLibraryPeerId,
 } from "./media-utils";
 import { useMediaViewStore } from "../../utils/media-view-store";
-import {
-  PICTURE_GRID_ZOOM_LEVELS,
-  pictureGridZoomIndex,
-  zoomPictureGridIn,
-  zoomPictureGridOut,
-} from "../../utils/picture-grid-state";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export const LibrarySelector: Component = () => {
+export const LibrarySelector: Component<{
+  filenameFilter: string;
+  setFilenameFilter: Setter<string>;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+}> = (props) => {
   const store = useMediaViewStore();
   const {
     addMediaLibrary,
@@ -616,8 +617,8 @@ export const LibrarySelector: Component = () => {
           <label class="block w-full w-56 touch-mobile:hidden">
             <input
               type="text"
-              value={store.filenameFilter()}
-              onInput={(event) => store.setFilenameFilter(event.currentTarget.value)}
+              value={props.filenameFilter}
+              onInput={(event) => props.setFilenameFilter(event.currentTarget.value)}
               class="h-8 w-full rounded-md border border-[var(--border)] bg-[var(--input-bg)] px-2 text-[13px] font-medium text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-dim)] focus-visible:ring-1 focus-visible:ring-[var(--border-active)] touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-4 touch-mobile:text-base"
               placeholder="Search names or tags"
               aria-label="Search names or tags"
@@ -627,8 +628,8 @@ export const LibrarySelector: Component = () => {
             <Button
               type="button"
               class="h-8 rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40 min-w-7 px-1.5 text-[13px] leading-none"
-              disabled={pictureGridZoomIndex() === 0}
-              onClick={zoomPictureGridOut}
+              disabled={!props.canZoomOut}
+              onClick={props.onZoomOut}
               aria-label="Decrease thumbnail size"
             >
               -
@@ -636,8 +637,8 @@ export const LibrarySelector: Component = () => {
             <Button
               type="button"
               class="h-8 rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40 min-w-7 px-1.5 text-[13px] leading-none"
-              disabled={pictureGridZoomIndex() === PICTURE_GRID_ZOOM_LEVELS.length - 1}
-              onClick={zoomPictureGridIn}
+              disabled={!props.canZoomIn}
+              onClick={props.onZoomIn}
               aria-label="Increase thumbnail size"
             >
               +

@@ -3,11 +3,9 @@ import {
   isLibraryOffline,
   isLocalLibraryRefreshing,
   isPeerLibrary,
-  isS3Library,
   type LibraryEntry,
   libraryIsWritable,
 } from "../components/media-view/media-utils";
-import { state } from "./editor-store";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { usePeerDiscovery } from "./use-peer-discovery";
 
@@ -35,9 +33,6 @@ export function useMediaLibraryState() {
   );
   const hasLibraries = createMemo(() => libraryEntries().length > 0);
   const canWriteSelectedLibrary = createMemo(() => libraryIsWritable(selectedLibrary()));
-  const shouldDeferEditorStripThumbnails = createMemo(
-    () => state.currentView === "editor" && isS3Library(selectedLibrary()),
-  );
 
   createEffect(() => {
     const availableLibraries = libraryEntries();
@@ -66,6 +61,5 @@ export function useMediaLibraryState() {
     selectedLibraryIsRefreshing,
     selectedLibraryIsOffline,
     canWriteSelectedLibrary,
-    shouldDeferEditorStripThumbnails,
   };
 }

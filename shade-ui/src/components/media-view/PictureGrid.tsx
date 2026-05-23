@@ -9,39 +9,35 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { actions } from "../../utils/actions";
-import { state } from "../../utils/editor-store";
-import { mediaViewFocusedItemId } from "../../utils/media-view-context";
 import type { MediaItem } from "../../utils/use-library-items";
-import { useMediaItemActions } from "../../utils/use-media-item-actions";
-import { useMediaLibraryList } from "../../utils/use-media-library-list";
-import { Button } from "../Button";
 import { MediaTile } from "./MediaTile";
-import { useMediaSelectionStore } from "../../utils/use-media-selection";
 import {
   formatModificationMonth,
   type MediaGridRow,
   mediaItemKey,
   modificationMonthKey,
 } from "./media-utils";
-import { useMediaViewStore } from "../../utils/media-view-store";
-import {
-  PICTURE_GRID_ZOOM_LEVELS,
-  pictureGridZoomIndex,
-  setPictureGridColumns,
-} from "../../utils/picture-grid-state";
 
 const GRID_GAP = 12;
 const TILE_LABEL_HEIGHT = 24;
 const HEADER_ROW_HEIGHT = 32;
 const OVERSCAN_ROWS = 2;
 const THUMBNAIL_MEMORY_BUFFER_SIZE = 192;
+export const PICTURE_GRID_ZOOM_LEVELS = [80, 100, 120, 160, 200, 260, 320] as const;
 
-export const PictureGrid: Component = () => {
-  const store = useMediaViewStore();
-  const selection = useMediaSelectionStore();
-  const itemActions = useMediaItemActions();
-  const { addMediaLibrary, pickDirectory } = useMediaLibraryList();
+export type PictureGridProps = {
+  zoomIndex: number;
+  activeMediaItemId: string | null;
+  items: MediaItem[];
+  selectedMediaItemIdSet: Set<string>;
+  focusedItemId: string | null;
+  onOpenItem: (item: MediaItem, src: string | null) => void;
+  onToggleSelection: (itemId: string) => void;
+  onRangeSelect: (itemId: string, itemIds: string[]) => void;
+  onFocusItem: (itemId: string) => void;
+};
+
+export const PictureGrid: Component<PictureGridProps> = (props) => {
   const [viewportHeight, setViewportHeight] = createSignal(0);
   const [viewportWidth, setViewportWidth] = createSignal(0);
   const [scrollTop, setScrollTop] = createSignal(0);
@@ -49,7 +45,6 @@ export const PictureGrid: Component = () => {
   const [anchorRowOffset, setAnchorRowOffset] = createSignal(0);
   const [isScrolling, setIsScrolling] = createSignal(false);
   const [scrollRef, setScrollRef] = createSignal<HTMLDivElement | null>(null);
-  const isEditorStrip = () => state.currentView === "editor";
   const thumbnailMemoryBuffer = new Map<string, string>();
   let scrollLabelTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -84,14 +79,12 @@ export const PictureGrid: Component = () => {
         throw new Error("thumbnail memory buffer entry is missing");
       }
       thumbnailMemoryBuffer.delete(oldestKey);
-      if (oldestSrc !== state.loadingMediaSrc) {
-        URL.revokeObjectURL(oldestSrc);
-      }
+      URL.revokeObjectURL(oldestSrc);
     }
   };
 
   const tileMinWidth = createMemo(() => {
-    const base = PICTURE_GRID_ZOOM_LEVELS[pictureGridZoomIndex()] ?? 160;
+    const base = PICTURE_GRID_ZOOM_LEVELS[props.zoomIndex] ?? 160;
     if (viewportWidth() < 640) {
       return Math.min(base, 140);
     }
@@ -112,13 +105,19 @@ export const PictureGrid: Component = () => {
   });
 
   const tileRowHeight = createMemo(() => tileWidth() + TILE_LABEL_HEIGHT);
+  const displayedItems = createMemo(() => props.items);
+  const itemsById = createMemo(
+    () => new Map(displayedItems().map((item) => [mediaItemKey(item), item])),
+  );
+  const displayedItemIds = createMemo(() => displayedItems().map(mediaItemKey));
+  const showSelectionControls = createMemo(() => props.selectedMediaItemIdSet.size > 0);
 
   const gridRows = createMemo<MediaGridRow[]>(() => {
     const rows: MediaGridRow[] = [];
     const currentColumns = columns();
     let lastDateKey: string | null = null;
     let currentRow: string[] = [];
-    for (const item of store.displayedItems()) {
+    for (const item of displayedItems()) {
       const dateKey = modificationMonthKey(item.modifiedAt);
       if (lastDateKey !== dateKey) {
         if (currentRow.length > 0) {
@@ -287,7 +286,7 @@ export const PictureGrid: Component = () => {
   const scrollLabel = createMemo(() => {
     const id = anchorItemId();
     if (!id) return "";
-    const item = store.itemsById().get(id);
+    const item = itemsById().get(id);
     if (!item) return "";
     return formatModificationMonth(item.modifiedAt);
   });
@@ -302,24 +301,6 @@ export const PictureGrid: Component = () => {
     const scrollRange = total - viewport;
     return Math.round((top / scrollRange) * thumbRange + thumbHeight / 2);
   });
-
-  const handleAddLibrary = async () => {
-    if (store.isSubmitting()) return;
-    store.setIsSubmitting(true);
-    store.setError(null);
-    try {
-      const selectedPath = await pickDirectory();
-      if (selectedPath === null) return;
-      const library = await addMediaLibrary(selectedPath);
-      await store.refetchLibraries();
-      store.setSelectedLibraryId(library.id);
-      await store.refetchItems();
-    } catch (err) {
-      store.setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      store.setIsSubmitting(false);
-    }
-  };
 
   createEffect(() => {
     const element = scrollRef();
@@ -338,16 +319,6 @@ export const PictureGrid: Component = () => {
     });
   });
 
-  const resetScrollPosition = () => {
-    setScrollTop(0);
-    setAnchorItemId(null);
-    setAnchorRowOffset(0);
-    const element = scrollRef();
-    if (element) {
-      element.scrollTop = 0;
-    }
-  };
-
   const handleScroll = (event: Event & { currentTarget: HTMLDivElement }) => {
     const top = event.currentTarget.scrollTop;
     setScrollTop(top);
@@ -357,8 +328,8 @@ export const PictureGrid: Component = () => {
     scrollLabelTimeout = setTimeout(() => setIsScrolling(false), 1000);
   };
 
-  const scrollFocusedItemIntoView = (id: string | null, keyboardNavActive: boolean) => {
-    if (!id || !keyboardNavActive) return;
+  const scrollFocusedItemIntoView = (id: string | null) => {
+    if (!id) return;
     const rows = stableGridRows();
     const offsets = rowOffsets();
     const rowHeight = tileRowHeight();
@@ -383,40 +354,63 @@ export const PictureGrid: Component = () => {
     }
   };
 
-  createEffect(() => {
-    setPictureGridColumns(columns());
-  });
-
-  actions.register({
-    id: "media.grid.reset-scroll",
-    title: "Reset Media Grid Scroll",
-    group: "Media",
-    when: (ctx) => ctx.currentView === "media" || ctx.currentView === "editor",
-    run: resetScrollPosition,
-  });
-
-  actions.register({
-    id: "media.grid.scroll-focused-into-view",
-    title: "Scroll Focused Image Into View",
-    group: "Media",
-    when: (ctx) => ctx.mediaViewFocusedItemId !== null,
-    run: () => scrollFocusedItemIntoView(mediaViewFocusedItemId(), true),
-  });
-
   onCleanup(() => {
     clearTimeout(scrollLabelTimeout);
     for (const src of thumbnailMemoryBuffer.values()) {
-      if (src !== state.loadingMediaSrc) {
-        URL.revokeObjectURL(src);
-      }
+      URL.revokeObjectURL(src);
     }
     thumbnailMemoryBuffer.clear();
-    setPictureGridColumns(1);
-    actions.unregister("media.grid.reset-scroll");
-    actions.unregister("media.grid.scroll-focused-into-view");
   });
 
-  const renderRows = (compact: boolean) => (
+  createEffect(() => {
+    scrollFocusedItemIntoView(props.focusedItemId);
+  });
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const direction =
+      event.key === "ArrowUp"
+        ? "up"
+        : event.key === "ArrowDown"
+          ? "down"
+          : event.key === "ArrowLeft"
+            ? "left"
+            : event.key === "ArrowRight"
+              ? "right"
+              : null;
+    if (!direction) return;
+
+    const ids = displayedItemIds();
+    if (ids.length === 0) return;
+
+    let index = props.focusedItemId ? ids.indexOf(props.focusedItemId) : -1;
+    if (index === -1) {
+      props.onFocusItem(ids[0]);
+      event.preventDefault();
+      return;
+    }
+
+    switch (direction) {
+      case "left":
+        index -= 1;
+        break;
+      case "right":
+        index += 1;
+        break;
+      case "up":
+        index -= columns();
+        break;
+      case "down":
+        index += columns();
+        break;
+    }
+
+    if (index >= 0 && index < ids.length) {
+      props.onFocusItem(ids[index]);
+      event.preventDefault();
+    }
+  };
+
+  const renderRows = () => (
     <div
       style={{
         height: `${containerHeight()}px`,
@@ -424,7 +418,7 @@ export const PictureGrid: Component = () => {
       }}
     >
       <div
-        class={compact ? "grid gap-x-0 gap-y-1" : "grid gap-1"}
+        class="grid gap-1 @max-[140px]:gap-x-0 @max-[140px]:gap-y-1"
         style={{
           "grid-template-columns": gridTemplateColumns(),
           transform: `translateY(${offsetY()}px)`,
@@ -433,50 +427,29 @@ export const PictureGrid: Component = () => {
         <For each={visibleRows()}>
           {(row) =>
             row.kind === "date" ? (
-              <h2
-                class={
-                  compact
-                    ? "col-span-full px-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] first:pt-0"
-                    : "px-1 col-span-full py-3 text-xs font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] first:pt-0"
-                }
-              >
+              <h2 class="px-1 col-span-full py-3 text-xs font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] first:pt-0 @max-[140px]:pt-2 @max-[140px]:pb-0 @max-[140px]:text-[10px]">
                 {formatModificationMonth(row.modifiedAt)}
               </h2>
             ) : (
               <For each={row.ids}>
                 {(id) => {
-                  const item = () => store.itemsById().get(id);
+                  const item = () => itemsById().get(id);
                   return (
                     <Show when={item()}>
                       <MediaTile
                         item={item()!}
                         cachedSrc={getBufferedThumbnailSrc(item()!)}
-                        compact={compact}
-                        offline={store.selectedLibraryIsOffline()}
-                        disableThumbnailLoad={
-                          compact ? store.shouldDeferEditorStripThumbnails() : undefined
-                        }
-                        active={store.activeMediaItemId() === id}
-                        selected={selection.selectedMediaItemIdSet().has(id)}
-                        focused={
-                          selection.keyboardNavActive() &&
-                          selection.focusedItemId() === id
-                        }
-                        showSelectionControls={selection.showSelectionControls()}
+                        active={props.activeMediaItemId === id}
+                        selected={props.selectedMediaItemIdSet.has(id)}
+                        focused={props.focusedItemId === id}
+                        showSelectionControls={showSelectionControls()}
                         onThumbnailLoaded={(src) => rememberThumbnailSrc(item()!, src)}
                         onActivate={(src) => {
-                          const libraryId = store.selectedLibraryId();
-                          if (!libraryId) {
-                            throw new Error("selected library is required");
-                          }
-                          void itemActions.handleOpenItem(item()!, libraryId, src);
+                          props.onOpenItem(item()!, src);
                         }}
-                        onToggleSelection={() => selection.toggleMediaSelection(id)}
-                        onShiftSelect={() => selection.rangeSelectMedia(id)}
-                        onFocus={() => {
-                          selection.setFocusedItemId(id);
-                          selection.setKeyboardNavActive(false);
-                        }}
+                        onToggleSelection={() => props.onToggleSelection(id)}
+                        onShiftSelect={() => props.onRangeSelect(id, displayedItemIds())}
+                        onFocus={() => props.onFocusItem(id)}
                       />
                     </Show>
                   );
@@ -490,151 +463,24 @@ export const PictureGrid: Component = () => {
   );
 
   return (
-    <div
-      ref={setScrollRef}
-      class={
-        isEditorStrip()
-          ? "media-scroll relative flex-1 min-h-0 overflow-y-auto px-2 py-3"
-          : "media-scroll relative flex-1 min-h-0 overflow-y-auto p-4 touch-mobile:p-1"
-      }
-      onScroll={handleScroll}
-    >
-      <Show
-        when={store.displayedItems().length > 0}
-        fallback={
-          <Show
-            when={store.hasLibraries()}
-            fallback={
-              <Show
-                when={!isEditorStrip()}
-                fallback={
-                  <div class="px-3 py-4 text-sm text-[var(--text-faint)] mx-1 text-xs">
-                    Open the media view to add your first library.
-                  </div>
-                }
-              >
-                <div class="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-8 text-center">
-                  <div class="space-y-1">
-                    <p class="text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)]">
-                      Media Library
-                    </p>
-                    <h2 class="text-lg font-semibold text-[var(--text)]">
-                      Add your first library
-                    </h2>
-                  </div>
-                  <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
-                    Pick a folder with your images. Shade will index it and show it here
-                    in the media view.
-                  </p>
-                  <Button
-                    type="button"
-                    class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                    disabled={store.isSubmitting()}
-                    onClick={() => void handleAddLibrary()}
-                  >
-                    Add Library
-                  </Button>
-                  <p class="text-xs text-[var(--text-faint)]">
-                    You can also use the + button in the library bar.
-                  </p>
-                </div>
-              </Show>
-            }
-          >
-            <Show
-              when={store.selectedLibraryIsOffline()}
-              fallback={
-                <Show
-                  when={store.itemsLoading() || !store.isLibraryScanComplete()}
-                  fallback={
-                    <div
-                      class={`px-3 py-4 text-sm text-[var(--text-faint)] ${
-                        isEditorStrip() ? "mx-1 text-xs" : "text-sm"
-                      }`}
-                    >
-                      {store.activeFilenameFilter().length > 0
-                        ? `No media match "${store.filenameFilter().trim()}".`
-                        : `No images found in ${store.selectedLibrary()?.name ?? "this library"}.`}
-                    </div>
-                  }
-                >
-                  <div
-                    class={`mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl px-6 py-8 text-center ${
-                      isEditorStrip() ? "mx-1 text-xs" : "text-sm"
-                    }`}
-                  >
-                    <div class="flex h-14 w-14 items-center justify-center rounded-2xl text-[var(--text-muted)]">
-                      <div class="relative h-8 w-8 animate-spin rounded-full border-2 border-[var(--border-medium)] border-t-[var(--text-muted)]" />
-                    </div>
-                    <div class="space-y-1">
-                      <h2 class="text-sm font-semibold text-[var(--text)]">
-                        {store.availableItemCount() > 0
-                          ? `Found ${store.availableItemCount().toLocaleString()} images…`
-                          : "Scanning library…"}
-                      </h2>
-                      <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
-                        {store.itemsLoading()
-                          ? "Loading your library."
-                          : "Indexing images in this library. This may take a while for large or remote libraries."}
-                      </p>
-                    </div>
-                  </div>
-                </Show>
-              }
-            >
-              <div
-                class={`mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl px-6 py-8 text-center ${
-                  isEditorStrip() ? "mx-1 text-xs" : "text-sm"
-                }`}
-              >
-                <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-medium)] bg-[var(--surface)] text-[var(--text-muted)]">
-                  <svg
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                    class="h-7 w-7"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
-                    <path d="M7.5 14.5 10 12l2 2 2-2 2.5 2.5" />
-                    <path d="M8 9.5h.01" />
-                    <path d="M5 19 19 5" />
-                  </svg>
-                </div>
-                <div class="space-y-1">
-                  <h2 class="text-sm font-semibold text-[var(--text)]">
-                    This library is currently offline
-                  </h2>
-                  <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
-                    Reconnect it to browse the images that are already cached.
-                  </p>
-                </div>
-              </div>
-            </Show>
-          </Show>
-        }
+    <div class="@container relative flex-1 min-h-0">
+      <div
+        ref={setScrollRef}
+        class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3"
+        onScroll={handleScroll}
+        onKeyDown={handleKeyDown}
+        tabIndex={0}
       >
-        <>
-          <Show when={!isEditorStrip()} fallback={renderRows(true)}>
-            {renderRows(false)}
-          </Show>
-          <Show when={isScrolling() && scrollLabel()}>
-            <div
-              class={`pointer-events-none absolute ${
-                isEditorStrip()
-                  ? "right-0 translate-x-[calc(100%+0.5rem)] text-left"
-                  : "right-4"
-              } z-20 -translate-y-1/2 rounded-md bg-[var(--panel-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] shadow-md ring-1 ring-[var(--border-medium)]`}
-              style={{ top: `${tooltipTop()}px` }}
-            >
-              {scrollLabel()}
-            </div>
-          </Show>
-        </>
-      </Show>
+        {renderRows()}
+        <Show when={isScrolling() && scrollLabel()}>
+          <div
+            class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-[var(--panel-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] shadow-md ring-1 ring-[var(--border-medium)] @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
+            style={{ top: `${tooltipTop()}px` }}
+          >
+            {scrollLabel()}
+          </div>
+        </Show>
+      </div>
     </div>
   );
 };

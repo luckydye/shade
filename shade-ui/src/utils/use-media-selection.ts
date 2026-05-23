@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import { mediaItemKey } from "../components/media-view/media-utils";
 import { useMediaViewStore } from "./media-view-store";
-import { pictureGridColumns } from "./picture-grid-state";
 import {
   setMediaViewFocusedItem,
   setMediaViewFocusedItemId,
@@ -38,7 +37,6 @@ export function useMediaSelection() {
   >(null);
 
   const selectedMediaItemIdSet = createMemo(() => new Set(store.selectedMediaItemIds()));
-  const showSelectionControls = createMemo(() => store.selectedMediaItemIds().length > 0);
 
   const clearSelection = () => {
     store.setSelectedMediaItemIds([]);
@@ -55,18 +53,17 @@ export function useMediaSelection() {
     );
   };
 
-  const rangeSelectMedia = (itemId: string) => {
+  const rangeSelectMedia = (itemId: string, itemIds = store.flatItemIds()) => {
     const lastId = lastSelectedMediaItemId();
-    const allIds = store.flatItemIds();
-    const fromIndex = lastId != null ? allIds.indexOf(lastId) : -1;
-    const toIndex = allIds.indexOf(itemId);
+    const fromIndex = lastId != null ? itemIds.indexOf(lastId) : -1;
+    const toIndex = itemIds.indexOf(itemId);
     if (fromIndex === -1 || toIndex === -1) {
       toggleMediaSelection(itemId);
       return;
     }
     const [start, end] =
       fromIndex <= toIndex ? [fromIndex, toIndex] : [toIndex, fromIndex];
-    const rangeIds = allIds.slice(start, end + 1);
+    const rangeIds = itemIds.slice(start, end + 1);
     store.setSelectedMediaItemIds((current) => {
       const result = new Set(current);
       for (const id of rangeIds) result.add(id);
@@ -74,34 +71,6 @@ export function useMediaSelection() {
     });
     store.setMediaActionStatus(null);
     setLastSelectedMediaItemId(itemId);
-  };
-
-  const navigateFocus = (direction: "left" | "right" | "up" | "down") => {
-    const ids = store.flatItemIds();
-    if (ids.length === 0) return;
-    let index = store.focusedItemId() ? ids.indexOf(store.focusedItemId()!) : -1;
-    if (index === -1) {
-      store.setFocusedItemId(ids[0]);
-      return;
-    }
-    const colCount = pictureGridColumns();
-    switch (direction) {
-      case "left":
-        index -= 1;
-        break;
-      case "right":
-        index += 1;
-        break;
-      case "up":
-        index -= colCount;
-        break;
-      case "down":
-        index += colCount;
-        break;
-    }
-    if (index >= 0 && index < ids.length) {
-      store.setFocusedItemId(ids[index]);
-    }
   };
 
   createEffect(() => {
@@ -150,14 +119,10 @@ export function useMediaSelection() {
     selectedMediaItemIds: store.selectedMediaItemIds,
     setSelectedMediaItemIds: store.setSelectedMediaItemIds,
     selectedMediaItemIdSet,
-    showSelectionControls,
-    keyboardNavActive: store.keyboardNavActive,
-    setKeyboardNavActive: store.setKeyboardNavActive,
     focusedItemId: store.focusedItemId,
     setFocusedItemId: store.setFocusedItemId,
     clearSelection,
     toggleMediaSelection,
     rangeSelectMedia,
-    navigateFocus,
   };
 }

@@ -11,7 +11,6 @@ export const MediaToggleSelection = {
     const store = useMediaViewStore();
     const id = store.focusedItemId();
     if (!id) return;
-    store.setKeyboardNavActive(true);
     mediaSelectionStore.toggleMediaSelection(id);
   },
 } satisfies ActionDef;
