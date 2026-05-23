@@ -4,10 +4,10 @@ import type { MediaItem } from "../../utils/use-library-items";
 import {
   resetCameraThumbnailFailure,
   resetLocalThumbnailFailure,
-} from "../../utils/use-thumbnail-src";
+  loadItemSrc
+} from "../../utils/media-utils";
 import { Button } from "../Button";
 import { MediaRating } from "../MediaRating";
-import { loadItemSrc } from "./media-utils";
 
 type MediaTileProps = {
   item: MediaItem;

@@ -5,6 +5,7 @@ import {
   type RenderedTile as PushedRenderedTile,
   subscribeTiles,
 } from "../bridge/preview";
+import { onChannelMessage } from "../bridge/channel";
 import { getTransport } from "../bridge/transport";
 import type {
   ArtboardViewport,
@@ -12,7 +13,6 @@ import type {
   PreviewQuality,
   SharedPicture,
 } from "../types";
-import { onImageOpenPhase } from "./use-image-open-phase";
 
 export type {
   ArtboardViewport,
@@ -49,3 +49,10 @@ export function useImageBridge() {
     sendPreviewViewports,
   };
 }
+
+/** Subscribe to `image_open_phase` events for the duration of one open operation.
+ * Returns the unsubscribe function. */
+export function onImageOpenPhase(handler: (phase: string) => void): () => void {
+  return onChannelMessage("image_open_phase", (msg) => handler(msg.phase));
+}
+

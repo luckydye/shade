@@ -1,15 +1,15 @@
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import {
   isLibraryOffline,
   isLocalLibraryRefreshing,
   isPeerLibrary,
   type LibraryEntry,
   libraryIsWritable,
-} from "../components/media-view/media-utils";
+} from "./media-utils";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { usePeerDiscovery } from "./use-peer-discovery";
 
-export function useMediaLibraryState() {
+export const mediaLibraryStore = createRoot(() => {
   const {
     libraries,
     refetch: refetchLibraries,
@@ -62,4 +62,4 @@ export function useMediaLibraryState() {
     selectedLibraryIsOffline,
     canWriteSelectedLibrary,
   };
-}
+});

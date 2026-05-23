@@ -3,7 +3,6 @@ import {
   createMemo,
   createSignal,
   type Component,
-  onCleanup,
   onMount,
   Show,
 } from "solid-js";
@@ -12,28 +11,23 @@ import { ActionButton } from "./components/ActionButton";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
 import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
-import {
-  PictureGrid,
-  PICTURE_GRID_ZOOM_LEVELS,
-} from "./components/media-view/PictureGrid";
+import { PictureGrid } from "./components/media-view/PictureGrid";
 import { SelectionBar } from "./components/media-view/SelectionBar";
 import { UploadDropOverlay } from "./components/media-view/UploadDropOverlay";
 import { StatusPanel } from "./components/StatusPanel";
 import { Toast } from "./components/Toast";
 import { Toolbar } from "./components/Toolbar";
-import { setState, showMediaView, state } from "./utils/editor-store";
+import { isAdjustmentSliderActive, setState, showMediaView, state } from "./utils/editor-store";
 import { useEdgeSwipe } from "./utils/use-edge-swipe";
 import { useKeybinds } from "./utils/use-keybinds";
-import {
-  mediaCollectionsStore,
-  mediaItemsStore,
-  mediaLibraryStore,
-  mediaUiStore,
-} from "./utils/media-stores";
+import { mediaCollectionsStore } from "./utils/media-collections-store";
+import { mediaItemsStore } from "./utils/media-items-store";
+import { mediaLibraryStore } from "./utils/media-library-store";
+import { mediaSelectionState } from "./utils/media-selection-state";
+import { mediaUiStore } from "./utils/media-ui-store";
 import { mediaSelectionStore } from "./utils/use-media-selection";
 import { useMediaViewActions } from "./utils/use-media-view-actions";
 import { useNavigationHistory } from "./utils/use-navigation-history";
-import { actions, type ActionContext } from "./utils/actions";
 import { checkWebGPU } from "./utils/webgpu-check";
 import { Viewport } from "./components/Viewport";
 import { Inspector } from "./components/Inspector";
@@ -44,9 +38,8 @@ import { Button } from "./components/Button";
 import {
   filterMediaItemsByFilename,
   type LibraryEntry,
-  mediaItemKey,
   normalizeFilenameFilter,
-} from "./components/media-view/media-utils";
+} from "./utils/media-utils";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -165,11 +158,10 @@ const MediaLibraryView: Component<{
   selectedLibrary: typeof mediaLibraryStore.selectedLibrary;
 }> = (props) => {
   const [filenameFilter, setFilenameFilter] = createSignal("");
-  const [pictureGridZoomIndex, setPictureGridZoomIndex] = createSignal(3);
   const { addMediaLibrary, pickDirectory } = useMediaLibraryList();
   const itemActions = useMediaItemActions();
   const handleMediaEdgeSwipe = useEdgeSwipe({
-    onSwipe: () => mediaCollectionsStore.setMobileSidebarOpen(true),
+    onSwipe: () => mediaUiStore.setCollectionsMobileSidebarOpen(true),
   });
   const normalizedFilenameFilter = createMemo(() =>
     normalizeFilenameFilter(filenameFilter()),
@@ -183,17 +175,6 @@ const MediaLibraryView: Component<{
   const shouldShowLibraryScanState = createMemo(
     () => mediaItemsStore.itemsLoading() || !mediaItemsStore.isLibraryScanComplete(),
   );
-  const visibleItemIds = createMemo(() => visibleItems().map(mediaItemKey));
-  const canZoomOut = createMemo(() => pictureGridZoomIndex() > 0);
-  const canZoomIn = createMemo(
-    () => pictureGridZoomIndex() < PICTURE_GRID_ZOOM_LEVELS.length - 1,
-  );
-  const zoomPictureGridOut = () =>
-    setPictureGridZoomIndex((index) => Math.max(0, index - 1));
-  const zoomPictureGridIn = () =>
-    setPictureGridZoomIndex((index) =>
-      Math.min(PICTURE_GRID_ZOOM_LEVELS.length - 1, index + 1),
-    );
 
   async function withSubmitting(fn: () => Promise<void>) {
     if (mediaUiStore.isSubmitting()) return;
@@ -219,52 +200,6 @@ const MediaLibraryView: Component<{
     });
   }
 
-  onMount(() => {
-    const mediaLibrarySelected = (ctx: ActionContext) =>
-      ctx.currentView === "media" && ctx.selectedLibraryId !== null;
-    actions.register({
-      id: "media.select-all",
-      title: "Select All Images",
-      group: "Media",
-      when: mediaLibrarySelected,
-      run: () => {
-        const ids = visibleItemIds();
-        mediaSelectionStore.setSelectedMediaItemIds(ids);
-        if (!mediaSelectionStore.focusedItemId() && ids.length > 0) {
-          mediaSelectionStore.setFocusedItemId(ids[0]);
-        }
-      },
-    });
-    actions.register({
-      id: "media.zoom-in",
-      title: "Zoom In",
-      group: "Media",
-      when: mediaLibrarySelected,
-      run: () => {
-        zoomPictureGridIn();
-      },
-    });
-    actions.register({
-      id: "media.zoom-out",
-      title: "Zoom Out",
-      group: "Media",
-      when: mediaLibrarySelected,
-      run: () => {
-        zoomPictureGridOut();
-      },
-    });
-
-    onCleanup(() => {
-      for (const id of [
-        "media.select-all",
-        "media.zoom-in",
-        "media.zoom-out",
-      ]) {
-        actions.unregister(id);
-      }
-    });
-  });
-
   return (
     <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex flex-1 flex-col overflow-hidden pt-0 touch-compact:pt-[calc(env(safe-area-inset-top)+3.5rem)]">
       <UploadDropOverlay />
@@ -273,10 +208,10 @@ const MediaLibraryView: Component<{
         <LibrarySelector
           filenameFilter={filenameFilter()}
           setFilenameFilter={setFilenameFilter}
-          canZoomIn={canZoomIn()}
-          canZoomOut={canZoomOut()}
-          onZoomIn={zoomPictureGridIn}
-          onZoomOut={zoomPictureGridOut}
+          canZoomIn={mediaUiStore.canZoomPictureGridIn()}
+          canZoomOut={mediaUiStore.canZoomPictureGridOut()}
+          onZoomIn={mediaUiStore.zoomPictureGridIn}
+          onZoomOut={mediaUiStore.zoomPictureGridOut}
         />
       </div>
 
@@ -316,11 +251,11 @@ const MediaLibraryView: Component<{
               }
             >
               <PictureGrid
-                zoomIndex={pictureGridZoomIndex()}
+                zoomIndex={mediaUiStore.pictureGridZoomIndex()}
                 activeMediaItemId={mediaItemsStore.activeMediaItemId()}
                 items={visibleItems()}
-                selectedMediaItemIdSet={mediaSelectionStore.selectedMediaItemIdSet()}
-                focusedItemId={mediaSelectionStore.focusedItemId()}
+                selectedMediaItemIdSet={mediaSelectionState.selectedMediaItemIdSet()}
+                focusedItemId={mediaSelectionState.focusedItemId()}
                 onOpenItem={(item, src) => {
                   const libraryId = mediaLibraryStore.selectedLibraryId();
                   if (!libraryId) {
@@ -331,7 +266,7 @@ const MediaLibraryView: Component<{
                 onToggleSelection={mediaSelectionStore.toggleMediaSelection}
                 onRangeSelect={mediaSelectionStore.rangeSelectMedia}
                 onFocusItem={(id) => {
-                  mediaSelectionStore.setFocusedItemId(id);
+                  mediaSelectionState.setFocusedItemId(id);
                 }}
               />
             </Show>
@@ -407,8 +342,8 @@ const EditorMediaStrip: Component = () => {
                 zoomIndex={3}
                 activeMediaItemId={mediaItemsStore.activeMediaItemId()}
                 items={mediaItemsStore.displayedItems()}
-                selectedMediaItemIdSet={mediaSelectionStore.selectedMediaItemIdSet()}
-                focusedItemId={mediaSelectionStore.focusedItemId()}
+                selectedMediaItemIdSet={mediaSelectionState.selectedMediaItemIdSet()}
+                focusedItemId={mediaSelectionState.focusedItemId()}
                 onOpenItem={(item, src) => {
                   const libraryId = mediaLibraryStore.selectedLibraryId();
                   if (!libraryId) {
@@ -419,7 +354,7 @@ const EditorMediaStrip: Component = () => {
                 onToggleSelection={mediaSelectionStore.toggleMediaSelection}
                 onRangeSelect={mediaSelectionStore.rangeSelectMedia}
                 onFocusItem={(id) => {
-                  mediaSelectionStore.setFocusedItemId(id);
+                  mediaSelectionState.setFocusedItemId(id);
                 }}
               />
             </Show>
@@ -448,7 +383,7 @@ const App: Component = () => {
 
   createEffect(() => {
     mediaLibraryStore.selectedLibraryId();
-    mediaSelectionStore.setSelectedMediaItemIds([]);
+    mediaSelectionState.setSelectedMediaItemIds([]);
   });
 
   createEffect(() => {
@@ -471,6 +406,14 @@ const App: Component = () => {
       webgpuReason: webgpu.available ? null : (webgpu.reason ?? "WebGPU unavailable"),
     });
   });
+
+  // TODO: should happen on mobile
+  // createEffect(() => {
+  //   document.documentElement.style.setProperty(
+  //     "--surface-opacity",
+  //     isAdjustmentSliderActive() ? "0" : "1",
+  //   );
+  // });
 
   return (
     <div class="bg-surface-background relative flex h-screen w-screen select-none flex-col overflow-hidden text-[var(--text)]">

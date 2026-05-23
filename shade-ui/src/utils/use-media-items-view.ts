@@ -1,5 +1,5 @@
 import { type Accessor, createMemo } from "solid-js";
-import { mediaItemKey } from "../components/media-view/media-utils";
+import { mediaItemKey } from "./media-utils";
 import { state } from "./editor-store";
 import { useLibraryItems } from "./use-library-items";
 

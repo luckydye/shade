@@ -1,10 +1,9 @@
 import type { Component } from "solid-js";
 import { onCleanup, onMount, Show } from "solid-js";
 import { useMediaUploadHandlers } from "../../utils/use-media-upload-handlers";
-import { useMediaViewStore } from "../../utils/media-view-store";
+import { mediaLibraryStore } from "../../utils/media-library-store";
 
 export const UploadDropOverlay: Component = () => {
-  const store = useMediaViewStore();
   const uploads = useMediaUploadHandlers();
 
   onMount(() => {
@@ -37,7 +36,7 @@ export const UploadDropOverlay: Component = () => {
             {uploads.uploadDragLabel()}
           </div>
           <p class="text-[12px] font-medium text-[var(--text-dim)]">
-            {store.selectedLibrary()?.name ?? "Selected library"}
+            {mediaLibraryStore.selectedLibrary()?.name ?? "Selected library"}
           </p>
         </div>
       </div>

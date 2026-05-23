@@ -1,10 +1,17 @@
-import { openMediaItem } from "../components/media-view/media-utils";
-import { useMediaViewStore } from "./media-view-store";
+import { createRoot } from "solid-js";
+import { openMediaItem } from "./media-utils";
 import { isTauriRuntime } from "../utils";
 import type { MediaItem } from "./use-library-items";
+import { useBatchOperations } from "./use-batch-operations";
 import { useLayerStack } from "./use-layer-stack";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
+import { mediaItemsStore } from "./media-items-store";
+import { mediaLibraryStore } from "./media-library-store";
+import { mediaSelectionState } from "./media-selection-state";
+import { mediaUiStore } from "./media-ui-store";
+
+const mediaBatchStore = createRoot(() => useBatchOperations());
 
 type LocalMediaItem = Extract<MediaItem, { kind: "local" }>;
 
@@ -13,61 +20,60 @@ function toErrorMessage(err: unknown): string {
 }
 
 export function useMediaItemActions() {
-  const store = useMediaViewStore();
   const layerOps = useLayerStack();
   const { pickDirectory } = useMediaLibraryList();
   const selectedItems = () =>
-    store
+    mediaSelectionState
       .selectedMediaItemIds()
-      .map((id) => store.itemsById().get(id))
+      .map((id) => mediaItemsStore.itemsById().get(id))
       .filter(Boolean) as MediaItem[];
 
   async function handleOpenItem(item: MediaItem, libraryId: string, src: string | null) {
-    store.setSelectedMediaItemIds([]);
-    store.setError(null);
+    mediaSelectionState.setSelectedMediaItemIds([]);
+    mediaUiStore.setError(null);
     try {
       await openMediaItem(item, libraryId, src);
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     }
   }
 
   async function handleOpenSelectedItems() {
-    const libraryId = store.selectedLibraryId();
+    const libraryId = mediaLibraryStore.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot open selected media without a library");
     }
-    const itemIds = store.selectedMediaItemIds();
+    const itemIds = mediaSelectionState.selectedMediaItemIds();
     if (itemIds.length === 0) {
       return;
     }
-    store.setError(null);
+    mediaUiStore.setError(null);
     try {
       for (const [index, itemId] of itemIds.entries()) {
-        const item = store.itemsById().get(itemId);
+        const item = mediaItemsStore.itemsById().get(itemId);
         if (!item) {
           throw new Error(`selected media item not found: ${itemId}`);
         }
         await openMediaItem(item, libraryId, null, index === 0 ? "replace" : "append");
       }
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     }
   }
 
   async function handleApplyPresetToSelected(name: string) {
-    const libraryId = store.selectedLibraryId();
+    const libraryId = mediaLibraryStore.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot apply a preset without a selected library");
     }
-    const itemIds = store.selectedMediaItemIds();
+    const itemIds = mediaSelectionState.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to apply a preset");
     }
-    store.setShowApplyPresetMenu(false);
-    store.setIsSubmitting(true);
-    store.setError(null);
-    store.setMediaActionStatus(
+    mediaUiStore.setShowApplyPresetMenu(false);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
+    mediaUiStore.setMediaActionStatus(
       `Applying ${name} to ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -82,8 +88,8 @@ export function useMediaItemActions() {
           path: item.path,
           fingerprint: item.fingerprint,
         }));
-        const count = await store.batchOps.applyPresetSnapshot(batchItems, name);
-        store.setMediaActionStatus(
+        const count = await mediaBatchStore.applyPresetSnapshot(batchItems, name);
+        mediaUiStore.setMediaActionStatus(
           `Applied ${name} and saved ${count} snapshot${count > 1 ? "s" : ""}`,
         );
       } else {
@@ -102,36 +108,36 @@ export function useMediaItemActions() {
             await useOpenImage().open(item.path);
             await layerOps.applyPresetSnapshot(name, item.path);
           }
-          store.setMediaActionStatus(
+          mediaUiStore.setMediaActionStatus(
             `Applying ${name}... (${index + 1}/${items.length})`,
           );
         }
-        store.setMediaActionStatus(
+        mediaUiStore.setMediaActionStatus(
           `Applied ${name} and saved ${items.length} snapshot${items.length > 1 ? "s" : ""}`,
         );
       }
-      await store.refetchItems();
+      await mediaItemsStore.refetchItems();
     } catch (err) {
-      store.setError(toErrorMessage(err));
-      store.setMediaActionStatus(null);
+      mediaUiStore.setError(toErrorMessage(err));
+      mediaUiStore.setMediaActionStatus(null);
     } finally {
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   async function handleClearEditsForSelected() {
-    const libraryId = store.selectedLibraryId();
+    const libraryId = mediaLibraryStore.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot clear edits without a selected library");
     }
-    const itemIds = store.selectedMediaItemIds();
+    const itemIds = mediaSelectionState.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to clear edits");
     }
-    store.setShowApplyPresetMenu(false);
-    store.setIsSubmitting(true);
-    store.setError(null);
-    store.setMediaActionStatus(
+    mediaUiStore.setShowApplyPresetMenu(false);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
+    mediaUiStore.setMediaActionStatus(
       `Clearing edits for ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -139,58 +145,58 @@ export function useMediaItemActions() {
       const isTauri = isTauriRuntime();
       if (isTauri) {
         const paths = items.flatMap((item) => (item.kind === "local" ? [item.path] : []));
-        const count = await store.batchOps.clearEdits(paths);
-        store.setMediaActionStatus(
+        const count = await mediaBatchStore.clearEdits(paths);
+        mediaUiStore.setMediaActionStatus(
           `Cleared edits for ${count} image${count > 1 ? "s" : ""}`,
         );
       } else {
-        store.setMediaActionStatus("Clear edits is only supported in the native app");
+        mediaUiStore.setMediaActionStatus("Clear edits is only supported in the native app");
       }
-      await store.refetchItems();
+      await mediaItemsStore.refetchItems();
     } catch (err) {
-      store.setError(toErrorMessage(err));
-      store.setMediaActionStatus(null);
+      mediaUiStore.setError(toErrorMessage(err));
+      mediaUiStore.setMediaActionStatus(null);
     } finally {
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   async function handleDeleteSelectedItems() {
-    if (!store.canWriteSelectedLibrary()) {
+    if (!mediaLibraryStore.canWriteSelectedLibrary()) {
       throw new Error("selected library is readonly");
     }
-    const itemIds = store.selectedMediaItemIds();
+    const itemIds = mediaSelectionState.selectedMediaItemIds();
     if (itemIds.length === 0) {
       return;
     }
-    store.setIsSubmitting(true);
-    store.setError(null);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
     try {
       for (const itemId of itemIds) {
-        const item = store.itemsById().get(itemId);
+        const item = mediaItemsStore.itemsById().get(itemId);
         if (!item) {
           throw new Error(`selected media item not found: ${itemId}`);
         }
         if (item.kind !== "local") {
           throw new Error(`media item is not deletable: ${itemId}`);
         }
-        await store.deleteMediaLibraryItem(item.path);
+        await mediaItemsStore.deleteMediaLibraryItem(item.path);
       }
-      store.setSelectedMediaItemIds([]);
-      await store.refetchItems();
+      mediaSelectionState.setSelectedMediaItemIds([]);
+      await mediaItemsStore.refetchItems();
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     } finally {
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   async function handleExportSelected() {
-    const libraryId = store.selectedLibraryId();
+    const libraryId = mediaLibraryStore.selectedLibraryId();
     if (!libraryId) {
       throw new Error("cannot export without a selected library");
     }
-    const itemIds = store.selectedMediaItemIds();
+    const itemIds = mediaSelectionState.selectedMediaItemIds();
     if (itemIds.length === 0) {
       throw new Error("select at least one image to export");
     }
@@ -198,9 +204,9 @@ export function useMediaItemActions() {
     if (!targetDir || typeof targetDir !== "string") {
       return;
     }
-    store.setIsSubmitting(true);
-    store.setError(null);
-    store.setMediaActionStatus(
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
+    mediaUiStore.setMediaActionStatus(
       `Exporting ${itemIds.length} image${itemIds.length > 1 ? "s" : ""}...`,
     );
     try {
@@ -210,7 +216,7 @@ export function useMediaItemActions() {
       }
       const isTauri = isTauriRuntime();
       if (!isTauri) {
-        store.setMediaActionStatus("Export is only supported in the native app");
+        mediaUiStore.setMediaActionStatus("Export is only supported in the native app");
         return;
       }
       const batchItems = localItems.map((item) => ({
@@ -218,15 +224,15 @@ export function useMediaItemActions() {
         fingerprint: item.fingerprint,
         name: item.name,
       }));
-      const count = await store.batchOps.exportImages(batchItems, targetDir);
-      store.setMediaActionStatus(
+      const count = await mediaBatchStore.exportImages(batchItems, targetDir);
+      mediaUiStore.setMediaActionStatus(
         `Exported ${count} image${count > 1 ? "s" : ""} to ${targetDir}`,
       );
     } catch (err) {
-      store.setError(toErrorMessage(err));
-      store.setMediaActionStatus(null);
+      mediaUiStore.setError(toErrorMessage(err));
+      mediaUiStore.setMediaActionStatus(null);
     } finally {
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 

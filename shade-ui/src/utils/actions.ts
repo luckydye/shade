@@ -1,9 +1,6 @@
 import { state } from "./editor-store";
-import {
-  mediaViewFocusedItemId,
-  mediaViewSelectedItemIds,
-  mediaViewSelectedLibraryId,
-} from "./media-view-context";
+import { mediaLibraryStore } from "./media-library-store";
+import { mediaSelectionState } from "./media-selection-state";
 
 export interface ActionContext {
   currentView: "media" | "editor";
@@ -149,9 +146,9 @@ export const actions = new ActionsRegistry();
 export function buildActionContext(): ActionContext {
   return {
     currentView: state.currentView,
-    mediaViewFocusedItemId: mediaViewFocusedItemId(),
-    mediaViewSelectedItemIds: mediaViewSelectedItemIds(),
-    selectedLibraryId: mediaViewSelectedLibraryId(),
+    mediaViewFocusedItemId: mediaSelectionState.focusedItemId(),
+    mediaViewSelectedItemIds: mediaSelectionState.selectedMediaItemIds(),
+    selectedLibraryId: mediaLibraryStore.selectedLibraryId(),
     hasImage: state.canvasWidth > 0 || state.isLoading,
     selectedLayerIdx: state.selectedLayerIdx,
     selectedLayerPart: state.selectedLayerPart,

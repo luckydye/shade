@@ -1,5 +1,5 @@
 import type { ActionDef } from "../utils/actions";
-import { useMediaViewStore } from "../utils/media-view-store";
+import { mediaSelectionState } from "../utils/media-selection-state";
 import { mediaSelectionStore } from "../utils/use-media-selection";
 
 export const MediaToggleSelection = {
@@ -8,8 +8,7 @@ export const MediaToggleSelection = {
   group: "Media",
   when: (ctx) => ctx.currentView === "media" && ctx.mediaViewFocusedItemId !== null,
   run: () => {
-    const store = useMediaViewStore();
-    const id = store.focusedItemId();
+    const id = mediaSelectionState.focusedItemId();
     if (!id) return;
     mediaSelectionStore.toggleMediaSelection(id);
   },

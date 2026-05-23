@@ -295,10 +295,3 @@ export function showEditorView() {
 export function showMediaView() {
   setState("currentView", "media");
 }
-
-createEffect(() => {
-  document.documentElement.style.setProperty(
-    "--surface-opacity",
-    isAdjustmentSliderActive() ? "0" : "1",
-  );
-});

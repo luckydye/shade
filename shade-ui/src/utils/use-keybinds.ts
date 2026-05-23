@@ -1,5 +1,5 @@
 import { onCleanup, onMount } from "solid-js";
-import { targetAcceptsTextInput } from "../components/media-view/media-utils";
+import { targetAcceptsTextInput } from "./media-utils";
 import actionShortcuts from "../keybinds.json";
 import { type ActionShortcutMap, actions, buildActionContext } from "./actions";
 

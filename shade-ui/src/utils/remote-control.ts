@@ -1,9 +1,9 @@
-import { mediaItemKey, openMediaItem } from "../components/media-view/media-utils";
+import { mediaItemKey, openMediaItem } from "./media-utils";
 import { useLayerStack } from "./use-layer-stack";
 import { loadLibraryData, type MediaItem } from "./use-library-items";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
-import { mediaLibraryStore } from "./media-stores";
+import { mediaLibraryStore } from "./media-library-store";
 
 const layers = useLayerStack();
 const {

@@ -1,12 +1,8 @@
-import type { MediaLibrary, SharedPicture } from "../../types";
-import { normalizeModifiedAt } from "../../utils";
-import type { MediaItem } from "../../utils/use-library-items";
-import { useOpenImage } from "../../utils/use-open-image";
-import {
-  resolveCameraThumbnailSrc,
-  resolveLocalThumbnailSrc,
-  resolvePeerThumbnailSrc,
-} from "../../utils/use-thumbnail-src";
+import type { MediaLibrary, SharedPicture } from "../types";
+import { normalizeModifiedAt } from "../utils";
+import type { MediaItem } from "./use-library-items";
+import { useOpenImage } from "./use-open-image";
+import * as bridge from "../bridge/index";
 
 export type LibraryEntry = MediaLibrary;
 export type VisiblePeerLibrary = MediaLibrary & { kind: "peer" };
@@ -20,6 +16,38 @@ export type OpenMediaMode = "append" | "replace";
 export type UploadDragFeedback = {
   itemCount: number | null;
 };
+
+export function resolveLocalThumbnailSrc(
+  path: string,
+  latestSnapshotId: string | null,
+  signal: AbortSignal,
+): Promise<string> {
+  return bridge.resolveLocalThumbnailSrc(path, latestSnapshotId, signal);
+}
+
+export function resolveCameraThumbnailSrc(
+  path: string,
+  latestSnapshotId: string | null,
+  signal: AbortSignal,
+): Promise<string> {
+  return bridge.resolveCameraThumbnailSrc(path, latestSnapshotId, signal);
+}
+
+export function resolvePeerThumbnailSrc(
+  peerId: string,
+  pictureId: string,
+  signal: AbortSignal,
+): Promise<string> {
+  return bridge.resolvePeerThumbnailSrc(peerId, pictureId, signal);
+}
+
+export function resetLocalThumbnailFailure(path: string): void {
+  bridge.resetLocalThumbnailFailure(path);
+}
+
+export function resetCameraThumbnailFailure(path: string): void {
+  bridge.resetCameraThumbnailFailure(path);
+}
 
 export function isPeerLibrary(
   library: LibraryEntry | null,

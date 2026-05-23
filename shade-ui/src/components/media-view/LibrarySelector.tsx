@@ -24,8 +24,10 @@ import {
   mergeLibraryOrder,
   moveIdInOrder,
   peerLibraryPeerId,
-} from "./media-utils";
-import { useMediaViewStore } from "../../utils/media-view-store";
+} from "../../utils/media-utils";
+import { mediaItemsStore } from "../../utils/media-items-store";
+import { mediaLibraryStore } from "../../utils/media-library-store";
+import { mediaUiStore } from "../../utils/media-ui-store";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -39,7 +41,6 @@ export const LibrarySelector: Component<{
   onZoomIn: () => void;
   onZoomOut: () => void;
 }> = (props) => {
-  const store = useMediaViewStore();
   const {
     addMediaLibrary,
     addS3MediaLibrary,
@@ -98,10 +99,10 @@ export const LibrarySelector: Component<{
   const orderedLibraryEntries = createMemo(() => {
     const order = mergeLibraryOrder(
       libraryOrder(),
-      store.libraryEntries().map((library) => library.id),
+      mediaLibraryStore.libraryEntries().map((library) => library.id),
     );
     const positions = new Map(order.map((id, index) => [id, index]));
-    return [...store.libraryEntries()].sort((left, right) => {
+    return [...mediaLibraryStore.libraryEntries()].sort((left, right) => {
       const leftIndex = positions.get(left.id);
       const rightIndex = positions.get(right.id);
       if (leftIndex === undefined || rightIndex === undefined) {
@@ -113,12 +114,12 @@ export const LibrarySelector: Component<{
   const selectedLibrary = createMemo(
     () =>
       orderedLibraryEntries().find(
-        (library) => library.id === store.selectedLibraryId(),
+        (library) => library.id === mediaLibraryStore.selectedLibraryId(),
       ) ?? null,
   );
   const suggestedPeers = createMemo(() => {
     const addedPeerIds = new Set(
-      store
+      mediaLibraryStore
         .libraryEntries()
         .filter(isPeerLibrary)
         .map((library) => peerLibraryPeerId(library)),
@@ -142,7 +143,7 @@ export const LibrarySelector: Component<{
   createEffect(() => {
     const nextOrder = mergeLibraryOrder(
       libraryOrder(),
-      store.libraryEntries().map((library) => library.id),
+      mediaLibraryStore.libraryEntries().map((library) => library.id),
     );
     if (
       nextOrder.length === libraryOrder().length &&
@@ -187,15 +188,15 @@ export const LibrarySelector: Component<{
   });
 
   async function withSubmitting(fn: () => Promise<void>) {
-    if (store.isSubmitting()) return;
-    store.setIsSubmitting(true);
-    store.setError(null);
+    if (mediaUiStore.isSubmitting()) return;
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
     try {
       await fn();
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     } finally {
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
@@ -252,9 +253,9 @@ export const LibrarySelector: Component<{
       const selectedPath = await pickDirectory();
       if (selectedPath === null) return;
       const library = await addMediaLibrary(selectedPath);
-      await store.refetchLibraries();
-      store.setSelectedLibraryId(library.id);
-      await store.refetchItems();
+      await mediaLibraryStore.refetchLibraries();
+      mediaLibraryStore.setSelectedLibraryId(library.id);
+      await mediaItemsStore.refetchItems();
     });
   }
 
@@ -265,9 +266,9 @@ export const LibrarySelector: Component<{
         ? await updateS3MediaLibrary(editingLibraryId, s3Draft())
         : await addS3MediaLibrary(s3Draft());
       closeS3Form();
-      await store.refetchLibraries();
-      store.setSelectedLibraryId(library.id);
-      await store.refetchItems();
+      await mediaLibraryStore.refetchLibraries();
+      mediaLibraryStore.setSelectedLibraryId(library.id);
+      await mediaItemsStore.refetchItems();
     });
   }
 
@@ -278,9 +279,9 @@ export const LibrarySelector: Component<{
       if (!peer) {
         throw new Error("peer is no longer available");
       }
-      await store.refetchLibraries();
-      store.setSelectedLibraryId(`peer:${peerId}`);
-      await store.refetchItems();
+      await mediaLibraryStore.refetchLibraries();
+      mediaLibraryStore.setSelectedLibraryId(`peer:${peerId}`);
+      await mediaItemsStore.refetchItems();
     });
   }
 
@@ -291,12 +292,12 @@ export const LibrarySelector: Component<{
       if (isPeerLibrary(library)) {
         await removeMediaLibrary(library.id);
         await removePeerLibrary(peerLibraryPeerId(library));
-        await store.refetchLibraries();
-        await store.refetchItems();
+        await mediaLibraryStore.refetchLibraries();
+        await mediaItemsStore.refetchItems();
         return;
       }
       await removeMediaLibrary(library.id);
-      await store.refetchLibraries();
+      await mediaLibraryStore.refetchLibraries();
     });
   }
 
@@ -307,7 +308,7 @@ export const LibrarySelector: Component<{
     }
     await withSubmitting(async () => {
       await refreshLibraryIndex(library.id);
-      await store.refetchItems();
+      await mediaItemsStore.refetchItems();
     });
   }
 
@@ -317,9 +318,9 @@ export const LibrarySelector: Component<{
     targetId?: string | null,
   ) {
     return setLibraryMode(libraryId, mode, targetId)
-      .then(() => store.refetchLibraries())
+      .then(() => mediaLibraryStore.refetchLibraries())
       .catch((err) => {
-        store.setError(toErrorMessage(err));
+        mediaUiStore.setError(toErrorMessage(err));
         throw err;
       });
   }
@@ -497,14 +498,14 @@ export const LibrarySelector: Component<{
                     event.stopPropagation();
                     return;
                   }
-                  store.setSelectedLibraryId(library.id);
+                  mediaLibraryStore.setSelectedLibraryId(library.id);
                 }}
                 onPointerDown={(event) => startLibraryDrag(event, libraryIdx())}
                 onPointerMove={pinned ? undefined : handleLibraryPointerMove}
                 onPointerUp={pinned ? undefined : handleLibraryPointerUp}
                 onPointerCancel={pinned ? undefined : handleLibraryPointerCancel}
                 class={`inline-flex h-7 shrink-0 items-center rounded-full border px-4 text-[12px] font-semibold tracking-[0.01em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
-                  store.selectedLibraryId() === library.id
+                  mediaLibraryStore.selectedLibraryId() === library.id
                     ? offline()
                       ? "border-dashed border-amber-400/45 bg-[var(--surface-active)] text-[var(--text)]"
                       : "border-[var(--border-active)] bg-[var(--surface-active)] text-[var(--text)]"
@@ -542,7 +543,7 @@ export const LibrarySelector: Component<{
             <Button
               type="button"
               class="inline-flex h-7 shrink-0 items-center rounded-full border px-4 text-[12px] font-semibold tracking-[0.01em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] w-auto border-dashed border-[var(--border-dashed)] bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:border-[var(--border-active)] hover:text-[var(--text)] touch-mobile:w-full"
-              disabled={store.isSubmitting()}
+              disabled={mediaUiStore.isSubmitting()}
               onClick={() => void handleAddPeerLibrary(peer.endpoint_id)}
             >
               <span class="block max-w-[140px] overflow-hidden text-ellipsis">
@@ -558,7 +559,7 @@ export const LibrarySelector: Component<{
           <Button
             type="button"
             class="inline-flex h-7 shrink-0 items-center rounded-full border px-4 text-[12px] font-semibold tracking-[0.01em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] w-auto border-dashed border-[var(--border-dashed)] bg-[var(--surface-subtle)] px-3 text-[14px] leading-none text-[var(--text-muted)] hover:border-[var(--border-active)] hover:text-[var(--text)] touch-mobile:w-full"
-            disabled={store.isSubmitting()}
+            disabled={mediaUiStore.isSubmitting()}
             onContextMenu={(event) => {
               event.preventDefault();
               const rect = event.currentTarget.getBoundingClientRect();
@@ -587,7 +588,7 @@ export const LibrarySelector: Component<{
               type="button"
               role="menuitem"
               class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-              disabled={store.isSubmitting()}
+              disabled={mediaUiStore.isSubmitting()}
               onClick={() => {
                 setShowAddDropdown(false);
                 void handleAddLibrary();
@@ -600,7 +601,7 @@ export const LibrarySelector: Component<{
                 type="button"
                 role="menuitem"
                 class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                disabled={store.isSubmitting()}
+                disabled={mediaUiStore.isSubmitting()}
                 onClick={() => {
                   setShowAddDropdown(false);
                   openAddS3Form();
@@ -649,7 +650,7 @@ export const LibrarySelector: Component<{
         <Button
           type="button"
           class="h-8 rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40 min-w-8 px-2 text-[14px] leading-none"
-          disabled={store.isSubmitting() || !selectedLibrary()}
+          disabled={mediaUiStore.isSubmitting() || !selectedLibrary()}
           aria-label="Library actions"
           aria-haspopup="menu"
           aria-expanded={showLibraryActions() ? "true" : "false"}
@@ -666,7 +667,7 @@ export const LibrarySelector: Component<{
               type="button"
               role="menuitem"
               class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-              disabled={!canRefreshSelectedLibrary() || store.isSubmitting()}
+              disabled={!canRefreshSelectedLibrary() || mediaUiStore.isSubmitting()}
               onClick={() => {
                 setShowLibraryActions(false);
                 void handleRefreshLibrary();
@@ -679,7 +680,7 @@ export const LibrarySelector: Component<{
                 type="button"
                 role="menuitem"
                 class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                disabled={store.isSubmitting()}
+                disabled={mediaUiStore.isSubmitting()}
                 onClick={() => {
                   const library = selectedLibrary();
                   if (!library) return;
@@ -702,7 +703,7 @@ export const LibrarySelector: Component<{
                 type="button"
                 role="menuitem"
                 class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                disabled={store.isSubmitting()}
+                disabled={mediaUiStore.isSubmitting()}
                 onClick={() => {
                   const library = selectedLibrary();
                   if (!library) return;
@@ -729,7 +730,7 @@ export const LibrarySelector: Component<{
                     type="button"
                     role="menuitem"
                     class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                    disabled={store.isSubmitting()}
+                    disabled={mediaUiStore.isSubmitting()}
                     onClick={() => {
                       const library = selectedLibrary();
                       if (!library) return;
@@ -749,7 +750,7 @@ export const LibrarySelector: Component<{
                 type="button"
                 role="menuitem"
                 class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-                disabled={store.isSubmitting()}
+                disabled={mediaUiStore.isSubmitting()}
                 onClick={() => {
                   setShowLibraryActions(false);
                   void openEditS3Form();
@@ -762,7 +763,7 @@ export const LibrarySelector: Component<{
               type="button"
               role="menuitem"
               class="flex h-8 w-full items-center rounded-md px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--danger-hover-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--danger-hover-border)] disabled:opacity-40"
-              disabled={!selectedLibrary()?.removable || store.isSubmitting()}
+              disabled={!selectedLibrary()?.removable || mediaUiStore.isSubmitting()}
               onClick={() => {
                 setShowLibraryActions(false);
                 void handleRemoveLibrary();
@@ -868,7 +869,7 @@ export const LibrarySelector: Component<{
             <Button
               type="button"
               class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-              disabled={store.isSubmitting()}
+              disabled={mediaUiStore.isSubmitting()}
               onClick={() => void handleSubmitS3Library()}
             >
               {editingS3LibraryId() ? "Save S3 Library" : "Add S3 Library"}
@@ -876,7 +877,7 @@ export const LibrarySelector: Component<{
             <Button
               type="button"
               class="h-8 px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-faint)] transition-colors hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-              disabled={store.isSubmitting()}
+              disabled={mediaUiStore.isSubmitting()}
               onClick={closeS3Form}
             >
               Cancel

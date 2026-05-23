@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import {
   clipboardImageFiles,
   draggedItemCount,
@@ -9,26 +16,38 @@ import {
   libraryIsWritable,
   targetAcceptsTextInput,
   type UploadDragFeedback,
-} from "../components/media-view/media-utils";
-import { useMediaViewStore } from "./media-view-store";
+} from "./media-utils";
+import { mediaItemsStore } from "./media-items-store";
+import { mediaLibraryStore } from "./media-library-store";
+import { mediaUiStore } from "./media-ui-store";
 import {
   filenameFromUrl,
   transformImageUrl,
 } from "../components/media-view/url-transformers";
 import { isTauriRuntime } from "../utils";
-import { useMediaUploadProgress } from "./use-media-upload-progress";
 import { listenNativeDragDrop } from "./use-native-drag-drop";
+
+export type MediaUploadProgress = {
+  phase: "uploading" | "refreshing";
+  totalFiles: number;
+  completedFiles: number;
+  currentFileName: string | null;
+};
+
+const [uploadProgress, setUploadProgress] = createRoot(() =>
+  createSignal<MediaUploadProgress | null>(null),
+);
+
+export { uploadProgress };
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
 export function useMediaUploadHandlers() {
-  const store = useMediaViewStore();
   const [uploadDragFeedback, setUploadDragFeedback] =
     createSignal<UploadDragFeedback | null>(null);
   const [usesNativeDragDrop, setUsesNativeDragDrop] = createSignal(false);
-  const { setUploadProgress } = useMediaUploadProgress();
 
   const isUploadDragActive = createMemo(() => uploadDragFeedback() !== null);
   const uploadDragLabel = createMemo(() => {
@@ -45,7 +64,7 @@ export function useMediaUploadHandlers() {
   });
 
   createEffect(() => {
-    if (store.canWriteSelectedLibrary()) {
+    if (mediaLibraryStore.canWriteSelectedLibrary()) {
       return;
     }
     setUploadDragFeedback(null);
@@ -59,28 +78,28 @@ export function useMediaUploadHandlers() {
       currentFileName: null,
     });
     if (isS3Library(library)) {
-      await store.refreshLibraryIndex(library.id);
+      await mediaLibraryStore.refreshLibraryIndex(library.id);
     }
-    await store.refetchItems();
+    await mediaItemsStore.refetchItems();
   }
 
   async function handleUploadLibraryFiles(
     files: File[],
     appendTimestampOnConflict = false,
   ) {
-    const library = store.selectedLibrary();
+    const library = mediaLibraryStore.selectedLibrary();
     if (!library || !libraryIsWritable(library)) {
       throw new Error("selected library is readonly");
     }
     if (files.length === 0) {
       return;
     }
-    if (store.isSubmitting()) {
-      store.setError("media library operation already in progress");
+    if (mediaUiStore.isSubmitting()) {
+      mediaUiStore.setError("media library operation already in progress");
       return;
     }
-    store.setIsSubmitting(true);
-    store.setError(null);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
     try {
       for (const [index, file] of files.entries()) {
         setUploadProgress({
@@ -89,7 +108,11 @@ export function useMediaUploadHandlers() {
           completedFiles: index,
           currentFileName: file.name,
         });
-        await store.uploadMediaLibraryFile(library.id, file, appendTimestampOnConflict);
+        await mediaItemsStore.uploadMediaLibraryFile(
+          library.id,
+          file,
+          appendTimestampOnConflict,
+        );
       }
       setUploadProgress({
         phase: "refreshing",
@@ -98,31 +121,31 @@ export function useMediaUploadHandlers() {
         currentFileName: null,
       });
       if (isS3Library(library)) {
-        await store.refreshLibraryIndex(library.id);
+        await mediaLibraryStore.refreshLibraryIndex(library.id);
       }
-      await store.refetchItems();
+      await mediaItemsStore.refetchItems();
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     } finally {
       setUploadProgress(null);
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   async function handleUploadLibraryPaths(paths: string[]) {
-    const library = store.selectedLibrary();
+    const library = mediaLibraryStore.selectedLibrary();
     if (!library || !libraryIsWritable(library)) {
       throw new Error("selected library is readonly");
     }
     if (paths.length === 0) {
       return;
     }
-    if (store.isSubmitting()) {
-      store.setError("media library operation already in progress");
+    if (mediaUiStore.isSubmitting()) {
+      mediaUiStore.setError("media library operation already in progress");
       return;
     }
-    store.setIsSubmitting(true);
-    store.setError(null);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
     try {
       for (const [index, path] of paths.entries()) {
         setUploadProgress({
@@ -131,7 +154,7 @@ export function useMediaUploadHandlers() {
           completedFiles: index,
           currentFileName: path.split(/[/\\\\]/).pop() ?? path,
         });
-        await store.uploadMediaLibraryPath(library.id, path);
+        await mediaItemsStore.uploadMediaLibraryPath(library.id, path);
       }
       setUploadProgress({
         phase: "refreshing",
@@ -140,26 +163,26 @@ export function useMediaUploadHandlers() {
         currentFileName: null,
       });
       if (isS3Library(library)) {
-        await store.refreshLibraryIndex(library.id);
+        await mediaLibraryStore.refreshLibraryIndex(library.id);
       }
-      await store.refetchItems();
+      await mediaItemsStore.refetchItems();
     } catch (err) {
-      store.setError(toErrorMessage(err));
+      mediaUiStore.setError(toErrorMessage(err));
     } finally {
       setUploadProgress(null);
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   async function handleUploadFromUrl(fetchUrl: string, originalUrl: string) {
-    const library = store.selectedLibrary();
+    const library = mediaLibraryStore.selectedLibrary();
     if (!library || !libraryIsWritable(library)) return;
-    if (store.isSubmitting()) {
-      store.setError("media library operation already in progress");
+    if (mediaUiStore.isSubmitting()) {
+      mediaUiStore.setError("media library operation already in progress");
       return;
     }
-    store.setIsSubmitting(true);
-    store.setError(null);
+    mediaUiStore.setIsSubmitting(true);
+    mediaUiStore.setError(null);
     const fileName = filenameFromUrl(originalUrl);
     setUploadProgress({
       phase: "uploading",
@@ -168,18 +191,18 @@ export function useMediaUploadHandlers() {
       currentFileName: fileName,
     });
     try {
-      await store.uploadMediaLibraryUrl(library.id, fetchUrl, fileName);
+      await mediaItemsStore.uploadMediaLibraryUrl(library.id, fetchUrl, fileName);
       await refreshAfterUpload(library);
     } catch (error) {
-      store.setError(toErrorMessage(error));
+      mediaUiStore.setError(toErrorMessage(error));
     } finally {
       setUploadProgress(null);
-      store.setIsSubmitting(false);
+      mediaUiStore.setIsSubmitting(false);
     }
   }
 
   function handleUploadDragEnter(event: DragEvent) {
-    if (usesNativeDragDrop() || !store.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
@@ -189,7 +212,7 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDragOver(event: DragEvent) {
-    if (usesNativeDragDrop() || !store.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
@@ -202,7 +225,7 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDragLeave(event: DragEvent) {
-    if (!store.canWriteSelectedLibrary() || usesNativeDragDrop()) {
+    if (!mediaLibraryStore.canWriteSelectedLibrary() || usesNativeDragDrop()) {
       return;
     }
     if (event.relatedTarget !== null) {
@@ -212,21 +235,24 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadDrop(event: DragEvent) {
-    if (usesNativeDragDrop() || !store.canWriteSelectedLibrary()) {
+    if (usesNativeDragDrop() || !mediaLibraryStore.canWriteSelectedLibrary()) {
       return;
     }
     event.preventDefault();
     setUploadDragFeedback(null);
     const files = droppedFiles(event.dataTransfer);
     if (files.length === 0) {
-      store.setError("drop did not contain files");
+      mediaUiStore.setError("drop did not contain files");
       return;
     }
     void handleUploadLibraryFiles(files);
   }
 
   function handleUploadPaste(event: ClipboardEvent) {
-    if (!store.canWriteSelectedLibrary() || targetAcceptsTextInput(event.target)) {
+    if (
+      !mediaLibraryStore.canWriteSelectedLibrary() ||
+      targetAcceptsTextInput(event.target)
+    ) {
       return;
     }
     let files: File[];
@@ -234,7 +260,7 @@ export function useMediaUploadHandlers() {
       files = clipboardImageFiles(event.clipboardData);
     } catch (error) {
       event.preventDefault();
-      store.setError(toErrorMessage(error));
+      mediaUiStore.setError(toErrorMessage(error));
       return;
     }
     if (files.length > 0) {
@@ -255,7 +281,7 @@ export function useMediaUploadHandlers() {
     if (isTauriRuntime()) {
       setUsesNativeDragDrop(true);
       void listenNativeDragDrop((payload) => {
-        if (!store.canWriteSelectedLibrary()) {
+        if (!mediaLibraryStore.canWriteSelectedLibrary()) {
           setUploadDragFeedback(null);
           return;
         }
@@ -275,7 +301,7 @@ export function useMediaUploadHandlers() {
         }
         setUploadDragFeedback(null);
         if (payload.paths.length === 0) {
-          store.setError("drop did not contain files");
+          mediaUiStore.setError("drop did not contain files");
           return;
         }
         void handleUploadLibraryPaths(payload.paths);

@@ -16,7 +16,7 @@ import {
   type MediaGridRow,
   mediaItemKey,
   modificationMonthKey,
-} from "./media-utils";
+} from "../../utils/media-utils";
 
 const GRID_GAP = 12;
 const TILE_LABEL_HEIGHT = 24;

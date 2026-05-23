@@ -33,8 +33,8 @@ import {
 } from "../utils/crop-aspect";
 import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
+import { mediaPresetStore } from "../utils/media-preset-store";
 import { useOpenImage } from "../utils/use-open-image";
-import { usePresetList } from "../utils/use-preset-list";
 import { useSnapshotList } from "../utils/use-snapshot-list";
 import { Button } from "./Button";
 import { buildVectorScope, VectorScope, type WheelPoint } from "./ColorWheel";
@@ -279,7 +279,7 @@ export const Inspector: Component = () => {
     savePreset,
     deletePreset,
     renamePreset,
-  } = usePresetList();
+  } = mediaPresetStore;
   const { snapshots, refetch: refetchSnapshots, saveSnapshot } = useSnapshotList();
   const { fonts } = useFontList();
   const [presetStatus, setPresetStatus] = createSignal<string | null>(null);
