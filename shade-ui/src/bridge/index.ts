@@ -459,13 +459,6 @@ export async function setLibraryMode(
   });
 }
 
-export async function syncLibrary(libraryId: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("syncLibrary is only implemented for Tauri");
-  }
-  await sendMutation({ type: "sync_library", library_id: libraryId });
-}
-
 export async function setMediaLibraryOrder(libraryOrder: string[]): Promise<void> {
   await sendMutation({
     type: "set_media_library_order",

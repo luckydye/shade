@@ -11,7 +11,6 @@ import {
 import { Portal } from "solid-js/web";
 import type { S3MediaLibraryInput } from "../../types";
 import { isTauriRuntime } from "../../utils";
-import { useLibrarySyncProgress } from "../../utils/use-library-sync-progress";
 import { useMediaLibraryList } from "../../utils/use-media-library-list";
 import { usePeerDiscovery } from "../../utils/use-peer-discovery";
 import { Button } from "../Button";
@@ -49,12 +48,10 @@ export const LibrarySelector: Component = () => {
     removePeerLibrary,
     setLibraryMode,
     setMediaLibraryOrder,
-    syncLibrary,
     updateS3MediaLibrary,
     pickDirectory,
   } = useMediaLibraryList();
   const { peers: discoveredPeers, pairPeerDevice } = usePeerDiscovery();
-  const syncProgress = useLibrarySyncProgress();
 
   const [supportsS3Libraries, setSupportsS3Libraries] = createSignal(false);
   const [showS3Form, setShowS3Form] = createSignal(false);
@@ -302,26 +299,14 @@ export const LibrarySelector: Component = () => {
     });
   }
 
-  function syncSelectedLibraryIfNeeded() {
-    const library = selectedLibrary();
-    if (!library || library.mode !== "sync" || syncProgress()) {
-      return;
-    }
-    void syncLibrary(library.id).catch((err) => {
-      store.setError(toErrorMessage(err));
-    });
-  }
-
   async function handleRefreshLibrary() {
     const library = selectedLibrary();
     if (!library || isPeerLibrary(library) || isCameraLibrary(library)) {
-      syncSelectedLibraryIfNeeded();
       return;
     }
     await withSubmitting(async () => {
       await refreshLibraryIndex(library.id);
       await store.refetchItems();
-      syncSelectedLibraryIfNeeded();
     });
   }
 
@@ -721,9 +706,7 @@ export const LibrarySelector: Component = () => {
                   const library = selectedLibrary();
                   if (!library) return;
                   setShowLibraryActions(false);
-                  void handleSetLibraryMode(library.id, "sync")
-                    .then(() => syncLibrary(library.id))
-                    .catch(() => undefined);
+                  void handleSetLibraryMode(library.id, "sync").catch(() => undefined);
                 }}
               >
                 Enable Sync
@@ -750,9 +733,9 @@ export const LibrarySelector: Component = () => {
                       const library = selectedLibrary();
                       if (!library) return;
                       setShowLibraryActions(false);
-                      void handleSetLibraryMode(library.id, "sync", target.id)
-                        .then(() => syncLibrary(library.id))
-                        .catch(() => undefined);
+                      void handleSetLibraryMode(library.id, "sync", target.id).catch(
+                        () => undefined,
+                      );
                     }}
                   >
                     {target.name}

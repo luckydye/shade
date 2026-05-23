@@ -16,7 +16,6 @@ export function useMediaLibraryState() {
     libraries,
     refetch: refetchLibraries,
     refreshLibraryIndex,
-    syncLibrary,
   } = useMediaLibraryList();
   const [selectedLibraryId, setSelectedLibraryId] = createSignal<string | null>(null);
   const { peers: discoveredPeers } = usePeerDiscovery();
@@ -63,7 +62,6 @@ export function useMediaLibraryState() {
     libraryEntries,
     refetchLibraries,
     refreshLibraryIndex,
-    syncLibrary,
     hasLibraries,
     selectedLibraryIsRefreshing,
     selectedLibraryIsOffline,

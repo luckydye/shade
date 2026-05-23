@@ -45,7 +45,6 @@ export function useMediaLibraryList(): {
     mode: LibraryMode,
     syncTarget?: string | null,
   ) => Promise<void>;
-  syncLibrary: (libraryId: string) => Promise<void>;
   setMediaLibraryOrder: (libraryOrder: string[]) => Promise<void>;
   refreshLibraryIndex: (libraryId: string) => Promise<void>;
   pickDirectory: () => Promise<string | null>;
@@ -62,7 +61,6 @@ export function useMediaLibraryList(): {
     removeMediaLibrary,
     removePeerLibrary,
     setLibraryMode,
-    syncLibrary,
     setMediaLibraryOrder,
     refreshLibraryIndex,
     pickDirectory,
@@ -107,10 +105,6 @@ function setLibraryMode(
   syncTarget?: string | null,
 ): Promise<void> {
   return bridge.setLibraryMode(libraryId, mode, syncTarget);
-}
-
-function syncLibrary(libraryId: string): Promise<void> {
-  return bridge.syncLibrary(libraryId);
 }
 
 function setMediaLibraryOrder(libraryOrder: string[]): Promise<void> {
