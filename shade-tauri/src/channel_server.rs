@@ -38,10 +38,20 @@ impl CoordinationChannel {
     /// available; otherwise the message is dropped.
     pub fn send_blocking(self: &Arc<Self>, msg: ChannelMessage) {
         let this = self.clone();
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                this.send(msg).await;
-            });
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    this.send(msg).await;
+                });
+            }
+            Err(_) => {
+                // No tokio runtime on this thread (e.g. the library scan
+                // thread is plain std::thread). Fall back to Tauri's global
+                // async runtime so the message isn't silently dropped.
+                tauri::async_runtime::spawn(async move {
+                    this.send(msg).await;
+                });
+            }
         }
     }
 }
