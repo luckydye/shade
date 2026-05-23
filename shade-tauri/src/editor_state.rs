@@ -9,7 +9,7 @@ use crate::text_layers::{
     TextTransformValues,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::{to_acescct_f32, AdjustmentOp, FloatImage, LayerStack};
+use shade_lib::{to_acescct_f32, AdjustmentOp, FloatImage, FontEntry, FontId, LayerStack};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -48,6 +48,17 @@ pub(crate) fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
         .filter(|entry| !matches!(entry.layer, shade_lib::Layer::Image { .. }))
         .cloned()
         .collect();
+    // Persist the fonts referenced by the surviving text layers so reopened
+    // documents can lay out their glyphs — without this, font_id N points at
+    // an empty registry on load and the renderer errors out.
+    let mut fonts: HashMap<FontId, FontEntry> = HashMap::new();
+    for entry in &layers {
+        if let shade_lib::Layer::Text { style, .. } = &entry.layer {
+            if let Some(font) = stack.fonts.get(&style.font_id) {
+                fonts.insert(style.font_id, font.clone());
+            }
+        }
+    }
     let mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams> = layers
         .iter()
         .filter_map(|entry| entry.mask)
@@ -71,6 +82,7 @@ pub(crate) fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
     PersistedLayerData {
         layers,
         mask_params,
+        fonts,
     }
 }
 pub(crate) fn ensure_non_image_layers(
@@ -93,6 +105,7 @@ pub(crate) fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String>
     Ok(PersistedLayerData {
         layers,
         mask_params: HashMap::new(),
+        fonts: HashMap::new(),
     })
 }
 pub(crate) fn restore_masks_from_params(
@@ -134,6 +147,19 @@ pub(crate) fn restore_masks_from_params(
         stack.set_mask_with_params(i, mask, params.clone());
     }
 }
+/// Re-register persisted fonts on the stack so text layers can lay out after
+/// reload. Uses the original FontId from the snapshot — `LayerStack::fonts`
+/// is just a map, so reinserting by id preserves the references in
+/// `TextStyle::font_id` without needing to rewrite layers.
+pub(crate) fn restore_fonts_into_stack(
+    stack: &mut LayerStack,
+    fonts: &HashMap<FontId, FontEntry>,
+) {
+    for (id, entry) in fonts {
+        stack.fonts.insert(*id, entry.clone());
+    }
+}
+
 pub(crate) fn restore_persisted_layers(
     state: &mut EditorState,
     fingerprint: String,
@@ -169,6 +195,7 @@ pub(crate) fn restore_persisted_layers(
         state.canvas_width,
         state.canvas_height,
     );
+    restore_fonts_into_stack(&mut state.stack, &persisted.data.fonts);
     state.stack.generation += 1;
     Ok(())
 }
@@ -190,6 +217,7 @@ pub(crate) fn build_persisted_layer_stack(
         width,
         height,
     );
+    restore_fonts_into_stack(&mut stack, &persisted.data.fonts);
     stack.generation += 1;
     Ok(stack)
 }
@@ -198,6 +226,10 @@ pub(crate) struct PersistedLayerData {
     pub(crate) layers: Vec<shade_lib::LayerEntry>,
     #[serde(default)]
     pub(crate) mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+    /// Fonts referenced by text layers, by their original FontId. Defaulted
+    /// for back-compat with snapshots saved before text layers existed.
+    #[serde(default)]
+    pub(crate) fonts: HashMap<FontId, FontEntry>,
 }
 #[derive(Debug)]
 pub(crate) struct PersistedEditVersion {

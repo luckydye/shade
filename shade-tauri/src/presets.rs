@@ -1,7 +1,8 @@
 use crate::db::library_db_conn;
 use crate::editor_state::{
     broadcast_layer_stack, finalize_layer_stack_mutation, lock_editor_state,
-    non_image_layer_data, restore_masks_from_params, EditorState, PersistedLayerData,
+    non_image_layer_data, restore_fonts_into_stack, restore_masks_from_params,
+    EditorState, PersistedLayerData,
 };
 use crate::paths::{preset_file_path, presets_dir_path};
 use crate::snapshots::{persist_snapshot, save_new_snapshot, EditSnapshotInfo};
@@ -15,6 +16,8 @@ pub(crate) struct PresetFile {
     pub(crate) layers: Vec<shade_lib::LayerEntry>,
     #[serde(default)]
     pub(crate) mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+    #[serde(default)]
+    pub(crate) fonts: HashMap<shade_lib::FontId, shade_lib::FontEntry>,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct PresetInfo {
@@ -71,6 +74,7 @@ pub async fn save_preset(
         version: 1,
         layers: layer_data.layers,
         mask_params: layer_data.mask_params,
+        fonts: layer_data.fonts,
     };
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
@@ -122,6 +126,7 @@ pub async fn get_snapshot_preset_json(
         version: 1,
         layers: data.layers,
         mask_params: data.mask_params,
+        fonts: data.fonts,
     };
     Ok(Some(
         serde_json::to_string(&preset).map_err(|e| e.to_string())?,
@@ -198,6 +203,7 @@ pub async fn load_preset<R: tauri::Runtime>(
         let w = st.canvas_width;
         let h = st.canvas_height;
         restore_masks_from_params(&mut st.stack, base_idx, &file.mask_params, w, h);
+        restore_fonts_into_stack(&mut st.stack, &file.fonts);
         st.stack.generation += 1;
     }
     finalize_layer_stack_mutation(&app, &state).await?;
@@ -235,6 +241,7 @@ pub async fn apply_preset_snapshot<R: tauri::Runtime>(
         let w = st.canvas_width;
         let h = st.canvas_height;
         restore_masks_from_params(&mut st.stack, base_idx, &file.mask_params, w, h);
+        restore_fonts_into_stack(&mut st.stack, &file.fonts);
         st.stack.generation += 1;
     }
     let id = save_new_snapshot(&state).await?;
@@ -279,6 +286,7 @@ pub async fn batch_apply_preset_snapshot<R: tauri::Runtime>(
         stack.add_image_layer(0, 1, 1);
         stack.layers.extend(file.layers.clone());
         stack.mask_params = file.mask_params.clone();
+        restore_fonts_into_stack(&mut stack, &file.fonts);
         let data = non_image_layer_data(&stack);
         persist_snapshot(&fingerprint, Some(&item.path), None, None, &data).await?;
         count += 1;

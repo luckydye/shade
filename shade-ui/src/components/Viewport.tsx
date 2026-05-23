@@ -312,6 +312,7 @@ export const Viewport: Component = () => {
   });
 
   const previewDebugMap = createMemo(() => {
+    if (!import.meta.env.DEV) return null;
     const canvasWidth = state.canvasWidth;
     const canvasHeight = state.canvasHeight;
     const viewportWidth = state.viewportScreenWidth;

@@ -2,7 +2,7 @@ struct CompositeParams {
     opacity: f32,
     blend_mode: u32,  // 0=Normal, 1=Multiply, 2=Screen, 3=Overlay, 4=SoftLight, 5=Luminosity
     has_mask: u32,    // 0 or 1
-    _pad: f32,
+    layer_premultiplied: u32,  // 0 = straight-alpha ACEScct, 1 = premultiplied ACEScct (text)
 };
 
 @group(0) @binding(0) var base_tex: texture_2d<f32>;
@@ -10,6 +10,19 @@ struct CompositeParams {
 @group(0) @binding(2) var mask_tex: texture_2d<f32>;
 @group(0) @binding(3) var output_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(4) var<uniform> params: CompositeParams;
+
+// ACEScct ↔ linear AP1. Matches the CPU functions in `color.rs` exactly so
+// round-tripping a pixel through this shader is bit-identical to bypassing it.
+fn acescct_to_linear(v: vec3<f32>) -> vec3<f32> {
+    let lin = (v - vec3<f32>(0.072905534)) / 10.54023774;
+    let log = exp2(v * 17.52 - 9.72);
+    return select(log, lin, v < vec3<f32>(0.155251141));
+}
+fn linear_to_acescct(v: vec3<f32>) -> vec3<f32> {
+    let lin = 10.54023774 * v + vec3<f32>(0.072905534);
+    let log = (log2(max(v, vec3<f32>(1.17549435e-38))) + 9.72) / 17.52;
+    return select(log, lin, v <= vec3<f32>(0.0078125));
+}
 
 fn blend_normal(base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> { return layer; }
 fn blend_multiply(base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> { return base * layer; }
@@ -58,9 +71,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         mask_val = textureLoad(mask_tex, p, 0).r;
     }
 
+    if (params.layer_premultiplied == 1u) {
+        // Text layer: rgb is premultiplied-in-ACEScct (encode(color)*cov).
+        // Unpremultiply in ACEScct, then decode both base and layer to linear
+        // AP1 so the partial-coverage mix happens in the only space where
+        // alpha compositing is linearly correct. Mixing in ACEScct (log)
+        // gave a geometric blend that read as a halo when an adjustment
+        // layer above the text changed exposure.
+        let cov = layer.a;
+        let inv_cov = select(0.0, 1.0 / cov, cov > 1.0 / 65536.0);
+        let layer_acescct = layer.rgb * inv_cov;
+        let base_linear = acescct_to_linear(base.rgb);
+        let layer_linear = acescct_to_linear(layer_acescct);
+        let blended_linear = apply_blend(base_linear, layer_linear, params.blend_mode);
+        let effective = mask_val * params.opacity * cov;
+        let result_linear = mix(base_linear, blended_linear, effective);
+        let result_rgb = linear_to_acescct(result_linear);
+        let out_alpha = mix(base.a, 1.0, effective);
+        textureStore(output_tex, p, vec4<f32>(result_rgb, out_alpha));
+        return;
+    }
+
+    // Straight-alpha ACEScct path (image layers, adjustment results): preserve
+    // the original behaviour so non-text compositing is unchanged.
     let blended = apply_blend(base.rgb, layer.rgb, params.blend_mode);
-    // Gate by the layer's per-pixel alpha so that transparent regions (text
-    // outside glyph fills, alpha-PNG image layers) preserve the base.
     let alpha = mask_val * params.opacity * layer.a;
     let out_alpha = mix(base.a, layer.a, alpha);
     let result = vec4<f32>(mix(base.rgb, blended, alpha), out_alpha);

@@ -933,11 +933,14 @@ impl Renderer {
 
             // 2c. Build composite params.
             let has_mask = if mask_tex_opt.is_some() { 1u32 } else { 0u32 };
+            // Only the text pipeline writes a premultiplied layer texture; every
+            // other layer type ends up with straight-alpha ACEScct pixels.
+            let layer_premultiplied = matches!(entry.layer, Layer::Text { .. }) as u32;
             let composite_params = CompositeUniform {
                 opacity: entry.opacity,
                 blend_mode: entry.blend_mode.to_u32(),
                 has_mask,
-                _pad: 0.0,
+                layer_premultiplied,
             };
 
             // 2d. Composite.

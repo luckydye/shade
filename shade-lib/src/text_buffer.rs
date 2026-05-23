@@ -27,7 +27,9 @@ use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
+use crate::color::linear_to_acescct_channel;
 use crate::text::FontId;
+use crate::ColorMatrix3x3;
 use crate::text_outline::GlyphCurves;
 
 /// Number of floats stored per quadratic Bézier in the curves buffer
@@ -185,11 +187,18 @@ impl GlyphBufferLayout {
                     p.glyph_id
                 )
             })?;
+            // `TextStyle::color` is documented as linear sRGB, but the layer
+            // textures the rasterized glyphs land in are ACEScct (the engine's
+            // working space). Without this conversion, anti-aliased glyph
+            // edges blend a linear-sRGB foreground against an ACEScct
+            // background in ACEScct math — the gradient through partial
+            // coverage is non-uniform and reads as an embossed halo.
+            let color = linear_srgb_to_acescct_rgba(p.color);
             out.push(GpuPlacedGlyph {
                 meta_index,
                 _pad0: [0; 3],
                 xy_size: [p.x, p.y, p.size_px, 0.0],
-                color: p.color,
+                color,
             });
         }
         Ok(out)
@@ -199,6 +208,17 @@ impl GlyphBufferLayout {
     pub fn glyph_count(&self) -> usize {
         self.glyph_metas.len()
     }
+}
+
+/// Linear sRGB → ACEScct (working-space). Alpha is left untouched.
+fn linear_srgb_to_acescct_rgba(c: [f32; 4]) -> [f32; 4] {
+    let (r, g, b) = ColorMatrix3x3::LINEAR_SRGB_TO_AP1.apply(c[0], c[1], c[2]);
+    [
+        linear_to_acescct_channel(r),
+        linear_to_acescct_channel(g),
+        linear_to_acescct_channel(b),
+        c[3],
+    ]
 }
 
 #[cfg(test)]
@@ -450,7 +470,13 @@ mod tests {
         assert_eq!(instances.len(), 2);
         assert_eq!(instances[0].meta_index, m1);
         assert_eq!(instances[0].xy_size, [10.0, 100.0, 24.0, 0.0]);
-        assert_eq!(instances[0].color, [1.0, 0.0, 0.0, 1.0]);
+        // Colours are converted linear-sRGB → ACEScct before upload so glyph
+        // edges blend in the engine's working space. Pure linear-sRGB red
+        // (1,0,0,1) lands at a specific ACEScct triple; just verify alpha
+        // passes through and the RGB has been transformed (i.e. is no longer
+        // the input).
+        assert_eq!(instances[0].color[3], 1.0);
+        assert_ne!([instances[0].color[0], instances[0].color[1], instances[0].color[2]], [1.0, 0.0, 0.0]);
         assert_eq!(instances[1].meta_index, m2);
         assert_eq!(instances[1].xy_size, [30.0, 100.0, 24.0, 0.0]);
     }

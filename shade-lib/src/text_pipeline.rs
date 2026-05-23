@@ -109,9 +109,12 @@ impl TextPipeline {
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
                     format: INTERNAL_TEXTURE_FORMAT,
-                    // Standard "src-over" with straight alpha — matches the
-                    // CompositePipeline's input contract and lets adjacent
-                    // glyph quads with overlapping margins composite cleanly.
+                    // Src-over into a cleared target: with the shader emitting
+                    // straight (R,G,B,coverage*A), SrcAlpha/OneMinusSrcAlpha
+                    // accumulates coverage-weighted RGB across overlapping
+                    // glyph quads — i.e. the layer texture ends up
+                    // premultiplied. CompositePipeline unpremultiplies before
+                    // blending so partial-coverage edges don't double-darken.
                     blend: Some(BlendState {
                         color: BlendComponent {
                             src_factor: BlendFactor::SrcAlpha,

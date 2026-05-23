@@ -19,7 +19,12 @@ pub struct CompositeUniform {
     pub opacity: f32,
     pub blend_mode: u32,
     pub has_mask: u32,
-    pub _pad: f32,
+    /// `1` when the layer texture stores premultiplied ACEScct (text layers),
+    /// `0` for straight-alpha ACEScct (image, adjustment results). The
+    /// premultiplied path decodes to linear AP1 before blending so glyph
+    /// edges interpolate in linear space — the only place alpha compositing
+    /// is mathematically correct.
+    pub layer_premultiplied: u32,
 }
 
 pub struct CompositePipeline {
