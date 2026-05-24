@@ -226,22 +226,54 @@ function imageSourceDetail(source: ArtboardSource) {
         filename: source.path.split(/[\\/]/).pop() ?? source.path,
         location: source.path,
         source: "Disk",
+        date: null,
+        size: null,
+        fileType: null,
       };
     case "file":
       return {
         filename: source.file.name,
         location: "Imported file",
         source: "File",
+        date: source.file.lastModified,
+        size: source.file.size,
+        fileType: source.file.type || "Unknown",
       };
     case "peer":
       return {
         filename: source.picture.name,
         location: source.peerEndpointId,
         source: "Peer",
+        date: source.picture.modified_at,
+        size: null,
+        fileType: null,
       };
     default:
       throw new Error("unsupported artboard source");
   }
+}
+
+function formatImageDate(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
+  }
+  return new Date(value).toLocaleString();
+}
+
+function formatFileSize(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
+  }
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: value >= 1024 * 1024 ? 1 : 0,
+    style: "unit",
+    unit: value >= 1024 * 1024 ? "megabyte" : value >= 1024 ? "kilobyte" : "byte",
+    unitDisplay: "short",
+  }).format(value / (value >= 1024 * 1024 ? 1024 * 1024 : value >= 1024 ? 1024 : 1));
+}
+
+function formatRating(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? `${value} / 5` : null;
 }
 
 export const Inspector: Component = () => {
@@ -1041,11 +1073,16 @@ export const Inspector: Component = () => {
       throw new Error("image details require a selected artboard");
     }
     const source = imageSourceDetail(artboard.source);
+    const date = formatImageDate(source.date ?? artboard.activeMediaModifiedAt);
     return {
       ...source,
+      date,
+      size: formatFileSize(source.size),
       dimensions: `${artboard.width} × ${artboard.height}`,
       bitDepth: artboard.sourceBitDepth,
       colorSpace: state.previewDisplayColorSpace,
+      fingerprint: artboard.activeFingerprint,
+      rating: formatRating(artboard.activeMediaRating),
     };
   };
   const setCropField = (
@@ -1521,20 +1558,27 @@ export const Inspector: Component = () => {
           {(
             [
               { label: "Filename", value: details().filename },
+              { label: "Date", value: details().date },
               { label: "Location", value: details().location },
               { label: "Source", value: details().source },
+              { label: "Type", value: details().fileType },
+              { label: "Size", value: details().size },
               { label: "Dimensions", value: details().dimensions },
               { label: "Bit Depth", value: details().bitDepth },
               { label: "Color Space", value: details().colorSpace },
+              { label: "Fingerprint", value: details().fingerprint },
+              { label: "Rating", value: details().rating },
             ] as const
-          ).map((item) => (
-            <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-3 py-1">
-              <div class="text-[10px] text-[var(--text)] opacity-70">{item.label}</div>
-              <div class="min-w-0 break-words text-[11px] font-medium text-[var(--text-strong)]">
-                {item.value}
+          )
+            .filter((item) => item.value !== null && item.value !== "")
+            .map((item) => (
+              <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-3 py-1">
+                <div class="text-[10px] text-[var(--text)] opacity-70">{item.label}</div>
+                <div class="min-w-0 break-words text-[11px] font-medium text-[var(--text-strong)]">
+                  {item.value}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
         </div>
       </div>
     );

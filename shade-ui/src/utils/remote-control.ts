@@ -321,6 +321,7 @@ function serializeArtboard(
     activeMediaLibraryId: artboard.activeMediaLibraryId,
     activeMediaItemId: artboard.activeMediaItemId,
     activeFingerprint: artboard.activeFingerprint,
+    activeMediaModifiedAt: artboard.activeMediaModifiedAt,
     activeMediaRating: artboard.activeMediaRating,
     activeMediaBaseRating: artboard.activeMediaBaseRating,
   };

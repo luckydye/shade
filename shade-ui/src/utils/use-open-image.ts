@@ -832,6 +832,7 @@ function setPendingEditorState(
     libraryId: string;
     itemId: string;
     fingerprint: string | null;
+    modifiedAt: number | null;
     rating: number | null;
     baseRating: number | null;
   } | null,
@@ -845,6 +846,7 @@ function setPendingEditorState(
     selectedArtboardId: artboardId,
     activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,
     activeMediaItemId: activeMediaSelection?.itemId ?? null,
+    activeMediaModifiedAt: activeMediaSelection?.modifiedAt ?? null,
     layers: [],
     selectedLayerIdx: -1,
     selectedLayerPart: "layer",
@@ -886,6 +888,7 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
           libraryId: artboard.activeMediaLibraryId,
           itemId: artboard.activeMediaItemId,
           fingerprint: artboard.activeFingerprint,
+          modifiedAt: artboard.activeMediaModifiedAt,
           rating: artboard.activeMediaRating,
           baseRating: artboard.activeMediaBaseRating,
         }
@@ -958,6 +961,7 @@ async function openImageFrom(
     libraryId: string;
     itemId: string;
     fingerprint: string | null;
+    modifiedAt: number | null;
     rating: number | null;
     baseRating: number | null;
   } | null,
@@ -1014,6 +1018,7 @@ async function openImageFrom(
     activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,
     activeMediaItemId: activeMediaSelection?.itemId ?? null,
     activeFingerprint: activeMediaSelection?.fingerprint ?? null,
+    activeMediaModifiedAt: activeMediaSelection?.modifiedAt ?? null,
     activeMediaRating: activeMediaSelection?.rating ?? null,
     activeMediaBaseRating: activeMediaSelection?.baseRating ?? null,
     previewTile: null,
@@ -1052,6 +1057,7 @@ async function openImageFrom(
       activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,
       activeMediaItemId: activeMediaSelection?.itemId ?? null,
       activeFingerprint: info.fingerprint ?? activeMediaSelection?.fingerprint ?? null,
+      activeMediaModifiedAt: activeMediaSelection?.modifiedAt ?? null,
       activeMediaRating: activeMediaSelection?.rating ?? null,
       activeMediaBaseRating: activeMediaSelection?.baseRating ?? null,
       previewTile: null,
@@ -1114,6 +1120,7 @@ function closeImage() {
     currentView: "media",
     activeMediaLibraryId: null,
     activeMediaItemId: null,
+    activeMediaModifiedAt: null,
     isLoading: false,
     loadingMediaSrc: null,
   });
@@ -1158,6 +1165,7 @@ async function openImage(
     itemId: string;
     fingerprint: string | null;
     rating: number | null;
+    modifiedAt: number | null;
     baseRating: number | null;
   } | null = null,
   mode: OpenImageMode = "replace",
@@ -1207,6 +1215,7 @@ async function openPeerImage(
     itemId: string;
     fingerprint: string | null;
     rating: number | null;
+    modifiedAt: number | null;
     baseRating: number | null;
   } | null = null,
   mode: OpenImageMode = "replace",

@@ -53,6 +53,7 @@ export interface ArtboardState {
   activeMediaLibraryId: string | null;
   activeMediaItemId: string | null;
   activeFingerprint: string | null;
+  activeMediaModifiedAt: number | null;
   activeMediaRating: number | null;
   activeMediaBaseRating: number | null;
   previewTile: RenderedTile | null;
@@ -63,6 +64,7 @@ export interface EditorState {
   currentView: "media" | "editor";
   activeMediaLibraryId: string | null;
   activeMediaItemId: string | null;
+  activeMediaModifiedAt: number | null;
   artboards: ArtboardState[];
   selectedArtboardId: string | null;
   layers: LayerInfo[];
@@ -95,6 +97,7 @@ export const [state, setState] = createStore<EditorState>({
   currentView: "media",
   activeMediaLibraryId: null,
   activeMediaItemId: null,
+  activeMediaModifiedAt: null,
   artboards: [],
   selectedArtboardId: null,
   layers: [],

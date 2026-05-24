@@ -299,6 +299,7 @@ export async function openMediaItem(
     libraryId,
     itemId: mediaItemKey(item),
     fingerprint: item.fingerprint,
+    modifiedAt: item.modifiedAt,
     rating: item.metadata.rating,
     baseRating: item.metadata.baseRating,
   };
