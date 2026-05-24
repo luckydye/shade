@@ -76,6 +76,10 @@ export function shadeThumbnailUrl(path: string, editFingerprint?: string | null)
   return `${base}?edit=${encodeURIComponent(editFingerprint)}`;
 }
 
+export function shadeThumbnailCancelUrl(requestId: string): string {
+  return `shade://thumb-cancel/${encodeURIComponent(requestId)}`;
+}
+
 export function shadePeerThumbnailUrl(
   peerId: string,
   path: string,

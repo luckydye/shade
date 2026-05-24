@@ -49,6 +49,9 @@ pub struct ThumbnailService {
     pub render_sender: crossbeam_channel::Sender<render::ThumbnailRenderJob>,
     pub decode_semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
+pub type ThumbnailCancellationMap =
+    std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>;
+pub struct ThumbnailCancellationRegistry(pub std::sync::Mutex<ThumbnailCancellationMap>);
 pub struct LibraryScanService(pub std::sync::Arc<shade_io::LibraryScanService>);
 pub struct S3LibraryScanService(pub std::sync::Arc<s3_scan::S3LibraryScanState>);
 pub struct LibrarySyncSchedulerService(pub sync::LibrarySyncScheduler);
@@ -79,6 +82,9 @@ pub fn run() {
             render_sender: render::spawn_thumbnail_render_worker(),
             decode_semaphore: std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
         })
+        .manage(ThumbnailCancellationRegistry(std::sync::Mutex::new(
+            std::collections::HashMap::new(),
+        )))
         .manage(CameraDiscoveryService(
             shade_io::CameraDiscoveryService::new(),
         ))

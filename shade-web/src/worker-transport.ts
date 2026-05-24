@@ -13,7 +13,7 @@ let _worker: Worker | null = null;
 
 export function getSharedWorker(): Worker {
   if (!_worker) {
-    _worker = new Worker(new URL("shade-wasm/web/worker/index.ts", import.meta.url), {
+    _worker = new Worker(new URL("../../shade-wasm/web/worker/index.ts", import.meta.url), {
       type: "module",
       name: "shade-web-worker",
     });
@@ -57,9 +57,24 @@ export function createWorkerTransport(): Transport {
     }
   });
 
-  worker.addEventListener("error", (event) => {
+  worker.addEventListener("error", (event: ErrorEvent) => {
+    const details = {
+      message: event.message,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+      error:
+        event.error instanceof Error
+          ? event.error.stack || event.error.message
+          : String(event.error),
+    };
     // eslint-disable-next-line no-console
-    console.error("[worker-transport] worker errored", event);
+    console.error("[worker-transport] worker errored", JSON.stringify(details));
+  });
+
+  worker.addEventListener("messageerror", (event) => {
+    // eslint-disable-next-line no-console
+    console.error("[worker-transport] worker message error", event);
   });
 
   return {

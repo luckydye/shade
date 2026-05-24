@@ -179,8 +179,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // em-per-pixel from screen-space derivatives of em_coord. Independent
     // along x and y so the band thresholds correctly handle anisotropic
-    // scaling.
-    let ems_per_pixel = fwidth(in.em_coord);
+    // scaling. `fwidthFine` rather than plain `fwidth` — WGSL spec lets
+    // `fwidth` be either coarse (per-2x2-quad) or fine (per-pixel), and
+    // Metal's coarse implementation produced visible per-row coverage
+    // banding on diagonal strokes (the saturate threshold landed differently
+    // on adjacent rows that happened to be in different quads). The fine
+    // variant gives the same value to every fragment of a uniformly-scaled
+    // quad, removing the artifact.
+    let ems_per_pixel = fwidthFine(in.em_coord);
     let pixels_per_em = vec2<f32>(1.0, 1.0) / ems_per_pixel;
 
     // Band index = clamp(floor(coord·scale + offset), 0, bandMax).
@@ -258,10 +264,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // Combine the two coverages. The weighted average is the primary path;
-    // the min-of-magnitudes fallback covers cases where one axis has no
-    // useful crossings near the pixel (degenerate near-horizontal/vertical
-    // curves), as documented in the Slug paper.
+    // Reference Slug combine: weighted average is the primary path; the
+    // `min(|xcov|, |ycov|)` fallback fills the glyph interior (where both
+    // weights are 0 because no curve sits near the pixel centre).
     let denom = max(xwgt + ywgt, 1.0 / 65536.0);
     let weighted = abs(xcov * xwgt + ycov * ywgt) / denom;
     let coverage = saturate(max(weighted, min(abs(xcov), abs(ycov))));

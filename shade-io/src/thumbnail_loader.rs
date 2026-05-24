@@ -48,8 +48,16 @@ pub fn spawn_thumbnail_workers(
             .name(format!("shade-thumbnail-{worker_idx}"))
             .spawn(move || loop {
                 let job = worker_queue.pop_latest();
+                let responses: Vec<_> = job
+                    .responses
+                    .into_iter()
+                    .filter(|response| !response.is_closed())
+                    .collect();
+                if responses.is_empty() {
+                    continue;
+                }
                 let result = generate_desktop_thumbnail(&job.path);
-                for response in job.responses {
+                for response in responses {
                     let _ = response.send(result.clone());
                 }
             })

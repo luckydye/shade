@@ -691,7 +691,7 @@ export interface Transport {
 
 export interface HostHooks {
   // ── DOM-gated host APIs ─────────────────────────────────────────────
-  pickDirectory(): Promise<string | null>;
+  pickDirectory(): Promise<string | BrowserDirectoryHandle | null>;
   pickExportTarget(): Promise<string | null>;
   listenNativeDragDrop(
     listener: (payload: NativeDragDropPayload) => void,
@@ -705,6 +705,14 @@ export interface HostHooks {
   getCachedPeerLibraryItems(peerId: string): Promise<SharedPicture[]>;
   loadPeerLibraryItemsCachedOrRemote(peerId: string): Promise<SharedPicture[]>;
   removePeerLibrary(peerId: string): Promise<void>;
+
+  // Browser directory handles cannot be sent through the worker transport.
+  // Web hosts implement these directly on the main thread; Tauri uses the
+  // unified bridge mutations/reads instead.
+  listMediaLibraries?(): Promise<MediaLibrary[]>;
+  listLibraryImages?(libraryId: string): Promise<LibraryImageListing>;
+  addMediaLibrary?(handle: BrowserDirectoryHandle): Promise<MediaLibrary>;
+  removeMediaLibrary?(id: string): Promise<void>;
 
   // ── Thumbnail-src resolution ────────────────────────────────────────
   resolveLocalThumbnailSrc(

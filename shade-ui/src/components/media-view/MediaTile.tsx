@@ -1,11 +1,11 @@
 import type { Component } from "solid-js";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { MediaItem } from "../../utils/use-library-items";
 import {
   resetCameraThumbnailFailure,
   resetLocalThumbnailFailure,
-  loadItemSrc
 } from "../../utils/media-utils";
+import { scheduleThumbnailLoad } from "../../utils/thumbnail-scheduler";
+import type { MediaItem } from "../../utils/use-library-items";
 import { Button } from "../Button";
 import { MediaRating } from "../MediaRating";
 
@@ -46,7 +46,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
       ([entry]) => {
         setIsIntersecting(entry.isIntersecting);
       },
-      { rootMargin: "200px" },
+      { rootMargin: "0px" },
     );
     if (containerRef) {
       observer.observe(containerRef);
@@ -87,7 +87,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
     const controller = new AbortController();
     setLoadError(null);
     isLoadingSrc = true;
-    void loadItemSrc(props.item, controller.signal)
+    void scheduleThumbnailLoad(props.item, controller.signal)
       .then((nextSrc) => {
         setSrc(nextSrc);
         props.onThumbnailLoaded?.(nextSrc);
@@ -187,9 +187,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
             />
           </Show>
         </div>
-        <div
-          class="w-full min-w-0 items-center gap-1 touch-mobile:hidden my-1 px-1 flex @max-[140px]:hidden"
-        >
+        <div class="w-full min-w-0 items-center gap-1 touch-mobile:hidden my-1 px-1 flex @max-[140px]:hidden">
           <span
             class={`block min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis text-[10px] font-medium ${isHighlighted() ? "text-[var(--text)]" : "text-[var(--text-faint)]"}`}
           >

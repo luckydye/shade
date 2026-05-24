@@ -9,24 +9,35 @@ import type {
 } from "../types";
 import { isTauriRuntime } from "../utils";
 
-const { libraries, refetch } = createRoot(() => {
-  const [resource, { refetch }] = createResource(bridge.listMediaLibraries, {
-    initialValue: [] as MediaLibrary[],
-  });
-  onChannelMessage("media_libraries_changed", () => {
-    void refetch();
-  });
-  onChannelMessage("media_library_upserted", () => {
-    void refetch();
-  });
-  // Pairing with a new peer adds their library; auto-refresh.
-  if (isTauriRuntime()) {
-    bridge.listenPeerPaired(() => {
+let mediaLibraryListStore:
+  | {
+      libraries: InitializedResource<MediaLibrary[]>;
+      refetch: () => MediaLibrary[] | Promise<MediaLibrary[] | undefined> | null | undefined;
+    }
+  | null = null;
+
+function getMediaLibraryListStore() {
+  if (mediaLibraryListStore) return mediaLibraryListStore;
+  mediaLibraryListStore = createRoot(() => {
+    const [resource, { refetch }] = createResource(bridge.listMediaLibraries, {
+      initialValue: [] as MediaLibrary[],
+    });
+    onChannelMessage("media_libraries_changed", () => {
       void refetch();
     });
-  }
-  return { libraries: resource, refetch };
-});
+    onChannelMessage("media_library_upserted", () => {
+      void refetch();
+    });
+    // Pairing with a new peer adds their library; auto-refresh.
+    if (isTauriRuntime()) {
+      bridge.listenPeerPaired(() => {
+        void refetch();
+      });
+    }
+    return { libraries: resource, refetch };
+  });
+  return mediaLibraryListStore;
+}
 
 export function useMediaLibraryList(): {
   libraries: InitializedResource<MediaLibrary[]>;
@@ -47,8 +58,9 @@ export function useMediaLibraryList(): {
   ) => Promise<void>;
   setMediaLibraryOrder: (libraryOrder: string[]) => Promise<void>;
   refreshLibraryIndex: (libraryId: string) => Promise<void>;
-  pickDirectory: () => Promise<string | null>;
+  pickDirectory: () => Promise<string | BrowserDirectoryHandle | null>;
 } {
+  const { libraries, refetch } = getMediaLibraryListStore();
   return {
     libraries,
     refetch: async () => {
@@ -115,6 +127,6 @@ function refreshLibraryIndex(libraryId: string): Promise<void> {
   return bridge.refreshLibraryIndex(libraryId);
 }
 
-function pickDirectory(): Promise<string | null> {
+function pickDirectory(): Promise<string | BrowserDirectoryHandle | null> {
   return bridge.pickDirectory();
 }

@@ -64,7 +64,7 @@ export async function exportImage(path: string): Promise<void> {
   return getHostHooks().exportImage(path);
 }
 
-export async function pickDirectory(): Promise<string | null> {
+export async function pickDirectory(): Promise<string | BrowserDirectoryHandle | null> {
   const { getHostHooks } = await import("./host");
   return getHostHooks().pickDirectory();
 }
@@ -217,6 +217,13 @@ export async function listPictures(): Promise<string[]> {
 }
 
 export async function listMediaLibraries(): Promise<MediaLibrary[]> {
+  if (!isTauriRuntime()) {
+    const host = getHostHooks();
+    if (!host.listMediaLibraries) {
+      throw new Error("browser media library listing is unavailable");
+    }
+    return host.listMediaLibraries();
+  }
   return sendRead<MediaLibrary[]>({ type: "list_media_libraries" }, "media_libraries");
 }
 
@@ -252,6 +259,13 @@ function normalizeLibraryImage(raw: RawLibraryImage): LibraryImage {
 }
 
 export async function listLibraryImages(libraryId: string): Promise<LibraryImageListing> {
+  if (!isTauriRuntime()) {
+    const host = getHostHooks();
+    if (!host.listLibraryImages) {
+      throw new Error("browser library image listing is unavailable");
+    }
+    return host.listLibraryImages(libraryId);
+  }
   const raws = await sendChunkedRead<RawLibraryImage>(
     { type: "list_library_images", library_id: libraryId },
     "library_images_chunk",
@@ -271,6 +285,16 @@ async function awaitMediaLibraryUpserted(): Promise<MediaLibrary> {
 export async function addMediaLibrary(
   path: string | BrowserDirectoryHandle,
 ): Promise<MediaLibrary> {
+  if (!isTauriRuntime()) {
+    if (typeof path === "string") {
+      throw new Error("expected a browser directory handle");
+    }
+    const host = getHostHooks();
+    if (!host.addMediaLibrary) {
+      throw new Error("browser media library mounting is unavailable");
+    }
+    return host.addMediaLibrary(path);
+  }
   if (typeof path !== "string") {
     throw new Error("expected a filesystem path in the Tauri runtime");
   }
@@ -373,6 +397,13 @@ export async function deleteMediaLibraryItem(path: string): Promise<void> {
 }
 
 export async function removeMediaLibrary(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    const host = getHostHooks();
+    if (!host.removeMediaLibrary) {
+      throw new Error("browser media library removal is unavailable");
+    }
+    return host.removeMediaLibrary(id);
+  }
   await sendMutation({ type: "remove_media_library", id });
   return;
 }

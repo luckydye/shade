@@ -1045,8 +1045,23 @@ impl Renderer {
         // V1: build a fresh layout engine per call. Caching by `stack.generation`
         // is a follow-up; a poster with frequent edits will pay an FT/HB
         // re-init cost (~10ms typical) per Text layer per render.
-        let mut engine = TextLayoutEngine::new(&stack.fonts)?;
-        let placed_raw = engine.layout(content, style)?;
+        // Engine construction can fail (corrupt font blob); shaping can fail
+        // when cosmic-text's internal script fallback aborts. Either way,
+        // skip the layer — the rest of the stack should still render.
+        let mut engine = match TextLayoutEngine::new(&stack.fonts) {
+            Ok(e) => e,
+            Err(err) => {
+                log::warn!("text layer skipped: {err}");
+                return Ok(None);
+            }
+        };
+        let placed_raw = match engine.layout(content, style) {
+            Ok(p) => p,
+            Err(err) => {
+                log::warn!("text layer skipped: {err}");
+                return Ok(None);
+            }
+        };
         if placed_raw.is_empty() {
             return Ok(None);
         }
@@ -1115,6 +1130,19 @@ impl Renderer {
             canvas_width,
             canvas_height,
         )?;
+
+        // Debug: dump the rasterized text canvas to disk when
+        // `SHADE_DEBUG_TEXT_DUMP` is set. The output is the raw pre-resample
+        // glyph buffer — if visual artifacts are present here, the bug is in
+        // the rasterizer, not in the downstream resample or composite.
+        if std::env::var_os("SHADE_DEBUG_TEXT_DUMP").is_some() {
+            let _ = self.dump_rgba16f_texture(
+                &canvas_tex,
+                canvas_width,
+                canvas_height,
+                "/tmp/shade-text-canvas",
+            );
+        }
 
         // Resample/position the canvas-sized text texture onto the current
         // view rect — same call shape `Layer::Image` uses above, so text
@@ -1223,6 +1251,101 @@ impl Renderer {
             usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
+    }
+
+    /// Synchronous readback + dump of an rgba16float texture to disk as two
+    /// PPM files (RGB + alpha). Used only when `SHADE_DEBUG_TEXT_DUMP` is
+    /// set — has no callers in production code paths.
+    fn dump_rgba16f_texture(
+        &self,
+        tex: &wgpu::Texture,
+        width: u32,
+        height: u32,
+        base_path: &str,
+    ) -> Result<()> {
+        use std::io::Write;
+        let device = &self.ctx.device;
+        let queue = &self.ctx.queue;
+        let unpadded_bytes_per_row = width * 8; // rgba16f = 8 B / pixel
+        let padded_bytes_per_row =
+            align_up(unpadded_bytes_per_row, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buf_size = (padded_bytes_per_row * height) as u64;
+        let buf = device.create_buffer(&BufferDescriptor {
+            label: Some("text dump readback"),
+            size: buf_size,
+            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        encoder.copy_texture_to_buffer(
+            ImageCopyTexture {
+                texture: tex,
+                mip_level: 0,
+                origin: Origin3d::ZERO,
+                aspect: TextureAspect::All,
+            },
+            ImageCopyBuffer {
+                buffer: &buf,
+                layout: ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(std::iter::once(encoder.finish()));
+        let slice = buf.slice(..);
+        let done = std::sync::Arc::new(std::sync::Mutex::new(None::<Result<(), wgpu::BufferAsyncError>>));
+        let done_clone = done.clone();
+        slice.map_async(MapMode::Read, move |r| {
+            *done_clone.lock().unwrap() = Some(r);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        if let Some(Err(e)) = done.lock().unwrap().take() {
+            return Err(anyhow::anyhow!("text dump map_async failed: {e:?}"));
+        }
+        let mapped = slice.get_mapped_range();
+
+        // RGB PPM (P6) — show what was actually rasterized, raw values clamped
+        // to [0, 1]. Premultiplied ACEScct, so white text renders ~141 grey;
+        // we just want to see stripe patterns, not pretty colours.
+        let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+        let mut alpha = Vec::with_capacity((width * height) as usize);
+        for row in 0..height {
+            let off = (row * padded_bytes_per_row) as usize;
+            for col in 0..width {
+                let p = off + (col * 8) as usize;
+                let r = f16::from_le_bytes([mapped[p], mapped[p + 1]]).to_f32();
+                let g = f16::from_le_bytes([mapped[p + 2], mapped[p + 3]]).to_f32();
+                let b = f16::from_le_bytes([mapped[p + 4], mapped[p + 5]]).to_f32();
+                let a = f16::from_le_bytes([mapped[p + 6], mapped[p + 7]]).to_f32();
+                rgb.push((r.clamp(0.0, 1.0) * 255.0) as u8);
+                rgb.push((g.clamp(0.0, 1.0) * 255.0) as u8);
+                rgb.push((b.clamp(0.0, 1.0) * 255.0) as u8);
+                alpha.push((a.clamp(0.0, 1.0) * 255.0) as u8);
+            }
+        }
+        drop(mapped);
+        buf.unmap();
+
+        let mut f_rgb = std::fs::File::create(format!("{base_path}.rgb.ppm"))?;
+        write!(f_rgb, "P6\n{width} {height}\n255\n")?;
+        f_rgb.write_all(&rgb)?;
+
+        let mut f_a = std::fs::File::create(format!("{base_path}.alpha.pgm"))?;
+        write!(f_a, "P5\n{width} {height}\n255\n")?;
+        f_a.write_all(&alpha)?;
+
+        log::warn!(
+            "SHADE_DEBUG_TEXT_DUMP: wrote {base_path}.rgb.ppm and .alpha.pgm ({width}x{height})"
+        );
+        Ok(())
     }
 
     fn release_readback_buffer(&self, size: u64, buffer: wgpu::Buffer) {

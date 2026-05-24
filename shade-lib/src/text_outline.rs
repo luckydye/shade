@@ -328,15 +328,7 @@ pub fn outline_glyph(
         .unwrap_or(0.0);
 
     let mut collector = OutlineCollector::new();
-    let bbox_opt = face.outline_glyph(GlyphId(glyph_id), &mut collector);
-
-    let em_bbox = match bbox_opt {
-        Some(b) => Rect {
-            min: [b.x_min as f32, b.y_min as f32],
-            max: [b.x_max as f32, b.y_max as f32],
-        },
-        None => Rect::ZERO,
-    };
+    let _bbox_from_face = face.outline_glyph(GlyphId(glyph_id), &mut collector);
 
     if collector.curves.is_empty() {
         return Ok(GlyphCurves {
@@ -344,10 +336,43 @@ pub fn outline_glyph(
             h_bands: Vec::new(),
             v_bands: Vec::new(),
             band_transform: [0.0; 4],
-            em_bbox,
+            em_bbox: Rect::ZERO,
             advance,
             units_per_em,
         });
+    }
+
+    // Compute the bbox from the actual curves rather than trusting
+    // `face.outline_glyph`'s returned rect. ttf-parser's bbox can include
+    // padding (font-wide vertical metrics, hinting reserve, phantom points)
+    // beyond the actual outline extent, which inflates the fragment quad —
+    // and the Slug analytic AA produces spurious coverage in the resulting
+    // pad area (visible as horizontal stripes trailing below diagonal
+    // strokes of A/K/M/X).
+    let mut lo = [f32::INFINITY, f32::INFINITY];
+    let mut hi = [f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for q in &collector.curves {
+        let (x_lo, x_hi) = quad_axis_extent(q, Axis::X);
+        let (y_lo, y_hi) = quad_axis_extent(q, Axis::Y);
+        lo[0] = lo[0].min(x_lo);
+        lo[1] = lo[1].min(y_lo);
+        hi[0] = hi[0].max(x_hi);
+        hi[1] = hi[1].max(y_hi);
+    }
+    let em_bbox = Rect { min: lo, max: hi };
+
+    if std::env::var_os("SHADE_DEBUG_TEXT_DUMP").is_some() {
+        log::warn!(
+            "outline_glyph id={glyph_id} curves={} bbox=[{},{}]-[{},{}]",
+            collector.curves.len(),
+            lo[0], lo[1], hi[0], hi[1],
+        );
+        for (i, q) in collector.curves.iter().enumerate() {
+            log::warn!(
+                "  curve {i}: p0=({:.1},{:.1}) p1=({:.1},{:.1}) p2=({:.1},{:.1})",
+                q.p0[0], q.p0[1], q.p1[0], q.p1[1], q.p2[0], q.p2[1]
+            );
+        }
     }
 
     let (h_bands, scale_y, offset_y) =

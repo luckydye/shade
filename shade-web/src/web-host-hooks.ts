@@ -149,15 +149,12 @@ export const webHostHooks: HostHooks = {
   ...browserLibraryCache,
 
   async pickDirectory() {
-    const win = window as unknown as {
-      showDirectoryPicker?: () => Promise<{ name: string }>;
-    };
-    if (!win.showDirectoryPicker) {
-      throw new Error("directory picker is unavailable in this browser");
-    }
-    const handle = await win.showDirectoryPicker();
-    return handle.name;
+    return browserMediaPlatform.pickDirectory();
   },
+  listMediaLibraries: browserMediaPlatform.listMediaLibraries,
+  listLibraryImages: browserMediaPlatform.listLibraryImages,
+  addMediaLibrary: browserMediaPlatform.addMediaLibrary,
+  removeMediaLibrary: browserMediaPlatform.removeMediaLibrary,
   async pickExportTarget() {
     const win = window as unknown as {
       showSaveFilePicker?: (opts: Record<string, unknown>) => Promise<{ name: string }>;

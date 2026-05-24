@@ -14,7 +14,7 @@ use cosmic_text::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::text::{FontEntry, FontId, TextContent, TextStyle};
+use crate::text::{FontEntry, FontId, TextContent, TextStyle, DEFAULT_FONT_BYTES};
 use crate::text_buffer::PlacedGlyph;
 
 /// Stateful layout engine. Owns a `cosmic_text::FontSystem` populated from
@@ -53,6 +53,18 @@ impl TextLayoutEngine {
             for id in ids.iter() {
                 fontdb_to_shade.insert(*id, shade_id);
             }
+        }
+
+        // cosmic-text panics in its shaper when the fontdb contains no faces
+        // at all (it tries to find *some* fallback and aborts when none
+        // exist). For documents persisted before fonts round-tripped with
+        // the snapshot, `fonts` arrives empty here — keep the bundled Inter
+        // blob loaded as a hidden fallback so shape() always finds a face,
+        // even though no shade FontId points at it.
+        if db.is_empty() {
+            db.load_font_source(fontdb::Source::Binary(Arc::new(
+                DEFAULT_FONT_BYTES.to_vec(),
+            )));
         }
 
         // Locale only affects script-fallback selection; "en-US" is a safe
@@ -101,13 +113,30 @@ impl TextLayoutEngine {
             .weight(weight)
             .style(cstyle);
 
-        buffer.set_text(
-            &mut self.font_system,
-            &content.text,
-            attrs,
-            Shaping::Advanced,
-        );
-        buffer.shape_until_scroll(&mut self.font_system, false);
+        // cosmic-text's shaper aborts with `panic!("no default font found")`
+        // when its internal script-fallback can't find any face for the run's
+        // script — even though we always seed the fontdb with the bundled
+        // Inter blob, cosmic-text won't accept Inter as a fallback for, say,
+        // CJK input. Catch that panic and translate it to a normal Err so
+        // the caller can skip the text layer instead of crashing the render
+        // worker (and downstream, the whole preview / thumbnail pipeline).
+        let shape_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || {
+                buffer.set_text(
+                    &mut self.font_system,
+                    &content.text,
+                    attrs,
+                    Shaping::Advanced,
+                );
+                buffer.shape_until_scroll(&mut self.font_system, false);
+            },
+        ));
+        if shape_result.is_err() {
+            return Err(anyhow!(
+                "cosmic-text shaper aborted (likely missing script fallback for {:?})",
+                content.text.chars().take(16).collect::<String>()
+            ));
+        }
 
         let mut placed = Vec::new();
         for run in buffer.layout_runs() {

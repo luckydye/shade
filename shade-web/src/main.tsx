@@ -1,6 +1,5 @@
 import { render } from "solid-js/web";
 import "./main.css";
-import App from "shade-ui/src/App";
 import { installCoordinationChannelFromTransport } from "shade-ui/src/bridge/channel";
 import { setHostHooks } from "shade-ui/src/bridge/host";
 import { setTransport } from "shade-ui/src/bridge/transport";
@@ -13,8 +12,13 @@ if (!(root instanceof HTMLElement)) {
   throw new Error("root element not found");
 }
 
-setTransport(createWorkerTransport());
-setHostHooks(webHostHooks);
-void installCoordinationChannelFromTransport();
+async function bootstrap() {
+  setTransport(createWorkerTransport());
+  setHostHooks(webHostHooks);
+  void installCoordinationChannelFromTransport();
 
-render(() => <App />, root);
+  const { default: App } = await import("shade-ui/src/App");
+  render(() => <App />, root);
+}
+
+void bootstrap();

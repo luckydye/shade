@@ -52,6 +52,19 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
     // Tauri rewrites the URI; the original path is available via `.path()`.
     // Strip leading `/` and the host portion if present.
     let raw_path = uri.path().trim_start_matches('/');
+    if let Some(encoded_request_id) = raw_path.strip_prefix("thumb-cancel/") {
+        let request_id = match urlencoding_decode(encoded_request_id) {
+            Ok(id) => id,
+            Err(_) => return shade_uri_not_found(),
+        };
+        cancel_thumbnail_request(app, &request_id);
+        return tauri::http::Response::builder()
+            .status(204)
+            .header("Access-Control-Allow-Origin", "*")
+            .body(Vec::new())
+            .unwrap();
+    }
+    let request_id = thumbnail_request_id(uri.query());
     // Detect prefix to decide route.
     if let Some(rest) = raw_path
         .strip_prefix("thumb/peer/")
@@ -70,9 +83,15 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Some(p) => p.clone(),
             None => return shade_uri_error("p2p not initialized"),
         };
-        return match peer.get_peer_thumbnail(peer_id, &decoded).await {
+        return match with_thumbnail_cancellation(app, request_id, async move {
+            peer.get_peer_thumbnail(peer_id, &decoded)
+                .await
+                .map_err(|error| error.to_string())
+        })
+        .await
+        {
             Ok(bytes) => shade_uri_ok(bytes),
-            Err(error) => shade_uri_error(error.to_string()),
+            Err(error) => shade_uri_error(error),
         };
     }
     if let Some(rest) = raw_path
@@ -87,7 +106,11 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Ok(p) => p,
             Err(_) => return shade_uri_not_found(),
         };
-        return match load_camera_thumbnail_from_tauri(app, host, &decoded).await {
+        return match with_thumbnail_cancellation(app, request_id, async {
+            load_camera_thumbnail_from_tauri(app, host, &decoded).await
+        })
+        .await
+        {
             Ok(bytes) => shade_uri_ok(bytes),
             Err(error) => shade_uri_error(error),
         };
@@ -100,12 +123,78 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Ok(p) => p,
             Err(_) => return shade_uri_not_found(),
         };
-        return match load_thumbnail_bytes(app.clone(), &decoded).await {
+        return match with_thumbnail_cancellation(app, request_id, async {
+            load_thumbnail_bytes(app.clone(), &decoded).await
+        })
+        .await
+        {
             Ok(bytes) => shade_uri_ok(bytes),
             Err(error) => shade_uri_error(error),
         };
     }
     shade_uri_not_found()
+}
+
+fn thumbnail_request_id(query: Option<&str>) -> Option<String> {
+    query.and_then(|query| {
+        query.split('&').find_map(|part| {
+            let (key, value) = part.split_once('=')?;
+            if key == "request_id" {
+                urlencoding_decode(value).ok()
+            } else {
+                None
+            }
+        })
+    })
+}
+
+fn cancel_thumbnail_request<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    request_id: &str,
+) {
+    let registry = app.state::<crate::ThumbnailCancellationRegistry>();
+    let sender = registry
+        .0
+        .lock()
+        .expect("thumbnail cancellation registry lock poisoned")
+        .remove(request_id);
+    if let Some(sender) = sender {
+        let _ = sender.send(());
+    }
+}
+
+async fn with_thumbnail_cancellation<R, F>(
+    app: &tauri::AppHandle<R>,
+    request_id: Option<String>,
+    future: F,
+) -> Result<Vec<u8>, String>
+where
+    R: tauri::Runtime,
+    F: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    let Some(request_id) = request_id else {
+        return future.await;
+    };
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    {
+        let registry = app.state::<crate::ThumbnailCancellationRegistry>();
+        registry
+            .0
+            .lock()
+            .expect("thumbnail cancellation registry lock poisoned")
+            .insert(request_id.clone(), cancel_tx);
+    }
+    let result = tokio::select! {
+        result = future => result,
+        _ = cancel_rx => Err("thumbnail request cancelled".to_string()),
+    };
+    let registry = app.state::<crate::ThumbnailCancellationRegistry>();
+    registry
+        .0
+        .lock()
+        .expect("thumbnail cancellation registry lock poisoned")
+        .remove(&request_id);
+    result
 }
 pub(crate) fn urlencoding_decode(
     input: &str,

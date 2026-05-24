@@ -63,9 +63,6 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
   };
 
   const rememberThumbnailSrc = (item: MediaItem, src: string) => {
-    if (!src.startsWith("blob:")) {
-      return;
-    }
     const key = thumbnailBufferKey(item);
     thumbnailMemoryBuffer.delete(key);
     thumbnailMemoryBuffer.set(key, src);
@@ -79,7 +76,9 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
         throw new Error("thumbnail memory buffer entry is missing");
       }
       thumbnailMemoryBuffer.delete(oldestKey);
-      URL.revokeObjectURL(oldestSrc);
+      if (oldestSrc.startsWith("blob:")) {
+        URL.revokeObjectURL(oldestSrc);
+      }
     }
   };
 
@@ -357,7 +356,9 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
   onCleanup(() => {
     clearTimeout(scrollLabelTimeout);
     for (const src of thumbnailMemoryBuffer.values()) {
-      URL.revokeObjectURL(src);
+      if (src.startsWith("blob:")) {
+        URL.revokeObjectURL(src);
+      }
     }
     thumbnailMemoryBuffer.clear();
   });

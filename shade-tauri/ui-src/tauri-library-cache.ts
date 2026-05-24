@@ -25,6 +25,7 @@ import {
   sendChunkedRead,
   sendRead,
   shadePeerThumbnailUrl,
+  shadeThumbnailCancelUrl,
   shadeThumbnailUrl,
 } from "shade-ui/src/bridge/channel";
 import { normalizeModifiedAt, normalizeRating, normalizeTags } from "shade-ui/src/utils";
@@ -32,6 +33,24 @@ import { normalizeModifiedAt, normalizeRating, normalizeTags } from "shade-ui/sr
 const tauriLocalLibraryListings = new Map<string, LibraryImageListing>();
 const tauriCameraLibraryItems = new Map<string, LibraryImage[]>();
 const tauriPeerLibraryItems = new Map<string, SharedPicture[]>();
+let nextThumbnailRequestId = 0;
+
+function cancellableThumbnailUrl(url: string, signal?: AbortSignal) {
+  if (!signal) {
+    return url;
+  }
+  const requestId = `${Date.now().toString(36)}-${(nextThumbnailRequestId++).toString(36)}`;
+  const separator = url.includes("?") ? "&" : "?";
+  const cancellableUrl = `${url}${separator}request_id=${encodeURIComponent(requestId)}`;
+  signal.addEventListener(
+    "abort",
+    () => {
+      void fetch(shadeThumbnailCancelUrl(requestId)).catch(() => {});
+    },
+    { once: true },
+  );
+  return cancellableUrl;
+}
 
 async function listLibraryImages(libraryId: string): Promise<LibraryImageListing> {
   const items = await sendChunkedRead<LibraryImage>(
@@ -126,16 +145,22 @@ export const tauriLibraryCache: LibraryCacheHooks = {
   async removePeerLibrary(peerId) {
     tauriPeerLibraryItems.delete(peerId);
   },
-  async resolveLocalThumbnailSrc(path, latestSnapshotId) {
+  async resolveLocalThumbnailSrc(path, latestSnapshotId, signal) {
     const thumbPath = latestSnapshotId ? `${path}#snapshot:${latestSnapshotId}` : path;
-    return shadeThumbnailUrl(thumbPath, latestSnapshotId);
+    return cancellableThumbnailUrl(
+      shadeThumbnailUrl(thumbPath, latestSnapshotId),
+      signal,
+    );
   },
-  async resolveCameraThumbnailSrc(path, latestSnapshotId) {
+  async resolveCameraThumbnailSrc(path, latestSnapshotId, signal) {
     const thumbPath = latestSnapshotId ? `${path}#snapshot:${latestSnapshotId}` : path;
-    return shadeThumbnailUrl(thumbPath, latestSnapshotId);
+    return cancellableThumbnailUrl(
+      shadeThumbnailUrl(thumbPath, latestSnapshotId),
+      signal,
+    );
   },
-  async resolvePeerThumbnailSrc(peerId, pictureId) {
-    return shadePeerThumbnailUrl(peerId, pictureId);
+  async resolvePeerThumbnailSrc(peerId, pictureId, signal) {
+    return cancellableThumbnailUrl(shadePeerThumbnailUrl(peerId, pictureId), signal);
   },
   resetLocalThumbnailFailure() {},
   resetCameraThumbnailFailure() {},
