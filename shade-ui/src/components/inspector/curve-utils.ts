@@ -295,5 +295,8 @@ export function sampleCurveValue(lut: readonly number[], x: number) {
 }
 
 export function valueLabel(value: number, scale = 100) {
+  if (!Number.isFinite(value)) {
+    return "0";
+  }
   return `${Math.round(value * scale)}`;
 }

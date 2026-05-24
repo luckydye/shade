@@ -357,7 +357,10 @@ export const Inspector: Component = () => {
       ...DEFAULT_TONE,
     };
   const curves = () => selectedAdjustmentLayer()?.adjustments?.curves ?? DEFAULT_CURVES;
-  const color = () => selectedAdjustmentLayer()?.adjustments?.color ?? DEFAULT_COLOR;
+  const color = () => ({
+    ...DEFAULT_COLOR,
+    ...(selectedAdjustmentLayer()?.adjustments?.color ?? {}),
+  });
   const vignette = () =>
     selectedAdjustmentLayer()?.adjustments?.vignette ?? DEFAULT_VIGNETTE;
   const sharpen = () =>
@@ -369,7 +372,7 @@ export const Inspector: Component = () => {
     selectedAdjustmentLayer()?.adjustments?.denoise ?? DEFAULT_DENOISE;
   const vectorScope = createMemo(() => {
     const tile = useOpenImage().backdropTile();
-    return tile ? buildVectorScope(tile.image, undefined, 80_000) : null;
+    return tile ? buildVectorScope(tile.image) : null;
   });
 
   const clearLayerDragState = () => {
@@ -2184,7 +2187,7 @@ export const Inspector: Component = () => {
   );
 
   return (
-    <aside class="flex w-[350px] flex-none touch-compact:w-auto mt-4 mr-2">
+    <aside class="flex w-[350px] flex-none touch-compact:w-auto">
       <div class="flex w-full h-[calc(100%-1rem)] min-h-0 flex-col touch-compact:hidden rounded-sm bg-[var(--panel-bg)]">
         <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
           <div class="flex flex-col gap-2 px-2">

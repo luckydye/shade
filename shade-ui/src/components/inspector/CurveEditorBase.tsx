@@ -60,6 +60,13 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
   let lastTapTime = 0;
   let lastTapId = -1;
   let clearCurveDragListeners: (() => void) | null = null;
+  let dragStart:
+    | {
+        pointerX: number;
+        pointerY: number;
+        point: EditableControlPoint;
+      }
+    | null = null;
 
   createEffect(
     on(
@@ -152,12 +159,22 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
 
   const updateDraggingPoint = (clientX: number, clientY: number) => {
     const id = draggingId();
-    if (id === null) return;
+    if (id === null || !dragStart) return;
     const current = pts().find((point) => point.id === id);
     if (!current) throw new Error("dragged curve point not found");
-    const nextCoords = svgCoords({ clientX, clientY });
+    const rect = svgRef.getBoundingClientRect();
+    const scaleX = svgSize().width / Math.max(rect.width, 1);
+    const scaleY = svgSize().height / Math.max(rect.height, 1);
+    const nextCoords = {
+      x:
+        dragStart.point.x +
+        ((clientX - dragStart.pointerX) * scaleX * 255) / innerWidth(),
+      y:
+        dragStart.point.y -
+        ((clientY - dragStart.pointerY) * scaleY * props.yMax) / innerHeight(),
+    };
     const { x, y } = isEndpointPoint(current)
-      ? { x: current.x, y: clamp(nextCoords.y, 0, props.yMax) }
+      ? { x: dragStart.point.x, y: clamp(nextCoords.y, 0, props.yMax) }
       : props.normalizeInteriorPoint(nextCoords);
     const next = pts()
       .map((point) => (point.id === id ? { ...point, x, y } : point))
@@ -169,6 +186,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
   const finishDraggingPoint = () => {
     clearCurveDragListeners?.();
     clearCurveDragListeners = null;
+    dragStart = null;
     setDraggingId(null);
   };
 
@@ -233,10 +251,11 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
     const next = [...pts(), { x, y, id }].sort((left, right) => left.x - right.x);
     setPts(next);
     void props.onApplyCurve(next);
+    dragStart = { pointerX: clientX, pointerY: clientY, point: { x, y, id } };
     setDraggingId(id);
   };
 
-  const startExistingPointDrag = (id: number) => {
+  const startExistingPointDrag = (id: number, clientX: number, clientY: number) => {
     const point = pts().find((candidate) => candidate.id === id);
     if (!point) throw new Error("curve point not found");
     setHoveredId(id);
@@ -263,6 +282,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
     }
     lastTapTime = now;
     lastTapId = id;
+    dragStart = { pointerX: clientX, pointerY: clientY, point };
     setDraggingId(id);
     return true;
   };
@@ -465,14 +485,18 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                     );
                   }
                   event.preventDefault();
-                  if (!startExistingPointDrag(point.id)) return;
+                  if (!startExistingPointDrag(point.id, touch.clientX, touch.clientY)) {
+                    return;
+                  }
                   trackTouchDrag(touch.identifier);
                 }}
                 onPointerDown={(event) => {
                   if (event.button !== 0 || event.pointerType === "touch") return;
                   event.stopPropagation();
                   event.preventDefault();
-                  if (!startExistingPointDrag(point.id)) return;
+                  if (!startExistingPointDrag(point.id, event.clientX, event.clientY)) {
+                    return;
+                  }
                   trackPointerDrag(event.pointerId);
                 }}
               />

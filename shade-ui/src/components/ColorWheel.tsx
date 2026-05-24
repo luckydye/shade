@@ -10,9 +10,9 @@ import { clamp } from "../utils/editor-store";
 
 const SCOPE_MARGIN = 2;
 const HUE_RING_WIDTH = 10;
-const MAX_CHROMA = 0.55;
-const DEFAULT_SCOPE_SIZE = 256;
-const DEFAULT_SAMPLE_BUDGET = 160_000;
+const MAX_CHROMA = 0.596;
+const DEFAULT_SCOPE_SIZE = 288;
+const DEFAULT_SAMPLE_BUDGET = 70_000;
 const SKIN_TONE_HUE = 25;
 
 type ScopeTarget = {
@@ -22,12 +22,12 @@ type ScopeTarget = {
 };
 
 const SCOPE_TARGETS: readonly ScopeTarget[] = [
-  { label: "R", color: "#ff5a5a", rgb: [180 / 255, 16 / 255, 16 / 255] },
-  { label: "M", color: "#ff5cff", rgb: [180 / 255, 16 / 255, 180 / 255] },
-  { label: "B", color: "#5b8dff", rgb: [16 / 255, 16 / 255, 180 / 255] },
-  { label: "C", color: "#49d8ff", rgb: [16 / 255, 180 / 255, 180 / 255] },
-  { label: "G", color: "#58d36a", rgb: [16 / 255, 180 / 255, 16 / 255] },
-  { label: "Y", color: "#ffd84d", rgb: [180 / 255, 180 / 255, 16 / 255] },
+  { label: "R", color: "#ff5a5a", rgb: [1, 0, 0] },
+  { label: "M", color: "#ff5cff", rgb: [1, 0, 1] },
+  { label: "B", color: "#5b8dff", rgb: [0, 0, 1] },
+  { label: "C", color: "#49d8ff", rgb: [0, 1, 1] },
+  { label: "G", color: "#58d36a", rgb: [0, 1, 0] },
+  { label: "Y", color: "#ffd84d", rgb: [1, 1, 0] },
 ];
 
 export interface WheelPoint {
@@ -150,9 +150,12 @@ function rgbToScopeVector(r: number, g: number, b: number) {
   };
 }
 
-function hueToScopeUnitVector(degree: number) {
+function hueToScopeVector(degree: number) {
   const [r, g, b] = hueToRgb(degree);
-  const vector = rgbToScopeVector(r, g, b);
+  return rgbToScopeVector(r, g, b);
+}
+
+function normalizeScopeVector(vector: { x: number; y: number }) {
   const length = Math.hypot(vector.x, vector.y);
   if (length <= 0) {
     throw new Error("hue scope vector must not be zero");
@@ -161,6 +164,10 @@ function hueToScopeUnitVector(degree: number) {
     x: vector.x / length,
     y: vector.y / length,
   };
+}
+
+function hueToScopeUnitVector(degree: number) {
+  return normalizeScopeVector(hueToScopeVector(degree));
 }
 
 function addScopeSample(
@@ -226,6 +233,10 @@ export function buildVectorScope(
       const g = data[offset + 1] / 255;
       const b = data[offset + 2] / 255;
       const vector = rgbToScopeVector(r, g, b);
+      const chroma = clamp(Math.hypot(vector.x, vector.y) * 1.35, 0, 1);
+      const displayR = 1 + (r - 1) * chroma;
+      const displayG = 1 + (g - 1) * chroma;
+      const displayB = 1 + (b - 1) * chroma;
       const px = clamp((vector.x * 0.5 + 0.5) * (size - 1), 0, size - 1);
       const py = clamp((vector.y * 0.5 + 0.5) * (size - 1), 0, size - 1);
       const x0 = Math.floor(px);
@@ -244,9 +255,9 @@ export function buildVectorScope(
         x0,
         y0,
         (1 - tx) * (1 - ty) * alpha,
-        r,
-        g,
-        b,
+        displayR,
+        displayG,
+        displayB,
       );
       addScopeSample(
         weights,
@@ -257,9 +268,9 @@ export function buildVectorScope(
         x1,
         y0,
         tx * (1 - ty) * alpha,
-        r,
-        g,
-        b,
+        displayR,
+        displayG,
+        displayB,
       );
       addScopeSample(
         weights,
@@ -270,9 +281,9 @@ export function buildVectorScope(
         x0,
         y1,
         (1 - tx) * ty * alpha,
-        r,
-        g,
-        b,
+        displayR,
+        displayG,
+        displayB,
       );
       addScopeSample(
         weights,
@@ -283,9 +294,9 @@ export function buildVectorScope(
         x1,
         y1,
         tx * ty * alpha,
-        r,
-        g,
-        b,
+        displayR,
+        displayG,
+        displayB,
       );
     }
   }
@@ -316,10 +327,10 @@ export function buildVectorScope(
     const g = greens[index] * invWeight;
     const b = blues[index] * invWeight;
 
-    output[pixelIndex] = Math.round(clamp((r * 0.82 + 0.18) * intensity, 0, 1) * 255);
-    output[pixelIndex + 1] = Math.round(clamp((g * 0.82 + 0.18) * intensity, 0, 1) * 255);
-    output[pixelIndex + 2] = Math.round(clamp((b * 0.82 + 0.18) * intensity, 0, 1) * 255);
-    output[pixelIndex + 3] = Math.round(clamp(intensity * 1.35, 0, 1) * 255);
+    output[pixelIndex] = Math.round(clamp(r * intensity, 0, 1) * 255);
+    output[pixelIndex + 1] = Math.round(clamp(g * intensity, 0, 1) * 255);
+    output[pixelIndex + 2] = Math.round(clamp(b * intensity, 0, 1) * 255);
+    output[pixelIndex + 3] = Math.round(clamp(intensity * 1.8, 0, 1) * 255);
   }
 
   return scope;
@@ -330,6 +341,8 @@ function drawScope(
   size: number,
   source: HTMLCanvasElement | null,
   scopeRadius: number,
+  ringInner: number,
+  ringOuter: number,
 ) {
   const context = canvas.getContext("2d");
   if (!context) {
@@ -344,27 +357,86 @@ function drawScope(
   }
 
   context.clearRect(0, 0, pixelSize, pixelSize);
-  if (!source) {
-    return;
-  }
 
   const scaledRadius = scopeRadius * pixelRatio;
   const diameter = scaledRadius * 2;
   const center = pixelSize / 2;
+  const backgroundColor =
+    getComputedStyle(canvas).getPropertyValue("--vectorscope-bg").trim() || "#050505";
 
   context.save();
   context.beginPath();
-  context.arc(center, center, scaledRadius, 0, Math.PI * 2);
-  context.clip();
-  context.imageSmoothingEnabled = true;
-  context.drawImage(
-    source,
-    center - scaledRadius,
-    center - scaledRadius,
-    diameter,
-    diameter,
-  );
+  context.arc(center, center, ringOuter * pixelRatio, 0, Math.PI * 2);
+  context.fillStyle = backgroundColor;
+  context.fill();
   context.restore();
+
+  if (source) {
+    context.save();
+    context.beginPath();
+    context.arc(center, center, scaledRadius, 0, Math.PI * 2);
+    context.clip();
+    context.imageSmoothingEnabled = false;
+    context.drawImage(
+      source,
+      center - scaledRadius,
+      center - scaledRadius,
+      diameter,
+      diameter,
+    );
+    context.restore();
+  }
+
+  const ringCanvas = document.createElement("canvas");
+  ringCanvas.width = pixelSize;
+  ringCanvas.height = pixelSize;
+  const ringContext = ringCanvas.getContext("2d");
+  if (!ringContext) {
+    throw new Error("2d canvas context is unavailable");
+  }
+  const ringImage = ringContext.createImageData(pixelSize, pixelSize);
+  const ringData = ringImage.data;
+  const inner = ringInner * pixelRatio;
+  const outer = ringOuter * pixelRatio;
+  const inner2 = inner * inner;
+  const outer2 = outer * outer;
+  const hueByAngle = new Uint16Array(1440);
+  for (let slot = 0; slot < hueByAngle.length; slot += 1) {
+    const angle = (slot / hueByAngle.length) * Math.PI * 2;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    let bestHue = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let hue = 0; hue < 360; hue += 1) {
+      const vector = hueToScopeUnitVector(hue);
+      const distance = (vector.x - x) ** 2 + (vector.y - y) ** 2;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestHue = hue;
+      }
+    }
+    hueByAngle[slot] = bestHue;
+  }
+  for (let y = 0; y < pixelSize; y += 1) {
+    const dy = y + 0.5 - center;
+    for (let x = 0; x < pixelSize; x += 1) {
+      const dx = x + 0.5 - center;
+      const distance2 = dx * dx + dy * dy;
+      if (distance2 < inner2 || distance2 > outer2) {
+        continue;
+      }
+      const angle = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
+      const hue = hueByAngle[Math.floor((angle / (Math.PI * 2)) * hueByAngle.length)];
+      const [r, g, b] = hueToRgb(hue);
+      const index = (y * pixelSize + x) * 4;
+      ringData[index] = Math.round(r * 255);
+      ringData[index + 1] = Math.round(g * 255);
+      ringData[index + 2] = Math.round(b * 255);
+      ringData[index + 3] = 191;
+    }
+  }
+  ringContext.putImageData(ringImage, 0, 0);
+  context.drawImage(ringCanvas, 0, 0);
 }
 
 export const VectorScope: Component<VectorScopeProps> = (props) => {
@@ -374,6 +446,15 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
   let lastTapTime = 0;
   let lastTapId = -1;
   let clearDragListeners: (() => void) | null = null;
+  let dragStart:
+    | {
+        pointerX: number;
+        pointerY: number;
+        localX: number;
+        localY: number;
+        point: WheelPoint;
+      }
+    | null = null;
 
   const [svgSize, setSvgSize] = createSignal(200);
   const [draggingId, setDraggingId] = createSignal<number | null>(null);
@@ -408,26 +489,6 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
     context.putImageData(scope, 0, 0);
     return canvas;
   });
-  const hueLines = createMemo(() => {
-    const lines: Array<{
-      x1: number;
-      y1: number;
-      x2: number;
-      y2: number;
-      color: string;
-    }> = [];
-    for (let degree = 0; degree < 360; degree += 1) {
-      const vector = hueToScopeUnitVector(degree);
-      lines.push({
-        x1: center() + ringInner() * vector.x,
-        y1: center() + ringInner() * vector.y,
-        x2: center() + ringOuter() * vector.x,
-        y2: center() + ringOuter() * vector.y,
-        color: `hsl(${degree}, 100%, 50%)`,
-      });
-    }
-    return lines;
-  });
   const targetMarkers = createMemo(() =>
     SCOPE_TARGETS.map((target) => {
       const vector = rgbToScopeVector(target.rgb[0], target.rgb[1], target.rgb[2]);
@@ -437,6 +498,12 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
         y: center() + vector.y * scopeRadius(),
       };
     }),
+  );
+  const srgbGamutPath = createMemo(() =>
+    targetMarkers()
+      .map((target, index) => `${index === 0 ? "M" : "L"}${target.x},${target.y}`)
+      .join(" ")
+      .concat(" Z"),
   );
   const graphPath = createMemo(() => {
     if (points().length === 0) {
@@ -469,7 +536,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
   });
 
   createEffect(() => {
-    drawScope(canvasRef, svgSize(), sourceCanvas(), scopeRadius());
+    drawScope(canvasRef, svgSize(), sourceCanvas(), scopeRadius(), ringInner(), ringOuter());
   });
 
   const svgPolar = (event: { clientX: number; clientY: number }) => {
@@ -483,6 +550,32 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
     const local = point.matrixTransform(ctm.inverse());
     const dx = local.x - center();
     const dy = local.y - center();
+    const length = Math.hypot(dx, dy);
+    let bestAngle = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    let bestVectorLength = 1;
+    if (length > 0) {
+      const nx = dx / length;
+      const ny = dy / length;
+      for (let degree = 0; degree < 360; degree += 1) {
+        const vector = hueToScopeVector(degree);
+        const vectorLength = Math.hypot(vector.x, vector.y);
+        const unit = normalizeScopeVector(vector);
+        const distance = (unit.x - nx) ** 2 + (unit.y - ny) ** 2;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestAngle = degree;
+          bestVectorLength = vectorLength;
+        }
+      }
+    }
+    return {
+      angle: bestAngle,
+      radius: svgToRadius(length / bestVectorLength),
+    };
+  };
+
+  const polarFromLocalOffset = (dx: number, dy: number) => {
     const length = Math.hypot(dx, dy);
     let bestAngle = 0;
     let bestDistance = Number.POSITIVE_INFINITY;
@@ -504,25 +597,42 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
     };
   };
 
+  const pointLocalPosition = (point: WheelPoint) => {
+    const vector = hueToScopeUnitVector(point.angle);
+    const radius = radiusToSvg(point.radius);
+    return {
+      x: center() + radius * vector.x,
+      y: center() + radius * vector.y,
+    };
+  };
+
   const finishDrag = () => {
     clearDragListeners?.();
     clearDragListeners = null;
+    dragStart = null;
     setDraggingId(null);
     setConstrained(false);
   };
 
   const updateDragging = (clientX: number, clientY: number) => {
     const id = draggingId();
-    if (id === null || !props.onChange) {
+    if (id === null || !props.onChange || !dragStart) {
       return;
     }
-    const nextPolar = svgPolar({ clientX, clientY });
+    const rect = svgRef.getBoundingClientRect();
+    const scale = svgSize() / Math.max(rect.width, 1);
+    const nextX = dragStart.localX + (clientX - dragStart.pointerX) * scale;
+    const nextY = dragStart.localY + (clientY - dragStart.pointerY) * scale;
+    const nextPolar = polarFromLocalOffset(nextX - center(), nextY - center());
     props.onChange(
       points().map((point) =>
         point.id === id
           ? {
               ...point,
-              angle: point.lockAngle || constrained() ? point.angle : nextPolar.angle,
+              angle:
+                dragStart.point.lockAngle || constrained()
+                  ? dragStart.point.angle
+                  : nextPolar.angle,
               radius: nextPolar.radius,
             }
           : point,
@@ -575,10 +685,19 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
       ...points(),
       { id: nextId, angle: nextPolar.angle, radius: nextPolar.radius },
     ]);
+    const vector = hueToScopeUnitVector(nextPolar.angle);
+    const radius = radiusToSvg(nextPolar.radius);
+    dragStart = {
+      pointerX: clientX,
+      pointerY: clientY,
+      localX: center() + radius * vector.x,
+      localY: center() + radius * vector.y,
+      point: { id: nextId, angle: nextPolar.angle, radius: nextPolar.radius },
+    };
     setDraggingId(nextId);
   };
 
-  const startExistingPoint = (id: number) => {
+  const startExistingPoint = (id: number, clientX: number, clientY: number) => {
     if (!props.onChange) {
       throw new Error("point editing requires an onChange handler");
     }
@@ -600,6 +719,18 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
     }
     lastTapTime = now;
     lastTapId = id;
+    const point = points().find((candidate) => candidate.id === id);
+    if (!point) {
+      throw new Error("dragged point not found");
+    }
+    const local = pointLocalPosition(point);
+    dragStart = {
+      pointerX: clientX,
+      pointerY: clientY,
+      localX: local.x,
+      localY: local.y,
+      point,
+    };
     setDraggingId(id);
     return true;
   };
@@ -637,24 +768,19 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           trackPointerDrag(event.pointerId);
         }}
       >
-        {hueLines().map((line) => (
-          <line
-            x1={line.x1}
-            y1={line.y1}
-            x2={line.x2}
-            y2={line.y2}
-            stroke={line.color}
-            stroke-width="2.5"
-            opacity="0.5"
-            pointer-events="none"
-          />
-        ))}
+        <path
+          d={srgbGamutPath()}
+          fill="var(--vectorscope-srgb-fill)"
+          stroke="var(--vectorscope-srgb-stroke)"
+          stroke-width="1"
+          pointer-events="none"
+        />
         <circle
           cx={center()}
           cy={center()}
           r={scopeRadius()}
           fill="none"
-          stroke="rgba(255,255,255,0.14)"
+          stroke="var(--vectorscope-guide-soft)"
           stroke-width="1.1"
           pointer-events="none"
         />
@@ -663,7 +789,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           y1={center()}
           x2={center() + scopeRadius()}
           y2={center()}
-          stroke="rgba(255,255,255,0.12)"
+          stroke="var(--vectorscope-guide-soft)"
           stroke-width="1"
           pointer-events="none"
         />
@@ -672,7 +798,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           y1={center() - scopeRadius()}
           x2={center()}
           y2={center() + scopeRadius()}
-          stroke="rgba(255,255,255,0.12)"
+          stroke="var(--vectorscope-guide-soft)"
           stroke-width="1"
           pointer-events="none"
         />
@@ -681,9 +807,8 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           y1={center()}
           x2={center() + scopeRadius() * hueToScopeUnitVector(SKIN_TONE_HUE).x}
           y2={center() + scopeRadius() * hueToScopeUnitVector(SKIN_TONE_HUE).y}
-          stroke="rgba(255,160,160,0.55)"
+          stroke="rgba(255,255,255,0.82)"
           stroke-width="1.25"
-          stroke-dasharray="5 4"
           pointer-events="none"
         />
         <circle
@@ -691,7 +816,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           cy={center()}
           r={zeroRing()}
           fill="none"
-          stroke="rgba(255,255,255,0.18)"
+          stroke="var(--vectorscope-guide)"
           stroke-width="1"
           pointer-events="none"
         />
@@ -699,7 +824,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           <path
             d={graphPath()}
             fill="none"
-            stroke="rgba(255,255,255,0.72)"
+            stroke="var(--vectorscope-graph)"
             stroke-width="1.5"
             pointer-events="none"
           />
@@ -708,7 +833,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           cx={center()}
           cy={center()}
           r="2.5"
-          fill="rgba(255,255,255,0.6)"
+          fill="var(--vectorscope-center)"
           pointer-events="none"
         />
         {(props.showTargets ?? true) &&
@@ -722,7 +847,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
                 fill="none"
                 stroke={target.color}
                 stroke-width="1"
-                opacity="0.5"
+                opacity="0.72"
                 pointer-events="none"
               />
               <text
@@ -732,7 +857,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
                 font-size="10"
                 font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
                 text-anchor="middle"
-                opacity="0.5"
+                opacity="0.72"
                 pointer-events="none"
               >
                 {target.label}
@@ -755,7 +880,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
               y1={center() + zeroRing() * vector.y}
               x2={center() + scopeRadius() * vector.x}
               y2={center() + scopeRadius() * vector.y}
-              stroke="rgba(255,255,255,0.45)"
+              stroke="var(--vectorscope-graph)"
               stroke-width="1"
               stroke-dasharray="3 3"
               pointer-events="none"
@@ -768,13 +893,13 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           const x = center() + svgRadius * vector.x;
           const y = center() + svgRadius * vector.y;
           const isActive = props.activePointId === point.id;
-          const pointColor = point.color ?? `hsl(${point.angle}, 80%, 60%)`;
+          const pointColor = point.color ?? `hsl(${point.angle}, 92%, 62%)`;
           return (
             <>
               <circle
                 cx={x}
                 cy={y}
-                r="14"
+                r="12"
                 fill="transparent"
                 onPointerDown={(event) => {
                   if (
@@ -786,7 +911,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
                   }
                   event.stopPropagation();
                   event.preventDefault();
-                  if (startExistingPoint(point.id)) {
+                  if (startExistingPoint(point.id, event.clientX, event.clientY)) {
                     trackPointerDrag(event.pointerId);
                   }
                 }}
@@ -795,10 +920,13 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
               <circle
                 cx={x}
                 cy={y}
-                r={isActive ? "6.5" : "5"}
+                r="5.5"
                 fill={pointColor}
-                stroke="rgba(255,255,255,0.95)"
-                stroke-width={isActive ? "2" : "1.5"}
+                stroke="var(--vectorscope-point-stroke)"
+                stroke-width={isActive ? "2.25" : "1.75"}
+                style={{
+                  filter: "drop-shadow(0 1px 2px var(--vectorscope-point-shadow))",
+                }}
                 pointer-events="none"
               />
             </>

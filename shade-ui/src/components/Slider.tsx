@@ -38,9 +38,15 @@ export const Slider: Component<{
     startX: number;
     startY: number;
     pointerType: string;
+    startValue: number;
+    trackWidth: number;
+    fine: boolean;
   } | null = null;
+  let clearSliderDragListeners: (() => void) | null = null;
   let lastTap: { at: number; x: number; y: number; pointerType: string } | null = null;
-  const fraction = () => clamp((props.value - props.min) / (props.max - props.min), 0, 1);
+  const currentValue = () => (Number.isFinite(props.value) ? props.value : props.defaultValue);
+  const fraction = () =>
+    clamp((currentValue() - props.min) / (props.max - props.min), 0, 1);
   const defaultFrac = () =>
     clamp((props.defaultValue - props.min) / (props.max - props.min), 0, 1);
   const isBipolar = () => defaultFrac() > 0.01 && defaultFrac() < 0.99;
@@ -52,8 +58,63 @@ export const Slider: Component<{
     setIsAdjustmentSliderActive(next);
     setActiveAdjustmentSliderId(next ? sliderId : null);
   };
+  const steppedValue = (value: number) => {
+    const step = props.step ?? 0.01;
+    const stepped = Math.round((value - props.min) / step) * step + props.min;
+    return clamp(stepped, props.min, props.max);
+  };
+  const updateFromDelta = (clientX: number, fine = false) => {
+    if (!activePointer) return;
+    if (activePointer.fine !== fine) {
+      activePointer.startX = clientX;
+      activePointer.startValue = currentValue();
+      activePointer.fine = fine;
+    }
+    const deltaFraction =
+      ((clientX - activePointer.startX) / activePointer.trackWidth) *
+      (fine ? 0.1 : 1);
+    props.onChange(
+      steppedValue(activePointer.startValue + deltaFraction * (props.max - props.min)),
+    );
+  };
+  const finishPointerDrag = (event?: PointerEvent) => {
+    clearSliderDragListeners?.();
+    clearSliderDragListeners = null;
+    setSliderDragging(false);
+    void useLayerStack().flushDeferredHistorySnapshot();
+    void useOpenImage().refreshFinalPreview();
+    if (event) {
+      maybeResetToDefault(event);
+    } else {
+      activePointer = null;
+    }
+  };
+  const trackPointerDrag = (pointerId: number) => {
+    clearSliderDragListeners?.();
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      event.preventDefault();
+      updateFromDelta(event.clientX, event.altKey);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      finishPointerDrag(event);
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      finishPointerDrag();
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    clearSliderDragListeners = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+    };
+  };
   const maybeResetToDefault = (
-    event: PointerEvent & { currentTarget: HTMLInputElement },
+    event: Pick<PointerEvent, "pointerId" | "clientX" | "clientY">,
   ) => {
     if (!activePointer || activePointer.pointerId !== event.pointerId) return;
     const moved =
@@ -81,6 +142,7 @@ export const Slider: Component<{
     lastTap = { at: now, x: event.clientX, y: event.clientY, pointerType };
   };
   onCleanup(() => {
+    clearSliderDragListeners?.();
     if (activeAdjustmentSliderId() === sliderId) {
       setIsAdjustmentSliderActive(false);
       setActiveAdjustmentSliderId(null);
@@ -105,7 +167,7 @@ export const Slider: Component<{
       </span>
       <Show when={!props.tooltip}>
         <span class="self-center text-right text-[11px] font-medium tabular-nums text-[var(--text-value)]">
-          {props.valueLabel ?? props.value.toFixed(2)}
+          {props.valueLabel ?? currentValue().toFixed(2)}
         </span>
       </Show>
       <div
@@ -116,11 +178,12 @@ export const Slider: Component<{
           min={props.min}
           max={props.max}
           step={props.step ?? 0.01}
-          value={props.value}
+          value={currentValue()}
           aria-label={props.label}
           class="shade-slider absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
           style={{ "--slider-accent": accent() }}
           onInput={(event) => {
+            if (activePointer) return;
             const nextValue = event.currentTarget.valueAsNumber;
             if (Number.isNaN(nextValue)) {
               throw new Error("slider input produced NaN");
@@ -128,32 +191,28 @@ export const Slider: Component<{
             props.onChange(nextValue);
           }}
           onPointerDown={(event) => {
+            event.preventDefault();
             activePointer = {
               pointerId: event.pointerId,
               startX: event.clientX,
               startY: event.clientY,
               pointerType: event.pointerType,
+              startValue: currentValue(),
+              trackWidth: Math.max(1, event.currentTarget.getBoundingClientRect().width),
+              fine: event.altKey,
             };
             setSliderDragging(true);
+            trackPointerDrag(event.pointerId);
             event.stopPropagation();
           }}
           onPointerUp={(event) => {
-            setSliderDragging(false);
-            void useLayerStack().flushDeferredHistorySnapshot();
-            void useOpenImage().refreshFinalPreview();
-            maybeResetToDefault(event);
+            finishPointerDrag(event);
           }}
           onPointerCancel={() => {
-            activePointer = null;
-            setSliderDragging(false);
-            void useLayerStack().flushDeferredHistorySnapshot();
-            void useOpenImage().refreshFinalPreview();
+            finishPointerDrag();
           }}
           onBlur={() => {
-            activePointer = null;
-            setSliderDragging(false);
-            void useLayerStack().flushDeferredHistorySnapshot();
-            void useOpenImage().refreshFinalPreview();
+            finishPointerDrag();
           }}
         />
         <div class="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[var(--slider-track)]" />
@@ -185,7 +244,7 @@ export const Slider: Component<{
         >
           <Show when={props.tooltip && dragging()}>
             <div class="absolute bottom-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white shadow-sm">
-              {props.valueLabel ?? props.value.toFixed(2)}
+              {props.valueLabel ?? currentValue().toFixed(2)}
             </div>
           </Show>
           <div

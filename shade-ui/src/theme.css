@@ -99,6 +99,17 @@
   --curve-point-stroke: #111111;
   --curve-label: #a3a3a3;
 
+  /* Vectorscope */
+  --vectorscope-bg: #050505;
+  --vectorscope-guide: rgba(255, 255, 255, 0.18);
+  --vectorscope-guide-soft: rgba(255, 255, 255, 0.12);
+  --vectorscope-graph: rgba(255, 255, 255, 0.82);
+  --vectorscope-center: rgba(255, 255, 255, 0.7);
+  --vectorscope-point-stroke: rgba(255, 255, 255, 0.96);
+  --vectorscope-point-shadow: rgba(0, 0, 0, 0.72);
+  --vectorscope-srgb-fill: rgba(255, 255, 255, 0.045);
+  --vectorscope-srgb-stroke: rgba(255, 255, 255, 0.36);
+
   /* Slider */
   --slider-track: rgba(255, 255, 255, 0.08);
   --slider-notch: rgba(255, 255, 255, 0.2);
@@ -166,6 +177,16 @@
     --curve-histogram: #292524;
     --curve-point-stroke: #e8e8e6;
     --curve-label: #737373;
+
+    --vectorscope-bg: #050505;
+    --vectorscope-guide: rgba(255, 255, 255, 0.2);
+    --vectorscope-guide-soft: rgba(255, 255, 255, 0.13);
+    --vectorscope-graph: rgba(255, 255, 255, 0.82);
+    --vectorscope-center: rgba(255, 255, 255, 0.68);
+    --vectorscope-point-stroke: rgba(255, 255, 255, 0.98);
+    --vectorscope-point-shadow: rgba(0, 0, 0, 0.62);
+    --vectorscope-srgb-fill: rgba(255, 255, 255, 0.055);
+    --vectorscope-srgb-stroke: rgba(255, 255, 255, 0.42);
 
     --slider-track: rgba(0, 0, 0, 0.08);
     --slider-notch: rgba(0, 0, 0, 0.2);

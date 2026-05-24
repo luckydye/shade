@@ -6,6 +6,8 @@ struct CurvesParams {
     apply_per_channel: u32,  // 1 = per-channel, 0 = master only
 };
 
+const CURVE_STRENGTH: f32 = 0.5;
+
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
 @group(0) @binding(1) var output_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<storage, read> lut_r: array<f32, 256>;
@@ -78,12 +80,12 @@ fn sample_lut_b(val: f32) -> f32 {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dims = textureDimensions(input_tex);
     if (gid.x >= dims.x || gid.y >= dims.y) { return; }
-    var c = textureLoad(input_tex, vec2<i32>(gid.xy), 0);
-    c = vec4<f32>(
-        sample_lut(c.r),
-        sample_lut(c.g),
-        sample_lut(c.b),
-        c.a
+    let input = textureLoad(input_tex, vec2<i32>(gid.xy), 0);
+    var c = vec4<f32>(
+        sample_lut(input.r),
+        sample_lut(input.g),
+        sample_lut(input.b),
+        input.a
     );
     if (params.apply_per_channel == 1u) {
         c = vec4<f32>(
@@ -93,5 +95,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             c.a
         );
     }
+    c = vec4<f32>(mix(input.rgb, c.rgb, vec3<f32>(CURVE_STRENGTH)), input.a);
     textureStore(output_tex, vec2<i32>(gid.xy), c);
 }
