@@ -307,6 +307,7 @@ pub struct LsCurveValues {
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ColorValues {
     pub saturation: f32,
+    pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
 }

@@ -510,6 +510,7 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
                             AdjustmentOp::Color(params) => {
                                 adjustments.color = Some(ColorValues {
                                     saturation: params.saturation,
+                                    vibrancy: params.vibrancy,
                                     temperature: params.temperature,
                                     tint: params.tint,
                                 });
