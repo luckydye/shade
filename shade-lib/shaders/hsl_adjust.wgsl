@@ -73,7 +73,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // Accumulate weighted deltas. Hue input is scaled ×0.5 (±1 slider → ±180°).
     let dh = (wr * p.red.x + wg * p.green.x + wb * p.blue.x) * 0.5;
-    let ds =  wr * p.red.y + wg * p.green.y + wb * p.blue.y;
+    let ds = (wr * p.red.y + wg * p.green.y + wb * p.blue.y) * 0.1;
     let dl =  wr * p.red.z + wg * p.green.z + wb * p.blue.z;
 
     let h_new = fract(hsl.x + dh);

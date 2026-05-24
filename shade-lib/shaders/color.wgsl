@@ -12,6 +12,7 @@ struct ColorParams {
 // One linear-light exposure stop expressed as an additive ACEScct printer-light offset.
 const LOG_STEP: f32 = 1.0 / 17.52;
 const WB_STOP_RANGE: f32 = 0.5;
+const TINT_STOP_RANGE: f32 = 0.25;
 
 // AP1 luminance coefficients (ACES S-2014-004).
 fn luminance(rgb: vec3<f32>) -> f32 {
@@ -68,7 +69,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // White balance in ACEScct is a per-channel additive offset: equivalent to
     // multiplying linear AP1 channels by exposure gains, but without decoding.
     let temp_offset = params.temperature * WB_STOP_RANGE * LOG_STEP;
-    let tint_offset = params.tint * WB_STOP_RANGE * LOG_STEP;
+    let tint_offset = params.tint * TINT_STOP_RANGE * LOG_STEP;
 
     // Temperature: positive warms by raising red and lowering blue.
     // Tint: positive shifts magenta by raising red/blue and lowering green.

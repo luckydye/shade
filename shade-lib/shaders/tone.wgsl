@@ -34,9 +34,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     v += vec3<f32>(params.exposure * LOG_STEP);
 
     // Contrast: scale deviation from mid-grey in log space.
-    // params.contrast = 0 → no change; +1 → doubles deviation; -1 → zeroes deviation.
+    // The UI value is intentionally softened so the full slider range stays usable.
     var luma = luminance(v);
-    v += vec3<f32>((luma - MIDGREY) * params.contrast);
+    v += vec3<f32>((luma - MIDGREY) * params.contrast * 0.5);
 
     // Blacks: additive shadow adjustment, masked to values below mid-grey.
     luma = luminance(v);
@@ -61,7 +61,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Gamma: power curve pivoted at MIDGREY so mid-grey is always preserved.
     let t = v / MIDGREY;
     let sgn = sign(t);
-    v = sgn * pow(abs(t) + 1e-7, vec3<f32>(params.gamma)) * MIDGREY;
+    let gamma = 1.0 + (params.gamma - 1.0) * 0.5;
+    v = sgn * pow(abs(t) + 1e-7, vec3<f32>(gamma)) * MIDGREY;
 
     textureStore(output_tex, vec2<i32>(gid.xy), vec4<f32>(v, c.a));
 }
