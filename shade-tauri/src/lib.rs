@@ -106,12 +106,12 @@ pub fn run() {
             let handle_complete = app.handle().clone();
             app.manage(LibraryScanService(shade_io::LibraryScanService::new(
                 library_index_db.clone(),
-                move |library_id: &str| {
+                move |library_id: &str, scanned: u64, total: u64| {
                     channel_server::channel_from_app(&handle_progress).send_blocking(
                         ChannelMessage::LibraryScanProgress {
                             library_id: library_id.to_owned(),
-                            scanned: 0,
-                            total: 0,
+                            scanned,
+                            total,
                         },
                     );
                 },

@@ -11,7 +11,7 @@ use shade_io::{
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 pub struct S3LibraryScanState {
     pub scans: Mutex<HashMap<String, Arc<Mutex<shade_io::LibraryScanSnapshot>>>>,
@@ -243,6 +243,15 @@ pub(crate) async fn scan_s3_library_into_snapshot<R: tauri::Runtime>(
     const MAX_CONCURRENT: usize = 8;
     const BATCH_SIZE: usize = 100;
 
+    let total = image_objects.len() as u64;
+    crate::channel_server::channel_from_app(app).send_blocking(
+        crate::ChannelMessage::LibraryScanProgress {
+            library_id: library_id.to_owned(),
+            scanned: 0,
+            total,
+        },
+    );
+
     let mut join_set = tokio::task::JoinSet::new();
     let mut pending = image_objects.into_iter();
 
@@ -284,8 +293,8 @@ pub(crate) async fn scan_s3_library_into_snapshot<R: tauri::Runtime>(
             crate::channel_server::channel_from_app(app).send_blocking(
                 crate::ChannelMessage::LibraryScanProgress {
                     library_id: library_id.to_owned(),
-                    scanned: 0,
-                    total: 0,
+                    scanned: all_items.len() as u64,
+                    total,
                 },
             );
         }
@@ -293,7 +302,13 @@ pub(crate) async fn scan_s3_library_into_snapshot<R: tauri::Runtime>(
 
     if !batch.is_empty() {
         shade_io::flush_library_scan_batch(snapshot, &mut batch)?;
-        let _ = app.emit("library-scan-progress", library_id);
+        crate::channel_server::channel_from_app(app).send_blocking(
+            crate::ChannelMessage::LibraryScanProgress {
+                library_id: library_id.to_owned(),
+                scanned: all_items.len() as u64,
+                total,
+            },
+        );
     }
 
     shade_io::sort_indexed_library_items(&mut all_items);

@@ -16,6 +16,7 @@ import type {
   LibraryImage,
   LibraryImageListing,
   LibraryMode,
+  LibraryScanProgress,
   LibrarySyncProgress,
   LocalPeerDiscoverySnapshot,
   MaskThumbnail,
@@ -94,10 +95,14 @@ export function listenLibraryScanComplete(
 }
 
 export function listenLibraryScanProgress(
-  listener: (libraryId: string) => void,
+  listener: (payload: LibraryScanProgress) => void,
 ): () => void {
   return onChannelMessage("library_scan_progress", (msg) => {
-    listener(msg.library_id);
+    listener({
+      library_id: msg.library_id,
+      scanned: msg.scanned,
+      total: msg.total,
+    });
   });
 }
 

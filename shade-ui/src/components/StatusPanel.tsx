@@ -1,6 +1,6 @@
 import { type Accessor, type Component, createMemo, Show } from "solid-js";
 import { useBatchOperations } from "../utils/use-batch-operations";
-import { librarySyncProgress } from "../utils/use-library-items";
+import { libraryScanProgress, librarySyncProgress } from "../utils/use-library-items";
 import { uploadProgress } from "../utils/use-media-upload-handlers";
 
 type ProgressPanelProps = {
@@ -11,6 +11,7 @@ type ProgressPanelProps = {
 };
 
 const ProgressPanel: Component<ProgressPanelProps> = (props) => {
+  const hasKnownTotal = () => props.total > 0;
   const percent = () =>
     props.total > 0 ? Math.round((props.completed / props.total) * 100) : 0;
 
@@ -19,7 +20,12 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
       <div class="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text)]">
         <span>{props.title}</span>
         <span class="text-[var(--text-dim)]">
-          {props.completed}/{props.total}
+          <Show
+            when={hasKnownTotal()}
+            fallback={`${props.completed.toLocaleString()} indexed`}
+          >
+            {props.completed.toLocaleString()}/{props.total.toLocaleString()}
+          </Show>
         </span>
       </div>
       <Show when={props.currentName}>
@@ -30,7 +36,11 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
       <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
         <div
           class="h-full rounded-full bg-[var(--border-active)] transition-[width] duration-150"
-          style={{ width: `${percent()}%` }}
+          classList={{
+            "w-1/3 animate-[status-panel-indeterminate_1.2s_ease-in-out_infinite]":
+              !hasKnownTotal(),
+          }}
+          style={hasKnownTotal() ? { width: `${percent()}%` } : undefined}
         />
       </div>
     </div>
@@ -59,6 +69,7 @@ export const StatusPanel: Component<{
       props.mediaViewActionStatus() !== null ||
       props.mediaViewError() !== null ||
       uploadProgress() !== null ||
+      libraryScanProgress() !== null ||
       librarySyncProgress() !== null ||
       exportProgress() !== null,
   );
@@ -91,6 +102,16 @@ export const StatusPanel: Component<{
               completed={progress().completed}
               total={progress().total}
               currentName={progress().current_name}
+            />
+          )}
+        </Show>
+        <Show when={libraryScanProgress()}>
+          {(progress) => (
+            <ProgressPanel
+              title="Indexing Library"
+              completed={progress().scanned}
+              total={progress().total}
+              currentName={null}
             />
           )}
         </Show>

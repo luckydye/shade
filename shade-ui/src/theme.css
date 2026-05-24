@@ -252,3 +252,15 @@
   background: var(--scrollbar-thumb-hover);
   background-clip: padding-box;
 }
+
+@keyframes status-panel-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  50% {
+    transform: translateX(110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}

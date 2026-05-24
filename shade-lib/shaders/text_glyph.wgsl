@@ -78,10 +78,20 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let em_min = gmeta.em_bbox.xy - vec2<f32>(em_margin, em_margin);
     let em_max = gmeta.em_bbox.zw + vec2<f32>(em_margin, em_margin);
 
-    // Two CCW triangles forming a unit-square quad.
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
-        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    // Four CCW triangles meeting at the quad centre, instead of the usual
+    // two-triangle split with a corner-to-corner diagonal seam. The diagonal
+    // seam runs through the body of letters whose strokes happen to align
+    // with it (A/K/M/X), and the rasterizer's 2x2 fragment-quad derivative
+    // computation can produce different `pixels_per_em` on either side of
+    // that seam — surfacing as single-pixel coverage drop-outs along
+    // diagonal strokes. The four-triangle fan has its only seams along the
+    // horizontal and vertical midlines, where straight-line strokes are
+    // rare and the analytic AA tolerates the discontinuity cleanly.
+    var corners = array<vec2<f32>, 12>(
+        vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0),
+        vec2<f32>(0.5, 0.5), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.5, 0.5), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 0.0),
     );
     let uv = corners[vid];
     let em = mix(em_min, em_max, uv);

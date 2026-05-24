@@ -25,7 +25,7 @@ pub struct LibraryScanService {
     pub scans: Mutex<HashMap<String, Arc<Mutex<LibraryScanSnapshot>>>>,
     pub watches: Mutex<HashMap<String, LibraryWatchHandle>>,
     pub index_db: Arc<LibraryIndexDb>,
-    on_progress: Arc<dyn Fn(&str) + Send + Sync>,
+    on_progress: Arc<dyn Fn(&str, u64, u64) + Send + Sync>,
     on_complete: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -36,7 +36,7 @@ pub struct LibraryWatchHandle {
 impl LibraryScanService {
     pub fn new(
         index_db: Arc<LibraryIndexDb>,
-        on_progress: impl Fn(&str) + Send + Sync + 'static,
+        on_progress: impl Fn(&str, u64, u64) + Send + Sync + 'static,
         on_complete: impl Fn(&str) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -288,7 +288,7 @@ pub fn start_library_scan(
     index_db: Arc<LibraryIndexDb>,
     library_id: String,
     root: PathBuf,
-    on_progress: Arc<dyn Fn(&str) + Send + Sync>,
+    on_progress: Arc<dyn Fn(&str, u64, u64) + Send + Sync>,
     on_complete: Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Result<(), String> {
     {
@@ -309,6 +309,7 @@ pub fn start_library_scan(
     std::thread::Builder::new()
         .name("shade-library-scan".into())
         .spawn(move || {
+            on_progress(&library_id, 0, 0);
             let result = scan_library_into_snapshot(
                 &root,
                 &snapshot,
@@ -355,7 +356,7 @@ pub fn scan_library_into_snapshot(
     snapshot: &Arc<Mutex<LibraryScanSnapshot>>,
     index_db: &Arc<LibraryIndexDb>,
     library_id: &str,
-    on_progress: &dyn Fn(&str),
+    on_progress: &dyn Fn(&str, u64, u64),
 ) -> Result<Vec<IndexedLibraryImage>, String> {
     let root_str = dir
         .to_str()
@@ -408,7 +409,7 @@ pub fn scan_library_into_snapshot(
                     index_db, library_id, &root_key, &batch,
                 ));
                 flush_library_scan_batch(snapshot, &mut batch)?;
-                on_progress(library_id);
+                on_progress(library_id, items.len() as u64, 0);
             }
         }
     }
@@ -417,7 +418,7 @@ pub fn scan_library_into_snapshot(
             index_db, library_id, &root_key, &batch,
         ));
         flush_library_scan_batch(snapshot, &mut batch)?;
-        on_progress(library_id);
+        on_progress(library_id, items.len() as u64, 0);
     }
     sort_indexed_library_items(&mut items);
     Ok(items)

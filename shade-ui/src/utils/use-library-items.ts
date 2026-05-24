@@ -16,9 +16,24 @@ import {
   loadLocalLibraryItemsCachedOrRemote,
   loadPeerLibraryItemsCachedOrRemote,
 } from "../bridge/index";
-import type { LibraryImage, SharedPicture } from "../types";
-import type { LibrarySyncProgress } from "../types";
+import type {
+  LibraryImage,
+  LibraryScanProgress,
+  LibrarySyncProgress,
+  SharedPicture,
+} from "../types";
 import { normalizeModifiedAt, normalizeRating, normalizeTags } from "../utils";
+
+export const libraryScanProgress = createRoot(() => {
+  const [progress, setProgress] = createSignal<LibraryScanProgress | null>(null);
+  bridge.listenLibraryScanProgress((next) => {
+    setProgress(next);
+  });
+  bridge.listenLibraryScanComplete((libraryId) => {
+    setProgress((current) => (current?.library_id === libraryId ? null : current));
+  });
+  return progress;
+});
 
 export const librarySyncProgress = createRoot(() => {
   const [progress, setProgress] = createSignal<LibrarySyncProgress | null>(null);

@@ -289,6 +289,12 @@ export type LibrarySyncProgress = {
   current_name: string | null;
 };
 
+export type LibraryScanProgress = {
+  library_id: string;
+  scanned: number;
+  total: number;
+};
+
 export type BatchExportProgress = {
   total: number;
   completed: number;

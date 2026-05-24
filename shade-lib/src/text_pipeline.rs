@@ -29,7 +29,12 @@ use crate::{GpuContext, INTERNAL_TEXTURE_FORMAT};
 const TEXT_GLYPH_WGSL: &str = include_str!("../shaders/text_glyph.wgsl");
 
 /// Vertices per instance — two triangles forming a unit-square quad.
-pub const VERTICES_PER_GLYPH: u32 = 6;
+/// 4 triangles × 3 vertices = 12. We use a fan from the quad centre rather
+/// than the usual 2-triangle split — keeps the corner-to-corner diagonal
+/// seam off the body of axis-aligned diagonal strokes (A/K/M/X), which on
+/// macOS Metal produced single-pixel coverage drop-outs along those strokes
+/// from 2×2-fragment-quad derivatives straddling the seam.
+pub const VERTICES_PER_GLYPH: u32 = 12;
 
 /// 16-byte uniform matching the WGSL `ViewUniform` struct.
 #[repr(C)]
