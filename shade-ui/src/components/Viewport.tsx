@@ -1974,41 +1974,7 @@ export const Viewport: Component = () => {
               class="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
           </Show>
-          {state.layers.length === 0 && !state.isLoading && (
-            <div class="pointer-events-none absolute flex max-w-sm flex-col items-center gap-3 rounded-[26px] border border-white/8 bg-black/40 px-8 py-10 text-center backdrop-blur-sm">
-              <div class="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/6 text-white/80">
-                <svg
-                  width="24px"
-                  height="24px"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  class="h-6 w-6"
-                >
-                  <path d="M12 16V6" />
-                  <path d="m7.5 10.5 4.5-4.5 4.5 4.5" />
-                  <path d="M4 18.5h16" />
-                </svg>
-              </div>
-              <div>
-                <div class="text-lg font-semibold tracking-[-0.02em] text-white">
-                  {state.loadError
-                    ? "Cannot open images in this browser"
-                    : !state.webgpuAvailable
-                      ? "WebGPU is unavailable"
-                      : "Drop an image to start"}
-                </div>
-                <div class="mt-1 text-sm text-white/48">
-                  {state.loadError ??
-                    state.webgpuReason ??
-                    "Drag a photo into the stage or use the Open action in the top bar."}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
-
       </div>
     </section>
   );

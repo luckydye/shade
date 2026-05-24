@@ -29,9 +29,17 @@ pub struct EditorState {
 pub(crate) fn lock_editor_state<'a>(
     state: &'a tauri::State<'_, Mutex<EditorState>>,
 ) -> Result<std::sync::MutexGuard<'a, EditorState>, String> {
-    state
-        .lock()
-        .map_err(|_| "editor state lock poisoned".to_string())
+    // Recover from poisoned locks. The only operations that hold this mutex
+    // are short-lived state reads/writes — none leave `EditorState` in a
+    // half-mutated form, and the panics we have actually seen (cosmic-text
+    // "no default font found" during render) happen on worker threads that
+    // never even touch the editor lock. Surfacing a permanent
+    // "lock poisoned" error here would brick the whole app for the rest of
+    // the session whenever any unrelated background panic occurred.
+    Ok(state.lock().unwrap_or_else(|poisoned| {
+        log::warn!("editor state mutex was poisoned; recovering inner state");
+        poisoned.into_inner()
+    }))
 }
 pub(crate) fn texture_id_for_fingerprint(
     fingerprint: &str,

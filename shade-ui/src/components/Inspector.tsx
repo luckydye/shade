@@ -80,8 +80,10 @@ import { LsCurveEditor } from "./inspector/LsCurveEditor";
 import { Slider } from "./Slider";
 import { TextLayerEditor } from "./TextLayerEditor";
 
-type InspectorTab = "edit" | "presets";
 type LayerDropTarget = { layerIdx: number; position: "before" | "after" };
+const MIN_PRESETS_PANEL_HEIGHT = 180;
+const DEFAULT_PRESETS_PANEL_HEIGHT = 280;
+const MIN_ADJUSTMENTS_PANEL_HEIGHT = 220;
 
 const VECTORSCOPE_TOGGLE_SVG = `
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -272,7 +274,9 @@ export const Inspector: Component = () => {
   const [hslControlMode, setHslControlMode] = createSignal<"sliders" | "scope">(
     "sliders",
   );
-  const [inspectorTab, setInspectorTab] = createSignal<InspectorTab>("edit");
+  const [presetsPanelHeight, setPresetsPanelHeight] = createSignal(
+    DEFAULT_PRESETS_PANEL_HEIGHT,
+  );
   const {
     presets,
     refetch: refetchPresets,
@@ -451,6 +455,31 @@ export const Inspector: Component = () => {
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp, { once: true });
     onPointerMove(event);
+  };
+
+  const startPresetsPanelResize = (event: PointerEvent) => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = presetsPanelHeight();
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const maxHeight = Math.max(
+        MIN_PRESETS_PANEL_HEIGHT,
+        window.innerHeight - MIN_ADJUSTMENTS_PANEL_HEIGHT,
+      );
+      const nextHeight = startHeight - (moveEvent.clientY - startY);
+      setPresetsPanelHeight(
+        Math.max(MIN_PRESETS_PANEL_HEIGHT, Math.min(maxHeight, nextHeight)),
+      );
+    };
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp, { once: true });
   };
 
   const applyCurves = (points: readonly ControlPoint[]) => {
@@ -1213,10 +1242,9 @@ export const Inspector: Component = () => {
     ),
   );
 
-  // Safety refresh when the user opens the presets tab — covers the case where
-  // a Rust channel event was missed (e.g. before the tab was first opened).
+  // Safety refresh when the inspector mounts; resource subscriptions handle
+  // subsequent preset/snapshot updates.
   createEffect(() => {
-    if (inspectorTab() !== "presets") return;
     void Promise.all([refetchPresets(), refetchSnapshots()]).catch((error) =>
       setPresetStatus(toErrorMessage(error)),
     );
@@ -1513,20 +1541,26 @@ export const Inspector: Component = () => {
   };
 
   const PresetsPanel: Component = () => (
-    <div class="flex flex-col gap-5 px-3 pt-3">
-      <section class="flex flex-col gap-3">
-        <SectionHeader
-          title="Presets"
-          detail={presets().length > 0 ? () => `${presets().length}` : undefined}
-        />
-        <Button
-          type="button"
-          disabled={isPresetBusy() || state.canvasWidth <= 0}
-          onClick={() => void handleSavePreset()}
-          class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-        >
-          Save Preset
-        </Button>
+    <div class="flex flex-col gap-4 px-3 pt-1.5">
+      <section class="flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2 bg-surface-input px-3 py-1.5">
+          <div class="flex min-w-0 items-center gap-2">
+            <div class="text-[12px] text-[var(--text)]">Presets</div>
+            <Show when={presets().length > 0}>
+              <div class="text-[11px] font-medium tabular-nums text-[var(--text-value)]">
+                {presets().length}
+              </div>
+            </Show>
+          </div>
+          <Button
+            type="button"
+            disabled={isPresetBusy() || state.canvasWidth <= 0}
+            onClick={() => void handleSavePreset()}
+            class="h-6 shrink-0 rounded-[3px] border border-[var(--border-medium)] bg-[var(--surface)] px-2 text-[10px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
+          >
+            Save
+          </Button>
+        </div>
         <Show when={presetStatus()}>
           {(status) => (
             <div class="rounded-[4px] bg-[var(--surface-subtle)] px-2 py-2 text-[11px] font-medium text-[var(--text-value)] shadow-[inset_0_0_0_1px_var(--border-subtle)]">
@@ -1655,28 +1689,6 @@ export const Inspector: Component = () => {
           </div>
         </Show>
       </section>
-    </div>
-  );
-
-  const InspectorTabs: Component<{ class?: string }> = (props) => (
-    <div
-      class={`${props.class ?? ""} mobile-slider-fade transition-opacity duration-150`}
-    >
-      <div class="grid h-8 rounded-lg bg-[var(--surface)] p-0.5 grid-cols-2">
-        {(["edit", "presets"] as const).map((tab) => (
-          <Button
-            type="button"
-            onClick={() => setInspectorTab(tab)}
-            class={`rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.03em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
-              inspectorTab() === tab
-                ? "bg-surface-input text-[var(--text)]"
-                : "text-[var(--text-faint)] hover:text-[var(--text-strong)]"
-            }`}
-          >
-            {tab}
-          </Button>
-        ))}
-      </div>
     </div>
   );
 
@@ -2127,68 +2139,30 @@ export const Inspector: Component = () => {
     </Show>
   );
 
-  const DesktopTabBar: Component = () => (
-    <div class="flex w-[30px] flex-col overflow-hidden rounded-l-[6px] touch-compact:hidden flex-none">
-      <button
-        type="button"
-        onClick={() => setInspectorTab("edit")}
-        class={`flex h-[30px] w-[30px] items-center justify-center text-[11px] text-[var(--text)] transition-colors ${
-          inspectorTab() === "edit"
-            ? "bg-surface-header"
-            : "bg-[var(--panel-bg)] opacity-50 hover:opacity-80"
-        }`}
-        title="Edit"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 14 14"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M7 2v10M2 7h10" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        onClick={() => setInspectorTab("presets")}
-        class={`flex h-[30px] w-[30px] items-center justify-center text-[11px] text-[var(--text)] transition-colors ${
-          inspectorTab() === "presets"
-            ? "bg-surface-header"
-            : "bg-[var(--panel-bg)] opacity-50 hover:opacity-80"
-        }`}
-        title="Presets"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 14 14"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M2 3.5h10M2 7h10M2 10.5h10" />
-        </svg>
-      </button>
-    </div>
-  );
-
   return (
     <aside class="flex w-[350px] flex-none touch-compact:w-auto mt-4 mr-2">
-      <DesktopTabBar />
-      <div class="flex w-full h-[calc(100%-1rem)] flex-col touch-compact:hidden gap-2 rounded-sm bg-[var(--panel-bg)]">
-        <div class="media-scroll flex-1 overflow-y-auto">
-          <Show when={inspectorTab() === "edit"} fallback={<PresetsPanel />}>
-            <div class="flex flex-col gap-2 px-2">
-              <DesktopLayerList />
-              <DesktopSelectedLayerPanel />
-            </div>
-          </Show>
+      <div class="flex w-full h-[calc(100%-1rem)] min-h-0 flex-col touch-compact:hidden rounded-sm bg-[var(--panel-bg)]">
+        <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
+          <div class="flex flex-col gap-2 px-2">
+            <DesktopLayerList />
+            <DesktopSelectedLayerPanel />
+          </div>
+        </div>
+        <div
+          class="flex min-h-[180px] flex-none flex-col border-t border-[var(--border)]"
+          style={{ height: `${presetsPanelHeight()}px` }}
+        >
+          <button
+            type="button"
+            class="group flex h-3 flex-none cursor-ns-resize items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]"
+            title="Resize presets"
+            onPointerDown={startPresetsPanelResize}
+          >
+            <span class="h-0.5 w-10 rounded-full bg-[var(--border-active)] opacity-60 transition-opacity group-hover:opacity-100" />
+          </button>
+          <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
+            <PresetsPanel />
+          </div>
         </div>
       </div>
 
