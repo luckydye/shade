@@ -1,3 +1,4 @@
+import type { RenderedTile } from "@shade/viewport/types";
 import { createEffect, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
@@ -9,7 +10,6 @@ import type {
 } from "../types";
 import type { CropAspectRatioPreset } from "./crop-aspect";
 import { useOpenImage } from "./use-open-image";
-import type { RenderedTile } from "@shade/viewport/types";
 
 export interface LayerInfo {
   kind: "image" | "adjustment" | "crop" | "text";
@@ -135,6 +135,9 @@ export const [activeAdjustmentSliderId, setActiveAdjustmentSliderId] = createSig
 export const [viewportToneSample, setViewportToneSample] = createSignal<number | null>(
   null,
 );
+export const [whiteBalancePickerLayerIdx, setWhiteBalancePickerLayerIdx] = createSignal<
+  number | null
+>(null);
 export const [cropAspectRatioPreset, setCropAspectRatioPreset] =
   createSignal<CropAspectRatioPreset>("free");
 

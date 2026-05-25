@@ -1,3 +1,11 @@
+import { makeBrushCursor } from "@shade/viewport/brush-cursor";
+import { compositeArtboard } from "@shade/viewport/compositor";
+import {
+  buildTransform,
+  screenToWorld,
+  type WorldTransform,
+  worldToScreen,
+} from "@shade/viewport/transform";
 import {
   type Component,
   createEffect,
@@ -7,17 +15,6 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
-import {
-  type ArtboardState,
-  clamp,
-  cropAspectRatioPreset,
-  getCommittedCropRect,
-  getSelectedArtboard,
-  moveArtboardBy,
-  setCropAspectRatioPreset,
-  setState,
-  state,
-} from "../utils/editor-store";
 import type { MaskParamsInfo } from "../types";
 import {
   CROP_ASPECT_RATIO_OPTIONS,
@@ -28,6 +25,20 @@ import {
   resizeCropFromHandle,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
+import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
+import {
+  type ArtboardState,
+  clamp,
+  cropAspectRatioPreset,
+  getCommittedCropRect,
+  getSelectedArtboard,
+  moveArtboardBy,
+  setCropAspectRatioPreset,
+  setState,
+  setWhiteBalancePickerLayerIdx,
+  state,
+  whiteBalancePickerLayerIdx,
+} from "../utils/editor-store";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
 import { useLayerStack } from "../utils/use-layer-stack";
 import { useArtboardRating, useOpenImage } from "../utils/use-open-image";
@@ -35,14 +46,6 @@ import { useToneSmoothing } from "../utils/use-tone-smoothing";
 import { Button } from "./Button";
 import { MediaRating } from "./MediaRating";
 import { Slider } from "./Slider";
-import { makeBrushCursor } from "@shade/viewport/brush-cursor";
-import { compositeArtboard } from "@shade/viewport/compositor";
-import {
-  buildTransform,
-  screenToWorld,
-  type WorldTransform,
-  worldToScreen,
-} from "@shade/viewport/transform";
 
 type CropHandle =
   | "move"
@@ -310,6 +313,9 @@ export const Viewport: Component = () => {
     const fitScale = Math.min(sw / cw, sh / ch) * state.viewportZoom;
     return makeBrushCursor(brushSize(), fitScale);
   });
+  const viewportCursorStyle = createMemo(() =>
+    whiteBalancePickerLayerIdx() !== null ? "crosshair" : brushCursorStyle(),
+  );
 
   const previewDebugMap = createMemo(() => {
     if (!import.meta.env.DEV) return null;
@@ -317,7 +323,12 @@ export const Viewport: Component = () => {
     const canvasHeight = state.canvasHeight;
     const viewportWidth = state.viewportScreenWidth;
     const viewportHeight = state.viewportScreenHeight;
-    if (canvasWidth <= 0 || canvasHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+    if (
+      canvasWidth <= 0 ||
+      canvasHeight <= 0 ||
+      viewportWidth <= 0 ||
+      viewportHeight <= 0
+    ) {
       return null;
     }
 
@@ -350,7 +361,9 @@ export const Viewport: Component = () => {
     const contentHeight = canvasHeight * scale;
     const offsetX = (mapWidth - contentWidth) * 0.5;
     const offsetY = (mapHeight - contentHeight) * 0.5;
-    const rect = (source: { x: number; y: number; width: number; height: number } | null) =>
+    const rect = (
+      source: { x: number; y: number; width: number; height: number } | null,
+    ) =>
       source
         ? {
             x: offsetX + source.x * scale,
@@ -401,7 +414,7 @@ export const Viewport: Component = () => {
   }
 
   // Build the camera for the current viewport state
-  function sampleTileTone(
+  function sampleTileColor(
     tile: {
       image: ImageData;
       x: number;
@@ -411,7 +424,7 @@ export const Viewport: Component = () => {
     } | null,
     x: number,
     y: number,
-  ) {
+  ): SampledColor | null {
     if (!tile) {
       return null;
     }
@@ -452,7 +465,7 @@ export const Viewport: Component = () => {
       }
     }
     if (count <= 0) {
-      throw new Error("tile tone sampling requires at least one sample");
+      throw new Error("tile color sampling requires at least one sample");
     }
     const normalize = tile.image.data instanceof Uint8ClampedArray ? 255 : 1;
     const averageAlpha = alpha / count / normalize;
@@ -462,28 +475,30 @@ export const Viewport: Component = () => {
     const averageRed = red / count / normalize;
     const averageGreen = green / count / normalize;
     const averageBlue = blue / count / normalize;
-    return (
-      (averageRed * 0.2126 + averageGreen * 0.7152 + averageBlue * 0.0722) * averageAlpha
-    );
+    return {
+      red: averageRed,
+      green: averageGreen,
+      blue: averageBlue,
+      alpha: averageAlpha,
+      colorSpace:
+        (tile.image as { colorSpace?: PredefinedColorSpace }).colorSpace ?? "srgb",
+    };
   }
 
-  function updateViewportToneFromPointer(clientX: number, clientY: number) {
+  function sampleViewportColorFromPointer(clientX: number, clientY: number) {
     if (!stageRef) {
-      setToneTarget(null);
-      return;
+      return null;
     }
     const artboard = getSelectedArtboard();
     if (!artboard) {
-      setToneTarget(null);
-      return;
+      return null;
     }
     const rect = stageRef.getBoundingClientRect();
     const cssX = clientX - rect.left;
     const cssY = clientY - rect.top;
     const transform = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
     if (transform.scale <= 0) {
-      setToneTarget(null);
-      return;
+      return null;
     }
     let sampleX = cssX;
     let sampleY = cssY;
@@ -514,8 +529,7 @@ export const Viewport: Component = () => {
       localX >= artboard.width ||
       localY >= artboard.height
     ) {
-      setToneTarget(null);
-      return;
+      return null;
     }
     if (
       committedCrop &&
@@ -524,17 +538,60 @@ export const Viewport: Component = () => {
         localX >= committedCrop.x + committedCrop.width ||
         localY >= committedCrop.y + committedCrop.height)
     ) {
-      setToneTarget(null);
-      return;
+      return null;
     }
     const visiblePreview = cropLayer
       ? null
       : (image.previewTile() ?? artboard.previewTile);
     const visibleBackdrop = image.backdropTile() ?? artboard.backdropTile;
+    return (
+      sampleTileColor(visiblePreview, localX, localY) ??
+      sampleTileColor(visibleBackdrop, localX, localY)
+    );
+  }
+
+  function updateViewportToneFromPointer(clientX: number, clientY: number) {
+    const color = sampleViewportColorFromPointer(clientX, clientY);
+    if (!color) {
+      setToneTarget(null);
+      return;
+    }
     const tone =
-      sampleTileTone(visiblePreview, localX, localY) ??
-      sampleTileTone(visibleBackdrop, localX, localY);
+      (color.red * 0.2126 + color.green * 0.7152 + color.blue * 0.0722) * color.alpha;
     setToneTarget(tone);
+  }
+
+  function applyWhiteBalancePick(clientX: number, clientY: number) {
+    const layerIdx = whiteBalancePickerLayerIdx();
+    if (layerIdx === null) {
+      return false;
+    }
+    const layer = state.layers[layerIdx];
+    if (layer?.kind !== "adjustment") {
+      setWhiteBalancePickerLayerIdx(null);
+      return true;
+    }
+    const sample = sampleViewportColorFromPointer(clientX, clientY);
+    if (!sample) {
+      return true;
+    }
+    const current = {
+      saturation: layer.adjustments?.color?.saturation ?? 1,
+      vibrancy: layer.adjustments?.color?.vibrancy ?? 0,
+      temperature: layer.adjustments?.color?.temperature ?? 0,
+      tint: layer.adjustments?.color?.tint ?? 0,
+    };
+    const correction = whiteBalanceCorrectionFromColor(sample);
+    void layers.applyEdit({
+      layer_idx: layerIdx,
+      op: "color",
+      saturation: current.saturation,
+      vibrancy: current.vibrancy,
+      temperature: clamp(current.temperature + correction.temperature, -1, 1),
+      tint: clamp(current.tint + correction.tint, -1, 1),
+    });
+    setWhiteBalancePickerLayerIdx(null);
+    return true;
   }
 
   function maskHandleAtPoint(sx: number, sy: number): MaskHandle | null {
@@ -1040,6 +1097,7 @@ export const Viewport: Component = () => {
     image.previewTile();
     loadingArtboardImage();
     draftTextOffset();
+    whiteBalancePickerLayerIdx();
     drawFrame();
   });
 
@@ -1194,6 +1252,14 @@ export const Viewport: Component = () => {
       throw new Error("viewport stage is required for pointer interaction");
     }
     const rect = stageRef.getBoundingClientRect();
+    if (e.button === 0 && whiteBalancePickerLayerIdx() !== null) {
+      e.preventDefault();
+      lastStagePointer = { x: e.clientX, y: e.clientY };
+      updateViewportToneFromPointer(e.clientX, e.clientY);
+      if (applyWhiteBalancePick(e.clientX, e.clientY)) {
+        return;
+      }
+    }
     const clickedArtboardClose = artboardCloseAtPoint(
       e.clientX - rect.left,
       e.clientY - rect.top,
@@ -1777,7 +1843,7 @@ export const Viewport: Component = () => {
       <div
         ref={stageRef}
         class="relative flex-1 overflow-hidden"
-        style={{ "touch-action": "none", cursor: brushCursorStyle() }}
+        style={{ "touch-action": "none", cursor: viewportCursorStyle() }}
         onContextMenu={(e) => e.preventDefault()}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
@@ -1887,6 +1953,11 @@ export const Viewport: Component = () => {
             )}
           </Show>
 
+          {whiteBalancePickerLayerIdx() !== null && (
+            <div class="pointer-events-none absolute left-4 top-4 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
+              Pick neutral
+            </div>
+          )}
           {selectedCropLayer() && activeCrop() && (
             <div class="absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
               <span>Crop</span>

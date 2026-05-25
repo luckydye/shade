@@ -11,6 +11,13 @@ import {
   Switch,
 } from "solid-js";
 import {
+  CROP_ASPECT_RATIO_OPTIONS,
+  type CropAspectRatioPreset,
+  clampAspectSize,
+  fitCropRectToAspectRatio,
+  resolveCropAspectRatio,
+} from "../utils/crop-aspect";
+import {
   type ArtboardSource,
   cropAspectRatioPreset,
   findCropLayerIdx,
@@ -22,19 +29,14 @@ import {
   type LayerInfo,
   setCropAspectRatioPreset,
   setIsDrawerOpen,
+  setWhiteBalancePickerLayerIdx,
   state,
+  whiteBalancePickerLayerIdx,
 } from "../utils/editor-store";
-import {
-  CROP_ASPECT_RATIO_OPTIONS,
-  type CropAspectRatioPreset,
-  clampAspectSize,
-  fitCropRectToAspectRatio,
-  resolveCropAspectRatio,
-} from "../utils/crop-aspect";
 import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
-import { usePresets } from "../utils/use-presets";
 import { useOpenImage } from "../utils/use-open-image";
+import { usePresets } from "../utils/use-presets";
 import { useSnapshotList } from "../utils/use-snapshot-list";
 import { Button } from "./Button";
 import { buildVectorScope, VectorScope, type WheelPoint } from "./ColorWheel";
@@ -91,6 +93,13 @@ const VECTORSCOPE_TOGGLE_SVG = `
   <circle cx="8" cy="8" r="1.5" />
   <line x1="8" y1="2.5" x2="8" y2="13.5" />
   <line x1="2.5" y1="8" x2="13.5" y2="8" />
+</svg>`;
+const WHITE_BALANCE_PICKER_SVG = `
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="m10.5 2 3.5 3.5" />
+  <path d="m8.9 3.6 3.5 3.5" />
+  <path d="m12.3 5.6-6.8 6.8-3.2 1.3 1.3-3.2 6.8-6.8" />
+  <path d="m4.4 11.6 1 1" />
 </svg>`;
 const HSL_WHEEL_BASE_ANGLES = {
   red: 0,
@@ -877,6 +886,34 @@ export const Inspector: Component = () => {
 
   const WhiteBalanceSliders: Component = () => (
     <>
+      <div class="mobile-slider-fade mb-2 flex justify-end transition-opacity duration-150">
+        <Button
+          type="button"
+          onClick={() => {
+            selectedAdjustmentLayerOrThrow();
+            setWhiteBalancePickerLayerIdx((idx) =>
+              idx === state.selectedLayerIdx ? null : state.selectedLayerIdx,
+            );
+          }}
+          aria-pressed={whiteBalancePickerLayerIdx() === state.selectedLayerIdx}
+          aria-label="Pick neutral white balance"
+          title={
+            whiteBalancePickerLayerIdx() === state.selectedLayerIdx
+              ? "Cancel white balance picker"
+              : "Pick neutral white balance"
+          }
+          class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
+            whiteBalancePickerLayerIdx() === state.selectedLayerIdx
+              ? "bg-[var(--surface-active)] text-[var(--text-strong)]"
+              : "bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+          }`}
+        >
+          <span
+            class="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4"
+            innerHTML={WHITE_BALANCE_PICKER_SVG}
+          />
+        </Button>
+      </div>
       <Slider
         label="Temperature"
         icon={toneSvg}
