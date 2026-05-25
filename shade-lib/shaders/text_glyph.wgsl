@@ -78,20 +78,10 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let em_min = gmeta.em_bbox.xy - vec2<f32>(em_margin, em_margin);
     let em_max = gmeta.em_bbox.zw + vec2<f32>(em_margin, em_margin);
 
-    // Four CCW triangles meeting at the quad centre, instead of the usual
-    // two-triangle split with a corner-to-corner diagonal seam. The diagonal
-    // seam runs through the body of letters whose strokes happen to align
-    // with it (A/K/M/X), and the rasterizer's 2x2 fragment-quad derivative
-    // computation can produce different `pixels_per_em` on either side of
-    // that seam — surfacing as single-pixel coverage drop-outs along
-    // diagonal strokes. The four-triangle fan has its only seams along the
-    // horizontal and vertical midlines, where straight-line strokes are
-    // rare and the analytic AA tolerates the discontinuity cleanly.
-    var corners = array<vec2<f32>, 12>(
-        vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0),
-        vec2<f32>(0.5, 0.5), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
-        vec2<f32>(0.5, 0.5), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
-        vec2<f32>(0.5, 0.5), vec2<f32>(0.0, 1.0), vec2<f32>(0.0, 0.0),
+    // Two CCW triangles forming a unit-square quad.
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
     );
     let uv = corners[vid];
     let em = mix(em_min, em_max, uv);
@@ -130,9 +120,11 @@ fn load_curve(i: u32) -> mat3x2<f32> {
 // roots of the quadratic in the band's perpendicular axis make a contribution
 // to coverage. Encodes the "is the contribution at +∞ or -∞" sign rules.
 fn calc_root_code(y1: f32, y2: f32, y3: f32) -> u32 {
-    let i1 = bitcast<u32>(y1) >> 31u;
-    let i2 = bitcast<u32>(y2) >> 30u;
-    let i3 = bitcast<u32>(y3) >> 29u;
+    // Treat +0.0 and -0.0 identically. The sign bit of zero is an arithmetic
+    // artifact here, especially when a sample lands exactly on a curve point.
+    let i1 = select(0u, 1u, y1 < 0.0);
+    let i2 = select(0u, 2u, y2 < 0.0);
+    let i3 = select(0u, 4u, y3 < 0.0);
 
     var shift = (i2 & 2u) | (i1 & ~2u);
     shift = (i3 & 4u) | (shift & ~4u);
@@ -141,45 +133,59 @@ fn calc_root_code(y1: f32, y2: f32, y3: f32) -> u32 {
 }
 
 // Solve the curve's y polynomial = 0 for t ∈ ℝ; return x at those crossings.
-// Curve points are already sample-relative (renderCoord subtracted).
-fn solve_horiz_poly(p1: vec2<f32>, p2: vec2<f32>, p3: vec2<f32>) -> vec2<f32> {
-    let a = p1 - p2 * 2.0 + p3;
-    let b = p1 - p2;
+// `q*` are absolute curve points; `sample` is subtracted only for the constant
+// term. Computing `a` after subtracting the sample makes straight-line quads
+// depend on fragile `-sample + 2*sample - sample` cancellation in fragment FP.
+fn solve_horiz_poly(
+    q1: vec2<f32>,
+    q2: vec2<f32>,
+    q3: vec2<f32>,
+    sample: vec2<f32>,
+) -> vec2<f32> {
+    let a = q1 - q2 * 2.0 + q3;
+    let b = q1 - q2;
+    let c = q1 - sample;
     var t1: f32;
     var t2: f32;
     if (abs(a.y) < 1.0 / 65536.0) {
         // Polynomial nearly linear: -2b·t + c = 0 → t = c / (2b).
-        let t = p1.y * (0.5 / b.y);
+        let t = c.y * (0.5 / b.y);
         t1 = t;
         t2 = t;
     } else {
-        let d = sqrt(max(b.y * b.y - a.y * p1.y, 0.0));
+        let d = sqrt(max(b.y * b.y - a.y * c.y, 0.0));
         t1 = (b.y - d) / a.y;
         t2 = (b.y + d) / a.y;
     }
     return vec2<f32>(
-        (a.x * t1 - b.x * 2.0) * t1 + p1.x,
-        (a.x * t2 - b.x * 2.0) * t2 + p1.x,
+        (a.x * t1 - b.x * 2.0) * t1 + c.x,
+        (a.x * t2 - b.x * 2.0) * t2 + c.x,
     );
 }
 
-fn solve_vert_poly(p1: vec2<f32>, p2: vec2<f32>, p3: vec2<f32>) -> vec2<f32> {
-    let a = p1 - p2 * 2.0 + p3;
-    let b = p1 - p2;
+fn solve_vert_poly(
+    q1: vec2<f32>,
+    q2: vec2<f32>,
+    q3: vec2<f32>,
+    sample: vec2<f32>,
+) -> vec2<f32> {
+    let a = q1 - q2 * 2.0 + q3;
+    let b = q1 - q2;
+    let c = q1 - sample;
     var t1: f32;
     var t2: f32;
     if (abs(a.x) < 1.0 / 65536.0) {
-        let t = p1.x * (0.5 / b.x);
+        let t = c.x * (0.5 / b.x);
         t1 = t;
         t2 = t;
     } else {
-        let d = sqrt(max(b.x * b.x - a.x * p1.x, 0.0));
+        let d = sqrt(max(b.x * b.x - a.x * c.x, 0.0));
         t1 = (b.x - d) / a.x;
         t2 = (b.x + d) / a.x;
     }
     return vec2<f32>(
-        (a.y * t1 - b.y * 2.0) * t1 + p1.y,
-        (a.y * t2 - b.y * 2.0) * t2 + p1.y,
+        (a.y * t1 - b.y * 2.0) * t1 + c.y,
+        (a.y * t2 - b.y * 2.0) * t2 + c.y,
     );
 }
 
@@ -189,14 +195,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // em-per-pixel from screen-space derivatives of em_coord. Independent
     // along x and y so the band thresholds correctly handle anisotropic
-    // scaling. `fwidthFine` rather than plain `fwidth` — WGSL spec lets
-    // `fwidth` be either coarse (per-2x2-quad) or fine (per-pixel), and
-    // Metal's coarse implementation produced visible per-row coverage
-    // banding on diagonal strokes (the saturate threshold landed differently
-    // on adjacent rows that happened to be in different quads). The fine
-    // variant gives the same value to every fragment of a uniformly-scaled
-    // quad, removing the artifact.
-    let ems_per_pixel = fwidthFine(in.em_coord);
+    // scaling.
+    let ems_per_pixel = fwidth(in.em_coord);
     let pixels_per_em = vec2<f32>(1.0, 1.0) / ems_per_pixel;
 
     // Band index = clamp(floor(coord·scale + offset), 0, bandMax).
@@ -220,15 +220,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let p2 = cv[1] - in.em_coord;
         let p3 = cv[2] - in.em_coord;
 
-        // Curves sorted by descending max-x; once we're more than half a pixel
-        // to the right of the curve's max-x, no remaining curves contribute.
         if (max(max(p1.x, p2.x), p3.x) * pixels_per_em.x < -0.5) {
             break;
         }
 
         let code = calc_root_code(p1.y, p2.y, p3.y);
         if (code != 0u) {
-            let r = solve_horiz_poly(p1, p2, p3) * pixels_per_em.x;
+            let r = solve_horiz_poly(cv[0], cv[1], cv[2], in.em_coord) * pixels_per_em.x;
             if ((code & 1u) != 0u) {
                 xcov = xcov + saturate(r.x + 0.5);
                 xwgt = max(xwgt, saturate(1.0 - abs(r.x) * 2.0));
@@ -262,7 +260,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
         let code = calc_root_code(p1.x, p2.x, p3.x);
         if (code != 0u) {
-            let r = solve_vert_poly(p1, p2, p3) * pixels_per_em.y;
+            let r = solve_vert_poly(cv[0], cv[1], cv[2], in.em_coord) * pixels_per_em.y;
             if ((code & 1u) != 0u) {
                 ycov = ycov - saturate(r.x + 0.5);
                 ywgt = max(ywgt, saturate(1.0 - abs(r.x) * 2.0));
@@ -275,13 +273,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
 
     // Reference Slug combine: weighted average is the primary path; the
-    // `min(|xcov|, |ycov|)` fallback fills the glyph interior (where both
-    // weights are 0 because no curve sits near the pixel centre).
+    // `min(|xcov|, |ycov|)` fallback fills the glyph interior where neither
+    // axis has a nearby edge weight.
     let denom = max(xwgt + ywgt, 1.0 / 65536.0);
     let weighted = abs(xcov * xwgt + ycov * ywgt) / denom;
     let coverage = saturate(max(weighted, min(abs(xcov), abs(ycov))));
 
-    // Pre-multiplied output is conventional for blending; we keep straight
-    // alpha here because the existing CompositePipeline expects straight RGB.
     return vec4<f32>(in.color.rgb, in.color.a * coverage);
 }
