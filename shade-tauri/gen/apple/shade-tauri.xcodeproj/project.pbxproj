@@ -312,7 +312,7 @@
 					"$(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME)",
 					"$(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.shade.editor;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tihav.shade;
 				PRODUCT_NAME = "Shade";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -475,7 +475,7 @@
 					"$(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME)",
 					"$(TOOLCHAIN_DIR)/usr/lib/swift-5.0/$(PLATFORM_NAME)",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.shade.editor;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tihav.shade;
 				PRODUCT_NAME = "Shade";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

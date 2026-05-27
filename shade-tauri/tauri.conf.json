@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.tihav.shade",
   "build": {
-    "beforeDevCommand": "bunx vite",
+    "beforeDevCommand": "bunx vite --host",
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "bunx vite build",
     "frontendDist": "dist"

@@ -3,7 +3,7 @@
 #   scripts/benchmark-web-gpu-memory-crop-viewport.sh
 #   scripts/benchmark-web-gpu-memory-crop-viewport.sh --fixture /abs/path/to/image.CR3
 #   scripts/benchmark-web-gpu-memory-crop-viewport.sh --zoom 2.5 --pan-dx 320 --pan-dy 160 --pan-steps 12
-#   scripts/benchmark-web-gpu-memory-crop-viewport.sh --server-info "$HOME/Library/Application Support/com.shade.editor/remote-control-server.json"
+#   scripts/benchmark-web-gpu-memory-crop-viewport.sh --server-info "$HOME/Library/Application Support/com.tihav.shade/remote-control-server.json"
 
 set -euo pipefail
 
@@ -37,10 +37,10 @@ function require_command() {
 
 function default_server_info_path() {
   if [[ "$OSTYPE" == darwin* ]]; then
-    printf '%s/Library/Application Support/com.shade.editor/remote-control-server.json' "$HOME"
+    printf '%s/Library/Application Support/com.tihav.shade/remote-control-server.json' "$HOME"
     return
   fi
-  printf '%s/.config/com.shade.editor/remote-control-server.json' "$HOME"
+  printf '%s/.config/com.tihav.shade/remote-control-server.json' "$HOME"
 }
 
 function ms_sleep() {

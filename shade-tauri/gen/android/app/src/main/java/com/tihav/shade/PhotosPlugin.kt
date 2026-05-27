@@ -1,4 +1,4 @@
-package com.shade.editor
+package com.tihav.shade
 
 import android.Manifest
 import android.content.ContentUris

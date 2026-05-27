@@ -44,7 +44,7 @@ fun requireSigningProperty(name: String): String {
 
 android {
     compileSdk = 36
-    namespace = "com.shade.editor"
+    namespace = "com.tihav.shade"
     if (missingSigningKeys.isEmpty()) {
         signingConfigs {
             create("release") {
@@ -57,7 +57,7 @@ android {
     }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.shade.editor"
+        applicationId = "com.tihav.shade"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

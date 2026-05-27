@@ -71,7 +71,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             #[cfg(target_os = "android")]
             {
                 let handle =
-                    _api.register_android_plugin("com.shade.editor", "PhotosPlugin")?;
+                    _api.register_android_plugin("com.tihav.shade", "PhotosPlugin")?;
                 _app.manage(PhotosHandle(handle));
             }
             Ok(())

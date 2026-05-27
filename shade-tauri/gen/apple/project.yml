@@ -1,6 +1,6 @@
 name: shade-tauri
 options:
-  bundleIdPrefix: com.shade.editor
+  bundleIdPrefix: com.tihav.shade
   deploymentTarget:
     iOS: 14.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Shade
-      PRODUCT_BUNDLE_IDENTIFIER: com.shade.editor
+      PRODUCT_BUNDLE_IDENTIFIER: com.tihav.shade
 targetTemplates:
   app:
     type: application

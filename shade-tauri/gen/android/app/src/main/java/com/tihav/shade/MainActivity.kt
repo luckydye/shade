@@ -1,4 +1,4 @@
-package com.shade.editor
+package com.tihav.shade
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
