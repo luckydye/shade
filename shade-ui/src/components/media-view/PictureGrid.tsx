@@ -10,6 +10,7 @@ import {
   untrack,
 } from "solid-js";
 import type { MediaItem } from "../../utils/use-library-items";
+import { usePinchGesture } from "../../utils/use-pinch-gesture";
 import { MediaTile } from "./MediaTile";
 import {
   formatModificationMonth,
@@ -19,11 +20,13 @@ import {
 } from "../../utils/media-utils";
 
 const GRID_GAP = 12;
+const MOBILE_GRID_GAP = 4;
 const TILE_LABEL_HEIGHT = 24;
-const HEADER_ROW_HEIGHT = 32;
-const OVERSCAN_ROWS = 2;
+const HEADER_ROW_HEIGHT = 40;
+const OVERSCAN_ROWS = 5;
 const THUMBNAIL_MEMORY_BUFFER_SIZE = 192;
 export const PICTURE_GRID_ZOOM_LEVELS = [80, 100, 120, 160, 200, 260, 320] as const;
+const MOBILE_PICTURE_GRID_ZOOM_LEVELS = [56, 72, 88, 112, 140, 180, 240] as const;
 
 export type PictureGridProps = {
   zoomIndex: number;
@@ -35,6 +38,7 @@ export type PictureGridProps = {
   onToggleSelection: (itemId: string) => void;
   onRangeSelect: (itemId: string, itemIds: string[]) => void;
   onFocusItem: (itemId: string) => void;
+  onZoomDelta?: (delta: number) => void;
 };
 
 export const PictureGrid: Component<PictureGridProps> = (props) => {
@@ -47,6 +51,10 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
   const [scrollRef, setScrollRef] = createSignal<HTMLDivElement | null>(null);
   const thumbnailMemoryBuffer = new Map<string, string>();
   let scrollLabelTimeout: ReturnType<typeof setTimeout> | undefined;
+  usePinchGesture({
+    target: scrollRef,
+    onDelta: (delta) => props.onZoomDelta?.(delta),
+  });
 
   const thumbnailBufferKey = (item: MediaItem) =>
     `${mediaItemKey(item)}::snapshot:${item.metadata.latestSnapshotId ?? "none"}::ev:${item.metadata.latestSnapshotCreatedAt ?? "none"}::modified:${item.modifiedAt ?? "none"}`;
@@ -83,15 +91,20 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
   };
 
   const tileMinWidth = createMemo(() => {
-    const base = PICTURE_GRID_ZOOM_LEVELS[props.zoomIndex] ?? 160;
     if (viewportWidth() < 640) {
-      return Math.min(base, 140);
+      return MOBILE_PICTURE_GRID_ZOOM_LEVELS[props.zoomIndex] ?? 112;
     }
-    return base;
+    return PICTURE_GRID_ZOOM_LEVELS[props.zoomIndex] ?? 160;
   });
 
+  const gridGap = createMemo(() =>
+    viewportWidth() < 640 ? MOBILE_GRID_GAP : GRID_GAP,
+  );
   const columns = createMemo(() =>
-    Math.max(1, Math.floor((viewportWidth() + GRID_GAP) / (tileMinWidth() + GRID_GAP))),
+    Math.max(
+      1,
+      Math.floor((viewportWidth() + gridGap()) / (tileMinWidth() + gridGap())),
+    ),
   );
 
   const tileWidth = createMemo(() => {
@@ -100,10 +113,15 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     if (width <= 0) {
       return tileMinWidth();
     }
-    return (width - GRID_GAP * (columnCount - 1)) / columnCount;
+    return (width - gridGap() * (columnCount - 1)) / columnCount;
   });
 
-  const tileRowHeight = createMemo(() => tileWidth() + TILE_LABEL_HEIGHT);
+  const tileRowHeight = createMemo(() => {
+    const labelHeight = viewportWidth() < 768 ? 0 : TILE_LABEL_HEIGHT;
+    return tileWidth() + labelHeight;
+  });
+  const rowHeight = (row: MediaGridRow) =>
+    row.kind === "date" ? HEADER_ROW_HEIGHT : tileRowHeight();
   const displayedItems = createMemo(() => props.items);
   const itemsById = createMemo(
     () => new Map(displayedItems().map((item) => [mediaItemKey(item), item])),
@@ -170,23 +188,25 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
   });
 
   const rowOffsets = createMemo(() => {
+    const rows = stableGridRows();
     const offsets: number[] = [];
     let offset = 0;
-    for (const row of stableGridRows()) {
+    rows.forEach((row, index) => {
       offsets.push(offset);
-      offset += row.kind === "date" ? HEADER_ROW_HEIGHT : tileRowHeight();
-    }
+      offset += rowHeight(row);
+      if (index < rows.length - 1) {
+        offset += gridGap();
+      }
+    });
     return offsets;
   });
 
   const updateScrollAnchor = (top: number) => {
     const rows = untrack(stableGridRows);
     const offsets = untrack(rowOffsets);
-    const rowHeight = untrack(tileRowHeight);
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      const height = row.kind === "date" ? HEADER_ROW_HEIGHT : rowHeight;
-      if (offsets[i] + height > top) {
+      if (offsets[i] + rowHeight(row) > top) {
         if (row.kind === "items") {
           setAnchorItemId(row.ids[0]);
           setAnchorRowOffset(top - offsets[i]);
@@ -235,10 +255,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     }
     const offsets = rowOffsets();
     const lastRow = rows[rows.length - 1];
-    return (
-      offsets[offsets.length - 1] +
-      (lastRow.kind === "date" ? HEADER_ROW_HEIGHT : tileRowHeight())
-    );
+    return offsets[offsets.length - 1] + rowHeight(lastRow);
   });
 
   const visibleRowRange = createMemo(() => {
@@ -252,8 +269,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     let start = 0;
     while (start < rows.length) {
       const rowTop = offsets[start];
-      const rowBottom =
-        rowTop + (rows[start].kind === "date" ? HEADER_ROW_HEIGHT : tileRowHeight());
+      const rowBottom = rowTop + rowHeight(rows[start]);
       if (rowBottom >= top) {
         break;
       }
@@ -308,7 +324,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     }
     const updateViewport = () => {
       setViewportHeight(element.clientHeight);
-      setViewportWidth(element.clientWidth - 48);
+      setViewportWidth(element.clientWidth);
     };
     updateViewport();
     const observer = new ResizeObserver(updateViewport);
@@ -331,12 +347,11 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     if (!id) return;
     const rows = stableGridRows();
     const offsets = rowOffsets();
-    const rowHeight = tileRowHeight();
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (row.kind !== "items" || !row.ids.includes(id)) continue;
       const rowTop = offsets[i];
-      const rowBottom = rowTop + rowHeight;
+      const rowBottom = rowTop + rowHeight(row);
       const container = scrollRef();
       if (!container) return;
       const viewTop = scrollTop();
@@ -417,16 +432,25 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
       }}
     >
       <div
-        class="grid gap-1 @max-[140px]:gap-x-0 @max-[140px]:gap-y-1"
+        class="grid"
         style={{
+          gap: `${gridGap()}px`,
           "grid-template-columns": gridTemplateColumns(),
+          left: "0",
+          position: "absolute",
+          right: "0",
+          top: "0",
           transform: `translateY(${offsetY()}px)`,
+          "overflow-anchor": "none",
         }}
       >
         <For each={visibleRows()}>
           {(row) =>
             row.kind === "date" ? (
-              <h2 class="px-1 col-span-full py-3 text-xs font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] first:pt-0 @max-[140px]:pt-2 @max-[140px]:pb-0 @max-[140px]:text-[10px]">
+              <h2
+                class="px-1 col-span-full flex items-center text-xs font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] @max-[140px]:text-[10px]"
+                style={{ height: `${HEADER_ROW_HEIGHT}px` }}
+              >
                 {formatModificationMonth(row.modifiedAt)}
               </h2>
             ) : (
@@ -435,21 +459,29 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
                   const item = () => itemsById().get(id);
                   return (
                     <Show when={item()}>
-                      <MediaTile
-                        item={item()!}
-                        cachedSrc={getBufferedThumbnailSrc(item()!)}
-                        active={props.activeMediaItemId === id}
-                        selected={props.selectedMediaItemIdSet.has(id)}
-                        focused={props.focusedItemId === id}
-                        showSelectionControls={showSelectionControls()}
-                        onThumbnailLoaded={(src) => rememberThumbnailSrc(item()!, src)}
-                        onActivate={(src) => {
-                          props.onOpenItem(item()!, src);
+                      <div
+                        class="min-w-0"
+                        style={{
+                          height: `${tileRowHeight()}px`,
+                          "overflow-anchor": "none",
                         }}
-                        onToggleSelection={() => props.onToggleSelection(id)}
-                        onShiftSelect={() => props.onRangeSelect(id, displayedItemIds())}
-                        onFocus={() => props.onFocusItem(id)}
-                      />
+                      >
+                        <MediaTile
+                          item={item()!}
+                          cachedSrc={getBufferedThumbnailSrc(item()!)}
+                          active={props.activeMediaItemId === id}
+                          selected={props.selectedMediaItemIdSet.has(id)}
+                          focused={props.focusedItemId === id}
+                          showSelectionControls={showSelectionControls()}
+                          onThumbnailLoaded={(src) => rememberThumbnailSrc(item()!, src)}
+                          onActivate={(src) => {
+                            props.onOpenItem(item()!, src);
+                          }}
+                          onToggleSelection={() => props.onToggleSelection(id)}
+                          onShiftSelect={() => props.onRangeSelect(id, displayedItemIds())}
+                          onFocus={() => props.onFocusItem(id)}
+                        />
+                      </div>
                     </Show>
                   );
                 }}
@@ -466,6 +498,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
       <div
         ref={setScrollRef}
         class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3"
+        style={{ "overflow-anchor": "none" }}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
         tabIndex={0}

@@ -282,6 +282,7 @@ const MediaLibraryView: Component<{
                 onFocusItem={(id) => {
                   mediaSelection.setFocusedItemId(id);
                 }}
+                onZoomDelta={mediaUi.zoomPictureGridBy}
               />
             </Show>
           </Show>

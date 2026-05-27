@@ -17,11 +17,15 @@ export type MediaUiStore = {
   canZoomPictureGridOut: () => boolean;
   zoomPictureGridIn: () => void;
   zoomPictureGridOut: () => void;
+  zoomPictureGridBy: (delta: number) => void;
   collectionsMobileSidebarOpen: () => boolean;
   setCollectionsMobileSidebarOpen: Setter<boolean>;
   showAddToCollectionMenu: () => boolean;
   setShowAddToCollectionMenu: Setter<boolean>;
 };
+
+const clampPictureGridZoomIndex = (index: number) =>
+  Math.max(0, Math.min(PICTURE_GRID_MAX_ZOOM_INDEX, index));
 
 const mediaUiStore = createRoot(() => {
   const [isSubmitting, setIsSubmitting] = createSignal(false);
@@ -47,11 +51,20 @@ const mediaUiStore = createRoot(() => {
     canZoomPictureGridIn: () => pictureGridZoomIndex() < PICTURE_GRID_MAX_ZOOM_INDEX,
     canZoomPictureGridOut: () => pictureGridZoomIndex() > 0,
     zoomPictureGridIn: () =>
-      setPictureGridZoomIndex((index) =>
-        Math.min(PICTURE_GRID_MAX_ZOOM_INDEX, index + 1),
-      ),
+      setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index + 1)),
     zoomPictureGridOut: () =>
-      setPictureGridZoomIndex((index) => Math.max(0, index - 1)),
+      setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index - 1)),
+    zoomPictureGridBy: (delta) =>
+      setPictureGridZoomIndex((index) => {
+        const nextIndex = clampPictureGridZoomIndex(index + delta);
+        console.log("[picture-grid-zoom-delta]", {
+          delta,
+          fromIndex: index,
+          toIndex: nextIndex,
+          appliedDelta: nextIndex - index,
+        });
+        return nextIndex;
+      }),
     collectionsMobileSidebarOpen,
     setCollectionsMobileSidebarOpen,
     showAddToCollectionMenu,
