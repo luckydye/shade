@@ -90,7 +90,7 @@ window.addEventListener("unhandledrejection", (event) => {
 async function bootstrap() {
   setTransport(createTauriTransport());
   setHostHooks(tauriHostHooks);
-  void installCoordinationChannelFromTransport().catch(reportFatalError);
+  await installCoordinationChannelFromTransport();
   await installPreviewChannel(async (handler) => {
     const channel = new Channel<unknown>((payload) => {
       const buffer = previewPayloadToArrayBuffer(payload);

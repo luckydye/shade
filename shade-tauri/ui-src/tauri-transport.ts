@@ -27,24 +27,30 @@ export function createTauriTransport(): Transport {
   // Otherwise the initial `LayerStackSnapshot` Rust pushes from
   // `register_coordination_channel` would race with the bridge's dispatcher
   // attaching, and could be dropped.
-  let registered = false;
+  let registration: Promise<void> | null = null;
+
+  function ensureRegistered() {
+    if (!registration) {
+      registration = invoke("register_coordination_channel", { channel });
+    }
+    return registration;
+  }
 
   return {
     async sendMutation(request: MutationRequest) {
+      await ensureRegistered();
       await invoke("dispatch_mutation", { request });
     },
     async sendRead(readId: number, request: ReadRequest) {
+      await ensureRegistered();
       await invoke("dispatch_read", { readId, request });
     },
     onMessage(handler) {
       subscribers.add(handler);
-      if (!registered) {
-        registered = true;
-        void invoke("register_coordination_channel", { channel }).catch((err) => {
-          // eslint-disable-next-line no-console
-          console.error("[tauri-transport] register_coordination_channel failed", err);
-        });
-      }
+      void ensureRegistered().catch((err) => {
+        // eslint-disable-next-line no-console
+        console.error("[tauri-transport] register_coordination_channel failed", err);
+      });
       return () => {
         subscribers.delete(handler);
       };

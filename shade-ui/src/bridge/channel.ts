@@ -10,6 +10,7 @@
  */
 
 import type { ChannelMessage, MutationRequest, ReadRequest } from "../types";
+import { isTauriRuntime } from "../utils";
 
 type MessageType = ChannelMessage["type"];
 
@@ -65,19 +66,32 @@ export async function installCoordinationChannel(
 }
 
 /**
- * Build the URL for a thumbnail served by the Rust-side `shade://thumb` custom
- * protocol handler. The `editFingerprint` is part of the cache key — passing
- * a new fingerprint forces the browser image pipeline to re-fetch.
+ * Build URLs for thumbnails served by the Rust-side `shade` custom protocol
+ * handler. Android Tauri exposes registered custom schemes as
+ * `http://<scheme>.localhost/...`; desktop platforms use `scheme://...`.
+ *
+ * The `editFingerprint` is part of the cache key — passing a new fingerprint
+ * forces the browser image pipeline to re-fetch.
  */
+function shadeProtocolUrl(path: string) {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const userAgent =
+    typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (isTauriRuntime() && /\bAndroid\b/i.test(userAgent)) {
+    return `http://shade.localhost${normalized}`;
+  }
+  return `shade://${normalized.slice(1)}`;
+}
+
 export function shadeThumbnailUrl(path: string, editFingerprint?: string | null): string {
   const encoded = encodeURIComponent(path);
-  const base = `shade://thumb/${encoded}`;
+  const base = shadeProtocolUrl(`/thumb/${encoded}`);
   if (!editFingerprint) return base;
   return `${base}?edit=${encodeURIComponent(editFingerprint)}`;
 }
 
 export function shadeThumbnailCancelUrl(requestId: string): string {
-  return `shade://thumb-cancel/${encodeURIComponent(requestId)}`;
+  return shadeProtocolUrl(`/thumb-cancel/${encodeURIComponent(requestId)}`);
 }
 
 export function shadePeerThumbnailUrl(
@@ -86,13 +100,15 @@ export function shadePeerThumbnailUrl(
   editFingerprint?: string | null,
 ): string {
   const encoded = encodeURIComponent(path);
-  const base = `shade://thumb/peer/${encodeURIComponent(peerId)}/${encoded}`;
+  const base = shadeProtocolUrl(`/thumb/peer/${encodeURIComponent(peerId)}/${encoded}`);
   if (!editFingerprint) return base;
   return `${base}?edit=${encodeURIComponent(editFingerprint)}`;
 }
 
 export function shadeCameraThumbnailUrl(host: string, path: string): string {
-  return `shade://thumb/camera/${encodeURIComponent(host)}/${encodeURIComponent(path)}`;
+  return shadeProtocolUrl(
+    `/thumb/camera/${encodeURIComponent(host)}/${encodeURIComponent(path)}`,
+  );
 }
 
 // ── Mutation protocol ────────────────────────────────────────────────────────

@@ -51,7 +51,9 @@ export const Toolbar: Component = () => {
   return (
     <header
       data-tauri-drag-region
-      class="mobile-slider-fade static z-40 grid w-full select-none grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3 border-b border-[var(--border)] bg-[var(--toolbar-bg)] px-4 pb-3 pt-3 backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto]"
+      class={`mobile-slider-fade static z-40 grid w-full select-none grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3 border-b border-[var(--border)] bg-[var(--toolbar-bg)] px-4 pb-3 pt-3 backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+        hasLoadedImage() ? "" : "touch-compact:hidden"
+      }`}
     >
       <div class="flex h-8 items-center">
         <Show when={showMobileLibraryButton()}>

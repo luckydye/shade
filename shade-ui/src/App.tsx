@@ -209,7 +209,13 @@ const MediaLibraryView: Component<{
   }
 
   return (
-    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex flex-1 flex-col overflow-hidden pt-0 touch-compact:pt-[calc(env(safe-area-inset-top)+3.5rem)]">
+    <section
+      class={`mobile-slider-fade outline-none relative transition-opacity duration-150 flex flex-1 flex-col overflow-hidden pt-0 ${
+        state.artboards.length > 0
+          ? "touch-compact:pt-[calc(env(safe-area-inset-top)+3.5rem)]"
+          : "touch-compact:pt-[env(safe-area-inset-top)]"
+      }`}
+    >
       <UploadDropOverlay />
 
       <div class="flex border-b border-[var(--border)] px-4 py-4 touch-mobile:px-4">

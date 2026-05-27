@@ -47,40 +47,46 @@ class PhotosPlugin(private val activity: android.app.Activity) : Plugin(activity
     }
 
     private fun resolveListPhotos(invoke: Invoke) {
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        } else {
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        }
+        Thread {
+            try {
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
 
-        val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.DATE_MODIFIED,
-        )
-        val cursor = activity.contentResolver.query(
-            collection, projection, null, null,
-            "${MediaStore.Images.Media.DATE_ADDED} DESC"
-        )
+                val projection = arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                )
+                val cursor = activity.contentResolver.query(
+                    collection, projection, null, null,
+                    "${MediaStore.Images.Media.DATE_ADDED} DESC"
+                )
 
-        val arr = JSArray()
-        cursor?.use {
-            val idCol = it.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val modifiedCol = it.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-            val addedCol = it.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-            while (it.moveToNext()) {
-                val uri = ContentUris.withAppendedId(collection, it.getLong(idCol))
-                val photo = JSObject()
-                photo.put("uri", uri.toString())
-                val modifiedSeconds = if (modifiedCol >= 0) it.getLong(modifiedCol) else it.getLong(addedCol)
-                photo.put("modified_at", modifiedSeconds * 1000)
-                arr.put(photo)
+                val arr = JSArray()
+                cursor?.use {
+                    val idCol = it.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                    val modifiedCol = it.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                    val addedCol = it.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                    while (it.moveToNext()) {
+                        val uri = ContentUris.withAppendedId(collection, it.getLong(idCol))
+                        val photo = JSObject()
+                        photo.put("uri", uri.toString())
+                        val modifiedSeconds = if (modifiedCol >= 0) it.getLong(modifiedCol) else it.getLong(addedCol)
+                        photo.put("modified_at", modifiedSeconds * 1000)
+                        arr.put(photo)
+                    }
+                }
+
+                val result = JSObject()
+                result.put("photos", arr)
+                invoke.resolve(result)
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "failed to list photos")
             }
-        }
-
-        val result = JSObject()
-        result.put("photos", arr)
-        invoke.resolve(result)
+        }.start()
     }
 
     @Command
@@ -89,30 +95,32 @@ class PhotosPlugin(private val activity: android.app.Activity) : Plugin(activity
             ?: run { invoke.reject("missing uri"); return }
         val uri = Uri.parse(uriString)
 
-        try {
-            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                activity.contentResolver.loadThumbnail(uri, android.util.Size(320, 320), null)
-            } else {
-                val id = ContentUris.parseId(uri)
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Thumbnails.getThumbnail(
-                    activity.contentResolver, id,
-                    MediaStore.Images.Thumbnails.MINI_KIND, null
-                )
-            } ?: run { invoke.reject("failed to load thumbnail"); return }
+        Thread {
+            try {
+                val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    activity.contentResolver.loadThumbnail(uri, android.util.Size(320, 320), null)
+                } else {
+                    val id = ContentUris.parseId(uri)
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Thumbnails.getThumbnail(
+                        activity.contentResolver, id,
+                        MediaStore.Images.Thumbnails.MINI_KIND, null
+                    )
+                } ?: run { invoke.reject("failed to load thumbnail"); return@Thread }
 
-            val out = ByteArrayOutputStream()
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
-            val bytes = out.toByteArray()
+                val out = ByteArrayOutputStream()
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                val bytes = out.toByteArray()
 
-            val arr = JSArray()
-            for (b in bytes) arr.put(b.toInt() and 0xFF)
-            val result = JSObject()
-            result.put("bytes", arr)
-            invoke.resolve(result)
-        } catch (e: Exception) {
-            invoke.reject(e.message ?: "failed to load thumbnail")
-        }
+                val arr = JSArray()
+                for (b in bytes) arr.put(b.toInt() and 0xFF)
+                val result = JSObject()
+                result.put("bytes", arr)
+                invoke.resolve(result)
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "failed to load thumbnail")
+            }
+        }.start()
     }
 
     @Command
@@ -121,17 +129,19 @@ class PhotosPlugin(private val activity: android.app.Activity) : Plugin(activity
             ?: run { invoke.reject("missing uri"); return }
         val uri = Uri.parse(uriString)
 
-        try {
-            val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: run { invoke.reject("failed to open image stream"); return }
+        Thread {
+            try {
+                val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: run { invoke.reject("failed to open image stream"); return@Thread }
 
-            val arr = JSArray()
-            for (b in bytes) arr.put(b.toInt() and 0xFF)
-            val result = JSObject()
-            result.put("bytes", arr)
-            invoke.resolve(result)
-        } catch (e: Exception) {
-            invoke.reject(e.message ?: "failed to open image")
-        }
+                val arr = JSArray()
+                for (b in bytes) arr.put(b.toInt() and 0xFF)
+                val result = JSObject()
+                result.put("bytes", arr)
+                invoke.resolve(result)
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "failed to open image")
+            }
+        }.start()
     }
 }

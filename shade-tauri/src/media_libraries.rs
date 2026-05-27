@@ -132,6 +132,25 @@ pub(crate) fn library_for_s3(config: &shade_io::S3LibraryConfig) -> MediaLibrary
         sync_target: None,
     }
 }
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) fn mobile_picture_library() -> MediaLibrary {
+    MediaLibrary {
+        id: "pictures".into(),
+        name: "Pictures".into(),
+        kind: "directory".into(),
+        path: None,
+        removable: false,
+        readonly: true,
+        is_online: Some(true),
+        is_refreshing: None,
+        mode: "browse".into(),
+        sync_target: None,
+    }
+}
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) fn is_mobile_picture_library_id(library_id: &str) -> bool {
+    library_id == "pictures" || library_id == "photos"
+}
 pub(crate) fn normalize_upload_file_name(file_name: &str) -> Result<String, String> {
     let trimmed = file_name.trim();
     if trimmed.is_empty() {
@@ -566,18 +585,7 @@ pub async fn list_media_libraries<R: tauri::Runtime>(
 ) -> Result<Vec<MediaLibrary>, String> {
     #[cfg(target_os = "android")]
     {
-        let mut libraries = vec![MediaLibrary {
-            id: "photos".into(),
-            name: "Photos".into(),
-            kind: "directory".into(),
-            path: None,
-            removable: false,
-            readonly: true,
-            is_online: None,
-            is_refreshing: None,
-            mode: "browse".into(),
-            sync_target: None,
-        }];
+        let mut libraries = vec![mobile_picture_library()];
         let mut config = load_app_config()?;
         let discovered_peers = discovered_peers_by_endpoint(&_app).await;
         if sync_persisted_peer_names(&mut config, &discovered_peers) {
@@ -601,18 +609,7 @@ pub async fn list_media_libraries<R: tauri::Runtime>(
 
     #[cfg(target_os = "ios")]
     {
-        let mut libraries = vec![MediaLibrary {
-            id: "photos".into(),
-            name: "Photos".into(),
-            kind: "directory".into(),
-            path: None,
-            removable: false,
-            readonly: true,
-            is_online: None,
-            is_refreshing: None,
-            mode: "browse".into(),
-            sync_target: None,
-        }];
+        let mut libraries = vec![mobile_picture_library()];
         let mut config = load_app_config()?;
         let discovered_peers = discovered_peers_by_endpoint(&_app).await;
         if sync_persisted_peer_names(&mut config, &discovered_peers) {
@@ -724,7 +721,7 @@ pub(crate) async fn build_library_listing<R: tauri::Runtime>(
 ) -> Result<LibraryImageListing, String> {
     #[cfg(target_os = "android")]
     {
-        if library_id != "photos" {
+        if !is_mobile_picture_library_id(&library_id) {
             return Err(format!("unknown media library: {library_id}"));
         }
         return _app
@@ -748,7 +745,7 @@ pub(crate) async fn build_library_listing<R: tauri::Runtime>(
 
     #[cfg(target_os = "ios")]
     {
-        if library_id != "photos" {
+        if !is_mobile_picture_library_id(&library_id) {
             return Err(format!("unknown media library: {library_id}"));
         }
         return tokio::task::spawn_blocking(|| {
