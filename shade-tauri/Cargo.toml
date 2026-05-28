@@ -14,7 +14,6 @@ crossbeam-channel = "0.5"
 iroh = { version = "0.96.1", features = ["address-lookup-mdns"] }
 shade-lib = { path = "../shade-lib" }
 shade-io = { path = "../shade-io" }
-shade-p2p = { path = "../shade-p2p" }
 image = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

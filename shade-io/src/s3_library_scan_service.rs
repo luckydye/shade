@@ -199,6 +199,9 @@ pub fn start_s3_library_scan(
     std::thread::Builder::new()
         .name("shade-s3-library-scan".into())
         .spawn(move || {
+            // Park best-effort thumbnail fetches until the scan finishes so a
+            // freshly-opened library's thumbnail flood doesn't throttle it.
+            let _scan_guard = crate::library_source::begin_s3_scan();
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -249,24 +252,34 @@ pub async fn scan_s3_library_into_snapshot(
     let library_id = s3_library_id(&config.id);
 
     // Collect all image objects across all pages first (listing is fast).
+    // Paginate with `start-after=<last key>` and stop only on an empty page —
+    // see `list_s3_objects` for why `IsTruncated` can't be trusted here.
     let mut image_objects = Vec::new();
-    let mut continuation_token: Option<String> = None;
+    let mut start_after: Option<String> = None;
     loop {
-        let page = list_s3_objects_page(config, continuation_token.as_deref()).await?;
+        let page = list_s3_objects_page(config, start_after.as_deref()).await?;
+        let Some(last_key) = page.objects.last().map(|object| object.key.clone()) else {
+            break;
+        };
+        // Forward-progress guard against a server that ignores `start-after`.
+        if start_after.as_deref().is_some_and(|prev| last_key.as_str() <= prev) {
+            break;
+        }
         for object in page.objects {
             if is_supported_library_image(Path::new(&object.key)) {
                 image_objects.push(object);
             }
         }
-        continuation_token = page.next_continuation_token;
-        if continuation_token.is_none() {
-            break;
-        }
+        start_after = Some(last_key);
     }
 
     // Fire HEAD requests with bounded concurrency, draining incrementally so the UI
     // can show results as they arrive rather than waiting for all 40k objects.
-    const MAX_CONCURRENT: usize = 8;
+    // Matched to `s3_head_semaphore` / the connection pool size: with the idle
+    // pool re-enabled these reuse a fixed set of connections rather than each
+    // opening a fresh TCP+TLS handshake, so higher concurrency is cheaper on the
+    // endpoint than it was when every request churned a new connection.
+    const MAX_CONCURRENT: usize = 16;
     const BATCH_SIZE: usize = 100;
 
     let total = image_objects.len() as u64;
@@ -288,10 +301,23 @@ pub async fn scan_s3_library_into_snapshot(
 
     while let Some(result) = join_set.join_next().await {
         let (object, atime) = result.map_err(|e| e.to_string())?;
+        // A single object's HEAD failing (timeout, transient network error)
+        // must not abort the whole reindex — fall back to the modified time
+        // from the listing for that object and keep going.
+        let modified_at = match atime {
+            Ok(value) => value.or(object.modified_at),
+            Err(error) => {
+                eprintln!(
+                    "shade: HEAD failed for {} during reindex, using listing time: {error}",
+                    object.key
+                );
+                object.modified_at
+            }
+        };
         let item = IndexedLibraryImage {
             name: picture_display_name(&object.key),
             path: media_path_for_s3_object(&config.id, &object.key),
-            modified_at: atime?.or(object.modified_at),
+            modified_at,
             rating: None,
         };
         batch.push(item.clone());

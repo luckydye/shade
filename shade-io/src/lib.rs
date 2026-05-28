@@ -40,6 +40,8 @@ pub mod library_db;
 #[cfg(feature = "native")]
 pub mod library_index;
 #[cfg(feature = "native")]
+pub mod p2p;
+#[cfg(feature = "native")]
 pub mod library_scan_service;
 #[cfg(feature = "native")]
 pub mod library_source;
@@ -91,14 +93,15 @@ pub use library_scan_service::{
 };
 #[cfg(feature = "native")]
 pub use library_source::{
-    camera_library_id, delete_s3_object, display_s3_library_name, fetch_url_bytes,
-    format_s3_library_detail, get_s3_object_bytes, head_s3_object_modified_at,
-    library_config_id, list_s3_objects, list_s3_objects_page, local_library_id,
-    media_path_for_s3_object, normalize_s3_library_input, parse_s3_media_path,
-    peer_library_id, put_s3_object_bytes, put_s3_object_bytes_with_atime,
-    resolve_s3_source_id_from_library_id, s3_library_id, AddS3LibraryParams,
-    CameraLibraryConfig, LibraryConfig, LibraryMode, LocalLibraryConfig,
-    PeerLibraryConfig, S3LibraryConfig,
+    begin_s3_scan, camera_library_id, delete_s3_object, display_s3_library_name,
+    fetch_url_bytes, format_s3_library_detail, get_s3_object_bytes,
+    head_s3_object_modified_at, library_config_id, list_s3_objects,
+    list_s3_objects_page, local_library_id, media_path_for_s3_object,
+    normalize_s3_library_input, parse_s3_media_path, peer_library_id,
+    put_s3_object_bytes, put_s3_object_bytes_with_atime,
+    resolve_s3_source_id_from_library_id, s3_library_id, wait_for_s3_scans_idle,
+    AddS3LibraryParams, CameraLibraryConfig, LibraryConfig, LibraryMode,
+    LocalLibraryConfig, PeerLibraryConfig, S3LibraryConfig, S3ScanGuard,
 };
 #[cfg(feature = "native")]
 pub use s3_library_scan_service::{

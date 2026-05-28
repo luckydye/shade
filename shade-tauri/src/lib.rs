@@ -36,10 +36,10 @@ pub use preview_channel::{PreviewChannel, PreviewChannelService};
 use tauri::Manager;
 
 pub struct P2pState(
-    pub tokio::sync::RwLock<Option<std::sync::Arc<shade_p2p::LocalPeerDiscovery>>>,
+    pub tokio::sync::RwLock<Option<std::sync::Arc<shade_io::p2p::LocalPeerDiscovery>>>,
 );
 pub struct AwarenessStateHandle(
-    pub std::sync::Arc<tokio::sync::Mutex<shade_p2p::AwarenessState>>,
+    pub std::sync::Arc<tokio::sync::Mutex<shade_io::p2p::AwarenessState>>,
 );
 pub struct PeerPairingState(pub std::sync::Arc<tokio::sync::Mutex<()>>);
 pub struct RenderService(pub crossbeam_channel::Sender<render::RenderJob>);
@@ -156,11 +156,11 @@ pub fn run() {
             let handle = app.handle().clone();
             let secret_key = config::load_p2p_secret_key()?;
             let awareness = std::sync::Arc::new(tokio::sync::Mutex::new(
-                shade_p2p::AwarenessState::default(),
+                shade_io::p2p::AwarenessState::default(),
             ));
             app.manage(AwarenessStateHandle(awareness.clone()));
             let p2p = std::sync::Arc::new(
-                tauri::async_runtime::block_on(shade_p2p::LocalPeerDiscovery::bind(
+                tauri::async_runtime::block_on(shade_io::p2p::LocalPeerDiscovery::bind(
                     secret_key,
                     std::sync::Arc::new(peers::AppPeerProvider::new(
                         handle,

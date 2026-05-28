@@ -13,7 +13,7 @@ use shade_lib::{
     FloatImage, GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop, Renderer,
     SharpenParams, ToneParams, VignetteParams,
 };
-use shade_p2p::{
+use shade_io::p2p::{
     AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
     SyncSnapshotInfo,
 };
@@ -966,7 +966,7 @@ mod tests {
     use super::{resolve_served_picture_path, ServePeerProvider};
     use anyhow::Result;
     use image::{ImageBuffer, Rgba};
-    use shade_p2p::{
+    use shade_io::p2p::{
         AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
         SyncSnapshotInfo,
     };

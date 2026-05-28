@@ -9847,7 +9847,6 @@ dependencies = [
  "log",
  "shade-io",
  "shade-lib",
- "shade-p2p",
  "tempfile",
  "tokio",
 ]
@@ -9874,13 +9873,18 @@ name = "shade-io"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "blake3",
  "bytes",
  "chrono",
  "exr",
  "hex",
  "image",
+ "iroh",
+ "iroh-blobs",
+ "iroh-tickets",
  "kamadak-exif",
+ "libc",
  "libsql",
  "log",
  "ndarray 0.16.1",
@@ -9894,6 +9898,7 @@ dependencies = [
  "sha2 0.10.9",
  "shade-lib",
  "tokio",
+ "tokio-stream",
  "uuid",
  "video-rs",
  "wiremock",
@@ -9917,23 +9922,6 @@ dependencies = [
  "tokio",
  "ttf-parser 0.25.1",
  "wgpu",
-]
-
-[[package]]
-name = "shade-p2p"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "iroh",
- "iroh-blobs",
- "iroh-tickets",
- "libc",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "uuid",
 ]
 
 [[package]]
@@ -9968,7 +9956,6 @@ dependencies = [
  "serde_json",
  "shade-io",
  "shade-lib",
- "shade-p2p",
  "shade-tagging",
  "tauri",
  "tauri-build",

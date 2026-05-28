@@ -6,8 +6,13 @@ edition = "2021"
 [features]
 default = ["native"]
 native = [
+    "dep:async-trait",
     "dep:chrono",
     "dep:hex",
+    "dep:iroh",
+    "dep:iroh-blobs",
+    "dep:iroh-tickets",
+    "dep:libc",
     "dep:libsql",
     "dep:notify",
     "dep:percent-encoding",
@@ -15,6 +20,7 @@ native = [
     "dep:reqwest",
     "dep:sha2",
     "dep:tokio",
+    "dep:tokio-stream",
     "dep:uuid",
 ]
 ffmpeg = ["dep:video-rs", "dep:ndarray"]
@@ -43,6 +49,12 @@ sha2 = { version = "0.10", optional = true }
 uuid = { workspace = true, optional = true }
 video-rs = { version = "0.10", features = ["ndarray"], optional = true }
 ndarray = { version = "0.16.1", optional = true }
+async-trait = { version = "0.1", optional = true }
+iroh = { version = "0.96.1", features = ["address-lookup-mdns"], optional = true }
+iroh-blobs = { version = "0.98.0", optional = true }
+iroh-tickets = { version = "0.3.0", optional = true }
+libc = { version = "0.2", optional = true }
+tokio-stream = { version = "0.1", optional = true }
 
 [dev-dependencies]
 wiremock = "0.6"

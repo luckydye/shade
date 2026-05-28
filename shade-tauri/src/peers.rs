@@ -22,7 +22,7 @@ use tokio::sync::Mutex as TokioMutex;
 
 pub(crate) async fn require_p2p(
     p2p: &tauri::State<'_, crate::P2pState>,
-) -> Result<std::sync::Arc<shade_p2p::LocalPeerDiscovery>, String> {
+) -> Result<std::sync::Arc<shade_io::p2p::LocalPeerDiscovery>, String> {
     p2p.0
         .read()
         .await
@@ -32,7 +32,7 @@ pub(crate) async fn require_p2p(
 pub(crate) async fn sync_peer_snapshots_for_fingerprint(
     peer_endpoint_id: &str,
     fingerprint: &str,
-    p2p: &std::sync::Arc<shade_p2p::LocalPeerDiscovery>,
+    p2p: &std::sync::Arc<shade_io::p2p::LocalPeerDiscovery>,
     source_name: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let peer_snapshots = p2p
@@ -115,7 +115,7 @@ pub(crate) async fn sync_peer_snapshots_for_fingerprint(
     Ok(synced_ids)
 }
 pub(crate) async fn sync_snapshots_from_all_peers_for_fingerprint(
-    p2p: &std::sync::Arc<shade_p2p::LocalPeerDiscovery>,
+    p2p: &std::sync::Arc<shade_io::p2p::LocalPeerDiscovery>,
     fingerprint: &str,
 ) -> Result<Vec<String>, String> {
     let snapshot = p2p.snapshot().await;
@@ -143,7 +143,7 @@ pub struct PeerPictureInfo {
 }
 pub(crate) async fn discovered_peers_by_endpoint<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-) -> HashMap<String, shade_p2p::LocalPeer> {
+) -> HashMap<String, shade_io::p2p::LocalPeer> {
     let Some(p2p) = app.state::<crate::P2pState>().0.read().await.clone() else {
         return HashMap::new();
     };
@@ -178,7 +178,7 @@ pub(crate) fn peer_library_for_endpoint(
 #[tauri::command]
 pub async fn get_local_peer_discovery_snapshot(
     p2p: tauri::State<'_, crate::P2pState>,
-) -> Result<shade_p2p::LocalPeerDiscoverySnapshot, String> {
+) -> Result<shade_io::p2p::LocalPeerDiscoverySnapshot, String> {
     Ok(require_p2p(&p2p).await?.snapshot().await)
 }
 #[tauri::command]
@@ -280,7 +280,7 @@ pub async fn set_local_awareness(
 pub async fn get_peer_awareness(
     peer_endpoint_id: String,
     p2p: tauri::State<'_, crate::P2pState>,
-) -> Result<shade_p2p::AwarenessState, String> {
+) -> Result<shade_io::p2p::AwarenessState, String> {
     require_p2p(&p2p)
         .await?
         .get_peer_awareness(&peer_endpoint_id)
@@ -481,12 +481,12 @@ pub async fn open_peer_image<R: tauri::Runtime>(
 pub struct AppPeerProvider<R: tauri::Runtime = tauri::Wry> {
     pub(crate) app: tauri::AppHandle<R>,
     pub(crate) prompt_lock: Arc<TokioMutex<()>>,
-    pub(crate) awareness: Arc<tokio::sync::Mutex<shade_p2p::AwarenessState>>,
+    pub(crate) awareness: Arc<tokio::sync::Mutex<shade_io::p2p::AwarenessState>>,
 }
 impl<R: tauri::Runtime> AppPeerProvider<R> {
     pub fn new(
         app: tauri::AppHandle<R>,
-        awareness: Arc<tokio::sync::Mutex<shade_p2p::AwarenessState>>,
+        awareness: Arc<tokio::sync::Mutex<shade_io::p2p::AwarenessState>>,
         prompt_lock: Arc<TokioMutex<()>>,
     ) -> Self {
         Self {
@@ -497,7 +497,7 @@ impl<R: tauri::Runtime> AppPeerProvider<R> {
     }
 }
 #[async_trait::async_trait]
-impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
+impl<R: tauri::Runtime> shade_io::p2p::PeerProvider for AppPeerProvider<R> {
     async fn authorize_peer(&self, peer_endpoint_id: &str) -> anyhow::Result<()> {
         if is_peer_paired(peer_endpoint_id).map_err(anyhow::Error::msg)? {
             return Ok(());
@@ -532,7 +532,7 @@ impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
         Ok(())
     }
 
-    async fn list_pictures(&self) -> anyhow::Result<Vec<shade_p2p::SharedPicture>> {
+    async fn list_pictures(&self) -> anyhow::Result<Vec<shade_io::p2p::SharedPicture>> {
         load_picture_entries(self.app.clone())
             .await
             .map_err(anyhow::Error::msg)
@@ -550,14 +550,14 @@ impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
             .map_err(anyhow::Error::msg)
     }
 
-    async fn get_awareness(&self) -> anyhow::Result<shade_p2p::AwarenessState> {
+    async fn get_awareness(&self) -> anyhow::Result<shade_io::p2p::AwarenessState> {
         Ok(self.awareness.lock().await.clone())
     }
 
     async fn list_snapshots(
         &self,
         fingerprint: &str,
-    ) -> anyhow::Result<Vec<shade_p2p::SyncSnapshotInfo>> {
+    ) -> anyhow::Result<Vec<shade_io::p2p::SyncSnapshotInfo>> {
         let conn = library_db_conn().await;
         let mut rows = conn
             .query(
@@ -578,7 +578,7 @@ impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
             let created_at = row
                 .get::<i64>(1)
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            list.push(shade_p2p::SyncSnapshotInfo { id, created_at });
+            list.push(shade_io::p2p::SyncSnapshotInfo { id, created_at });
         }
         Ok(list)
     }
@@ -608,7 +608,7 @@ impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
     async fn get_metadata(
         &self,
         fingerprints: &[String],
-    ) -> anyhow::Result<Vec<shade_p2p::PictureMetadata>> {
+    ) -> anyhow::Result<Vec<shade_io::p2p::PictureMetadata>> {
         if fingerprints.is_empty() {
             return Ok(Vec::new());
         }
@@ -660,7 +660,7 @@ impl<R: tauri::Runtime> shade_p2p::PeerProvider for AppPeerProvider<R> {
                         Some(tags_updated_at.map_or(t, |existing| existing.max(t)));
                 }
             }
-            result.push(shade_p2p::PictureMetadata {
+            result.push(shade_io::p2p::PictureMetadata {
                 fingerprint: fingerprint.clone(),
                 rating,
                 tags,

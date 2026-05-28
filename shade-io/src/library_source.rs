@@ -81,7 +81,9 @@ pub struct S3ObjectEntry {
 #[derive(Debug, Clone)]
 pub struct S3ObjectListPage {
     pub objects: Vec<S3ObjectEntry>,
-    pub next_continuation_token: Option<String>,
+    /// What the server reported. NOT used to decide whether to keep paging —
+    /// see [`list_s3_objects`] for why this can't be trusted on some servers.
+    pub is_truncated: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,7 +93,6 @@ struct ListBucketResult {
     contents: Vec<ListBucketObject>,
     #[serde(default)]
     is_truncated: bool,
-    next_continuation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -220,25 +221,42 @@ pub fn normalize_s3_library_input(
     })
 }
 
+/// List every object in the bucket (within the configured prefix).
+///
+/// Pagination is driven by `start-after=<last key seen>` and terminates only
+/// when a page comes back empty — deliberately NOT by trusting `IsTruncated`
+/// or the continuation token. Some S3-compatible servers (observed on Garage)
+/// report `IsTruncated=false` (and omit `NextContinuationToken`) partway
+/// through a large listing at certain key boundaries, even though resuming
+/// from the last key returns thousands more objects. Trusting that flag
+/// silently dropped roughly half of one bucket's contents. Re-listing from the
+/// last key sidesteps server-side cursor state entirely and is correct on
+/// compliant servers too (it just costs one extra empty request at the end).
 pub async fn list_s3_objects(
     config: &S3LibraryConfig,
 ) -> Result<Vec<S3ObjectEntry>, String> {
-    let mut continuation_token: Option<String> = None;
     let mut objects = Vec::new();
+    let mut start_after: Option<String> = None;
     loop {
-        let page = list_s3_objects_page(config, continuation_token.as_deref()).await?;
-        objects.extend(page.objects);
-        if page.next_continuation_token.is_none() {
+        let page = list_s3_objects_page(config, start_after.as_deref()).await?;
+        let Some(last_key) = page.objects.last().map(|object| object.key.clone()) else {
+            break;
+        };
+        // Guard against a server that ignores `start-after`: keys are returned
+        // in ascending order, so the last key must advance past our cursor or
+        // we'd loop forever re-listing the same page.
+        if start_after.as_deref().is_some_and(|prev| last_key.as_str() <= prev) {
             break;
         }
-        continuation_token = page.next_continuation_token;
+        objects.extend(page.objects);
+        start_after = Some(last_key);
     }
     Ok(objects)
 }
 
 pub async fn list_s3_objects_page(
     config: &S3LibraryConfig,
-    continuation_token: Option<&str>,
+    start_after: Option<&str>,
 ) -> Result<S3ObjectListPage, String> {
     let client = http_client()?;
     let mut query = vec![
@@ -248,26 +266,24 @@ pub async fn list_s3_objects_page(
     if let Some(prefix) = config.prefix.as_ref() {
         query.push(("prefix", prefix.clone()));
     }
-    if let Some(token) = continuation_token {
-        query.push(("continuation-token", token.to_string()));
+    if let Some(after) = start_after {
+        query.push(("start-after", after.to_string()));
     }
     let request = signed_request("GET", config, None, &query, EMPTY_SHA256_HEX, &[])?;
-    let response = client
+    let builder = client
         .get(&request.url)
         .header("authorization", request.authorization)
         .header("x-amz-content-sha256", request.content_sha256)
-        .header("x-amz-date", request.amz_date)
-        .send()
-        .await
+        .header("x-amz-date", request.amz_date);
+    let response = s3_send_with_retry(builder, &config.endpoint)
+        .await?
+        .error_for_status()
         .map_err(|error| {
-            format!("S3 request failed for {}: {}", config.endpoint, error)
+            format!(
+                "S3 list request failed for bucket {} at {}: {}",
+                config.bucket, config.endpoint, error
+            )
         })?;
-    let response = response.error_for_status().map_err(|error| {
-        format!(
-            "S3 list request failed for bucket {} at {}: {}",
-            config.bucket, config.endpoint, error
-        )
-    })?;
     let payload = response.text().await.map_err(|error| error.to_string())?;
     let listing: ListBucketResult = from_str(&payload)
         .map_err(|error| format!("invalid S3 list response: {error}"))?;
@@ -278,12 +294,9 @@ pub async fn list_s3_objects_page(
             modified_at: parse_last_modified(item.last_modified.as_deref())?,
         });
     }
-    if listing.is_truncated && listing.next_continuation_token.is_none() {
-        return Err("S3 listing was truncated without a continuation token".to_string());
-    }
     Ok(S3ObjectListPage {
         objects,
-        next_continuation_token: listing.next_continuation_token,
+        is_truncated: listing.is_truncated,
     })
 }
 
@@ -297,16 +310,12 @@ pub async fn get_s3_object_bytes(
         .map_err(|e| e.to_string())?;
     let client = http_client()?;
     let request = signed_request("GET", config, Some(key), &[], EMPTY_SHA256_HEX, &[])?;
-    let response = client
+    let builder = client
         .get(&request.url)
         .header("authorization", request.authorization)
         .header("x-amz-content-sha256", request.content_sha256)
-        .header("x-amz-date", request.amz_date)
-        .send()
-        .await
-        .map_err(|error| {
-            format!("S3 request failed for {}: {}", config.endpoint, error)
-        })?;
+        .header("x-amz-date", request.amz_date);
+    let response = s3_send_with_retry(builder, &config.endpoint).await?;
     let response = response.error_for_status().map_err(|error| {
         format!(
             "S3 object request failed for s3://{}/{} at {}: {}",
@@ -428,14 +437,13 @@ pub async fn head_s3_object_metadata(
         .map_err(|e| e.to_string())?;
     let client = http_client()?;
     let request = signed_request("HEAD", config, Some(key), &[], EMPTY_SHA256_HEX, &[])?;
-    let response = client
+    let builder = client
         .head(&request.url)
         .header("authorization", request.authorization)
         .header("x-amz-content-sha256", request.content_sha256)
-        .header("x-amz-date", request.amz_date)
-        .send()
-        .await
-        .map_err(|error| format!("S3 request failed for {}: {}", config.endpoint, error))?
+        .header("x-amz-date", request.amz_date);
+    let response = s3_send_with_retry(builder, &config.endpoint)
+        .await?
         .error_for_status()
         .map_err(|error| {
             format!(
@@ -508,10 +516,8 @@ pub async fn get_s3_object_range(
     for (name, value) in &request.extra_headers {
         builder = builder.header(name, value);
     }
-    let response = builder
-        .send()
-        .await
-        .map_err(|error| format!("S3 request failed for {}: {}", config.endpoint, error))?
+    let response = s3_send_with_retry(builder, &config.endpoint)
+        .await?
         .error_for_status()
         .map_err(|error| {
             format!(
@@ -536,14 +542,13 @@ pub async fn head_s3_object_modified_at(
         .map_err(|e| e.to_string())?;
     let client = http_client()?;
     let request = signed_request("HEAD", config, Some(key), &[], EMPTY_SHA256_HEX, &[])?;
-    let response = client
+    let builder = client
         .head(&request.url)
         .header("authorization", request.authorization)
         .header("x-amz-content-sha256", request.content_sha256)
-        .header("x-amz-date", request.amz_date)
-        .send()
-        .await
-        .map_err(|error| format!("S3 request failed for {}: {}", config.endpoint, error))?
+        .header("x-amz-date", request.amz_date);
+    let response = s3_send_with_retry(builder, &config.endpoint)
+        .await?
         .error_for_status()
         .map_err(|error| {
             format!(
@@ -598,31 +603,165 @@ fn http_client() -> Result<reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     Ok(CLIENT
         .get_or_init(|| {
-            // pool_max_idle_per_host(0) disables hyper's idle connection pool.
-            // Without it, hyper spawns a reaper task on whichever runtime fires
-            // the first request; if that runtime dies (short-lived worker
-            // runtime, OS suspend/resume, …) every later request fails with
-            // "dispatch task is gone". Pooling is not worth the bug class for
-            // our access pattern.
+            // A bounded idle pool lets a reindex reuse a handful of connections
+            // across its thousands of HEAD requests instead of paying a fresh
+            // TCP+TLS handshake every time — that handshake cost dominated scan
+            // wall-clock. The historical hazard (why this was once set to 0):
+            // hyper drives a pooled connection on whichever runtime first used
+            // it, so reusing a connection from a different runtime after the
+            // original died fails with "dispatch task is gone". We bound that
+            // two ways — a short idle timeout so orphaned connections expire
+            // quickly, and `s3_send_with_retry` treats that error as retryable
+            // (hyper evicts the dead connection, the retry opens a fresh one).
+            // Within a single scan the runtime is stable, so reuse is the norm.
             reqwest::Client::builder()
                 .user_agent(APP_USER_AGENT)
                 .http1_only()
-                .pool_max_idle_per_host(0)
+                .pool_max_idle_per_host(16)
+                .pool_idle_timeout(std::time::Duration::from_secs(30))
+                // Fail a stalled connection fast (otherwise the OS waits ~75s
+                // before "Operation timed out") so the retry below can kick in.
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_secs(120))
                 .build()
                 .expect("failed to build S3 HTTP client")
         })
         .clone())
 }
 
+// Transient network failures (connection timeouts, dropped connections, the
+// endpoint shedding load with 5xx/429) are common when fanning out many
+// concurrent requests during a reindex. Retry the idempotent ones a few times
+// with backoff so a single blip doesn't surface as a hard error.
+const S3_MAX_ATTEMPTS: u32 = 4;
+
+async fn s3_send_with_retry(
+    builder: reqwest::RequestBuilder,
+    endpoint: &str,
+) -> Result<reqwest::Response, String> {
+    let mut attempt: u32 = 0;
+    loop {
+        attempt += 1;
+        let request = builder.try_clone().ok_or_else(|| {
+            format!("S3 request for {endpoint} cannot be retried (non-clonable body)")
+        })?;
+        let outcome = request.send().await;
+        let retryable = match &outcome {
+            Err(error) => is_retryable_send_error(error),
+            Ok(response) => {
+                let status = response.status();
+                status.is_server_error() || status.as_u16() == 429
+            }
+        };
+        if !retryable || attempt >= S3_MAX_ATTEMPTS {
+            return outcome
+                .map_err(|error| format!("S3 request failed for {endpoint}: {error}"));
+        }
+        // Exponential backoff: 250ms, 500ms, 1s, capped.
+        let backoff_ms = (250u64.saturating_mul(1 << (attempt - 1))).min(4_000);
+        tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+    }
+}
+
+fn is_retryable_send_error(error: &reqwest::Error) -> bool {
+    if error.is_timeout() || error.is_connect() || error.is_request() {
+        return true;
+    }
+    // A connection pulled from the idle pool whose driver task has gone away
+    // (e.g. it was created on a now-dropped per-scan runtime) surfaces as
+    // "dispatch task is gone" / "connection closed before message completed".
+    // These are safe to retry on idempotent requests — hyper evicts the dead
+    // connection, so the retry opens a fresh one. Matching on the message is
+    // unavoidable: reqwest doesn't expose a typed variant for these.
+    let mut source: Option<&dyn std::error::Error> = Some(error);
+    while let Some(err) = source {
+        let text = err.to_string();
+        if text.contains("dispatch task is gone")
+            || text.contains("connection closed")
+            || text.contains("channel closed")
+        {
+            return true;
+        }
+        source = err.source();
+    }
+    false
+}
+
 // Separate semaphores so indexing (HEAD) and downloads (GET) never block each other.
+// HEAD concurrency is matched to the scan's MAX_CONCURRENT and the connection
+// pool size so a reindex keeps a steady set of reused connections busy.
 fn s3_head_semaphore() -> &'static tokio::sync::Semaphore {
     static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-    SEM.get_or_init(|| tokio::sync::Semaphore::new(8))
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(16))
 }
 
 fn s3_get_semaphore() -> &'static tokio::sync::Semaphore {
     static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
     SEM.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+
+// Tracks in-progress S3 library scans. The HEAD (scan) and GET (download)
+// semaphores don't block each other, but both still contend for the shared
+// HTTP client and raw network bandwidth — so a freshly-opened library that
+// floods the queue with thumbnail GETs noticeably throttles an active reindex.
+// Background traffic (thumbnail prefetches) parks on this gate until the scan
+// finishes; see [`wait_for_s3_scans_idle`].
+fn s3_scan_state() -> &'static (std::sync::atomic::AtomicUsize, tokio::sync::Notify) {
+    static STATE: std::sync::OnceLock<(
+        std::sync::atomic::AtomicUsize,
+        tokio::sync::Notify,
+    )> = std::sync::OnceLock::new();
+    STATE.get_or_init(|| {
+        (
+            std::sync::atomic::AtomicUsize::new(0),
+            tokio::sync::Notify::new(),
+        )
+    })
+}
+
+/// RAII marker for an in-progress S3 library scan. Hold it for the duration of
+/// the scan; dropping it (including on panic) releases any deferred background
+/// traffic once the last scan completes.
+#[must_use = "the scan gate releases only when this guard is dropped"]
+pub struct S3ScanGuard(());
+
+impl Drop for S3ScanGuard {
+    fn drop(&mut self) {
+        let (count, notify) = s3_scan_state();
+        if count.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            notify.notify_waiters();
+        }
+    }
+}
+
+/// Mark the start of an S3 library scan. Background S3 fetches that call
+/// [`wait_for_s3_scans_idle`] park until the returned guard is dropped.
+pub fn begin_s3_scan() -> S3ScanGuard {
+    s3_scan_state()
+        .0
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    S3ScanGuard(())
+}
+
+/// Wait until no S3 library scan is running; returns immediately when idle.
+/// Used by best-effort thumbnail fetches so an open library's thumbnail flood
+/// queues up behind an active reindex instead of throttling it.
+pub async fn wait_for_s3_scans_idle() {
+    let (count, notify) = s3_scan_state();
+    loop {
+        if count.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            return;
+        }
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        // Arm the waiter before the final check so a notify_waiters() that races
+        // with us between the load and the await isn't lost.
+        notified.as_mut().enable();
+        if count.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            return;
+        }
+        notified.await;
+    }
 }
 
 fn normalize_endpoint(endpoint: &str) -> Result<String, String> {

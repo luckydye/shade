@@ -36,7 +36,7 @@ pub(crate) fn pair_peer(
 }
 pub(crate) fn sync_persisted_peer_names(
     config: &mut shade_io::AppConfig,
-    discovered_peers: &HashMap<String, shade_p2p::LocalPeer>,
+    discovered_peers: &HashMap<String, shade_io::p2p::LocalPeer>,
 ) -> bool {
     let persisted_peer_names = config
         .libraries

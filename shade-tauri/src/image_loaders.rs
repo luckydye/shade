@@ -101,6 +101,10 @@ pub(crate) async fn load_s3_thumbnail_from_tauri(
     let bytes = if local_path.is_file() {
         std::fs::read(&local_path).map_err(|e| e.to_string())?
     } else {
+        // Defer the network fetch behind an active reindex: thumbnails are
+        // best-effort, so queuing them until the scan finishes keeps the
+        // reindex from being throttled by a flood of thumbnail requests.
+        shade_io::wait_for_s3_scans_idle().await;
         shade_io::get_s3_object_bytes(&config, &key).await?
     };
     let key_display = picture_display_name(&key);
@@ -346,7 +350,7 @@ pub async fn list_pictures<R: tauri::Runtime>(
 }
 pub async fn load_picture_entries<R: tauri::Runtime>(
     _app: tauri::AppHandle<R>,
-) -> Result<Vec<shade_p2p::SharedPicture>, String> {
+) -> Result<Vec<shade_io::p2p::SharedPicture>, String> {
     #[cfg(target_os = "android")]
     {
         let mut pictures = _app
@@ -356,7 +360,7 @@ pub async fn load_picture_entries<R: tauri::Runtime>(
             .map(|pictures| {
                 pictures
                     .into_iter()
-                    .map(|photo| shade_p2p::SharedPicture {
+                    .map(|photo| shade_io::p2p::SharedPicture {
                         name: picture_display_name(&photo.uri),
                         id: photo.uri,
                         modified_at: photo.modified_at,
@@ -371,7 +375,7 @@ pub async fn load_picture_entries<R: tauri::Runtime>(
         let mut pictures = tokio::task::spawn_blocking(|| {
             let ptr = unsafe { ios_list_photos() };
             if ptr.is_null() {
-                return Ok::<Vec<shade_p2p::SharedPicture>, String>(vec![]);
+                return Ok::<Vec<shade_io::p2p::SharedPicture>, String>(vec![]);
             }
             let json = unsafe {
                 let s = std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned();
@@ -382,7 +386,7 @@ pub async fn load_picture_entries<R: tauri::Runtime>(
                 .map(|pictures| {
                     pictures
                         .into_iter()
-                        .map(|photo| shade_p2p::SharedPicture {
+                        .map(|photo| shade_io::p2p::SharedPicture {
                             name: picture_display_name(&photo.id),
                             id: photo.id,
                             modified_at: photo.modified_at,
@@ -400,7 +404,7 @@ pub async fn load_picture_entries<R: tauri::Runtime>(
     {
         let pictures = collect_images_in_directory(&default_pictures_dir()?)?
             .into_iter()
-            .map(|picture| shade_p2p::SharedPicture {
+            .map(|picture| shade_io::p2p::SharedPicture {
                 name: picture.name,
                 id: picture.path,
                 modified_at: picture.modified_at,
