@@ -36,11 +36,15 @@ pub(crate) mod file_fingerprint_io;
 #[cfg(feature = "native")]
 pub mod image_loader;
 #[cfg(feature = "native")]
+pub mod library_db;
+#[cfg(feature = "native")]
 pub mod library_index;
 #[cfg(feature = "native")]
 pub mod library_scan_service;
 #[cfg(feature = "native")]
 pub mod library_source;
+#[cfg(feature = "native")]
+pub mod s3_library_scan_service;
 #[cfg(feature = "native")]
 pub mod thumbnail_cache;
 #[cfg(feature = "native")]
@@ -71,6 +75,8 @@ pub use collections::{
 #[cfg(feature = "native")]
 pub use image_loader::{load_picture_bytes, open_image, OpenedImage};
 #[cfg(feature = "native")]
+pub use library_db::{init_library_db, LibraryDb};
+#[cfg(feature = "native")]
 pub use library_index::{
     delete_persisted_library_index, delete_persisted_library_index_item,
     has_persisted_library_index, has_persisted_library_index_by_root,
@@ -93,6 +99,10 @@ pub use library_source::{
     resolve_s3_source_id_from_library_id, s3_library_id, AddS3LibraryParams,
     CameraLibraryConfig, LibraryConfig, LibraryMode, LocalLibraryConfig,
     PeerLibraryConfig, S3LibraryConfig,
+};
+#[cfg(feature = "native")]
+pub use s3_library_scan_service::{
+    scan_s3_library_into_snapshot, start_s3_library_scan, S3LibraryScanService,
 };
 #[cfg(feature = "native")]
 pub use thumbnail_cache::{thumbnail_cache_key, ThumbnailCacheDb, ThumbnailCacheEntry};

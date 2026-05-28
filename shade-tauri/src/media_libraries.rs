@@ -538,7 +538,7 @@ pub(crate) async fn list_s3_library_images<R: tauri::Runtime>(
     let snapshot = app
         .state::<crate::S3LibraryScanService>()
         .0
-        .snapshot_for_library(app.clone(), config)
+        .snapshot_for_library(config)
         .await?;
     Ok(LibraryImageListing {
         items: snapshot
@@ -563,6 +563,12 @@ pub(crate) fn chrono_like_timestamp_millis(value: &str) -> Result<Option<u64>, S
     u64::try_from(parsed.timestamp_millis())
         .map(Some)
         .map_err(|e| e.to_string())
+}
+pub(crate) fn system_time_millis(value: std::time::SystemTime) -> Result<u64, String> {
+    let duration = value
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?;
+    u64::try_from(duration.as_millis()).map_err(|error| error.to_string())
 }
 pub(crate) fn local_library_image(item: shade_io::IndexedLibraryImage) -> LibraryImage {
     LibraryImage {
@@ -834,7 +840,7 @@ pub async fn refresh_library_index<R: tauri::Runtime>(
         if library_id.starts_with("s3:") {
             _app.state::<crate::S3LibraryScanService>()
                 .0
-                .refresh_library(_app.clone(), &resolve_s3_library_config(&library_id)?)
+                .refresh_library(&resolve_s3_library_config(&library_id)?)
                 .await?;
             crate::tagging_worker::enqueue_existing_thumbnails_for_tagging(&_app).await?;
             return Ok(());
@@ -902,7 +908,7 @@ pub async fn add_s3_media_library<R: tauri::Runtime>(
     {
         _app.state::<crate::S3LibraryScanService>()
             .0
-            .refresh_library(_app.clone(), &library)
+            .refresh_library(&library)
             .await?;
     }
     Ok(persisted_library)
@@ -964,7 +970,7 @@ pub async fn update_s3_media_library<R: tauri::Runtime>(
         }
         _app.state::<crate::S3LibraryScanService>()
             .0
-            .refresh_library(_app.clone(), &updated)
+            .refresh_library(&updated)
             .await?;
     }
     Ok(library_for_s3(&updated))
@@ -1114,10 +1120,17 @@ pub async fn upload_media_library_path<R: tauri::Runtime>(
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     if library_id.starts_with("s3:") {
         let config = resolve_s3_library_config(&library_id)?;
-        return shade_io::put_s3_object_bytes(
+        let modified_at = file_path
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .map(system_time_millis)
+            .transpose()?;
+        return shade_io::put_s3_object_bytes_with_atime(
             &config,
             &s3_upload_object_key(&config, &normalize_upload_file_name(file_name)?),
             &bytes,
+            modified_at,
         )
         .await;
     }

@@ -53,7 +53,7 @@ pub type ThumbnailCancellationMap =
     std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>;
 pub struct ThumbnailCancellationRegistry(pub std::sync::Mutex<ThumbnailCancellationMap>);
 pub struct LibraryScanService(pub std::sync::Arc<shade_io::LibraryScanService>);
-pub struct S3LibraryScanService(pub std::sync::Arc<s3_scan::S3LibraryScanState>);
+pub struct S3LibraryScanService(pub std::sync::Arc<shade_io::S3LibraryScanService>);
 pub struct LibrarySyncSchedulerService(pub sync::LibrarySyncScheduler);
 pub struct CameraDiscoveryService(pub std::sync::Arc<shade_io::CameraDiscoveryService>);
 pub struct CameraThumbnailService(pub std::sync::Arc<shade_io::CameraThumbnailService>);
@@ -123,8 +123,26 @@ pub fn run() {
                     );
                 },
             )));
-            app.manage(S3LibraryScanService(s3_scan::S3LibraryScanState::new(
+            let handle_s3_progress = app.handle().clone();
+            let handle_s3_complete = app.handle().clone();
+            app.manage(S3LibraryScanService(shade_io::S3LibraryScanService::new(
                 library_index_db,
+                move |library_id: &str, scanned: u64, total: u64| {
+                    channel_server::channel_from_app(&handle_s3_progress).send_blocking(
+                        ChannelMessage::LibraryScanProgress {
+                            library_id: library_id.to_owned(),
+                            scanned,
+                            total,
+                        },
+                    );
+                },
+                move |library_id: &str| {
+                    channel_server::channel_from_app(&handle_s3_complete).send_blocking(
+                        ChannelMessage::LibraryScanComplete {
+                            library_id: library_id.to_owned(),
+                        },
+                    );
+                },
             )));
             let thumbnail_cache = std::sync::Arc::new(
                 tauri::async_runtime::block_on(db::open_thumbnail_cache_db())
