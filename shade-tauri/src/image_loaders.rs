@@ -267,6 +267,10 @@ pub async fn load_thumbnail_bytes<R: tauri::Runtime>(
             return Ok(cached_bytes);
         }
     }
+    // Cache miss: this request will actually generate a thumbnail (render an
+    // edit, hit the local queue, or fetch from S3). Surface it in the thumbnail
+    // progress panel until the work — or its error/cancellation — completes.
+    let _thumbnail_progress = app.state::<crate::ThumbnailProgressService>().0.begin();
     if let Some((bytes, fingerprint)) =
         render_snapshot_thumbnail_bytes(&app, load_path).await?
     {

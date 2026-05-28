@@ -21,6 +21,7 @@ import type {
   LibraryScanProgress,
   LibrarySyncProgress,
   SharedPicture,
+  ThumbnailProgress,
 } from "../types";
 import { normalizeModifiedAt, normalizeRating, normalizeTags } from "../utils";
 
@@ -39,6 +40,21 @@ export const librarySyncProgress = createRoot(() => {
   const [progress, setProgress] = createSignal<LibrarySyncProgress | null>(null);
   bridge.listenLibrarySyncProgress((next) => {
     setProgress(next.completed >= next.total ? null : next);
+  });
+  return progress;
+});
+
+export const thumbnailProgress = createRoot(() => {
+  const [progress, setProgress] = createSignal<ThumbnailProgress | null>(null);
+  // Each emit is dispatched as its own task on the backend, so messages can
+  // arrive out of order. `seq` is monotonic — drop anything not newer than the
+  // last applied message so a stale update can't leave the panel stuck.
+  let lastSeq = 0;
+  bridge.listenThumbnailProgress((next) => {
+    if (next.seq <= lastSeq) return;
+    lastSeq = next.seq;
+    // total === 0 is the idle/drained signal from the backend.
+    setProgress(next.total === 0 ? null : next);
   });
   return progress;
 });

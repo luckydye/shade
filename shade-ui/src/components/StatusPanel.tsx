@@ -1,6 +1,10 @@
 import { type Accessor, type Component, createMemo, Show } from "solid-js";
 import { useBatchOperations } from "../utils/use-batch-operations";
-import { libraryScanProgress, librarySyncProgress } from "../utils/use-library-items";
+import {
+  libraryScanProgress,
+  librarySyncProgress,
+  thumbnailProgress,
+} from "../utils/use-library-items";
 import { uploadProgress } from "../utils/use-media-upload-handlers";
 
 type ProgressPanelProps = {
@@ -71,6 +75,7 @@ export const StatusPanel: Component<{
       uploadProgress() !== null ||
       libraryScanProgress() !== null ||
       librarySyncProgress() !== null ||
+      thumbnailProgress() !== null ||
       exportProgress() !== null,
   );
 
@@ -110,6 +115,16 @@ export const StatusPanel: Component<{
             <ProgressPanel
               title="Indexing Library"
               completed={progress().scanned}
+              total={progress().total}
+              currentName={null}
+            />
+          )}
+        </Show>
+        <Show when={thumbnailProgress()}>
+          {(progress) => (
+            <ProgressPanel
+              title="Generating Thumbnails"
+              completed={progress().completed}
               total={progress().total}
               currentName={null}
             />

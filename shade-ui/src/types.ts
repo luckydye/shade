@@ -295,6 +295,12 @@ export type LibraryScanProgress = {
   total: number;
 };
 
+export type ThumbnailProgress = {
+  completed: number;
+  total: number;
+  seq: number;
+};
+
 export type BatchExportProgress = {
   total: number;
   completed: number;
@@ -513,6 +519,7 @@ export type ChannelMessage =
     }
   | { type: "image_open_phase"; phase: string }
   | { type: "thumbnail_ready"; path: string; edit_fingerprint: string }
+  | { type: "thumbnail_progress"; completed: number; total: number; seq: number }
   | {
       type: "batch_export_progress";
       current: number;

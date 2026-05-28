@@ -77,6 +77,17 @@ pub enum ChannelMessage {
         path: String,
         edit_fingerprint: String,
     },
+    // Aggregate progress for in-flight thumbnail generation (cache misses that
+    // actually decode/fetch). `total` is the size of the current burst since the
+    // queue was last idle; `completed` is `total - pending`. `total == 0` means
+    // idle (the frontend hides the panel). Emissions are throttled, and `seq` is
+    // monotonic so the frontend can drop messages delivered out of order (each
+    // emit is dispatched as its own task, so close-together emits can race).
+    ThumbnailProgress {
+        completed: u64,
+        total: u64,
+        seq: u64,
+    },
 
     // Batch (Rust → JS)
     BatchExportProgress {

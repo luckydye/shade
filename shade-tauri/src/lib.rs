@@ -28,6 +28,7 @@ mod snapshots;
 mod sync;
 mod tagging_worker;
 mod text_layers;
+mod thumbnail_progress;
 
 pub use channel_protocol::ChannelMessage;
 pub use channel_server::{CoordinationChannel, CoordinationChannelService};
@@ -49,6 +50,7 @@ pub struct ThumbnailService {
     pub render_sender: crossbeam_channel::Sender<render::ThumbnailRenderJob>,
     pub decode_semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
+pub struct ThumbnailProgressService(pub std::sync::Arc<thumbnail_progress::ThumbnailProgress>);
 pub type ThumbnailCancellationMap =
     std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>;
 pub struct ThumbnailCancellationRegistry(pub std::sync::Mutex<ThumbnailCancellationMap>);
@@ -93,6 +95,11 @@ pub fn run() {
         ))
         .setup(|app| {
             paths::init_app_paths(&app.handle().clone())?;
+            let coordination_channel =
+                app.state::<CoordinationChannelService>().0.clone();
+            app.manage(ThumbnailProgressService(
+                thumbnail_progress::ThumbnailProgress::new(coordination_channel),
+            ));
             tauri::async_runtime::block_on(remote_control::start(
                 app.handle().clone(),
                 app.state::<remote_control::RemoteControlState>().0.clone(),

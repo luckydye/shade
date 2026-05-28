@@ -34,6 +34,7 @@ import type {
   SyncPeerSnapshotsResult,
   TextStylePatch,
   TextTransformValues,
+  ThumbnailProgress,
 } from "../types";
 import { isTauriRuntime } from "../utils";
 import { onChannelMessage, sendChunkedRead, sendMutation, sendRead } from "./channel";
@@ -102,6 +103,18 @@ export function listenLibraryScanProgress(
       library_id: msg.library_id,
       scanned: msg.scanned,
       total: msg.total,
+    });
+  });
+}
+
+export function listenThumbnailProgress(
+  listener: (payload: ThumbnailProgress) => void,
+): () => void {
+  return onChannelMessage("thumbnail_progress", (msg) => {
+    listener({
+      completed: msg.completed,
+      total: msg.total,
+      seq: msg.seq,
     });
   });
 }
