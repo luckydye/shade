@@ -159,8 +159,11 @@ export const tauriLibraryCache: LibraryCacheHooks = {
       signal,
     );
   },
-  async resolvePeerThumbnailSrc(peerId, pictureId, signal) {
-    return cancellableThumbnailUrl(shadePeerThumbnailUrl(peerId, pictureId), signal);
+  async resolvePeerThumbnailSrc(peerId, pictureId, signal, modifiedAt) {
+    return cancellableThumbnailUrl(
+      shadePeerThumbnailUrl(peerId, pictureId, null, modifiedAt),
+      signal,
+    );
   },
   resetLocalThumbnailFailure() {},
   resetCameraThumbnailFailure() {},

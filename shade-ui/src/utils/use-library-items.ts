@@ -183,10 +183,26 @@ async function applyStoredRatings(items: MediaItem[]) {
   });
 }
 
+// Peers we've kicked off a bulk thumbnail/snapshot sync for this session. The
+// backend sync is incremental, so this just avoids redundant invocations while
+// the app is open; a failed sync is cleared so it can retry on the next open.
+const syncedPeerThumbnails = new Set<string>();
+
+function ensurePeerThumbnailSync(peerId: string): void {
+  if (syncedPeerThumbnails.has(peerId)) return;
+  syncedPeerThumbnails.add(peerId);
+  // Fire-and-forget: items render immediately; progress shows in StatusPanel.
+  void bridge.syncPeerThumbnails(peerId).catch((error) => {
+    syncedPeerThumbnails.delete(peerId);
+    console.error("[peer-sync] syncPeerThumbnails failed", error);
+  });
+}
+
 async function loadFreshItems(libraryId: string | null): Promise<MediaItem[]> {
   if (!libraryId) return [];
   if (libraryId.startsWith("peer:")) {
     const peerId = libraryId.slice("peer:".length);
+    ensurePeerThumbnailSync(peerId);
     return applyStoredRatings(
       (await loadPeerLibraryItemsCachedOrRemote(peerId)).map((picture) =>
         peerMediaItem({ ...picture, peerId }),

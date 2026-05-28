@@ -98,11 +98,16 @@ export function shadePeerThumbnailUrl(
   peerId: string,
   path: string,
   editFingerprint?: string | null,
+  modifiedAt?: number | null,
 ): string {
   const encoded = encodeURIComponent(path);
   const base = shadeProtocolUrl(`/thumb/peer/${encodeURIComponent(peerId)}/${encoded}`);
-  if (!editFingerprint) return base;
-  return `${base}?edit=${encodeURIComponent(editFingerprint)}`;
+  const params = new URLSearchParams();
+  if (editFingerprint) params.set("edit", editFingerprint);
+  // `mt` busts the backend thumbnail cache when the peer's source image changes.
+  if (modifiedAt != null) params.set("mt", String(modifiedAt));
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 export function shadeCameraThumbnailUrl(host: string, path: string): string {

@@ -32,6 +32,7 @@ import type {
   SnapshotInfo,
   StackInfo,
   SyncPeerSnapshotsResult,
+  SyncPeerThumbnailsResult,
   TextStylePatch,
   TextTransformValues,
   ThumbnailProgress,
@@ -480,8 +481,9 @@ export function resolvePeerThumbnailSrc(
   peerId: string,
   pictureId: string,
   signal: AbortSignal,
+  modifiedAt?: number | null,
 ): Promise<string> {
-  return getHostHooks().resolvePeerThumbnailSrc(peerId, pictureId, signal);
+  return getHostHooks().resolvePeerThumbnailSrc(peerId, pictureId, signal, modifiedAt);
 }
 
 export function resetLocalThumbnailFailure(path: string): void {
@@ -837,6 +839,18 @@ export async function syncPeerSnapshots(
       fingerprint,
     },
     "sync_peer_snapshots_result",
+  );
+}
+
+export async function syncPeerThumbnails(
+  peerEndpointId: string,
+): Promise<SyncPeerThumbnailsResult> {
+  return sendRead<SyncPeerThumbnailsResult>(
+    {
+      type: "sync_peer_thumbnails",
+      peer_endpoint_id: peerEndpointId,
+    },
+    "sync_peer_thumbnails_result",
   );
 }
 

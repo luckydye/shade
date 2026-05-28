@@ -15,6 +15,10 @@ use tokio_stream::StreamExt;
 const SHADE_P2P_ALPN: &[u8] = b"/shade/p2p/1";
 const MAX_REQUEST_MESSAGE_BYTES: usize = 64 * 1024;
 const MAX_THUMBNAIL_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_THUMBNAIL_BATCH_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+/// How many picture ids to request per batch during bulk thumbnail sync. Keeps
+/// each response comfortably under `MAX_THUMBNAIL_BATCH_MESSAGE_BYTES`.
+pub const THUMBNAIL_BATCH_SIZE: usize = 48;
 const MAX_IMAGE_MESSAGE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SNAPSHOT_MESSAGE_BYTES: usize = 1024 * 1024;
 const PEER_PICTURE_PAGE_SIZE: usize = 256;
@@ -44,6 +48,17 @@ pub struct PictureMetadata {
     pub tags_updated_at: Option<i64>,
 }
 
+/// One picture's thumbnail in a bulk-sync batch response. `bytes` is `None` when
+/// the provider couldn't produce it (skipped on the consumer). `fingerprint` is
+/// the provider's content hash when known — it lets the consumer sync snapshots
+/// (keyed by fingerprint) without downloading full images.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PeerThumbnail {
+    pub picture_id: String,
+    pub bytes: Option<Vec<u8>>,
+    pub fingerprint: Option<String>,
+}
+
 #[async_trait]
 pub trait PeerProvider: Send + Sync + 'static {
     /// Called on every incoming connection before any request is handled.
@@ -53,6 +68,22 @@ pub trait PeerProvider: Send + Sync + 'static {
     async fn list_pictures(&self) -> Result<Vec<SharedPicture>>;
     async fn get_thumbnail(&self, picture_id: &str) -> Result<Vec<u8>>;
     async fn get_image_bytes(&self, picture_id: &str) -> Result<Vec<u8>>;
+
+    /// Bulk thumbnail fetch for sync. Default implementation loops over
+    /// `get_thumbnail` (no fingerprints); providers should override to also
+    /// return fingerprints so the consumer can sync snapshots.
+    async fn get_thumbnails(&self, picture_ids: &[String]) -> Result<Vec<PeerThumbnail>> {
+        let mut items = Vec::with_capacity(picture_ids.len());
+        for picture_id in picture_ids {
+            let bytes = self.get_thumbnail(picture_id).await.ok();
+            items.push(PeerThumbnail {
+                picture_id: picture_id.clone(),
+                bytes,
+                fingerprint: None,
+            });
+        }
+        Ok(items)
+    }
 
     async fn get_awareness(&self) -> Result<AwarenessState>;
     async fn list_snapshots(&self, fingerprint: &str) -> Result<Vec<SyncSnapshotInfo>>;
@@ -73,6 +104,7 @@ enum Request {
     // browsing
     ListPictures { offset: usize, limit: usize },
     GetThumbnail { picture_id: String },
+    GetThumbnailBatch { picture_ids: Vec<String> },
     GetImageBytes { picture_id: String },
     // presence
     GetAwareness,
@@ -91,6 +123,7 @@ enum Response {
         has_more: bool,
     },
     Thumbnail(Vec<u8>),
+    ThumbnailBatch { items: Vec<PeerThumbnail> },
     ImageBytes(Vec<u8>),
     // presence
     Awareness(AwarenessState),
@@ -240,6 +273,27 @@ impl LocalPeerDiscovery {
             Response::Thumbnail(bytes) => Ok(bytes),
             Response::Error(message) => Err(anyhow::anyhow!(message)),
             _ => Err(anyhow::anyhow!("unexpected response for GetThumbnail")),
+        }
+    }
+
+    pub async fn get_peer_thumbnail_batch(
+        &self,
+        peer_endpoint_id: &str,
+        picture_ids: &[String],
+    ) -> Result<Vec<PeerThumbnail>> {
+        match self
+            .send_request(
+                peer_endpoint_id,
+                Request::GetThumbnailBatch {
+                    picture_ids: picture_ids.to_vec(),
+                },
+                MAX_THUMBNAIL_BATCH_MESSAGE_BYTES,
+            )
+            .await?
+        {
+            Response::ThumbnailBatch { items } => Ok(items),
+            Response::Error(message) => Err(anyhow::anyhow!(message)),
+            _ => Err(anyhow::anyhow!("unexpected response for GetThumbnailBatch")),
         }
     }
 
@@ -506,6 +560,12 @@ impl ProtocolHandler for ShadeProtocol {
             Request::GetThumbnail { picture_id } => {
                 match self.peer_provider.get_thumbnail(&picture_id).await {
                     Ok(bytes) => Response::Thumbnail(bytes),
+                    Err(error) => Response::Error(error.to_string()),
+                }
+            }
+            Request::GetThumbnailBatch { picture_ids } => {
+                match self.peer_provider.get_thumbnails(&picture_ids).await {
+                    Ok(items) => Response::ThumbnailBatch { items },
                     Err(error) => Response::Error(error.to_string()),
                 }
             }

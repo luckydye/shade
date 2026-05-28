@@ -466,5 +466,8 @@ pub enum ReadRequest {
         peer_endpoint_id: String,
         fingerprint: String,
     },
+    SyncPeerThumbnails {
+        peer_endpoint_id: String,
+    },
     ListFonts,
 }

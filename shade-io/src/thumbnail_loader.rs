@@ -71,6 +71,8 @@ pub async fn load_thumbnail_bytes<
     CameraFuture,
     S3Thumbnail,
     S3Future,
+    PeerThumbnail,
+    PeerFuture,
     PhotoThumbnail,
     PhotoFuture,
 >(
@@ -78,6 +80,7 @@ pub async fn load_thumbnail_bytes<
     thumbnail_queue: &ThumbnailQueue<ThumbnailResponseSender>,
     load_camera_thumbnail: CameraThumbnail,
     load_s3_thumbnail: S3Thumbnail,
+    load_peer_thumbnail: PeerThumbnail,
     load_photo_thumbnail: PhotoThumbnail,
 ) -> Result<LoadedThumbnail, String>
 where
@@ -85,6 +88,8 @@ where
     CameraFuture: std::future::Future<Output = Result<Vec<u8>, String>>,
     S3Thumbnail: Fn(String) -> S3Future,
     S3Future: std::future::Future<Output = Result<Vec<u8>, String>>,
+    PeerThumbnail: Fn(String) -> PeerFuture,
+    PeerFuture: std::future::Future<Output = Result<Vec<u8>, String>>,
     PhotoThumbnail: Fn(String) -> PhotoFuture,
     PhotoFuture: std::future::Future<Output = Result<Option<Vec<u8>>, String>>,
 {
@@ -100,6 +105,15 @@ where
     if picture_id.starts_with("s3://") {
         let _ = parse_s3_media_path(picture_id)?;
         return load_s3_thumbnail(picture_id.to_string())
+            .await
+            .map(|bytes| LoadedThumbnail {
+                bytes,
+                fingerprint: None,
+            });
+    }
+    if picture_id.starts_with("peer://") {
+        let _ = crate::library_source::parse_peer_media_path(picture_id)?;
+        return load_peer_thumbnail(picture_id.to_string())
             .await
             .map(|bytes| LoadedThumbnail {
                 bytes,

@@ -169,6 +169,29 @@ pub fn parse_ccapi_media_path(path: &str) -> Result<(&str, &str), String> {
     Ok((host, file_path))
 }
 
+/// Synthetic consumer-side path for a peer's picture, so peer thumbnails can
+/// flow through the shared `load_thumbnail_bytes` dispatcher (cache + progress +
+/// cancellation) like `s3://` / `ccapi://`. `peer_id` is the peer's hex endpoint
+/// id (no slashes); `picture_id` is the peer's own opaque id (may contain `/`).
+pub fn peer_media_path(peer_id: &str, picture_id: &str) -> String {
+    format!("peer://{peer_id}/{picture_id}")
+}
+
+pub fn parse_peer_media_path(path: &str) -> Result<(&str, &str), String> {
+    let rest = path
+        .strip_prefix("peer://")
+        .ok_or_else(|| format!("invalid peer media path: {path}"))?;
+    let slash_index = rest
+        .find('/')
+        .ok_or_else(|| format!("invalid peer media path: peer://{rest}"))?;
+    let (peer_id, picture_with_slash) = rest.split_at(slash_index);
+    let picture_id = &picture_with_slash[1..];
+    if peer_id.is_empty() || picture_id.is_empty() {
+        return Err(format!("invalid peer media path: peer://{rest}"));
+    }
+    Ok((peer_id, picture_id))
+}
+
 pub fn library_config_id(config: &LibraryConfig) -> String {
     match config {
         LibraryConfig::Local(config) => local_library_id(Path::new(&config.path)),

@@ -310,6 +310,123 @@ pub async fn sync_peer_snapshots(
         .await?,
     })
 }
+#[derive(Serialize, Debug)]
+pub struct SyncPeerThumbnailsResult {
+    pub thumbnails_synced: usize,
+    pub snapshots_synced: usize,
+}
+/// Bulk-sync a peer's library into the local caches: fetch thumbnails (+their
+/// fingerprints) into the SQLite thumbnail cache under `peer://` keys, then pull
+/// all edit snapshots for the learned fingerprints into `edit_versions`.
+///
+/// Incremental: pictures whose thumbnail is already cached (same `modified_at`)
+/// are skipped, so re-running on opening a peer library is cheap. Progress is
+/// reported through the existing "Syncing Library" panel.
+#[tauri::command]
+pub async fn sync_peer_thumbnails<R: tauri::Runtime>(
+    peer_endpoint_id: String,
+    p2p: tauri::State<'_, crate::P2pState>,
+    app: tauri::AppHandle<R>,
+) -> Result<SyncPeerThumbnailsResult, String> {
+    let p2p = require_p2p(&p2p).await?;
+    let pictures = p2p
+        .list_peer_pictures(&peer_endpoint_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let cache = app.state::<crate::ThumbnailCacheDb>().0.clone();
+    let library_id = peer_library_id(&peer_endpoint_id);
+
+    // Incremental: keep only pictures we don't already have a thumbnail for.
+    let mut pending: Vec<shade_io::p2p::SharedPicture> = Vec::new();
+    for picture in pictures {
+        let key = crate::image_loaders::peer_thumbnail_cache_path(
+            &peer_endpoint_id,
+            &picture.id,
+            picture.modified_at,
+        );
+        if cache.get(&key).await.map_err(|e| e.to_string())?.is_none() {
+            pending.push(picture);
+        }
+    }
+
+    let total = pending.len();
+    if total == 0 {
+        return Ok(SyncPeerThumbnailsResult {
+            thumbnails_synced: 0,
+            snapshots_synced: 0,
+        });
+    }
+
+    crate::sync::broadcast_sync_progress(&app, &library_id, total, 0, None);
+
+    let mut completed = 0usize;
+    let mut thumbnails_synced = 0usize;
+    // fingerprint -> a source picture_id (bare), for snapshot sync. Deduped.
+    let mut fingerprints: Vec<(String, String)> = Vec::new();
+    let mut seen_fingerprints = std::collections::HashSet::new();
+
+    for chunk in pending.chunks(shade_io::p2p::THUMBNAIL_BATCH_SIZE) {
+        let ids: Vec<String> = chunk.iter().map(|p| p.id.clone()).collect();
+        let modified_by_id: HashMap<&str, Option<u64>> =
+            chunk.iter().map(|p| (p.id.as_str(), p.modified_at)).collect();
+        let items = p2p
+            .get_peer_thumbnail_batch(&peer_endpoint_id, &ids)
+            .await
+            .map_err(|error| error.to_string())?;
+        for item in items {
+            completed += 1;
+            if let Some(bytes) = item.bytes {
+                let modified_at =
+                    modified_by_id.get(item.picture_id.as_str()).copied().flatten();
+                let key = crate::image_loaders::peer_thumbnail_cache_path(
+                    &peer_endpoint_id,
+                    &item.picture_id,
+                    modified_at,
+                );
+                // Store with no fingerprint to match the on-demand peer caching
+                // path (peer:// thumbnails serve from cache without one) and avoid
+                // the shared cache-hit path rewriting images.source_name to the
+                // prefixed peer path. We still use the fingerprint below.
+                cache
+                    .put(&key, None, &bytes)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                thumbnails_synced += 1;
+                if let Some(fingerprint) = item.fingerprint {
+                    register_image_source(&fingerprint, Some(&item.picture_id)).await?;
+                    if seen_fingerprints.insert(fingerprint.clone()) {
+                        fingerprints.push((fingerprint, item.picture_id.clone()));
+                    }
+                }
+            }
+        }
+        crate::sync::broadcast_sync_progress(&app, &library_id, total, completed, None);
+    }
+
+    // Bulk snapshot sync for everything we just learned a fingerprint for.
+    let mut snapshots_synced = 0usize;
+    for (fingerprint, source) in &fingerprints {
+        match sync_peer_snapshots_for_fingerprint(
+            &peer_endpoint_id,
+            fingerprint,
+            &p2p,
+            Some(source),
+        )
+        .await
+        {
+            Ok(ids) => snapshots_synced += ids.len(),
+            Err(error) => {
+                log::warn!("peer snapshot sync failed for {fingerprint}: {error}");
+            }
+        }
+    }
+
+    crate::sync::emit_sync_complete(&app, &library_id, total);
+    Ok(SyncPeerThumbnailsResult {
+        thumbnails_synced,
+        snapshots_synced,
+    })
+}
 /// Fetch metadata from a peer for the given file hashes and apply it locally
 /// using last-write-wins for ratings and additive union for tags.
 #[tauri::command]
@@ -542,6 +659,36 @@ impl<R: tauri::Runtime> shade_io::p2p::PeerProvider for AppPeerProvider<R> {
         load_thumbnail_bytes(self.app.clone(), picture_id)
             .await
             .map_err(anyhow::Error::msg)
+    }
+
+    async fn get_thumbnails(
+        &self,
+        picture_ids: &[String],
+    ) -> anyhow::Result<Vec<shade_io::p2p::PeerThumbnail>> {
+        let cache = self.app.state::<crate::ThumbnailCacheDb>().0.clone();
+        let mut items = Vec::with_capacity(picture_ids.len());
+        for picture_id in picture_ids {
+            // Generate (and locally cache) the thumbnail, then recover the
+            // fingerprint the wrapper discards by reading it back from the cache
+            // under the same key the load used.
+            let bytes = load_thumbnail_bytes(self.app.clone(), picture_id).await.ok();
+            let fingerprint = if bytes.is_some() {
+                cache
+                    .get(&shade_io::thumbnail_cache_key(picture_id))
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|(fingerprint, _)| fingerprint)
+            } else {
+                None
+            };
+            items.push(shade_io::p2p::PeerThumbnail {
+                picture_id: picture_id.clone(),
+                bytes,
+                fingerprint,
+            });
+        }
+        Ok(items)
     }
 
     async fn get_image_bytes(&self, picture_id: &str) -> anyhow::Result<Vec<u8>> {

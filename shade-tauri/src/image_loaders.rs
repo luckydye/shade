@@ -130,6 +130,39 @@ pub(crate) async fn load_s3_thumbnail_from_tauri(
     .map_err(|e| e.to_string())??;
     Ok(jpeg)
 }
+/// Canonical synthetic path for a peer thumbnail. Used by BOTH the on-demand
+/// `shade://thumb/peer/...` handler and the bulk sync so their thumbnail-cache
+/// keys are identical. The optional `#<modified_at>` suffix invalidates the
+/// cache when the peer's image changes — `load_thumbnail_bytes` strips it before
+/// the network call but keeps it in the cache key (peer:// has no fs mtime to
+/// derive it from, the way local files do).
+pub(crate) fn peer_thumbnail_cache_path(
+    peer_id: &str,
+    picture_id: &str,
+    modified_at: Option<u64>,
+) -> String {
+    let base = shade_io::peer_media_path(peer_id, picture_id);
+    match modified_at {
+        Some(ms) => format!("{base}#{ms}"),
+        None => base,
+    }
+}
+pub(crate) async fn load_peer_thumbnail_from_tauri<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    peer_path: &str,
+) -> Result<Vec<u8>, String> {
+    let (peer_id, picture_id) = shade_io::parse_peer_media_path(peer_path)?;
+    let peer = app
+        .state::<crate::P2pState>()
+        .0
+        .read()
+        .await
+        .clone()
+        .ok_or_else(|| "p2p not initialized".to_string())?;
+    peer.get_peer_thumbnail(peer_id, picture_id)
+        .await
+        .map_err(|error| error.to_string())
+}
 pub(crate) async fn load_photo_thumbnail_from_tauri<R: tauri::Runtime>(
     _app: &tauri::AppHandle<R>,
     picture_id: &str,
@@ -261,8 +294,9 @@ pub async fn load_thumbnail_bytes<R: tauri::Runtime>(
             register_image_source(fingerprint, Some(load_path)).await?;
             return Ok(cached_bytes);
         }
-        let is_local_path =
-            !load_path.starts_with("ccapi://") && !load_path.starts_with("s3://");
+        let is_local_path = !load_path.starts_with("ccapi://")
+            && !load_path.starts_with("s3://")
+            && !load_path.starts_with("peer://");
         if !is_local_path {
             return Ok(cached_bytes);
         }
@@ -290,6 +324,13 @@ pub async fn load_thumbnail_bytes<R: tauri::Runtime>(
             }
         },
         |s3_path| async move { load_s3_thumbnail_from_tauri(&s3_path).await },
+        {
+            let app = app.clone();
+            move |peer_path| {
+                let app = app.clone();
+                async move { load_peer_thumbnail_from_tauri(&app, &peer_path).await }
+            }
+        },
         {
             let app = app.clone();
             move |picture_id| {

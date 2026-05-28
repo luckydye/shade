@@ -447,6 +447,11 @@ export interface SyncPeerSnapshotsResult {
   synced_ids: string[];
 }
 
+export interface SyncPeerThumbnailsResult {
+  thumbnails_synced: number;
+  snapshots_synced: number;
+}
+
 export interface ApplyPeerMetadataResult {
   ratings_updated: number;
   tags_added: number;
@@ -677,6 +682,10 @@ export type ReadRequest =
       type: "sync_peer_snapshots";
       peer_endpoint_id: string;
       fingerprint: string;
+    }
+  | {
+      type: "sync_peer_thumbnails";
+      peer_endpoint_id: string;
     };
 
 export interface UpdatePreviewViewportsArgs {
@@ -742,6 +751,7 @@ export interface HostHooks {
     peerId: string,
     pictureId: string,
     signal: AbortSignal,
+    modifiedAt?: number | null,
   ): Promise<string>;
   resetLocalThumbnailFailure(path: string): void;
   resetCameraThumbnailFailure(path: string): void;

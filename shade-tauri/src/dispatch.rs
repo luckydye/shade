@@ -28,6 +28,7 @@ use crate::media_metadata::{
 use crate::peers::{
     apply_peer_metadata, get_local_peer_discovery_snapshot, get_peer_awareness,
     list_peer_pictures, pair_peer_device, set_local_awareness, sync_peer_snapshots,
+    sync_peer_thumbnails,
 };
 use crate::presets::{
     apply_preset_snapshot, batch_apply_preset_snapshot, delete_preset, get_preset_json,
@@ -174,6 +175,12 @@ pub async fn dispatch_read<R: tauri::Runtime>(
             .await
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
             .map(|v| ("sync_peer_snapshots_result", v)),
+        R::SyncPeerThumbnails { peer_endpoint_id } => {
+            sync_peer_thumbnails(peer_endpoint_id, p2p, app)
+                .await
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+                .map(|v| ("sync_peer_thumbnails_result", v))
+        }
         R::ListFonts => list_fonts(state)
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
             .map(|v| ("fonts", v)),

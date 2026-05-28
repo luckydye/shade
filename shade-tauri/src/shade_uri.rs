@@ -78,15 +78,17 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Ok(p) => p,
             Err(_) => return shade_uri_not_found(),
         };
-        let p2p = app.state::<crate::P2pState>();
-        let peer = match p2p.0.read().await.as_ref() {
-            Some(p) => p.clone(),
-            None => return shade_uri_error("p2p not initialized"),
-        };
-        return match with_thumbnail_cancellation(app, request_id, async move {
-            peer.get_peer_thumbnail(peer_id, &decoded)
-                .await
-                .map_err(|error| error.to_string())
+        // Route through the shared thumbnail pipeline (cache + progress +
+        // cancellation) via a synthetic `peer://` path, instead of fetching
+        // from the peer directly. `modified_at` (if supplied) busts the cache.
+        let modified_at = thumbnail_modified_at(uri.query());
+        let synthetic = crate::image_loaders::peer_thumbnail_cache_path(
+            peer_id,
+            &decoded,
+            modified_at,
+        );
+        return match with_thumbnail_cancellation(app, request_id, async {
+            load_thumbnail_bytes(app.clone(), &synthetic).await
         })
         .await
         {
@@ -141,6 +143,21 @@ fn thumbnail_request_id(query: Option<&str>) -> Option<String> {
             let (key, value) = part.split_once('=')?;
             if key == "request_id" {
                 urlencoding_decode(value).ok()
+            } else {
+                None
+            }
+        })
+    })
+}
+
+/// Reads the `mt` (modified-at, ms since epoch) query param used to cache-bust
+/// peer thumbnails when the peer's source image changes.
+fn thumbnail_modified_at(query: Option<&str>) -> Option<u64> {
+    query.and_then(|query| {
+        query.split('&').find_map(|part| {
+            let (key, value) = part.split_once('=')?;
+            if key == "mt" {
+                value.parse::<u64>().ok()
             } else {
                 None
             }

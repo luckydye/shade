@@ -37,8 +37,9 @@ export function resolvePeerThumbnailSrc(
   peerId: string,
   pictureId: string,
   signal: AbortSignal,
+  modifiedAt?: number | null,
 ): Promise<string> {
-  return bridge.resolvePeerThumbnailSrc(peerId, pictureId, signal);
+  return bridge.resolvePeerThumbnailSrc(peerId, pictureId, signal, modifiedAt);
 }
 
 export function resetLocalThumbnailFailure(path: string): void {
@@ -277,7 +278,7 @@ export function mediaItemKey(item: MediaItem) {
 
 export async function loadItemSrc(item: MediaItem, signal: AbortSignal): Promise<string> {
   if (item.kind === "peer") {
-    return resolvePeerThumbnailSrc(item.peerId, item.id, signal);
+    return resolvePeerThumbnailSrc(item.peerId, item.id, signal, item.modifiedAt);
   }
   if (item.path.startsWith("ccapi://")) {
     return resolveCameraThumbnailSrc(item.path, item.metadata.latestSnapshotId, signal);
