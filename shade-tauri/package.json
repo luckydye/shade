@@ -12,7 +12,8 @@
     "@tailwindcss/vite": "^4.2.1",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "2.6.0",
-    "shade-ui": "workspace:*"
+    "shade-ui": "workspace:*",
+    "solid-js": "^1.8.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
