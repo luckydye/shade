@@ -13,6 +13,14 @@ pub struct LoadedThumbnail {
 pub type ThumbnailResponseSender =
     tokio::sync::oneshot::Sender<Result<LoadedThumbnail, String>>;
 
+impl crate::thumbnail_queue::QueuedResponse for ThumbnailResponseSender {
+    fn is_abandoned(&self) -> bool {
+        // The receiver is dropped when the request future is dropped — i.e. the
+        // thumbnail was cancelled (scrolled out of view) or already errored out.
+        self.is_closed()
+    }
+}
+
 pub fn generate_desktop_thumbnail(path: &str) -> Result<LoadedThumbnail, String> {
     let source = Path::new(path);
     let encoded = std::fs::read(source).map_err(|error| error.to_string())?;
