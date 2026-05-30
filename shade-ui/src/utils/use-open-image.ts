@@ -50,6 +50,13 @@ const SUPERSEDED_IMAGE_LOAD_ERROR = "image load superseded by newer request";
 
 let previewSuspended = false;
 let finalPreviewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+// Browser/wasm preview coalescing. The wasm worker renders serially, so a
+// refresh per wheel tick would queue one full render per intermediate zoom step
+// and visibly render every one of them. We keep at most one render in flight
+// plus the latest pending request, mirroring the generation-based coalescing the
+// Tauri push channel does on the backend.
+let browserRefreshInFlight = false;
+let browserRefreshPending: PreviewQuality | null = null;
 let tileSubscriberInstalled = false;
 let isTauriPlatform: boolean | null = null;
 let activeLoadToken = 0;
@@ -525,8 +532,26 @@ async function dispatchRefresh(quality: PreviewQuality) {
   if (previewSuspended) return;
   if (ensurePlatformDetected()) {
     await tauriRefresh(quality);
-  } else {
+    return;
+  }
+  // Coalesce browser refreshes: while one render is in flight, record only the
+  // latest request (keeping "final" sticky so the high-quality pass always
+  // lands) and run it once the current render completes. Intermediate zoom
+  // steps are skipped instead of each producing its own serial worker render.
+  if (browserRefreshInFlight) {
+    if (browserRefreshPending === null || quality === "final") {
+      browserRefreshPending = quality;
+    }
+    return;
+  }
+  browserRefreshInFlight = true;
+  try {
     await browserRefresh(quality);
+  } finally {
+    browserRefreshInFlight = false;
+    const next = browserRefreshPending;
+    browserRefreshPending = null;
+    if (next !== null) void dispatchRefresh(next);
   }
 }
 

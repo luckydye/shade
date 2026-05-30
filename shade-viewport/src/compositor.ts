@@ -3,7 +3,18 @@ import type { Artboard, ArtboardClip, RenderedTile } from "./types";
 
 type TileSurface = HTMLCanvasElement | OffscreenCanvas;
 
-function createTileSurface(image: ImageData): TileSurface {
+// Cache of decoded tile surfaces keyed by the source ImageData. Uploading an
+// ImageData to a canvas via putImageData is expensive (full-resolution pixel
+// copy) and allocates a new canvas, which is heavy GC pressure. drawFrame runs
+// on every pointer move / wheel / zoom, so doing this per-frame for every tile
+// of every open artboard dominates the frame budget. Tile ImageData identity is
+// stable until the tile is replaced (at which point releaseTileSurface is
+// called), so we build each surface once and reuse it across frames.
+const tileSurfaces = new WeakMap<ImageData, TileSurface>();
+
+function getTileSurface(image: ImageData): TileSurface {
+  const cached = tileSurfaces.get(image);
+  if (cached) return cached;
   const surface =
     typeof OffscreenCanvas === "function"
       ? new OffscreenCanvas(image.width, image.height)
@@ -15,11 +26,12 @@ function createTileSurface(image: ImageData): TileSurface {
     throw new Error("tile surface 2d context required");
   }
   surfaceCtx.putImageData(image, 0, 0);
+  tileSurfaces.set(image, surface);
   return surface;
 }
 
 export function releaseTileSurface(image: ImageData | null) {
-  void image;
+  if (image) tileSurfaces.delete(image);
 }
 
 // Draw one tile onto a canvas context at its correct screen position for the
@@ -37,7 +49,7 @@ function drawTile(
   if (sw <= 0 || sh <= 0) return;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(createTileSurface(tile.image), sx, sy, sw, sh);
+  ctx.drawImage(getTileSurface(tile.image), sx, sy, sw, sh);
 }
 
 // Composite one artboard: draw the low-res backdrop first, then the high-res
