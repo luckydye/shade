@@ -84,6 +84,34 @@ export async function listenNativeDragDrop(
   return getHostHooks().listenNativeDragDrop(listener);
 }
 
+export async function supportsFileDragOut(): Promise<boolean> {
+  const { getHostHooks } = await import("./host");
+  return typeof getHostHooks().startFileDragOut === "function";
+}
+
+export async function startFileDragOut(
+  paths: string[],
+  iconPath: string,
+): Promise<void> {
+  const { getHostHooks } = await import("./host");
+  const hooks = getHostHooks();
+  if (!hooks.startFileDragOut) {
+    throw new Error("native file drag-out is not supported on this host");
+  }
+  return hooks.startFileDragOut(paths, iconPath);
+}
+
+export async function startPromiseFileDragOut(
+  items: { path: string; filename: string }[],
+): Promise<void> {
+  const { getHostHooks } = await import("./host");
+  const hooks = getHostHooks();
+  if (!hooks.startPromiseFileDragOut) {
+    throw new Error("native promised-file drag-out is not supported on this host");
+  }
+  return hooks.startPromiseFileDragOut(items);
+}
+
 export function listenPeerPaired(listener: () => void): () => void {
   return onChannelMessage("peer_paired", () => listener());
 }

@@ -4,6 +4,7 @@ import { Button } from "../Button";
 import { useCollections } from "../../utils/use-collections";
 import { useMediaItems } from "../../utils/use-media-items";
 import { useMediaUi } from "../../utils/use-media-ui";
+import { useCollectionDrag } from "../../utils/use-collection-drag";
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
@@ -20,6 +21,7 @@ export const CollectionSidebar: Component = () => {
   const collections = useCollections();
   const mediaItems = useMediaItems();
   const mediaUi = useMediaUi();
+  const collectionDrag = useCollectionDrag();
   const [contextMenuId, setContextMenuId] = createSignal<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = createSignal({ x: 0, y: 0 });
   const [renamingId, setRenamingId] = createSignal<string | null>(null);
@@ -108,10 +110,16 @@ export const CollectionSidebar: Component = () => {
               >
                 <Button
                   type="button"
+                  data-collection-drop-id={collection.id}
                   class={`${SIDEBAR_ITEM_BASE} ${
                     collections.selectedCollectionId() === collection.id
                       ? SIDEBAR_ITEM_ACTIVE
                       : SIDEBAR_ITEM_INACTIVE
+                  } ${
+                    collectionDrag.active() &&
+                    collectionDrag.hoveredCollectionId() === collection.id
+                      ? "ring-1 ring-[var(--border-active)] bg-[var(--surface-active)]"
+                      : ""
                   }`}
                   onClick={() => {
                     collections.setSelectedCollectionId(collection.id);

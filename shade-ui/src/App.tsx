@@ -216,8 +216,6 @@ const MediaLibraryView: Component<{
           : "touch-compact:pt-[env(safe-area-inset-top)]"
       }`}
     >
-      <UploadDropOverlay />
-
       <div class="flex border-b border-[var(--border)] px-4 py-4 touch-mobile:px-4">
         <LibrarySelector
           filenameFilter={filenameFilter()}
@@ -234,6 +232,7 @@ const MediaLibraryView: Component<{
           <CollectionSidebar />
         </Show>
         <div class="relative flex-1 min-h-0 flex flex-col">
+          <UploadDropOverlay />
           <Show when={mediaLibrary.hasLibraries()} fallback={
             <AddLibraryEmptyState
               isSubmitting={mediaUi.isSubmitting()}

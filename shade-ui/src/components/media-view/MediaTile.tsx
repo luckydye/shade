@@ -22,6 +22,7 @@ type MediaTileProps = {
   onToggleSelection: () => void;
   onShiftSelect: () => void;
   onFocus?: () => void;
+  onDragHandlePointerDown?: (event: PointerEvent) => void;
 };
 
 export const MediaTile: Component<MediaTileProps> = (props) => {
@@ -158,6 +159,8 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
         onClick={handleClick}
         aria-pressed={isHighlighted() ? "true" : "false"}
         title={loadError() ?? props.item.name}
+        draggable={false}
+        onPointerDown={(event: PointerEvent) => props.onDragHandlePointerDown?.(event)}
       >
         <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-[var(--surface)]">
           {!src() && !loadError() && (
@@ -169,6 +172,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
               alt={props.item.name}
               class="h-full w-full object-contain transition-opacity group-hover:opacity-90"
               loading="lazy"
+              draggable={false}
             />
           )}
           {loadError() && (

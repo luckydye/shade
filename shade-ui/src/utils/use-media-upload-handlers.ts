@@ -26,6 +26,7 @@ import {
 } from "../utils/url-transformers";
 import { isTauriRuntime } from "../utils";
 import { listenNativeDragDrop } from "./use-native-drag-drop";
+import { useCollectionDrag } from "./use-collection-drag";
 
 export type MediaUploadProgress = {
   phase: "uploading" | "refreshing";
@@ -47,6 +48,7 @@ function toErrorMessage(err: unknown): string {
 export function useMediaUploadHandlers() {
   const mediaItems = useMediaItems();
   const mediaLibrary = useMediaLibrary();
+  const collectionDrag = useCollectionDrag();
   const mediaUi = useMediaUi();
   const [uploadDragFeedback, setUploadDragFeedback] =
     createSignal<UploadDragFeedback | null>(null);
@@ -284,6 +286,11 @@ export function useMediaUploadHandlers() {
     if (isTauriRuntime()) {
       setUsesNativeDragDrop(true);
       void listenNativeDragDrop((payload) => {
+        // Drags we started ourselves (tile → collection / OS) are routed to the
+        // collection-drag coordinator and must not be treated as file uploads.
+        if (collectionDrag.handleNativeDragEvent(payload.type, payload.position)) {
+          return;
+        }
         if (!mediaLibrary.canWriteSelectedLibrary()) {
           setUploadDragFeedback(null);
           return;

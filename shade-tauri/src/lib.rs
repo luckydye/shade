@@ -20,6 +20,7 @@ mod photos;
 mod presets;
 mod preview_channel;
 mod preview_scheduler;
+mod promise_drag;
 mod remote_control;
 mod render;
 mod s3_scan;
@@ -66,6 +67,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(photos::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         .register_asynchronous_uri_scheme_protocol("shade", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -203,6 +205,7 @@ pub fn run() {
             channel_server::register_coordination_channel,
             preview_channel::register_preview_channel,
             preview_scheduler::update_preview_viewports,
+            promise_drag::start_promise_drag,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tauri application");

@@ -276,6 +276,33 @@ export function mediaItemKey(item: MediaItem) {
   return item.kind === "peer" ? `peer:${item.peerId}:${item.id}` : `local:${item.id}`;
 }
 
+export function collectionFingerprintForItem(item: MediaItem): string | null {
+  if (item.kind !== "local") {
+    return null;
+  }
+  return item.fingerprint ?? item.path;
+}
+
+// Describes how a media item can be dragged out to the OS. `remote` items (S3)
+// have no local file, so they're dragged via the lazy promised-file path that
+// materializes the bytes on drop. Camera (ccapi) and peer items aren't
+// draggable. `path` is the media locator (filesystem path or `s3://…`).
+export function dragSourceForItem(
+  item: MediaItem,
+): { path: string; filename: string; remote: boolean } | null {
+  if (item.kind !== "local") {
+    return null;
+  }
+  if (item.path.startsWith("ccapi://")) {
+    return null;
+  }
+  return {
+    path: item.path,
+    filename: item.name,
+    remote: item.path.startsWith("s3://"),
+  };
+}
+
 export async function loadItemSrc(item: MediaItem, signal: AbortSignal): Promise<string> {
   if (item.kind === "peer") {
     return resolvePeerThumbnailSrc(item.peerId, item.id, signal, item.modifiedAt);

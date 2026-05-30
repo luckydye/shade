@@ -13,11 +13,14 @@ import type { MediaItem } from "../../utils/use-library-items";
 import { usePinchGesture } from "../../utils/use-pinch-gesture";
 import { MediaTile } from "./MediaTile";
 import {
+  collectionFingerprintForItem,
+  dragSourceForItem,
   formatModificationMonth,
   type MediaGridRow,
   mediaItemKey,
   modificationMonthKey,
 } from "../../utils/media-utils";
+import { useCollectionDrag } from "../../utils/use-collection-drag";
 
 const GRID_GAP = 12;
 const MOBILE_GRID_GAP = 4;
@@ -42,6 +45,7 @@ export type PictureGridProps = {
 };
 
 export const PictureGrid: Component<PictureGridProps> = (props) => {
+  const collectionDrag = useCollectionDrag();
   const [viewportHeight, setViewportHeight] = createSignal(0);
   const [viewportWidth, setViewportWidth] = createSignal(0);
   const [scrollTop, setScrollTop] = createSignal(0);
@@ -424,6 +428,37 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     }
   };
 
+  const handleTilePointerDown = (item: MediaItem, event: PointerEvent) => {
+    if (event.pointerType !== "mouse" || event.button !== 0) {
+      return;
+    }
+    const selected = props.selectedMediaItemIdSet;
+    const draggedItems =
+      selected.size > 0 && selected.has(mediaItemKey(item))
+        ? displayedItems().filter((candidate) => selected.has(mediaItemKey(candidate)))
+        : [item];
+    const dragItems = draggedItems
+      .map((candidate) => {
+        const source = dragSourceForItem(candidate);
+        const fingerprint = collectionFingerprintForItem(candidate);
+        return source && fingerprint ? { ...source, fingerprint } : null;
+      })
+      .filter(
+        (
+          entry,
+        ): entry is {
+          path: string;
+          filename: string;
+          remote: boolean;
+          fingerprint: string;
+        } => entry !== null,
+      );
+    if (dragItems.length === 0) {
+      return;
+    }
+    collectionDrag.beginDrag(dragItems, event.clientX, event.clientY);
+  };
+
   const renderRows = () => (
     <div
       style={{
@@ -480,6 +515,9 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
                           onToggleSelection={() => props.onToggleSelection(id)}
                           onShiftSelect={() => props.onRangeSelect(id, displayedItemIds())}
                           onFocus={() => props.onFocusItem(id)}
+                          onDragHandlePointerDown={(event) =>
+                            handleTilePointerDown(item()!, event)
+                          }
                         />
                       </div>
                     </Show>

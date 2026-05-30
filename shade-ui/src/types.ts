@@ -26,6 +26,8 @@ export interface BrowserDirectoryHandle extends BrowserFileSystemHandle {
 export interface NativeDragDropPayload {
   type: "enter" | "over" | "drop" | "leave";
   paths: string[];
+  /** Cursor position in physical pixels relative to the webview, when available. */
+  position?: { x: number; y: number };
 }
 
 export interface StackInfo {
@@ -718,6 +720,20 @@ export interface HostHooks {
   listenNativeDragDrop(
     listener: (payload: NativeDragDropPayload) => void,
   ): Promise<() => void>;
+  /**
+   * Start a native OS drag of files out of the app (to Finder, other apps, or
+   * back onto our own window). Resolves when the drag finishes. Only available
+   * on hosts with a native drag-out capability (Tauri).
+   */
+  startFileDragOut?(paths: string[], iconPath: string): Promise<void>;
+  /**
+   * Start a native OS drag-out for items whose bytes aren't on disk (e.g. S3),
+   * materializing each file lazily when it's dropped. `items` carry the media
+   * path (filesystem or `s3://…`) and the filename to present on drop.
+   */
+  startPromiseFileDragOut?(
+    items: { path: string; filename: string }[],
+  ): Promise<void>;
 
   // ── Library listing cache ───────────────────────────────────────────
   getCachedLocalLibraryItems(libraryId: string): Promise<LibraryImage[]>;
