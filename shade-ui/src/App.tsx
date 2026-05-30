@@ -235,6 +235,7 @@ const MediaLibraryView: Component<{
         </Show>
         <div class="relative flex-1 min-h-0 flex flex-col">
           <UploadDropOverlay />
+          <SelectionBar />
           <Show when={mediaLibrary.hasLibraries()} fallback={
             <AddLibraryEmptyState
               isSubmitting={mediaUi.isSubmitting()}
@@ -288,10 +289,6 @@ const MediaLibraryView: Component<{
             </Show>
           </Show>
         </div>
-      </div>
-
-      <div class="flex flex-col gap-2 border-t border-[var(--border)] px-4 touch-mobile:hidden lg:px-6">
-        <SelectionBar />
       </div>
 
       <Show when={props.selectedLibrary()}>
