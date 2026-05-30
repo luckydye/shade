@@ -8,8 +8,15 @@ import {
   onMount,
   Show,
 } from "solid-js";
+import { MediaCancelSelection } from "./actions/media-cancel-selection";
+import { MediaSelectAll } from "./actions/media-select-all";
+import { MediaNextLibrary, MediaPreviousLibrary } from "./actions/media-switch-library";
+import { MediaToggleSelection } from "./actions/media-toggle-selection";
+import { MediaZoomIn, MediaZoomOut } from "./actions/media-zoom";
 import backSvg from "./assets/icons/back.svg?raw";
 import { ActionButton } from "./components/ActionButton";
+import { Button } from "./components/Button";
+import { Inspector } from "./components/Inspector";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
 import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
@@ -19,31 +26,25 @@ import { UploadDropOverlay } from "./components/media-view/UploadDropOverlay";
 import { StatusPanel } from "./components/StatusPanel";
 import { Toast } from "./components/Toast";
 import { Toolbar } from "./components/Toolbar";
-import { isAdjustmentSliderActive, setState, showMediaView, state } from "./utils/editor-store";
-import { useEdgeSwipe } from "./utils/use-edge-swipe";
-import { useKeybinds } from "./utils/use-keybinds";
-import { useMediaItems } from "./utils/use-media-items";
-import { useMediaLibrary } from "./utils/use-media-library";
-import { useMediaUi } from "./utils/use-media-ui";
-import { useMediaSelection } from "./utils/use-media-selection";
-import { useNavigationHistory } from "./utils/use-navigation-history";
-import { checkWebGPU } from "./utils/webgpu-check";
 import { Viewport } from "./components/Viewport";
-import { Inspector } from "./components/Inspector";
-import { useEditorActions } from "./utils/use-editor-actions";
-import { useMediaLibraryList } from "./utils/use-media-library-list";
-import { useMediaItemActions } from "./utils/use-media-item-actions";
-import { Button } from "./components/Button";
+import { actions } from "./utils/actions";
+import { setState, showMediaView, state } from "./utils/editor-store";
 import {
   filterMediaItemsByFilename,
   type LibraryEntry,
   normalizeFilenameFilter,
 } from "./utils/media-utils";
-import { actions } from "./utils/actions";
-import { MediaSelectAll } from "./actions/media-select-all";
-import { MediaToggleSelection } from "./actions/media-toggle-selection";
-import { MediaNextLibrary, MediaPreviousLibrary } from "./actions/media-switch-library";
-import { MediaZoomIn, MediaZoomOut } from "./actions/media-zoom";
+import { useEdgeSwipe } from "./utils/use-edge-swipe";
+import { useEditorActions } from "./utils/use-editor-actions";
+import { useKeybinds } from "./utils/use-keybinds";
+import { useMediaItemActions } from "./utils/use-media-item-actions";
+import { useMediaItems } from "./utils/use-media-items";
+import { useMediaLibrary } from "./utils/use-media-library";
+import { useMediaLibraryList } from "./utils/use-media-library-list";
+import { useMediaSelection } from "./utils/use-media-selection";
+import { useMediaUi } from "./utils/use-media-ui";
+import { useNavigationHistory } from "./utils/use-navigation-history";
+import { checkWebGPU } from "./utils/webgpu-check";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -404,7 +405,7 @@ const App: Component = () => {
 
   createEffect(() => {
     mediaLibrary.selectedLibraryId();
-    mediaSelection.setSelectedMediaItemIds([]);
+    mediaSelection.clearMediaSelection();
   });
 
   createEffect(() => {
@@ -418,10 +419,11 @@ const App: Component = () => {
   useKeybinds();
 
   useEditorActions();
-  
+
   const MEDIA_ACTION_IDS = [
     "media.select-all",
     "media.toggle-selection",
+    "media.cancel-selection",
     "media.prev-library",
     "media.next-library",
     "media.zoom-in",
@@ -431,6 +433,7 @@ const App: Component = () => {
   onMount(() => {
     actions.register(MediaSelectAll);
     actions.register(MediaToggleSelection);
+    actions.register(MediaCancelSelection);
     actions.register(MediaPreviousLibrary);
     actions.register(MediaNextLibrary);
     actions.register(MediaZoomIn);

@@ -13,8 +13,6 @@ type DraggedItem = {
   filename: string;
   /** Collection fingerprint, for dropping onto a sidebar collection. */
   fingerprint: string;
-  /** True when the bytes aren't on disk (S3) and must be materialized on drop. */
-  remote: boolean;
 };
 
 const collectionDragStore = createRoot(() => {
@@ -24,23 +22,28 @@ const collectionDragStore = createRoot(() => {
     null,
   );
   const [draggedCount, setDraggedCount] = createSignal(0);
-  let draggedFingerprints: string[] = [];
 
-  // Convert a native drag-drop position (physical px, relative to the webview)
-  // into the collection id under the cursor, if any.
-  const collectionIdAtPosition = (position?: { x: number; y: number }): string | null => {
-    if (!position) {
-      return null;
-    }
-    const ratio = window.devicePixelRatio || 1;
-    const element = document.elementFromPoint(position.x / ratio, position.y / ratio);
+  // Resolve the sidebar collection under a webview-client (CSS) point, if any.
+  const collectionIdAtPoint = (x: number, y: number): string | null => {
+    const element = document.elementFromPoint(x, y);
     const target = element?.closest("[data-collection-drop-id]");
     return target?.getAttribute("data-collection-drop-id") ?? null;
   };
 
-  // Begin a native drag-out for the given tiles. The OS takes over the pointer,
-  // so highlighting and the in-app collection drop are driven afterwards by the
-  // native drag-drop events (see handleNativeDragEvent), not by pointermove.
+  const endDrag = () => {
+    setHoveredCollectionId(null);
+    setDraggedCount(0);
+    // Keep `active` true briefly after the drop. When the drag is released back
+    // onto our own window the OS also fires a native drag-drop event, which the
+    // upload handler must ignore (otherwise it tries to re-import the file and
+    // errors). The grace window covers that event arriving just after this.
+    setTimeout(() => setActive(false), 250);
+  };
+
+  // Custom drag of media tiles. We start a native OS drag (so files can land in
+  // Finder/other apps); the native source streams cursor positions back to us so
+  // we can highlight and drop onto sidebar collections — the webview receives no
+  // events while a native drag is in flight.
   const beginDrag = (items: DraggedItem[], startX: number, startY: number) => {
     if (items.length === 0 || active()) {
       return;
@@ -53,35 +56,29 @@ const collectionDragStore = createRoot(() => {
       }
       cleanup();
       started = true;
-
-      if (items.some((item) => item.remote)) {
-        // Any remote (S3) item → lazy promised-file drag. Drag-out only; the
-        // OS owns the gesture so we don't track collection hover here.
-        void bridge
-          .startPromiseFileDragOut(
-            items.map((item) => ({ path: item.path, filename: item.filename })),
-          )
-          .catch((error) => {
-            console.error("native promised-file drag-out failed", error);
-          });
-        return;
-      }
-
-      // All-local → plugin drag of the real files, with sidebar-collection
-      // routing driven by the native drag-drop events.
-      draggedFingerprints = items.map((item) => item.fingerprint);
+      const fingerprints = items.map((item) => item.fingerprint);
       setDraggedCount(items.length);
       setActive(true);
-      // Use the first dragged image as the drag preview icon.
+
       void bridge
-        .startFileDragOut(
-          items.map((item) => item.path),
-          items[0].path,
+        .startTileDragOut(
+          items.map((item) => ({ path: item.path, filename: item.filename })),
+          (position) => {
+            if (position.phase === "move") {
+              setHoveredCollectionId(collectionIdAtPoint(position.x, position.y));
+              return;
+            }
+            const collectionId = collectionIdAtPoint(position.x, position.y);
+            if (position.dropped && collectionId && fingerprints.length > 0) {
+              void useCollections().handleAddToCollection(collectionId, fingerprints);
+            }
+            endDrag();
+          },
         )
         .catch((error) => {
-          console.error("native file drag-out failed", error);
-        })
-        .finally(endDrag);
+          console.error("native tile drag-out failed", error);
+          endDrag();
+        });
     };
 
     const handleUp = () => {
@@ -99,50 +96,13 @@ const collectionDragStore = createRoot(() => {
     window.addEventListener("pointerup", handleUp);
   };
 
-  const endDrag = () => {
-    setActive(false);
-    setHoveredCollectionId(null);
-    setDraggedCount(0);
-    draggedFingerprints = [];
-  };
-
-  // Routes a native drag-drop event while one of our tiles is being dragged.
-  // Returns true when the event belonged to our drag (caller should not treat
-  // it as an external file-upload drop).
-  const handleNativeDragEvent = (
-    type: NativeDragType,
-    position?: { x: number; y: number },
-  ): boolean => {
-    if (!active()) {
-      return false;
-    }
-    if (type === "leave") {
-      setHoveredCollectionId(null);
-      return true;
-    }
-    if (type === "enter" || type === "over") {
-      setHoveredCollectionId(collectionIdAtPosition(position));
-      return true;
-    }
-    // drop
-    const collectionId = collectionIdAtPosition(position);
-    if (collectionId && draggedFingerprints.length > 0) {
-      void useCollections().handleAddToCollection(collectionId, draggedFingerprints);
-    }
-    setHoveredCollectionId(null);
-    return true;
-  };
-
   return {
     active,
     hoveredCollectionId,
     count: draggedCount,
     beginDrag,
-    handleNativeDragEvent,
   };
 });
-
-type NativeDragType = "enter" | "over" | "drop" | "leave";
 
 export function useCollectionDrag() {
   return collectionDragStore;

@@ -1,47 +1,60 @@
-//! Native promised-file drag-out.
+//! Native drag-out of media tiles.
 //!
-//! Lets the user drag media tiles out of the app into Finder / other apps even
-//! when the bytes aren't on disk yet (S3-backed items). We start a native macOS
-//! dragging session backed by `NSFilePromiseProvider`s; the OS only asks us to
-//! materialize each file when the drag is actually dropped, at which point we
-//! download (S3) or copy (local) the original into the destination the OS hands
-//! us. This is the same mechanism Finder/Photos use for lazy file drags.
+//! Tiles are dragged out of the app via a native macOS dragging session so they
+//! can land in Finder / other apps. Local files are referenced directly; remote
+//! (S3) items use `NSFilePromiseProvider`s that materialize the bytes lazily on
+//! drop. The dragging *source* also streams the cursor position (converted to
+//! webview coordinates) back over a channel, so the frontend can highlight and
+//! drop onto sidebar collections — the webview itself receives no events while a
+//! native drag is in flight.
 //!
-//! Only compiled on macOS; other platforms get a stub that reports it's
-//! unsupported (callers fall back to the plugin-based path for local files).
+//! macOS only; other platforms get a stub.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PromiseDragItem {
+pub struct TileDragItem {
     /// Media path: a real filesystem path or an `s3://…` locator.
     pub path: String,
-    /// Filename to present to the drop receiver.
+    /// Filename presented to the drop receiver.
     pub filename: String,
+}
+
+/// Cursor updates streamed to the frontend during the drag, in webview client
+/// (CSS) coordinates.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DragPositionEvent {
+    pub phase: &'static str, // "move" | "end"
+    pub x: f64,
+    pub y: f64,
+    pub dropped: bool,
 }
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub async fn start_promise_drag(
+pub async fn start_tile_drag(
     window: tauri::WebviewWindow,
-    items: Vec<PromiseDragItem>,
+    items: Vec<TileDragItem>,
+    on_position: tauri::ipc::Channel<DragPositionEvent>,
 ) -> Result<(), String> {
-    macos::start(window, items)
+    macos::start(window, items, on_position)
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
-pub async fn start_promise_drag(
+pub async fn start_tile_drag(
     _window: tauri::WebviewWindow,
-    _items: Vec<PromiseDragItem>,
+    _items: Vec<TileDragItem>,
+    _on_position: tauri::ipc::Channel<DragPositionEvent>,
 ) -> Result<(), String> {
-    Err("native promised-file drag-out is only supported on macOS".to_string())
+    Err("native tile drag-out is only supported on macOS".to_string())
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::PromiseDragItem;
+    use super::{DragPositionEvent, TileDragItem};
     use crate::image_loaders::load_s3_image_from_tauri;
     use block2::DynBlock;
     use objc2::rc::Retained;
@@ -50,17 +63,20 @@ mod macos {
         define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
     };
     use objc2_app_kit::{
-        NSApp, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent,
-        NSEventModifierFlags, NSEventType, NSFilePromiseProvider, NSFilePromiseProviderDelegate,
-        NSImage, NSView,
+        NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
+        NSEvent, NSEventModifierFlags, NSEventType, NSFilePromiseProvider,
+        NSFilePromiseProviderDelegate, NSImage, NSPasteboardWriting, NSView, NSWindow,
     };
     use objc2_foundation::{
         NSError, NSMutableArray, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURL,
     };
+    use tauri::ipc::Channel;
 
-    // ── File promise delegate ───────────────────────────────────────────
-    // Used cross-thread: AppKit calls `fileNameForType` / `operationQueueFor…`
-    // on the main thread, then `writePromiseToURL` on the queue we hand back.
+    fn is_remote(path: &str) -> bool {
+        path.starts_with("s3://")
+    }
+
+    // ── File promise delegate (remote items) ────────────────────────────
 
     struct PromiseDelegateIvars {
         path: String,
@@ -91,7 +107,6 @@ mod macos {
                 &self,
                 _provider: &NSFilePromiseProvider,
             ) -> Retained<NSOperationQueue> {
-                // Background queue so the (blocking) download doesn't freeze the UI.
                 NSOperationQueue::new()
             }
 
@@ -103,8 +118,7 @@ mod macos {
                 completion: &DynBlock<dyn Fn(*mut NSError)>,
             ) {
                 let ivars = self.ivars();
-                let result = materialize(&ivars.path, url);
-                match result {
+                match materialize(&ivars.path, url) {
                     Ok(()) => completion.call((std::ptr::null_mut(),)),
                     Err(message) => {
                         log::error!("promised-file drag write failed: {message}");
@@ -134,57 +148,8 @@ mod macos {
             .path()
             .map(|p| p.to_string())
             .ok_or_else(|| "drop destination URL has no path".to_string())?;
-        if path.starts_with("s3://") {
-            let bytes = tauri::async_runtime::block_on(load_s3_image_from_tauri(path))?;
-            std::fs::write(&dest, bytes).map_err(|e| e.to_string())
-        } else if path.starts_with("ccapi://") {
-            Err("camera-backed items cannot be dragged out".to_string())
-        } else {
-            std::fs::copy(path, &dest)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }
-    }
-
-    // ── Dragging source ─────────────────────────────────────────────────
-    // Retained by the session for its lifetime; holds the promise delegates
-    // alive (the providers reference them weakly).
-
-    struct DragSourceIvars {
-        _delegates: Vec<Retained<FilePromiseDelegate>>,
-    }
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[thread_kind = MainThreadOnly]
-        #[name = "ShadeDragSource"]
-        #[ivars = DragSourceIvars]
-        struct DragSource;
-
-        unsafe impl NSObjectProtocol for DragSource {}
-
-        unsafe impl NSDraggingSource for DragSource {
-            #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
-            unsafe fn source_operation_mask(
-                &self,
-                _session: &NSDraggingSession,
-                _context: NSDraggingContext,
-            ) -> objc2_app_kit::NSDragOperation {
-                objc2_app_kit::NSDragOperation::Copy
-            }
-        }
-    );
-
-    impl DragSource {
-        fn new(
-            delegates: Vec<Retained<FilePromiseDelegate>>,
-            mtm: MainThreadMarker,
-        ) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(DragSourceIvars {
-                _delegates: delegates,
-            });
-            unsafe { msg_send![super(this), init] }
-        }
+        let bytes = tauri::async_runtime::block_on(load_s3_image_from_tauri(path))?;
+        std::fs::write(&dest, bytes).map_err(|e| e.to_string())
     }
 
     fn file_type_for(filename: &str) -> &'static str {
@@ -203,42 +168,126 @@ mod macos {
         }
     }
 
-    pub fn start(window: tauri::WebviewWindow, items: Vec<PromiseDragItem>) -> Result<(), String> {
+    // ── Dragging source: keeps delegates alive + streams cursor position ──
+
+    struct DragSourceIvars {
+        _delegates: Vec<Retained<FilePromiseDelegate>>,
+        channel: Channel<DragPositionEvent>,
+        view: Retained<NSView>,
+    }
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "ShadeDragSource"]
+        #[ivars = DragSourceIvars]
+        struct DragSource;
+
+        unsafe impl NSObjectProtocol for DragSource {}
+
+        unsafe impl NSDraggingSource for DragSource {
+            #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+            unsafe fn source_operation_mask(
+                &self,
+                _session: &NSDraggingSession,
+                _context: NSDraggingContext,
+            ) -> NSDragOperation {
+                NSDragOperation::Copy
+            }
+
+            #[unsafe(method(draggingSession:movedToPoint:))]
+            unsafe fn moved_to_point(&self, _session: &NSDraggingSession, screen_point: NSPoint) {
+                self.emit("move", screen_point, false);
+            }
+
+            #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+            unsafe fn ended_at_point(
+                &self,
+                _session: &NSDraggingSession,
+                screen_point: NSPoint,
+                operation: NSDragOperation,
+            ) {
+                self.emit("end", screen_point, operation != NSDragOperation::None);
+            }
+        }
+    );
+
+    impl DragSource {
+        fn new(
+            delegates: Vec<Retained<FilePromiseDelegate>>,
+            channel: Channel<DragPositionEvent>,
+            view: Retained<NSView>,
+            mtm: MainThreadMarker,
+        ) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(DragSourceIvars {
+                _delegates: delegates,
+                channel,
+                view,
+            });
+            unsafe { msg_send![super(this), init] }
+        }
+
+        fn emit(&self, phase: &'static str, screen_point: NSPoint, dropped: bool) {
+            let ivars = self.ivars();
+            let (x, y) = match screen_to_client(&ivars.view, screen_point) {
+                Some(p) => p,
+                None => return,
+            };
+            let _ = ivars.channel.send(DragPositionEvent {
+                phase,
+                x,
+                y,
+                dropped,
+            });
+        }
+    }
+
+    /// Screen coordinates (points, bottom-left origin) → webview client (CSS,
+    /// top-left origin) coordinates, matching `document.elementFromPoint`.
+    fn screen_to_client(view: &NSView, screen_point: NSPoint) -> Option<(f64, f64)> {
+        let window = view.window()?;
+        let window_point = window.convertPointFromScreen(screen_point);
+        let view_point = view.convertPoint_fromView(window_point, None);
+        let y = if view.isFlipped() {
+            view_point.y
+        } else {
+            view.bounds().size.height - view_point.y
+        };
+        Some((view_point.x, y))
+    }
+
+    pub fn start(
+        window: tauri::WebviewWindow,
+        items: Vec<TileDragItem>,
+        on_position: Channel<DragPositionEvent>,
+    ) -> Result<(), String> {
         if items.is_empty() {
             return Err("no items to drag".to_string());
         }
-        let ns_window_ptr = window.ns_window().map_err(|e| e.to_string())?;
-        if ns_window_ptr.is_null() {
-            return Err("window has no native handle".to_string());
-        }
-
-        // Raw pointers aren't `Send`; carry the address across to the main thread.
-        let ns_window_addr = ns_window_ptr as usize;
-        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
         window
-            .run_on_main_thread(move || {
-                let result =
-                    unsafe { begin_drag(ns_window_addr as *mut std::ffi::c_void, &items) };
-                let _ = tx.send(result);
+            .with_webview(move |webview| {
+                // Runs on the main thread; `inner()` is the WKWebView (an NSView).
+                let view_ptr = webview.inner() as *mut NSView;
+                let view = unsafe { Retained::retain(view_ptr) };
+                if let (Some(view), Some(mtm)) = (view, MainThreadMarker::new()) {
+                    unsafe { begin_drag(view, &items, on_position, mtm) };
+                }
             })
-            .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 
     unsafe fn begin_drag(
-        ns_window_ptr: *mut std::ffi::c_void,
-        items: &[PromiseDragItem],
-    ) -> Result<(), String> {
-        let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-        let ns_window: &objc2_app_kit::NSWindow = &*(ns_window_ptr as *const objc2_app_kit::NSWindow);
-        let content_view = ns_window
-            .contentView()
-            .ok_or("window has no content view")?;
-
-        let position: NSPoint = ns_window.mouseLocationOutsideOfEventStream();
-
-        // A small blank drag image (per-item file icons are provided by the OS).
-        let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(48.0, 48.0));
+        view: Retained<NSView>,
+        items: &[TileDragItem],
+        on_position: Channel<DragPositionEvent>,
+        mtm: MainThreadMarker,
+    ) {
+        let window = match view.window() {
+            Some(w) => w,
+            None => return,
+        };
+        let position: NSPoint = window.mouseLocationOutsideOfEventStream();
+        let image = drag_image(items, mtm);
         let image_size = image.size();
         let image_rect = NSRect::new(
             NSPoint::new(
@@ -249,44 +298,77 @@ mod macos {
         );
 
         let dragging_items = NSMutableArray::new();
-        let mut delegates: Vec<Retained<FilePromiseDelegate>> = Vec::with_capacity(items.len());
+        let mut delegates: Vec<Retained<FilePromiseDelegate>> = Vec::new();
         for item in items {
-            let delegate = FilePromiseDelegate::new(item.path.clone(), item.filename.clone(), mtm);
-            let file_type = NSString::from_str(file_type_for(&item.filename));
-            let provider = NSFilePromiseProvider::initWithFileType_delegate(
-                NSFilePromiseProvider::alloc(),
-                &file_type,
-                ProtocolObject::from_ref(&*delegate),
-            );
-            let dragging_item = NSDraggingItem::initWithPasteboardWriter(
-                NSDraggingItem::alloc(),
-                &ProtocolObject::from_retained(provider),
-            );
+            let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> = if is_remote(&item.path)
+            {
+                let delegate =
+                    FilePromiseDelegate::new(item.path.clone(), item.filename.clone(), mtm);
+                let file_type = NSString::from_str(file_type_for(&item.filename));
+                let provider = NSFilePromiseProvider::initWithFileType_delegate(
+                    NSFilePromiseProvider::alloc(),
+                    &file_type,
+                    ProtocolObject::from_ref(&*delegate),
+                );
+                delegates.push(delegate);
+                ProtocolObject::from_retained(provider)
+            } else {
+                let url = NSURL::fileURLWithPath_isDirectory(
+                    &NSString::from_str(&item.path),
+                    false,
+                );
+                ProtocolObject::from_retained(url)
+            };
+            let dragging_item =
+                NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), &writer);
             dragging_item.setDraggingFrame_contents(image_rect, Some(&*image));
             dragging_items.addObject(&*dragging_item);
-            delegates.push(delegate);
         }
 
-        let timestamp = NSApp(mtm).currentEvent().map(|e| e.timestamp()).unwrap_or(0.0);
-        let drag_event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        let timestamp = objc2_app_kit::NSApp(mtm)
+            .currentEvent()
+            .map(|e| e.timestamp())
+            .unwrap_or(0.0);
+        let drag_event = match NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             NSEventType::LeftMouseDragged,
             position,
             NSEventModifierFlags::empty(),
             timestamp,
-            ns_window.windowNumber(),
+            window.windowNumber(),
             None,
             0,
             1,
             1.0,
-        )
-        .ok_or("failed to synthesize drag event")?;
+        ) {
+            Some(event) => event,
+            None => return,
+        };
 
-        let source = DragSource::new(delegates, mtm);
-        content_view.beginDraggingSessionWithItems_event_source(
+        let source = DragSource::new(delegates, on_position, view.clone(), mtm);
+        view.beginDraggingSessionWithItems_event_source(
             &dragging_items,
             &drag_event,
             &ProtocolObject::<dyn NSDraggingSource>::from_retained(source),
         );
-        Ok(())
+    }
+
+    /// A small drag preview: the first local image scaled down, else a blank box.
+    fn drag_image(items: &[TileDragItem], _mtm: MainThreadMarker) -> Retained<NSImage> {
+        const MAX: f64 = 128.0;
+        let local = items.iter().find(|i| !is_remote(&i.path));
+        if let Some(item) = local {
+            let image = unsafe {
+                NSImage::initByReferencingFile(NSImage::alloc(), &NSString::from_str(&item.path))
+            };
+            if let Some(image) = image {
+                let size = image.size();
+                if size.width > 0.0 && size.height > 0.0 {
+                    let scale = (MAX / size.width).min(MAX / size.height).min(1.0);
+                    image.setSize(NSSize::new(size.width * scale, size.height * scale));
+                    return image;
+                }
+            }
+        }
+        NSImage::initWithSize(NSImage::alloc(), NSSize::new(48.0, 48.0))
     }
 }

@@ -84,32 +84,21 @@ export async function listenNativeDragDrop(
   return getHostHooks().listenNativeDragDrop(listener);
 }
 
-export async function supportsFileDragOut(): Promise<boolean> {
+export async function supportsTileDragOut(): Promise<boolean> {
   const { getHostHooks } = await import("./host");
-  return typeof getHostHooks().startFileDragOut === "function";
+  return typeof getHostHooks().startTileDragOut === "function";
 }
 
-export async function startFileDragOut(
-  paths: string[],
-  iconPath: string,
-): Promise<void> {
-  const { getHostHooks } = await import("./host");
-  const hooks = getHostHooks();
-  if (!hooks.startFileDragOut) {
-    throw new Error("native file drag-out is not supported on this host");
-  }
-  return hooks.startFileDragOut(paths, iconPath);
-}
-
-export async function startPromiseFileDragOut(
+export async function startTileDragOut(
   items: { path: string; filename: string }[],
+  onPosition: (event: import("../types").DragPositionEvent) => void,
 ): Promise<void> {
   const { getHostHooks } = await import("./host");
   const hooks = getHostHooks();
-  if (!hooks.startPromiseFileDragOut) {
-    throw new Error("native promised-file drag-out is not supported on this host");
+  if (!hooks.startTileDragOut) {
+    throw new Error("native tile drag-out is not supported on this host");
   }
-  return hooks.startPromiseFileDragOut(items);
+  return hooks.startTileDragOut(items, onPosition);
 }
 
 export function listenPeerPaired(listener: () => void): () => void {

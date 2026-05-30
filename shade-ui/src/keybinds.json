@@ -19,6 +19,9 @@
   "media.toggle-selection": [
     " "
   ],
+  "media.cancel-selection": [
+    "escape"
+  ],
   "media.zoom-in": ["+", "="],
   "media.zoom-out": ["-"]
 }

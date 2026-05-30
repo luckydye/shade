@@ -1,8 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import type { HostHooks, NativeDragDropPayload } from "shade-ui/src/types";
+import type { DragPositionEvent, HostHooks, NativeDragDropPayload } from "shade-ui/src/types";
 import { tauriLibraryCache } from "./tauri-library-cache";
 
 function normalizeDialogPath(path: string | string[] | null): string | null {
@@ -50,18 +49,20 @@ export const tauriHostHooks: HostHooks = {
       });
     });
   },
-  async startFileDragOut(paths, iconPath) {
-    // Resolve only when the drag actually finishes (Dropped/Cancelled), which is
-    // reported via the onEvent channel — the invoke itself resolves on start.
+  async startTileDragOut(items, onPosition) {
+    // Native drag-out of tiles. The source streams cursor positions (in webview
+    // coordinates) over a channel so the frontend can target sidebar collections;
+    // the promise resolves when the drag ends.
+    const channel = new Channel<DragPositionEvent>();
     await new Promise<void>((resolve, reject) => {
-      startDrag({ item: paths, icon: iconPath, mode: "copy" }, () => resolve()).catch(
-        reject,
-      );
+      channel.onmessage = (event) => {
+        onPosition(event);
+        if (event.phase === "end") {
+          resolve();
+        }
+      };
+      invoke("start_tile_drag", { items, onPosition: channel }).catch(reject);
     });
-  },
-  async startPromiseFileDragOut(items) {
-    // Native promised-file drag; the originals are materialized lazily on drop.
-    await invoke("start_promise_drag", { items });
   },
 
   // ── Image lifecycle ─────────────────────────────────────────────────

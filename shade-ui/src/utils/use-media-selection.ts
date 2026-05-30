@@ -1,8 +1,7 @@
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
-import { mediaItemKey } from "./media-utils";
+import type { MediaItem } from "./use-library-items";
 import { useMediaItems } from "./use-media-items";
 import { useMediaUi } from "./use-media-ui";
-import type { MediaItem } from "./use-library-items";
 
 type MediaBatchItem = {
   path: string;
@@ -70,6 +69,12 @@ const mediaSelectionStore = createRoot(() => {
     setLastSelectedMediaItemId(itemId);
   };
 
+  const clearMediaSelection = () => {
+    setSelectedMediaItemIds([]);
+    setLastSelectedMediaItemId(null);
+    mediaUi.setMediaActionStatus(null);
+  };
+
   createEffect(() => {
     const availableItemIds = new Set(mediaItems.flatItemIds());
     setSelectedMediaItemIds((current) => {
@@ -96,6 +101,7 @@ const mediaSelectionStore = createRoot(() => {
     focusedBatchItem,
     toggleMediaSelection,
     rangeSelectMedia,
+    clearMediaSelection,
   };
 });
 

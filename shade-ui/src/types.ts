@@ -30,6 +30,14 @@ export interface NativeDragDropPayload {
   position?: { x: number; y: number };
 }
 
+/** Cursor update streamed during a native tile drag, in webview (CSS) coordinates. */
+export interface DragPositionEvent {
+  phase: "move" | "end";
+  x: number;
+  y: number;
+  dropped: boolean;
+}
+
 export interface StackInfo {
   layers: LayerInfo[];
   canvas_width: number;
@@ -721,18 +729,15 @@ export interface HostHooks {
     listener: (payload: NativeDragDropPayload) => void,
   ): Promise<() => void>;
   /**
-   * Start a native OS drag of files out of the app (to Finder, other apps, or
-   * back onto our own window). Resolves when the drag finishes. Only available
-   * on hosts with a native drag-out capability (Tauri).
+   * Start a native OS drag-out of media tiles (to Finder, other apps, or onto
+   * our own sidebar). Local files are referenced directly; remote (`s3://…`)
+   * items are materialized lazily on drop. `onPosition` streams the cursor in
+   * webview coordinates so the caller can target sidebar collections. Resolves
+   * when the drag finishes. Only available on hosts with native drag-out (Tauri).
    */
-  startFileDragOut?(paths: string[], iconPath: string): Promise<void>;
-  /**
-   * Start a native OS drag-out for items whose bytes aren't on disk (e.g. S3),
-   * materializing each file lazily when it's dropped. `items` carry the media
-   * path (filesystem or `s3://…`) and the filename to present on drop.
-   */
-  startPromiseFileDragOut?(
+  startTileDragOut?(
     items: { path: string; filename: string }[],
+    onPosition: (event: DragPositionEvent) => void,
   ): Promise<void>;
 
   // ── Library listing cache ───────────────────────────────────────────

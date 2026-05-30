@@ -1,13 +1,14 @@
 import type { Component } from "solid-js";
 import { For, Show } from "solid-js";
-import { useMediaItemActions } from "../../utils/use-media-item-actions";
-import { Button } from "../Button";
+import { cancelMediaSelection } from "../../actions/media-cancel-selection";
 import { useCollections } from "../../utils/use-collections";
+import { useMediaItemActions } from "../../utils/use-media-item-actions";
 import { useMediaItems } from "../../utils/use-media-items";
 import { useMediaLibrary } from "../../utils/use-media-library";
-import { usePresets } from "../../utils/use-presets";
-import { useMediaUi } from "../../utils/use-media-ui";
 import { useMediaSelection } from "../../utils/use-media-selection";
+import { useMediaUi } from "../../utils/use-media-ui";
+import { usePresets } from "../../utils/use-presets";
+import { Button } from "../Button";
 
 const buttonClass =
   "h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40";
@@ -36,12 +37,6 @@ export const SelectionBar: Component = () => {
       }
       return item.fingerprint ?? item.path;
     });
-  const clearSelection = () => {
-    mediaSelection.setSelectedMediaItemIds([]);
-    mediaUi.setShowApplyPresetMenu(false);
-    mediaUi.setMediaActionStatus(null);
-  };
-
   return (
     <Show when={selectedCount() > 0}>
       <div class="flex items-center justify-between gap-2 py-3">
@@ -181,7 +176,7 @@ export const SelectionBar: Component = () => {
               Delete Selected
             </Button>
           </Show>
-          <Button type="button" class={buttonClass} onClick={clearSelection}>
+          <Button type="button" class={buttonClass} onClick={cancelMediaSelection}>
             Clear
           </Button>
         </div>

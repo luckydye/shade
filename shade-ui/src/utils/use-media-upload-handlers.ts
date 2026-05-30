@@ -286,9 +286,10 @@ export function useMediaUploadHandlers() {
     if (isTauriRuntime()) {
       setUsesNativeDragDrop(true);
       void listenNativeDragDrop((payload) => {
-        // Drags we started ourselves (tile → collection / OS) are routed to the
-        // collection-drag coordinator and must not be treated as file uploads.
-        if (collectionDrag.handleNativeDragEvent(payload.type, payload.position)) {
+        // A drag we started ourselves (tile → collection / OS). Dropping it back
+        // onto our own window must not be treated as a file upload — just ignore.
+        if (collectionDrag.active()) {
+          setUploadDragFeedback(null);
           return;
         }
         if (!mediaLibrary.canWriteSelectedLibrary()) {
