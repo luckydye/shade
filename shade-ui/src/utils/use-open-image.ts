@@ -821,6 +821,20 @@ function resetViewportStateForArtboard(
   }
 }
 
+// `viewportZoom` is a multiplier on top of the current artboard's fit scale, so
+// the absolute on-screen scale is `fitScale * viewportZoom`. When switching to an
+// artboard with different dimensions the fit scale changes; rewrite the zoom so the
+// absolute scale (and therefore the visible zoom) stays put across the switch.
+function preserveAbsoluteZoom(targetAbsoluteScale: number) {
+  const fitScale = getViewportFitScale();
+  if (fitScale <= 0) return;
+  const zoom = Math.max(
+    MIN_ZOOM,
+    Math.min(getMaxViewportZoom(), targetAbsoluteScale / fitScale),
+  );
+  setState({ viewportZoom: zoom });
+}
+
 function clearLoadedImageState() {
   resumePreview();
   resetPreviewLatencyEstimate();
@@ -903,6 +917,9 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
     (candidate) => candidate.id === state.selectedArtboardId,
   );
   const preserveViewport = previousArtboard !== undefined;
+  const preservedAbsoluteScale = preserveViewport
+    ? getViewportFitScale() * state.viewportZoom
+    : null;
   setPendingEditorState(
     artboard.id,
     artboard.width,
@@ -930,6 +947,7 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
       "viewportCenterY",
       (prev) => prev + previousArtboard.worldY - artboard.worldY,
     );
+    if (preservedAbsoluteScale !== null) preserveAbsoluteZoom(preservedAbsoluteScale);
   }
   try {
     const info = await loadArtboardSource(artboard.source);
@@ -950,6 +968,9 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
       info.canvas_height,
       preserveViewport,
     );
+    if (preserveViewport && preservedAbsoluteScale !== null) {
+      preserveAbsoluteZoom(preservedAbsoluteScale);
+    }
     setState({ sourceBitDepth: info.source_bit_depth });
     await useLayerStack().refresh();
     if (artboard.source.kind === "path") {
