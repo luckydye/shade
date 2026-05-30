@@ -1,4 +1,5 @@
 import type {
+  DragPositionEvent,
   HostHooks,
   NativeDragDropPayload,
   PreviewFrame,
@@ -195,6 +196,50 @@ export const webHostHooks: HostHooks = {
       window.removeEventListener("drop", onDrop);
       window.removeEventListener("dragleave", onLeave);
     };
+  },
+  async startTileDragOut(items, onPosition) {
+    // Web fallback for native OS drag-out. Browsers can't push files to Finder
+    // or stream cursor positions from an OS drag, so we drive the same
+    // DragPositionEvent contract from pointer events instead. This only supports
+    // dropping onto in-app sidebar collections (the meaningful web target) — the
+    // caller (use-collection-drag) resolves the collection under (x, y) itself.
+    void items;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+
+      const emit = (x: number, y: number, phase: DragPositionEvent["phase"]) => {
+        onPosition({ phase, x, y, dropped: phase === "end" });
+      };
+
+      const onMove = (event: PointerEvent) => {
+        emit(event.clientX, event.clientY, "move");
+      };
+
+      const finish = (event: PointerEvent) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", onCancel);
+        emit(event.clientX, event.clientY, "end");
+        resolve();
+      };
+
+      const onCancel = (event: PointerEvent) => {
+        // A cancelled drag drops nowhere: report the end without a drop.
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", onCancel);
+        onPosition({ phase: "end", x: event.clientX, y: event.clientY, dropped: false });
+        resolve();
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", onCancel);
+    });
   },
 
   // ── Image lifecycle ─────────────────────────────────────────────────

@@ -17,6 +17,7 @@ import backSvg from "./assets/icons/back.svg?raw";
 import { ActionButton } from "./components/ActionButton";
 import { Button } from "./components/Button";
 import { Inspector } from "./components/Inspector";
+import { CollectionDragIndicator } from "./components/media-view/CollectionDragIndicator";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
 import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
@@ -484,6 +485,7 @@ const App: Component = () => {
         mediaViewActionStatus={mediaUi.mediaActionStatus}
         mediaViewError={displayedMediaViewError}
       />
+      <CollectionDragIndicator />
       <Toast />
     </div>
   );

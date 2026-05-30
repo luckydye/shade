@@ -22,8 +22,8 @@ import {
 } from "../../utils/media-utils";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
 
-const GRID_GAP = 12;
-const MOBILE_GRID_GAP = 4;
+const GRID_GAP = 6;
+const MOBILE_GRID_GAP = 2;
 const TILE_LABEL_HEIGHT = 24;
 const HEADER_ROW_HEIGHT = 40;
 const OVERSCAN_ROWS = 5;

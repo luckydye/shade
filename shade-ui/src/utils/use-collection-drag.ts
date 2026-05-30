@@ -22,6 +22,11 @@ const collectionDragStore = createRoot(() => {
     null,
   );
   const [draggedCount, setDraggedCount] = createSignal(0);
+  // Live cursor position (CSS px) during a drag, used to render a drag indicator
+  // on hosts without a native OS drag image (web). Null when no drag is active.
+  const [dragPosition, setDragPosition] = createSignal<{ x: number; y: number } | null>(
+    null,
+  );
 
   // Resolve the sidebar collection under a webview-client (CSS) point, if any.
   const collectionIdAtPoint = (x: number, y: number): string | null => {
@@ -33,6 +38,7 @@ const collectionDragStore = createRoot(() => {
   const endDrag = () => {
     setHoveredCollectionId(null);
     setDraggedCount(0);
+    setDragPosition(null);
     // Keep `active` true briefly after the drop. When the drag is released back
     // onto our own window the OS also fires a native drag-drop event, which the
     // upload handler must ignore (otherwise it tries to re-import the file and
@@ -58,6 +64,7 @@ const collectionDragStore = createRoot(() => {
       started = true;
       const fingerprints = items.map((item) => item.fingerprint);
       setDraggedCount(items.length);
+      setDragPosition({ x: event.clientX, y: event.clientY });
       setActive(true);
 
       void bridge
@@ -65,6 +72,7 @@ const collectionDragStore = createRoot(() => {
           items.map((item) => ({ path: item.path, filename: item.filename })),
           (position) => {
             if (position.phase === "move") {
+              setDragPosition({ x: position.x, y: position.y });
               setHoveredCollectionId(collectionIdAtPoint(position.x, position.y));
               return;
             }
@@ -100,6 +108,7 @@ const collectionDragStore = createRoot(() => {
     active,
     hoveredCollectionId,
     count: draggedCount,
+    dragPosition,
     beginDrag,
   };
 });
