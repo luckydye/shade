@@ -19,8 +19,8 @@ use crate::media_libraries::{
     add_media_library, add_s3_media_library, build_library_listing,
     delete_media_library_item, enrich_listing_metadata, get_s3_media_library,
     list_media_libraries, refresh_library_index, remove_media_library, set_library_mode,
-    set_media_library_order, update_s3_media_library, upload_media_library_file,
-    upload_media_library_path, upload_media_library_url,
+    copy_media_to_library, set_media_library_order, update_s3_media_library,
+    upload_media_library_file, upload_media_library_path, upload_media_library_url,
 };
 use crate::media_metadata::{
     list_media_ratings, persist_media_rating, persist_media_tags,
@@ -639,6 +639,17 @@ pub async fn dispatch_mutation<R: tauri::Runtime>(
         }
         M::UploadMediaLibraryPath { library_id, path } => {
             upload_media_library_path(app.clone(), library_id, path).await?;
+            crate::channel_server::channel_from_app(&app)
+                .send(crate::ChannelMessage::MediaLibrariesChanged)
+                .await;
+        }
+        M::CopyMediaToLibrary {
+            target_library_id,
+            source_path,
+            file_name,
+        } => {
+            copy_media_to_library(app.clone(), target_library_id, source_path, file_name)
+                .await?;
             crate::channel_server::channel_from_app(&app)
                 .send(crate::ChannelMessage::MediaLibrariesChanged)
                 .await;

@@ -1144,6 +1144,29 @@ pub async fn upload_media_library_path<R: tauri::Runtime>(
         refresh_desktop_local_library(&_app, &library_id, library_root).await
     }
 }
+/// Copy a media item into another library by reading its original bytes from the
+/// source (S3 download or local read) and re-uploading them to the target. Used
+/// by drag-and-drop of a tile onto a library tab; unlike `upload_media_library_path`
+/// this works for remote (`s3://`) sources, which have no local file.
+///
+/// Invoked only through the mutation dispatcher (see `dispatch.rs`), never
+/// registered as an IPC command, so it needs no `#[tauri::command]`.
+pub async fn copy_media_to_library<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    target_library_id: String,
+    source_path: String,
+    file_name: String,
+) -> Result<(), String> {
+    let bytes = if source_path.starts_with("s3://") {
+        crate::image_loaders::load_s3_image_from_tauri(&source_path).await?
+    } else if source_path.starts_with("ccapi://") {
+        return Err("camera items cannot be copied between libraries".to_string());
+    } else {
+        std::fs::read(&source_path).map_err(|error| error.to_string())?
+    };
+    upload_media_library_file(app, target_library_id, file_name, bytes, None, true).await
+}
+
 #[tauri::command]
 pub async fn delete_media_library_item<R: tauri::Runtime>(
     _app: tauri::AppHandle<R>,

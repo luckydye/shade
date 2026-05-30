@@ -663,6 +663,12 @@ export type MutationRequest =
       append_timestamp_on_conflict: boolean;
     }
   | { type: "upload_media_library_path"; library_id: string; path: string }
+  | {
+      type: "copy_media_to_library";
+      target_library_id: string;
+      source_path: string;
+      file_name: string;
+    }
   | { type: "pair_peer_device"; peer_endpoint_id: string }
   | {
       type: "set_local_awareness";

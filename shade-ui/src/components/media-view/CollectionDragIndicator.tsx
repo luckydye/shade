@@ -1,16 +1,15 @@
 import type { Component } from "solid-js";
 import { Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { isTauriRuntime } from "../../utils";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
 
 // Cursor-following badge shown while dragging media tiles onto collections.
-// Only rendered on hosts without a native OS drag image (web); Tauri's native
-// drag-out already paints its own numbered drag preview.
+// In-app drags are pointer-based on every platform (the OS drag only kicks in
+// once the pointer leaves the window for a Finder/export handoff), so the
+// webview can render this for the whole in-app phase.
 export const CollectionDragIndicator: Component = () => {
   const collectionDrag = useCollectionDrag();
-  const position = () =>
-    isTauriRuntime() || !collectionDrag.active() ? null : collectionDrag.dragPosition();
+  const position = () => (collectionDrag.active() ? collectionDrag.dragPosition() : null);
 
   return (
     <Portal>

@@ -406,6 +406,11 @@ pub enum MutationRequest {
         library_id: String,
         path: String,
     },
+    CopyMediaToLibrary {
+        target_library_id: String,
+        source_path: String,
+        file_name: String,
+    },
 
     // Peer
     PairPeerDevice {

@@ -11,9 +11,6 @@ import {
 import { Portal } from "solid-js/web";
 import type { S3MediaLibraryInput } from "../../types";
 import { isTauriRuntime } from "../../utils";
-import { useMediaLibraryList } from "../../utils/use-media-library-list";
-import { usePeerDiscovery } from "../../utils/use-peer-discovery";
-import { Button } from "../Button";
 import {
   isCameraLibrary,
   isLibraryOffline,
@@ -21,13 +18,18 @@ import {
   isPeerLibrary,
   isPinnedLibrary,
   isS3Library,
+  libraryIsWritable,
   mergeLibraryOrder,
   moveIdInOrder,
   peerLibraryPeerId,
 } from "../../utils/media-utils";
+import { useCollectionDrag } from "../../utils/use-collection-drag";
 import { useMediaItems } from "../../utils/use-media-items";
 import { useMediaLibrary } from "../../utils/use-media-library";
+import { useMediaLibraryList } from "../../utils/use-media-library-list";
 import { useMediaUi } from "../../utils/use-media-ui";
+import { usePeerDiscovery } from "../../utils/use-peer-discovery";
+import { Button } from "../Button";
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -44,6 +46,7 @@ export const LibrarySelector: Component<{
   const mediaItems = useMediaItems();
   const mediaLibrary = useMediaLibrary();
   const mediaUi = useMediaUi();
+  const collectionDrag = useCollectionDrag();
   const {
     addMediaLibrary,
     addS3MediaLibrary,
@@ -489,11 +492,19 @@ export const LibrarySelector: Component<{
             const offline = () => isLibraryOffline(library, onlinePeerIds());
             const refreshing = () => isLocalLibraryRefreshing(library);
             const pinned = isPinnedLibrary(library);
+            // A valid drop target for copying dragged tiles: writable and not the
+            // library the items already live in (the current one).
+            const isCopyTarget = () =>
+              libraryIsWritable(library) &&
+              library.id !== mediaLibrary.selectedLibraryId();
+            const isDropHovered = () =>
+              collectionDrag.active() && collectionDrag.hoveredLibraryId() === library.id;
             return (
               <Button
                 type="button"
                 data-library-tab="true"
                 data-library-idx={String(libraryIdx())}
+                data-library-drop-id={isCopyTarget() ? library.id : undefined}
                 data-pinned={pinned ? "true" : "false"}
                 onClick={(event) => {
                   if (performance.now() < suppressLibraryClickUntil) {
@@ -508,13 +519,15 @@ export const LibrarySelector: Component<{
                 onPointerUp={pinned ? undefined : handleLibraryPointerUp}
                 onPointerCancel={pinned ? undefined : handleLibraryPointerCancel}
                 class={`inline-flex h-7 shrink-0 items-center rounded-full border px-4 text-[12px] font-semibold tracking-[0.01em] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
-                  mediaLibrary.selectedLibraryId() === library.id
-                    ? offline()
-                      ? "border-dashed border-amber-400/45 bg-[var(--surface-active)] text-[var(--text)]"
-                      : "border-[var(--border-active)] bg-[var(--surface-active)] text-[var(--text)]"
-                    : offline()
-                      ? "border-dashed border-amber-500/25 bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:border-amber-400/40 hover:text-[var(--text)]"
-                      : "border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:border-[var(--border-medium)] hover:text-[var(--text)]"
+                  isDropHovered()
+                    ? "border-blue-400 bg-blue-400/15 text-[var(--text)] ring-2 ring-blue-400/40"
+                    : mediaLibrary.selectedLibraryId() === library.id
+                      ? offline()
+                        ? "border-dashed border-amber-400/45 bg-[var(--surface-active)] text-[var(--text)]"
+                        : "border-[var(--border-active)] bg-[var(--surface-active)] text-[var(--text)]"
+                      : offline()
+                        ? "border-dashed border-amber-500/25 bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:border-amber-400/40 hover:text-[var(--text)]"
+                        : "border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-muted)] hover:border-[var(--border-medium)] hover:text-[var(--text)]"
                 }`}
               >
                 <span class="flex items-center gap-2">

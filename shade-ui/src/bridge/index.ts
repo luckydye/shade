@@ -411,6 +411,22 @@ export async function uploadMediaLibraryFile(
   });
 }
 
+export async function copyMediaToLibrary(
+  targetLibraryId: string,
+  sourcePath: string,
+  fileName: string,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error("copying between libraries is only implemented for Tauri");
+  }
+  await sendMutation({
+    type: "copy_media_to_library",
+    target_library_id: targetLibraryId,
+    source_path: sourcePath,
+    file_name: fileName,
+  });
+}
+
 export async function uploadMediaLibraryPath(
   libraryId: string,
   path: string,

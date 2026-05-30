@@ -5,6 +5,7 @@ import {
   resetLocalThumbnailFailure,
 } from "../../utils/media-utils";
 import { scheduleThumbnailLoad } from "../../utils/thumbnail-scheduler";
+import { useCollectionDrag } from "../../utils/use-collection-drag";
 import type { MediaItem } from "../../utils/use-library-items";
 import { Button } from "../Button";
 import { MediaRating } from "../MediaRating";
@@ -26,6 +27,7 @@ type MediaTileProps = {
 };
 
 export const MediaTile: Component<MediaTileProps> = (props) => {
+  const collectionDrag = useCollectionDrag();
   const [isIntersecting, setIsIntersecting] = createSignal(false);
   const [src, setSrc] = createSignal<string | undefined>(undefined);
   const [loadError, setLoadError] = createSignal<string | null>(null);
@@ -109,6 +111,11 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
     });
   });
   function handleClick(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    // A pointer drag that ended on this tile (e.g. dropped back onto itself)
+    // still fires a click — ignore it so the tile isn't also opened/selected.
+    if (collectionDrag.consumeClickGuard()) {
+      return;
+    }
     props.onFocus?.();
     if (event.shiftKey) {
       props.onShiftSelect();
