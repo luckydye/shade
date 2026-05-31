@@ -46,18 +46,13 @@ pub async fn update_preview_viewports(
                 width: viewport.crop.width as f32,
                 height: viewport.crop.height as f32,
             }),
-            ignore_crop_layers: Some(viewport.ignore_crop_layers),
+            ignore_frame: Some(viewport.ignore_frame),
         };
-        // Apply ignore_crop_layers by hiding crop layers in the cloned stack
-        // (the renderer itself does not honor the request flag — it only
-        // walks `stack.layers` with `visible` set).
+        // Apply ignore_frame by clearing the document frame on the cloned
+        // stack so `frame_or_full` resolves to the full source image.
         let mut job_stack = stack.clone();
-        if viewport.ignore_crop_layers {
-            for entry in &mut job_stack.layers {
-                if matches!(entry.layer, shade_lib::Layer::Crop { .. }) {
-                    entry.visible = false;
-                }
-            }
+        if viewport.ignore_frame {
+            job_stack.frame = None;
         }
         let job = RenderJob::ViewportPreview {
             artboard_id: viewport.artboard_id,

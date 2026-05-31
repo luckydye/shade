@@ -1,10 +1,9 @@
 use crate::editor_state::{
     finalize_layer_stack_mutation, lock_editor_state, EditorState,
 };
-use crate::masks::normalize_crop_rect;
 use serde::{Deserialize, Serialize};
 use shade_lib::{
-    build_curve_lut_from_points, linear_lut, AdjustmentOp, ColorParams, CropRect,
+    build_curve_lut_from_points, linear_lut, AdjustmentOp, ColorParams,
     CurveControlPoint, DenoiseParams, GlowParams, GrainParams, HslParams, SharpenParams,
     VignetteParams,
 };
@@ -46,11 +45,6 @@ pub struct EditParams {
     pub blue_hue: Option<f32>,
     pub blue_sat: Option<f32>,
     pub blue_lum: Option<f32>,
-    pub crop_x: Option<f32>,
-    pub crop_y: Option<f32>,
-    pub crop_width: Option<f32>,
-    pub crop_height: Option<f32>,
-    pub crop_rotation: Option<f32>,
     pub denoise_luma_strength: Option<f32>,
     pub denoise_chroma_strength: Option<f32>,
     pub denoise_mode: Option<u32>,
@@ -63,30 +57,11 @@ pub async fn apply_edit<R: tauri::Runtime>(
 ) -> Result<(), String> {
     {
         let mut st = lock_editor_state(&state)?;
-        let canvas_width = st.canvas_width;
-        let canvas_height = st.canvas_height;
         if params.layer_idx >= st.stack.layers.len() {
             return Err("layer index out of bounds".into());
         }
         let layer = &mut st.stack.layers[params.layer_idx];
         match &mut layer.layer {
-            shade_lib::Layer::Crop { rect } => {
-                if params.op != "crop" {
-                    return Err("target layer is a crop layer".into());
-                }
-                *rect = normalize_crop_rect(
-                    CropRect {
-                        x: params.crop_x.ok_or("missing crop_x")?,
-                        y: params.crop_y.ok_or("missing crop_y")?,
-                        width: params.crop_width.ok_or("missing crop_width")?,
-                        height: params.crop_height.ok_or("missing crop_height")?,
-                        rotation: params.crop_rotation.unwrap_or(rect.rotation),
-                    },
-                    canvas_width,
-                    canvas_height,
-                )?;
-                st.stack.generation += 1;
-            }
             shade_lib::Layer::Adjustment { ops } => {
                 match params.op.as_str() {
                     "tone" => {

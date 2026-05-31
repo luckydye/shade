@@ -13,17 +13,18 @@ import {
 import {
   CROP_ASPECT_RATIO_OPTIONS,
   type CropAspectRatioPreset,
-  clampAspectSize,
-  fitCropRectToAspectRatio,
+  fitFrameToAspectRatio,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
+import type { ImageTransformValues } from "../types";
 import {
   type ArtboardSource,
   cropAspectRatioPreset,
-  findCropLayerIdx,
+  type FrameRect,
   getLayerDefaultName,
   getLayerDisplayName,
   getSelectedArtboard,
+  getSelectedFrame,
   isAdjustmentSliderActive,
   isDrawerOpen,
   type LayerInfo,
@@ -68,7 +69,6 @@ import {
 } from "./inspector/inspector-constants";
 import {
   circleSvg,
-  cropSvg,
   denoiseSvg,
   dropletSvg,
   focusGlyphs,
@@ -141,14 +141,6 @@ function getLayerMaskDisplayName(layer: LayerInfo) {
 }
 
 const LayerTypeIcon: Component<{ layer: LayerInfo }> = (props) => {
-  if (props.layer.kind === "crop") {
-    return (
-      <span
-        class="flex h-4 w-4 items-center justify-center text-[var(--text-dim)] [&>svg]:h-4 [&>svg]:w-4"
-        innerHTML={cropSvg}
-      />
-    );
-  }
   if (props.layer.kind === "adjustment") {
     return (
       <span
@@ -339,9 +331,9 @@ export const Inspector: Component = () => {
 
   const selectedLayer = () => state.layers[state.selectedLayerIdx];
   const selectedArtboard = () => getSelectedArtboard();
-  const selectedCropLayer = () => {
+  const selectedImageLayer = () => {
     const layer = selectedLayer();
-    return layer?.kind === "crop" ? layer : null;
+    return layer?.kind === "image" ? layer : null;
   };
   const selectedAdjustmentLayer = () => {
     const layer = selectedLayer();
@@ -1093,15 +1085,7 @@ export const Inspector: Component = () => {
   const selectedFocus = (): MobileLayerFocus =>
     resolvedLayerFocus(state.selectedLayerIdx);
 
-  const displayedCrop = () =>
-    selectedCropLayer()?.crop ?? {
-      x: 0,
-      y: 0,
-      width: state.canvasWidth,
-      height: state.canvasHeight,
-      rotation: 0,
-    };
-  const selectedCropAspectRatio = () =>
+  const selectedFrameAspectRatio = () =>
     resolveCropAspectRatio(
       cropAspectRatioPreset(),
       state.canvasWidth,
@@ -1125,85 +1109,38 @@ export const Inspector: Component = () => {
       rating: formatRating(artboard.activeMediaRating),
     };
   };
-  const setCropField = (
-    field: "x" | "y" | "width" | "height" | "rotation",
+  const setFrameField = (
+    field: "x" | "y" | "width" | "height",
     value: number,
   ) => {
     if (!Number.isFinite(value)) {
-      throw new Error(`crop ${field} must be a finite number`);
+      throw new Error(`frame ${field} must be a finite number`);
     }
-    const crop = displayedCrop();
-    if (!selectedCropLayer()) {
-      throw new Error("crop controls require a selected crop layer");
-    }
-    const aspectRatio = selectedCropAspectRatio();
-    const maxWidth = state.canvasWidth - crop.x;
-    const maxHeight = state.canvasHeight - crop.y;
-    if (maxWidth <= 0 || maxHeight <= 0) {
-      throw new Error("crop bounds exceed canvas dimensions");
-    }
-    let nextWidth = crop.width;
-    let nextHeight = crop.height;
-    if (aspectRatio && (field === "width" || field === "height")) {
-      if (field === "width") {
-        const size = clampAspectSize(
-          value,
-          value / aspectRatio,
-          aspectRatio,
-          maxWidth,
-          maxHeight,
-          "width",
-        );
-        nextWidth = size.width;
-        nextHeight = size.height;
-      } else {
-        const size = clampAspectSize(
-          value * aspectRatio,
-          value,
-          aspectRatio,
-          maxWidth,
-          maxHeight,
-          "height",
-        );
-        nextWidth = size.width;
-        nextHeight = size.height;
+    const frame = getSelectedFrame();
+    const rounded = Math.round(value);
+    const next: FrameRect = { ...frame };
+    if (field === "x" || field === "y") {
+      next[field] = rounded;
+    } else {
+      next[field] = Math.max(1, rounded);
+      const aspectRatio = selectedFrameAspectRatio();
+      if (aspectRatio) {
+        if (field === "width") {
+          next.height = Math.max(1, Math.round(next.width / aspectRatio));
+        } else {
+          next.width = Math.max(1, Math.round(next.height * aspectRatio));
+        }
       }
     }
-    void layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
-      op: "crop",
-      crop_x: field === "x" ? value : crop.x,
-      crop_y: field === "y" ? value : crop.y,
-      crop_width: field === "width" || field === "height" ? nextWidth : crop.width,
-      crop_height: field === "width" || field === "height" ? nextHeight : crop.height,
-      crop_rotation: field === "rotation" ? value : crop.rotation,
-    });
+    void layers.setFrame(next);
   };
-  const applyCropAspectRatioPreset = async (preset: CropAspectRatioPreset) => {
+  const applyFrameAspectRatioPreset = (preset: CropAspectRatioPreset) => {
     setCropAspectRatioPreset(preset);
-    const cropLayer = selectedCropLayer();
-    if (!cropLayer?.crop) {
-      return;
-    }
     const ratio = resolveCropAspectRatio(preset, state.canvasWidth, state.canvasHeight);
     if (!ratio) {
       return;
     }
-    const nextCrop = fitCropRectToAspectRatio(
-      cropLayer.crop,
-      ratio,
-      state.canvasWidth,
-      state.canvasHeight,
-    );
-    await layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
-      op: "crop",
-      crop_x: nextCrop.x,
-      crop_y: nextCrop.y,
-      crop_width: nextCrop.width,
-      crop_height: nextCrop.height,
-      crop_rotation: nextCrop.rotation,
-    });
+    void layers.setFrame(fitFrameToAspectRatio(getSelectedFrame(), ratio));
   };
 
   const handleAddLayer = async (focus: MobileLayerFocus) => {
@@ -1271,14 +1208,6 @@ export const Inspector: Component = () => {
   };
 
   const topLayerInsertPosition = () => state.layers.length;
-
-  const cropLayerInsertPosition = () => {
-    const imageLayerIdx = state.layers.findIndex((layer) => layer.kind === "image");
-    if (imageLayerIdx < 0) {
-      throw new Error("cannot add a crop layer without an image layer");
-    }
-    return imageLayerIdx + 1;
-  };
 
   /** "Add text" entry: seeds from the bundled variable (System) font so weight
    * is adjustable out of the box. Falls back to `font_id = 0`, which makes the
@@ -1474,31 +1403,25 @@ export const Inspector: Component = () => {
     await layers.renameLayer(idx, normalizedName);
   };
 
-  const CropPanel: Component = () => {
-    const crop = () => displayedCrop();
-    const hasCropLayer = () => findCropLayerIdx() >= 0;
+  const ArtboardPanel: Component = () => {
+    const frame = () => getSelectedFrame();
 
     return (
       <div class="flex flex-col gap-3 px-2">
-        <div class="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0">
-          <span
-            class="flex h-4 w-4 items-center justify-center text-[var(--text-icon)] [&>svg]:h-4 [&>svg]:w-4"
-            innerHTML={cropSvg}
-          />
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 py-0">
           <span class="self-center text-[12px] font-medium text-[var(--text-strong)]">
-            Crop
+            Artboard
           </span>
           <span class="self-center text-right text-[11px] font-medium tabular-nums text-[var(--text-value)]">
-            {crop().width} × {crop().height}
+            {frame().width} × {frame().height}
           </span>
         </div>
         <label class="flex flex-col gap-1">
           <span class="text-[10px] text-[var(--text)] opacity-70">Aspect Ratio</span>
           <select
             value={cropAspectRatioPreset()}
-            disabled={!selectedCropLayer()}
             onChange={(event) =>
-              void applyCropAspectRatioPreset(
+              applyFrameAspectRatioPreset(
                 event.currentTarget.value as CropAspectRatioPreset,
               )
             }
@@ -1515,79 +1438,97 @@ export const Inspector: Component = () => {
               <span class="text-[10px] text-[var(--text)] opacity-70">{field}</span>
               <input
                 type="number"
-                value={crop()[field]}
-                disabled={!selectedCropLayer()}
-                min="0"
+                value={frame()[field]}
                 step="1"
                 onInput={(event) =>
-                  setCropField(field, event.currentTarget.valueAsNumber)
+                  setFrameField(field, event.currentTarget.valueAsNumber)
                 }
                 class="h-8 w-full rounded-sm border border-surface-backdrop bg-surface-input px-2 text-[11px] font-medium text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-dim)] focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-45"
               />
             </label>
           ))}
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={() =>
+              void layers.setFrame({
+                x: 0,
+                y: 0,
+                width: state.canvasWidth,
+                height: state.canvasHeight,
+              })
+            }
+            class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
+          >
+            Reset to image
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const IDENTITY_TRANSFORM: ImageTransformValues = {
+    tx: 0,
+    ty: 0,
+    scale_x: 1,
+    scale_y: 1,
+    rotation: 0,
+  };
+
+  const ImageTransformPanel: Component = () => {
+    const idx = () => state.selectedLayerIdx;
+    const transform = (): ImageTransformValues =>
+      state.layers[idx()]?.transform ?? IDENTITY_TRANSFORM;
+    const commit = (field: keyof ImageTransformValues, value: number) => {
+      if (!Number.isFinite(value)) {
+        return;
+      }
+      void layers.setImageTransform(idx(), { ...transform(), [field]: value });
+    };
+    const numericFields: readonly {
+      field: "tx" | "ty" | "scale_x" | "scale_y";
+      label: string;
+      step: string;
+    }[] = [
+      { field: "tx", label: "Position X", step: "1" },
+      { field: "ty", label: "Position Y", step: "1" },
+      { field: "scale_x", label: "Scale X", step: "0.01" },
+      { field: "scale_y", label: "Scale Y", step: "0.01" },
+    ];
+    return (
+      <div class="flex flex-col gap-3 px-2">
+        <div class="grid grid-cols-2 gap-2">
+          <For each={numericFields}>
+            {(spec) => (
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-[var(--text)] opacity-70">
+                  {spec.label}
+                </span>
+                <input
+                  type="number"
+                  value={transform()[spec.field]}
+                  step={spec.step}
+                  onInput={(event) =>
+                    commit(spec.field, event.currentTarget.valueAsNumber)
+                  }
+                  class="h-8 w-full rounded-sm border border-surface-backdrop bg-surface-input px-2 text-[11px] font-medium text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-dim)] focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-45"
+                />
+              </label>
+            )}
+          </For>
           <label class="col-span-2 flex flex-col gap-1">
             <span class="text-[10px] text-[var(--text)] opacity-70">Rotation</span>
             <input
               type="number"
-              value={Math.round(((crop().rotation * 180) / Math.PI) * 10) / 10}
-              disabled={!selectedCropLayer()}
+              value={Math.round(((transform().rotation * 180) / Math.PI) * 10) / 10}
               step="0.5"
               onInput={(event) =>
-                setCropField(
-                  "rotation",
-                  (event.currentTarget.valueAsNumber * Math.PI) / 180,
-                )
+                commit("rotation", (event.currentTarget.valueAsNumber * Math.PI) / 180)
               }
               class="h-8 w-full rounded-sm border border-surface-backdrop bg-surface-input px-2 text-[11px] font-medium text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-dim)] focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-45"
             />
           </label>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <Show
-            when={selectedCropLayer()}
-            fallback={
-              <Button
-                type="button"
-                onClick={() => {
-                  const cropLayerIdx = findCropLayerIdx();
-                  if (cropLayerIdx >= 0) {
-                    layers.select(cropLayerIdx);
-                    return;
-                  }
-                  void layers.addLayer("crop", cropLayerInsertPosition());
-                }}
-                class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-              >
-                {hasCropLayer() ? "Select crop" : "Add crop layer"}
-              </Button>
-            }
-          >
-            <Button
-              type="button"
-              onClick={() => setCropField("x", 0)}
-              class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-            >
-              Align left
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                void layers.applyEdit({
-                  layer_idx: state.selectedLayerIdx,
-                  op: "crop",
-                  crop_x: 0,
-                  crop_y: 0,
-                  crop_width: state.canvasWidth,
-                  crop_height: state.canvasHeight,
-                  crop_rotation: 0,
-                });
-              }}
-              class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
-            >
-              Reset
-            </Button>
-          </Show>
         </div>
       </div>
     );
@@ -1827,22 +1768,6 @@ export const Inspector: Component = () => {
           const realIdx = state.layers.length - 1 - reverseIdx;
           return (
             <>
-              <Show when={layer.kind === "image"}>
-                <Button
-                  type="button"
-                  onClick={() => void layers.addLayer("crop", cropLayerInsertPosition())}
-                  class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-[4px] px-2 text-left text-[12px] font-medium text-[var(--text-faint)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]"
-                >
-                  <span />
-                  <span class="inline-flex h-4 w-4 ml-4 items-center justify-center text-[12px] leading-none text-[var(--text-dim)]">
-                    +
-                  </span>
-                  <span />
-                  <span>Add Crop</span>
-                  <span />
-                  <span />
-                </Button>
-              </Show>
               <div
                 data-layer-idx={realIdx}
                 class={`grid h-8 grid-cols-[16px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-[4px] px-2 ${
@@ -1935,26 +1860,22 @@ export const Inspector: Component = () => {
                     }}
                   />
                 </Show>
-                <Show when={layer.kind !== "crop"} fallback={<span />}>
-                  {layer.has_mask ? (
-                    <span />
-                  ) : (
-                    <Button
-                      type="button"
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setMaskPickerLayer(
-                          maskPickerLayer() === realIdx ? null : realIdx,
-                        );
-                      }}
-                      class="ml-1 border-l border-[var(--border-subtle)] pl-2 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-dim)] transition-colors hover:text-[var(--text)] focus-visible:outline-none"
-                      title="Add gradient mask"
-                    >
-                      +M
-                    </Button>
-                  )}
-                </Show>
+                {layer.has_mask ? (
+                  <span />
+                ) : (
+                  <Button
+                    type="button"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setMaskPickerLayer(maskPickerLayer() === realIdx ? null : realIdx);
+                    }}
+                    class="ml-1 border-l border-[var(--border-subtle)] pl-2 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-dim)] transition-colors hover:text-[var(--text)] focus-visible:outline-none"
+                    title="Add gradient mask"
+                  >
+                    +M
+                  </Button>
+                )}
                 <Show when={layer.kind !== "image"}>
                   <Button
                     type="button"
@@ -2056,62 +1977,66 @@ export const Inspector: Component = () => {
   );
 
   const DesktopSelectedLayerPanel: Component = () => (
-    <Show when={state.selectedLayerIdx >= 0}>
+    <Show when={getSelectedArtboard()}>
       <Show
-        when={selectedCropLayer()}
+        when={selectedTextLayer()}
         fallback={
           <Show
-            when={selectedTextLayer()}
+            when={selectedAdjustmentLayer()}
             fallback={
-              <Show when={selectedAdjustmentLayer()} fallback={<ImageInfoPanel />}>
-                <div class="flex flex-col gap-3 pt-2">
-                  <ControlSection title="Light">
-                    <LightSliders />
-                    <LevelSliders />
-                    <CurvesEditor
-                      curvePointCache={curvePointCache}
-                      defaultCurvePoints={defaultCurvePoints}
-                      onApplyCurves={applyCurves}
-                      parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0.5"
-                    />
-                  </ControlSection>
-                  <ControlSection title="Color">
-                    <WhiteBalanceSliders />
-                    <SaturationSliders />
-                    <LsCurveEditor
-                      lsCurvePointCache={lsCurvePointCache}
-                      defaultLsCurvePoints={defaultLsCurvePoints}
-                      onApplyLsCurve={applyLsCurve}
-                      parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0.5"
-                    />
-                  </ControlSection>
-                  <ControlSection title="HSL Color Balance">
-                    <HslSection />
-                  </ControlSection>
-                  <ControlSection title="Effects">
-                    <GlowSlider />
-                    <VignetteSlider />
-                    <SharpenSlider />
-                    <GrainSliders />
-                  </ControlSection>
-                  <ControlSection title="Denoise">
-                    <DenoiseSliders />
-                  </ControlSection>
-                </div>
+              <Show when={selectedImageLayer()}>
+                <ControlSection title="Artboard">
+                  <ArtboardPanel />
+                </ControlSection>
+                <ControlSection title="Transform">
+                  <ImageTransformPanel />
+                </ControlSection>
+                <ImageInfoPanel />
               </Show>
             }
           >
-            {(layer) => (
-              <ControlSection title="Text">
-                <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+            <div class="flex flex-col gap-3 pt-2">
+              <ControlSection title="Light">
+                <LightSliders />
+                <LevelSliders />
+                <CurvesEditor
+                  curvePointCache={curvePointCache}
+                  defaultCurvePoints={defaultCurvePoints}
+                  onApplyCurves={applyCurves}
+                  parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0.5"
+                />
               </ControlSection>
-            )}
+              <ControlSection title="Color">
+                <WhiteBalanceSliders />
+                <SaturationSliders />
+                <LsCurveEditor
+                  lsCurvePointCache={lsCurvePointCache}
+                  defaultLsCurvePoints={defaultLsCurvePoints}
+                  onApplyLsCurve={applyLsCurve}
+                  parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0.5"
+                />
+              </ControlSection>
+              <ControlSection title="HSL Color Balance">
+                <HslSection />
+              </ControlSection>
+              <ControlSection title="Effects">
+                <GlowSlider />
+                <VignetteSlider />
+                <SharpenSlider />
+                <GrainSliders />
+              </ControlSection>
+              <ControlSection title="Denoise">
+                <DenoiseSliders />
+              </ControlSection>
+            </div>
           </Show>
         }
       >
-        <ControlSection title="Crop">
-          <CropPanel />
-        </ControlSection>
+        {(layer) => (
+          <ControlSection title="Text">
+            <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+          </ControlSection>
+        )}
       </Show>
     </Show>
   );
@@ -2123,25 +2048,27 @@ export const Inspector: Component = () => {
     >
       <div class="px-1 flex flex-col gap-3">
         <Show
-          when={selectedCropLayer()}
+          when={selectedTextLayer()}
           fallback={
             <Show
-              when={selectedTextLayer()}
+              when={selectedAdjustmentLayer()}
               fallback={
-                <Show when={selectedAdjustmentLayer()} fallback={<ImageInfoPanel />}>
-                  <div>
-                    <MobileLayerBody />
-                  </div>
+                <Show when={selectedImageLayer()}>
+                  <ArtboardPanel />
+                  <ImageTransformPanel />
+                  <ImageInfoPanel />
                 </Show>
               }
             >
-              {(layer) => (
-                <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
-              )}
+              <div>
+                <MobileLayerBody />
+              </div>
             </Show>
           }
         >
-          <CropPanel />
+          {(layer) => (
+            <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+          )}
         </Show>
       </div>
 

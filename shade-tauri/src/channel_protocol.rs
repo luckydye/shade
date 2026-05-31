@@ -30,7 +30,7 @@ pub struct ArtboardViewport {
     #[serde(default)]
     pub priority: u32,
     #[serde(default)]
-    pub ignore_crop_layers: bool,
+    pub ignore_frame: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -272,6 +272,20 @@ pub enum MutationRequest {
         scale_x: f32,
         scale_y: f32,
         rotation: f32,
+    },
+    SetImageTransform {
+        layer_idx: usize,
+        tx: f32,
+        ty: f32,
+        scale_x: f32,
+        scale_y: f32,
+        rotation: f32,
+    },
+    SetFrame {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
     },
     AddFont {
         family: String,

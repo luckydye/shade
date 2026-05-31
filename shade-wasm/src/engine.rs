@@ -1,6 +1,6 @@
 use shade_lib::{
     build_curve_lut_from_points, linear_lut, to_acescct_f32, AdjustmentOp, ColorParams,
-    CropRect, CurveControlPoint, DenoiseParams, FloatImage, FontEntry, FontId,
+    CurveControlPoint, DenoiseParams, FloatImage, FontEntry, FontId, Frame,
     GlowParams, GrainParams, HslParams, Layer, LayerStack, MaskData, MaskParams,
     SharpenParams, TextAlign, TextAnchor, TextContent, TextStyle, TextureId, ToneParams,
     VignetteParams,
@@ -100,13 +100,6 @@ impl WasmEngine {
                 lut: linear_lut(),
                 control_points: None,
             }]),
-            "crop" => self.stack.add_crop_layer(CropRect {
-                x: 0.0,
-                y: 0.0,
-                width: self.canvas_width as f32,
-                height: self.canvas_height as f32,
-                rotation: 0.0,
-            }),
             _ => panic!("unknown layer kind: {kind}"),
         }
     }
@@ -423,38 +416,32 @@ impl WasmEngine {
         }
     }
 
-    pub fn apply_crop(&mut self, layer_idx: usize, rect: CropRect) {
-        let normalized = self.normalize_crop_rect(rect);
-        let Some(entry) = self.stack.layers.get_mut(layer_idx) else {
-            panic!("layer index out of bounds");
-        };
-        let Layer::Crop { rect: current } = &mut entry.layer else {
-            panic!("target layer is not a crop layer");
-        };
-        *current = normalized;
-        self.stack.generation += 1;
-    }
-
-    pub fn normalize_crop_rect(&self, rect: CropRect) -> CropRect {
-        assert!(
-            self.canvas_width > 0 && self.canvas_height > 0,
-            "cannot normalize crop without a loaded image"
-        );
-        let max_x = self.canvas_width.saturating_sub(1) as f32;
-        let max_y = self.canvas_height.saturating_sub(1) as f32;
-        let x = rect.x.round().clamp(0.0, max_x);
-        let y = rect.y.round().clamp(0.0, max_y);
-        let width = rect.width.round().clamp(1.0, self.canvas_width as f32 - x);
-        let height = rect
-            .height
-            .round()
-            .clamp(1.0, self.canvas_height as f32 - y);
-        CropRect {
+    /// Set the document output frame (crop / canvas bounds) in source-image
+    /// coordinates. The frame may extend beyond the source image (negative
+    /// origin or dimensions past the canvas) to expand the canvas with
+    /// transparent margins.
+    pub fn set_frame(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        let frame = self.normalize_frame(Frame {
             x,
             y,
             width,
             height,
-            rotation: rect.rotation,
+        });
+        self.stack.set_frame(frame);
+    }
+
+    pub fn normalize_frame(&self, frame: Frame) -> Frame {
+        assert!(
+            self.canvas_width > 0 && self.canvas_height > 0,
+            "cannot set frame without a loaded image"
+        );
+        // Expansion is allowed: the origin may be negative and the extent may
+        // exceed the canvas. Only a positive integer extent is enforced.
+        Frame {
+            x: frame.x.round(),
+            y: frame.y.round(),
+            width: frame.width.round().max(1.0),
+            height: frame.height.round().max(1.0),
         }
     }
 
@@ -640,6 +627,27 @@ impl WasmEngine {
     ) {
         if let Some(entry) = self.stack.layers.get_mut(layer_idx) {
             if let Layer::Text { transform, .. } = &mut entry.layer {
+                transform.tx = tx;
+                transform.ty = ty;
+                transform.scale_x = scale_x;
+                transform.scale_y = scale_y;
+                transform.rotation = rotation;
+                self.stack.generation += 1;
+            }
+        }
+    }
+
+    pub fn set_image_transform(
+        &mut self,
+        layer_idx: usize,
+        tx: f32,
+        ty: f32,
+        scale_x: f32,
+        scale_y: f32,
+        rotation: f32,
+    ) {
+        if let Some(entry) = self.stack.layers.get_mut(layer_idx) {
+            if let Layer::Image { transform, .. } = &mut entry.layer {
                 transform.tx = tx;
                 transform.ty = ty;
                 transform.scale_x = scale_x;

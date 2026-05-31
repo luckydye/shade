@@ -578,13 +578,29 @@ pub struct AffineTransform {
     pub rotation: f32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CropRect {
+impl AffineTransform {
+    /// An identity transform: no translation or rotation, unit scale.
+    pub fn identity() -> Self {
+        Self {
+            tx: 0.0,
+            ty: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotation: 0.0,
+        }
+    }
+}
+
+/// The axis-aligned output region of a document, in source-image pixel
+/// coordinates. May extend beyond the source image bounds (negative origin or
+/// dimensions exceeding the canvas), in which case the area outside the source
+/// is rendered transparent ("expand canvas").
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Frame {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
-    pub rotation: f32,
 }
 
 /// A layer in the edit stack.
@@ -593,9 +609,6 @@ pub enum Layer {
     Image {
         texture_id: TextureId,
         transform: AffineTransform,
-    },
-    Crop {
-        rect: CropRect,
     },
     Adjustment {
         ops: Vec<AdjustmentOp>,
@@ -663,6 +676,9 @@ pub struct LayerStack {
     pub masks: HashMap<MaskId, MaskData>,
     pub mask_params: HashMap<MaskId, MaskParams>,
     next_mask_id: u64,
+    /// The output region (crop / canvas bounds) in source-image coordinates.
+    /// `None` means the full source image.
+    pub frame: Option<Frame>,
     pub generation: u64,
     /// Fonts referenced by `Layer::Text` entries. Defaulted for backward
     /// compatibility with documents serialized before text layers existed.
@@ -702,7 +718,7 @@ impl LayerStack {
         self.layers.push(LayerEntry {
             layer: Layer::Image {
                 texture_id,
-                transform: AffineTransform::default(),
+                transform: AffineTransform::identity(),
             },
             name: None,
             precision: LayerPrecision::Half,
@@ -715,19 +731,20 @@ impl LayerStack {
         idx
     }
 
-    pub fn add_crop_layer(&mut self, rect: CropRect) -> usize {
-        let idx = self.layers.len();
-        self.layers.push(LayerEntry {
-            layer: Layer::Crop { rect },
-            name: None,
-            precision: LayerPrecision::Half,
-            blend_mode: BlendMode::Normal,
-            opacity: 1.0,
-            mask: None,
-            visible: true,
-        });
+    /// The output region in source-image coordinates, resolving `None` to the
+    /// full source image.
+    pub fn frame_or_full(&self, canvas_width: u32, canvas_height: u32) -> Frame {
+        self.frame.unwrap_or(Frame {
+            x: 0.0,
+            y: 0.0,
+            width: canvas_width as f32,
+            height: canvas_height as f32,
+        })
+    }
+
+    pub fn set_frame(&mut self, frame: Frame) {
+        self.frame = Some(frame);
         self.generation += 1;
-        idx
     }
 
     /// Add a text layer referencing a font already registered via [`Self::add_font`].

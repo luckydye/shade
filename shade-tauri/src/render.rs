@@ -353,7 +353,7 @@ pub struct PreviewRenderRequest {
     pub target_width: u32,
     pub target_height: u32,
     pub crop: Option<PreviewCrop>,
-    pub ignore_crop_layers: Option<bool>,
+    pub ignore_frame: Option<bool>,
 }
 pub(crate) fn export_dimension(value: f32, axis: &str) -> Result<u32, String> {
     if !value.is_finite() {
@@ -370,19 +370,11 @@ pub(crate) fn export_render_request(
     canvas_width: u32,
     canvas_height: u32,
 ) -> Result<PreviewRenderRequest, String> {
-    let crop = stack.layers.iter().find_map(|entry| {
-        if !entry.visible {
-            return None;
-        }
-        let shade_lib::Layer::Crop { rect } = &entry.layer else {
-            return None;
-        };
-        Some(PreviewCrop {
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-        })
+    let crop = stack.frame.map(|frame| PreviewCrop {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
     });
     let target_width = match &crop {
         Some(crop) => export_dimension(crop.width, "width")?,
@@ -396,7 +388,7 @@ pub(crate) fn export_render_request(
         target_width,
         target_height,
         crop,
-        ignore_crop_layers: None,
+        ignore_frame: None,
     })
 }
 pub(crate) fn thumbnail_render_request(
@@ -419,7 +411,7 @@ pub(crate) fn thumbnail_render_request(
             ((request.target_height as f64 * 320.0) / longest_edge as f64).round() as u32,
         ),
         crop: request.crop,
-        ignore_crop_layers: request.ignore_crop_layers,
+        ignore_frame: request.ignore_frame,
     })
 }
 pub(crate) fn encode_jpeg_thumbnail(
@@ -533,10 +525,10 @@ pub(crate) async fn render_snapshot_thumbnail_bytes<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::export_render_request;
-    use shade_lib::{CropRect, LayerStack};
+    use shade_lib::{Frame, LayerStack};
 
     #[test]
-    fn export_render_request_uses_canvas_when_crop_is_absent() {
+    fn export_render_request_uses_canvas_when_frame_is_absent() {
         let mut stack = LayerStack::new();
         stack.add_adjustment_layer(vec![]);
         let request = export_render_request(&stack, 400, 300).expect("export request");
@@ -546,14 +538,13 @@ mod tests {
     }
 
     #[test]
-    fn export_render_request_uses_visible_crop_dimensions() {
+    fn export_render_request_uses_frame_dimensions() {
         let mut stack = LayerStack::new();
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 10.0,
             y: 20.0,
             width: 123.0,
             height: 77.0,
-            rotation: 0.25,
         });
         let request = export_render_request(&stack, 400, 300).expect("export request");
         let crop = request.crop.expect("crop request");

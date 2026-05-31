@@ -11,10 +11,9 @@ import { getTransport } from "../bridge/transport";
 import {
   type ArtboardSource,
   type ArtboardState,
-  fullCanvasCrop,
-  getCommittedCropRect,
+  fullCanvasFrame,
+  getSelectedFrame,
   isAdjustmentSliderActive,
-  selectedLayerIsCrop,
   setSelectedArtboardBackdropTile,
   setSelectedArtboardPreviewTile,
   setState,
@@ -89,7 +88,6 @@ interface ViewportSpec {
   target_width: number;
   target_height: number;
   crop: { x: number; y: number; width: number; height: number };
-  ignore_crop_layers: boolean;
 }
 
 function mediaRatingId(artboard: ArtboardState | null): string | null {
@@ -241,7 +239,12 @@ function resetPreviewLatencyEstimate() {
 // ── Viewport math ───────────────────────────────────────────────────────────
 
 function getViewportFitRef(): FitReference {
-  return selectedLayerIsCrop() ? fullCanvasCrop() : getCommittedCropRect();
+  // The camera (fit scale, centering, pan clamps) is referenced to the stable
+  // SOURCE image bounds — NOT the frame. Otherwise resizing the artboard frame
+  // would change the fit scale and re-clamp the center, making the view jump
+  // while you drag a handle. The frame is just an output region drawn within
+  // this stable view.
+  return { x: 0, y: 0, width: state.canvasWidth, height: state.canvasHeight };
 }
 
 function getViewportFitScale(): number {
@@ -307,33 +310,6 @@ function getVisibleRegion(zoom: number, centerX: number, centerY: number) {
   const cx = centerX;
   const cy = centerY;
 
-  const committedCrop = !selectedLayerIsCrop() ? getCommittedCropRect() : null;
-  if (committedCrop && Math.abs(committedCrop.rotation) > 0.001) {
-    const rot = committedCrop.rotation;
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
-    const absCos = Math.abs(cos);
-    const absSin = Math.abs(sin);
-    const cropCX = fit.x + fit.width * 0.5;
-    const cropCY = fit.y + fit.height * 0.5;
-    const localX = cx - cropCX;
-    const localY = cy - cropCY;
-    const imgCX = cropCX + localX * cos - localY * sin;
-    const imgCY = cropCY + localX * sin + localY * cos;
-    const bbHalfW = (visW * absCos + visH * absSin) * 0.5;
-    const bbHalfH = (visW * absSin + visH * absCos) * 0.5;
-    const x = Math.max(0, imgCX - bbHalfW);
-    const y = Math.max(0, imgCY - bbHalfH);
-    const x2 = Math.min(state.canvasWidth, imgCX + bbHalfW);
-    const y2 = Math.min(state.canvasHeight, imgCY + bbHalfH);
-    if (x2 <= x || y2 <= y) return null;
-    return {
-      screenWidth: (x2 - x) * imageScale,
-      screenHeight: (y2 - y) * imageScale,
-      crop: { x, y, width: x2 - x, height: y2 - y },
-    };
-  }
-
   const imageX = sw * 0.5 - (cx - fit.x) * imageScale;
   const imageY = sh * 0.5 - (cy - fit.y) * imageScale;
   const screenLeft = Math.max(0, imageX);
@@ -360,37 +336,21 @@ function buildPreviewSpec(quality: PreviewQuality): ViewportSpec | null {
     state.viewportCenterY,
   );
   if (!visible) return null;
-  const inCropEdit = selectedLayerIsCrop();
-  const hasRotation = !inCropEdit && Math.abs(getCommittedCropRect().rotation) > 0.001;
   const dpr =
     (window.devicePixelRatio || 1) * (quality === "interactive" ? INTERACTIVE_SCALE : 1);
   return {
     target_width: Math.max(1, Math.round(visible.screenWidth * dpr)),
     target_height: Math.max(1, Math.round(visible.screenHeight * dpr)),
     crop: visible.crop,
-    ignore_crop_layers: inCropEdit || hasRotation,
   };
 }
 
 function buildBackdropSpec(quality: PreviewQuality): ViewportSpec | null {
   if (state.canvasWidth <= 0 || state.canvasHeight <= 0) return null;
-  const inCropEdit = selectedLayerIsCrop();
-  const committedCrop = inCropEdit ? null : getCommittedCropRect();
-  const hasRotation = committedCrop ? Math.abs(committedCrop.rotation) > 0.001 : false;
-  const crop =
-    inCropEdit || hasRotation
-      ? {
-          x: 0,
-          y: 0,
-          width: state.canvasWidth,
-          height: state.canvasHeight,
-        }
-      : (committedCrop ?? {
-          x: 0,
-          y: 0,
-          width: state.canvasWidth,
-          height: state.canvasHeight,
-        });
+  // Low-resolution fallback covering the whole committed frame (the output
+  // region), so panning/zooming always has something to show beneath the
+  // high-resolution preview tile.
+  const crop = getSelectedFrame();
   const { viewportScreenWidth: sw, viewportScreenHeight: sh } = state;
   const dpr =
     (window.devicePixelRatio || 1) * (quality === "interactive" ? INTERACTIVE_SCALE : 1);
@@ -400,7 +360,6 @@ function buildBackdropSpec(quality: PreviewQuality): ViewportSpec | null {
     target_width: fitted.width,
     target_height: fitted.height,
     crop,
-    ignore_crop_layers: true,
   };
 }
 
@@ -415,7 +374,6 @@ function specToViewport(
     target_width: spec.target_width,
     target_height: spec.target_height,
     priority,
-    ignore_crop_layers: spec.ignore_crop_layers,
   };
 }
 
@@ -442,7 +400,6 @@ async function browserRefresh(quality: PreviewQuality) {
     target_width: previewSpec.target_width,
     target_height: previewSpec.target_height,
     crop: previewSpec.crop,
-    ignore_crop_layers: previewSpec.ignore_crop_layers,
   });
   if (previewSuspended) return;
   if (previewFrame.width === 0 || previewFrame.height === 0) return;
@@ -467,7 +424,6 @@ async function browserRefresh(quality: PreviewQuality) {
     target_width: backdropSpec.target_width,
     target_height: backdropSpec.target_height,
     crop: backdropSpec.crop,
-    ignore_crop_layers: backdropSpec.ignore_crop_layers,
   });
   if (previewSuspended) return;
   if (backdropFrame.width === 0 || backdropFrame.height === 0) return;
@@ -804,19 +760,16 @@ function resetViewportStateForArtboard(
   canvasHeight: number,
   preserveViewport: boolean = false,
 ) {
-  const crop = fullCanvasCrop(canvasWidth, canvasHeight);
   if (preserveViewport) {
-    setState({ canvasWidth, canvasHeight, crop, cropDraft: null, isCropMode: false });
+    setState({ canvasWidth, canvasHeight, frameDraft: null });
   } else {
     setState({
       canvasWidth,
       canvasHeight,
       viewportZoom: 1,
-      viewportCenterX: crop.width * 0.5,
-      viewportCenterY: crop.height * 0.5,
-      crop,
-      cropDraft: null,
-      isCropMode: false,
+      viewportCenterX: canvasWidth * 0.5,
+      viewportCenterY: canvasHeight * 0.5,
+      frameDraft: null,
     });
   }
 }
@@ -855,9 +808,7 @@ function clearLoadedImageState() {
     previewContentVersion: 0,
     previewDisplayColorSpace: "Unknown",
     sourceBitDepth: "Unknown",
-    crop: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-    cropDraft: null,
-    isCropMode: false,
+    frameDraft: null,
     loadError: null,
   });
 }
@@ -1059,6 +1010,7 @@ async function openImageFrom(
     worldY: replacementArtboard?.worldY ?? 0,
     width: pendingSize.width,
     height: pendingSize.height,
+    frame: fullCanvasFrame(pendingSize.width, pendingSize.height),
     sourceBitDepth: "Loading",
     source,
     activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,
@@ -1098,6 +1050,7 @@ async function openImageFrom(
       title: getArtboardTitle(source),
       width: info.canvas_width,
       height: info.canvas_height,
+      frame: fullCanvasFrame(info.canvas_width, info.canvas_height),
       sourceBitDepth: info.source_bit_depth,
       source,
       activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,

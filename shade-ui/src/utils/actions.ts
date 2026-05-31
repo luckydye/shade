@@ -10,7 +10,6 @@ export interface ActionContext {
   hasImage: boolean;
   selectedLayerIdx: number;
   selectedLayerPart: "layer" | "mask";
-  isCropMode: boolean;
 }
 
 export type ActionWhen = (ctx: ActionContext) => boolean;
@@ -159,6 +158,5 @@ export function buildActionContext(): ActionContext {
         state.canvasHeight > 0),
     selectedLayerIdx: state.selectedLayerIdx,
     selectedLayerPart: state.selectedLayerPart,
-    isCropMode: state.isCropMode,
   };
 }

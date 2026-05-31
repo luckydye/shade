@@ -12,7 +12,9 @@ import type {
   CollectionItem,
   EditSnapshotInfo,
   FontInfo,
+  FrameValues,
   GradientMaskParams,
+  ImageTransformValues,
   LibraryImage,
   LibraryImageListing,
   LibraryMode,
@@ -799,6 +801,33 @@ export async function setTextTransform(
     scale_x: transform.scale_x,
     scale_y: transform.scale_y,
     rotation: transform.rotation,
+  });
+}
+
+export async function setImageTransform(
+  layerIdx: number,
+  transform: ImageTransformValues,
+): Promise<void> {
+  await sendMutation({
+    type: "set_image_transform",
+    layer_idx: layerIdx,
+    tx: transform.tx,
+    ty: transform.ty,
+    scale_x: transform.scale_x,
+    scale_y: transform.scale_y,
+    rotation: transform.rotation,
+  });
+}
+
+/** Set the document output frame (crop / canvas bounds) in source-image
+ * coordinates. The frame may extend beyond the source image (expand canvas). */
+export async function setFrame(frame: FrameValues): Promise<void> {
+  await sendMutation({
+    type: "set_frame",
+    x: frame.x,
+    y: frame.y,
+    width: frame.width,
+    height: frame.height,
   });
 }
 

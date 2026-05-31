@@ -1,5 +1,4 @@
-import type { CropRect } from "./editor-store";
-import { clamp } from "./editor-store";
+import type { FrameRect } from "./editor-store";
 
 export type CropAspectRatioPreset =
   | "free"
@@ -15,7 +14,7 @@ export type CropAspectRatioPreset =
   | "16:9"
   | "9:16";
 
-export type CropResizeHandle =
+export type FrameResizeHandle =
   | "top-left"
   | "top"
   | "top-right"
@@ -42,10 +41,6 @@ export const CROP_ASPECT_RATIO_OPTIONS: readonly {
   { value: "16:9", label: "16:9" },
   { value: "9:16", label: "9:16" },
 ] as const;
-
-function roundPositive(value: number) {
-  return Math.max(1, Math.round(value));
-}
 
 export function resolveCropAspectRatio(
   preset: CropAspectRatioPreset,
@@ -85,262 +80,140 @@ export function resolveCropAspectRatio(
   }
 }
 
-export function clampAspectSize(
-  preferredWidth: number,
-  preferredHeight: number,
-  ratio: number,
-  maxWidth: number,
-  maxHeight: number,
-  prefer: "width" | "height",
-) {
-  if (!(ratio > 0)) {
-    throw new Error("crop aspect ratio must be positive");
-  }
-  const boundedMaxWidth = Math.max(1, Math.floor(maxWidth));
-  const boundedMaxHeight = Math.max(1, Math.floor(maxHeight));
-  const maxWidthByHeight = Math.max(1, Math.floor(boundedMaxHeight * ratio));
-  const maxHeightByWidth = Math.max(1, Math.floor(boundedMaxWidth / ratio));
-
-  if (prefer === "width") {
-    const width = clamp(
-      roundPositive(preferredWidth),
-      1,
-      Math.min(boundedMaxWidth, maxWidthByHeight),
-    );
-    const height = clamp(roundPositive(width / ratio), 1, boundedMaxHeight);
-    return {
-      width: clamp(roundPositive(height * ratio), 1, boundedMaxWidth),
-      height,
-    };
-  }
-
-  const height = clamp(
-    roundPositive(preferredHeight),
-    1,
-    Math.min(boundedMaxHeight, maxHeightByWidth),
-  );
-  const width = clamp(roundPositive(height * ratio), 1, boundedMaxWidth);
-  return {
-    width,
-    height: clamp(roundPositive(width / ratio), 1, boundedMaxHeight),
-  };
-}
-
-export function fitCropRectToAspectRatio(
-  crop: CropRect,
-  ratio: number,
-  canvasWidth: number,
-  canvasHeight: number,
-): CropRect {
-  const prefer = crop.width / crop.height >= ratio ? "height" : "width";
-  const { width, height } = clampAspectSize(
-    crop.width,
-    crop.height,
-    ratio,
-    crop.width,
-    crop.height,
-    prefer,
-  );
-  const centerX = crop.x + crop.width * 0.5;
-  const centerY = crop.y + crop.height * 0.5;
-  const x = clamp(Math.round(centerX - width * 0.5), 0, canvasWidth - width);
-  const y = clamp(Math.round(centerY - height * 0.5), 0, canvasHeight - height);
-  return {
-    x,
-    y,
-    width,
-    height,
-    rotation: crop.rotation,
-  };
-}
-
-function buildCropRectFromLocalEdges(
-  start: CropRect,
+function frameFromEdges(
   left: number,
   top: number,
   right: number,
   bottom: number,
-  canvasWidth: number,
-  canvasHeight: number,
-): CropRect {
-  if (!(right > left && bottom > top)) {
-    throw new Error("crop edges must produce a positive rectangle");
-  }
-  const width = Math.min(canvasWidth, Math.max(1, right - left));
-  const height = Math.min(canvasHeight, Math.max(1, bottom - top));
-  const localCenterX = (left + right) * 0.5;
-  const localCenterY = (top + bottom) * 0.5;
-  const startCenterX = start.x + start.width * 0.5;
-  const startCenterY = start.y + start.height * 0.5;
-  const cos = Math.cos(start.rotation);
-  const sin = Math.sin(start.rotation);
-  const centerX = startCenterX + localCenterX * cos - localCenterY * sin;
-  const centerY = startCenterY + localCenterX * sin + localCenterY * cos;
+): FrameRect {
   return {
-    x: clamp(centerX - width * 0.5, 0, canvasWidth - width),
-    y: clamp(centerY - height * 0.5, 0, canvasHeight - height),
-    width,
-    height,
-    rotation: start.rotation,
+    x: Math.round(left),
+    y: Math.round(top),
+    width: Math.max(1, Math.round(right - left)),
+    height: Math.max(1, Math.round(bottom - top)),
   };
 }
 
-export function resizeCropFromHandle(
-  start: CropRect,
-  handle: CropResizeHandle,
+const movesLeftEdge = (h: FrameResizeHandle) =>
+  h === "top-left" || h === "left" || h === "bottom-left";
+const movesRightEdge = (h: FrameResizeHandle) =>
+  h === "top-right" || h === "right" || h === "bottom-right";
+const movesTopEdge = (h: FrameResizeHandle) =>
+  h === "top-left" || h === "top" || h === "top-right";
+const movesBottomEdge = (h: FrameResizeHandle) =>
+  h === "bottom-left" || h === "bottom" || h === "bottom-right";
+
+/**
+ * Free (unconstrained) resize of an axis-aligned frame by dragging a handle.
+ * Deltas are in source-image pixels. The frame may move past the source image
+ * bounds (negative origin or extent beyond the canvas) — expansion is allowed,
+ * so no clamping to the canvas is performed.
+ */
+export function resizeFrameFromHandle(
+  start: FrameRect,
+  handle: FrameResizeHandle,
   deltaX: number,
   deltaY: number,
-  canvasWidth: number,
-  canvasHeight: number,
-): CropRect {
-  let left = -start.width * 0.5;
-  let top = -start.height * 0.5;
-  let right = start.width * 0.5;
-  let bottom = start.height * 0.5;
+): FrameRect {
+  let left = start.x;
+  let top = start.y;
+  let right = start.x + start.width;
+  let bottom = start.y + start.height;
 
-  switch (handle) {
-    case "top-left": {
-      left = Math.min(left + deltaX, right - 1);
-      top = Math.min(top + deltaY, bottom - 1);
-      break;
-    }
-    case "top": {
-      top = Math.min(top + deltaY, bottom - 1);
-      break;
-    }
-    case "top-right": {
-      right = Math.max(right + deltaX, left + 1);
-      top = Math.min(top + deltaY, bottom - 1);
-      break;
-    }
-    case "right": {
-      right = Math.max(right + deltaX, left + 1);
-      break;
-    }
-    case "bottom-right": {
-      right = Math.max(right + deltaX, left + 1);
-      bottom = Math.max(bottom + deltaY, top + 1);
-      break;
-    }
-    case "bottom": {
-      bottom = Math.max(bottom + deltaY, top + 1);
-      break;
-    }
-    case "bottom-left": {
-      left = Math.min(left + deltaX, right - 1);
-      bottom = Math.max(bottom + deltaY, top + 1);
-      break;
-    }
-    case "left": {
-      left = Math.min(left + deltaX, right - 1);
-      break;
-    }
-    default:
-      throw new Error(`unsupported crop resize handle: ${handle satisfies never}`);
-  }
+  if (movesLeftEdge(handle)) left = Math.min(left + deltaX, right - 1);
+  if (movesRightEdge(handle)) right = Math.max(right + deltaX, left + 1);
+  if (movesTopEdge(handle)) top = Math.min(top + deltaY, bottom - 1);
+  if (movesBottomEdge(handle)) bottom = Math.max(bottom + deltaY, top + 1);
 
-  return buildCropRectFromLocalEdges(
-    start,
-    left,
-    top,
-    right,
-    bottom,
-    canvasWidth,
-    canvasHeight,
-  );
+  return frameFromEdges(left, top, right, bottom);
 }
 
-export function constrainCropDragToAspectRatio(
-  start: CropRect,
-  handle: CropResizeHandle,
+/**
+ * Resize while preserving `ratio` (width / height). The edge or corner opposite
+ * the dragged handle stays anchored; edge drags grow symmetrically along the
+ * perpendicular axis. Expansion beyond the source image is allowed.
+ */
+export function constrainFrameToAspectRatio(
+  start: FrameRect,
+  handle: FrameResizeHandle,
   deltaX: number,
   deltaY: number,
   ratio: number,
-  canvasWidth: number,
-  canvasHeight: number,
-): CropRect {
-  const halfWidth = start.width * 0.5;
-  const halfHeight = start.height * 0.5;
-
-  switch (handle) {
-    case "top":
-    case "bottom": {
-      const anchorY = handle === "top" ? halfHeight : -halfHeight;
-      const preferredHeight =
-        handle === "top" ? start.height - deltaY : start.height + deltaY;
-      const { width, height } = clampAspectSize(
-        preferredHeight * ratio,
-        preferredHeight,
-        ratio,
-        canvasWidth,
-        canvasHeight,
-        "height",
-      );
-      return buildCropRectFromLocalEdges(
-        start,
-        -width * 0.5,
-        handle === "top" ? anchorY - height : anchorY,
-        width * 0.5,
-        handle === "top" ? anchorY : anchorY + height,
-        canvasWidth,
-        canvasHeight,
-      );
-    }
-    case "left":
-    case "right": {
-      const anchorX = handle === "left" ? halfWidth : -halfWidth;
-      const preferredWidth =
-        handle === "left" ? start.width - deltaX : start.width + deltaX;
-      const { width, height } = clampAspectSize(
-        preferredWidth,
-        preferredWidth / ratio,
-        ratio,
-        canvasWidth,
-        canvasHeight,
-        "width",
-      );
-      return buildCropRectFromLocalEdges(
-        start,
-        handle === "left" ? anchorX - width : anchorX,
-        -height * 0.5,
-        handle === "left" ? anchorX : anchorX + width,
-        height * 0.5,
-        canvasWidth,
-        canvasHeight,
-      );
-    }
-    case "top-left":
-    case "top-right":
-    case "bottom-right":
-    case "bottom-left": {
-      const dragLeft = handle === "top-left" || handle === "bottom-left";
-      const dragTop = handle === "top-left" || handle === "top-right";
-      const anchorX = dragLeft ? halfWidth : -halfWidth;
-      const anchorY = dragTop ? halfHeight : -halfHeight;
-      const draggedX = (dragLeft ? -halfWidth : halfWidth) + deltaX;
-      const draggedY = (dragTop ? -halfHeight : halfHeight) + deltaY;
-      const numeratorX = dragLeft ? anchorX - draggedX : draggedX - anchorX;
-      const numeratorY = dragTop ? anchorY - draggedY : draggedY - anchorY;
-      const projectedHeight = (ratio * numeratorX + numeratorY) / (ratio * ratio + 1);
-      const { width, height } = clampAspectSize(
-        projectedHeight * ratio,
-        projectedHeight,
-        ratio,
-        canvasWidth,
-        canvasHeight,
-        "height",
-      );
-      return buildCropRectFromLocalEdges(
-        start,
-        dragLeft ? anchorX - width : anchorX,
-        dragTop ? anchorY - height : anchorY,
-        dragLeft ? anchorX : anchorX + width,
-        dragTop ? anchorY : anchorY + height,
-        canvasWidth,
-        canvasHeight,
-      );
-    }
-    default:
-      throw new Error(`unsupported crop resize handle: ${handle satisfies never}`);
+): FrameRect {
+  if (!(ratio > 0)) {
+    throw new Error("frame aspect ratio must be positive");
   }
+  const free = resizeFrameFromHandle(start, handle, deltaX, deltaY);
+
+  let width: number;
+  let height: number;
+  if (handle === "top" || handle === "bottom") {
+    height = free.height;
+    width = height * ratio;
+  } else if (handle === "left" || handle === "right") {
+    width = free.width;
+    height = width / ratio;
+  } else {
+    // Corner: drive by whichever dimension changed more, relative to the start.
+    const widthChange = Math.abs(free.width - start.width);
+    const heightChange = Math.abs(free.height - start.height) * ratio;
+    if (widthChange >= heightChange) {
+      width = free.width;
+      height = width / ratio;
+    } else {
+      height = free.height;
+      width = height * ratio;
+    }
+  }
+  width = Math.max(1, Math.round(width));
+  height = Math.max(1, Math.round(height));
+
+  // Anchor the side(s) opposite the dragged handle.
+  let x: number;
+  if (movesLeftEdge(handle)) {
+    x = start.x + start.width - width; // right edge fixed
+  } else if (movesRightEdge(handle)) {
+    x = start.x; // left edge fixed
+  } else {
+    x = start.x + start.width * 0.5 - width * 0.5; // centered (top/bottom drag)
+  }
+  let y: number;
+  if (movesTopEdge(handle)) {
+    y = start.y + start.height - height; // bottom edge fixed
+  } else if (movesBottomEdge(handle)) {
+    y = start.y; // top edge fixed
+  } else {
+    y = start.y + start.height * 0.5 - height * 0.5; // centered (left/right drag)
+  }
+
+  return { x: Math.round(x), y: Math.round(y), width, height };
+}
+
+/**
+ * Resize the frame to match `ratio` while keeping its center fixed. Used by the
+ * aspect-ratio preset picker.
+ */
+export function fitFrameToAspectRatio(frame: FrameRect, ratio: number): FrameRect {
+  if (!(ratio > 0)) {
+    throw new Error("frame aspect ratio must be positive");
+  }
+  let width: number;
+  let height: number;
+  if (frame.width / frame.height >= ratio) {
+    height = frame.height;
+    width = height * ratio;
+  } else {
+    width = frame.width;
+    height = width / ratio;
+  }
+  width = Math.max(1, Math.round(width));
+  height = Math.max(1, Math.round(height));
+  const centerX = frame.x + frame.width * 0.5;
+  const centerY = frame.y + frame.height * 0.5;
+  return {
+    x: Math.round(centerX - width * 0.5),
+    y: Math.round(centerY - height * 0.5),
+    width,
+    height,
+  };
 }

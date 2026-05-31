@@ -3,7 +3,7 @@ use js_sys::{Object, Reflect, Uint8Array};
 use serde::{Deserialize, Serialize};
 use shade_io::load_image_bytes_f32_with_info;
 use shade_lib::{
-    ColorParams, CropRect, CurveControlPoint, DenoiseParams, HslParams, LayerStack,
+    ColorParams, CurveControlPoint, DenoiseParams, Frame, HslParams, LayerStack,
     MaskData, MaskParams, PreviewCrop as GpuPreviewCrop, Renderer, TextureId, ToneParams,
 };
 use std::cell::RefCell;
@@ -38,7 +38,9 @@ pub struct PreviewRenderRequest {
     pub target_width: u32,
     pub target_height: u32,
     pub crop: Option<PreviewCrop>,
-    pub ignore_crop_layers: Option<bool>,
+    /// When true, render the full source image ignoring the document frame
+    /// (used to preview the whole image while editing the frame).
+    pub ignore_frame: Option<bool>,
 }
 
 fn text_align_to_str(a: shade_lib::TextAlign) -> &'static str {
@@ -77,14 +79,12 @@ fn apply_preview_request(
         target_width: canvas_width,
         target_height: canvas_height,
         crop: None,
-        ignore_crop_layers: None,
+        ignore_frame: None,
     });
-    if request.ignore_crop_layers.unwrap_or(false) {
-        for entry in &mut stack.layers {
-            if matches!(entry.layer, shade_lib::Layer::Crop { .. }) {
-                entry.visible = false;
-            }
-        }
+    if request.ignore_frame.unwrap_or(false) {
+        // The stack is a clone here, so clearing the frame only affects this
+        // render; `frame_or_full` then resolves to the full source image.
+        stack.frame = None;
     }
     (stack, request)
 }
@@ -567,25 +567,22 @@ pub fn stamp_brush_mask(
 }
 
 #[wasm_bindgen]
-pub fn apply_crop(
+pub fn set_frame(x: f32, y: f32, width: f32, height: f32) {
+    ENGINE.with(|e| e.borrow_mut().set_frame(x, y, width, height));
+}
+
+#[wasm_bindgen]
+pub fn set_image_transform(
     layer_idx: usize,
-    crop_x: f32,
-    crop_y: f32,
-    crop_width: f32,
-    crop_height: f32,
-    crop_rotation: f32,
+    tx: f32,
+    ty: f32,
+    scale_x: f32,
+    scale_y: f32,
+    rotation: f32,
 ) {
     ENGINE.with(|e| {
-        e.borrow_mut().apply_crop(
-            layer_idx,
-            CropRect {
-                x: crop_x,
-                y: crop_y,
-                width: crop_width,
-                height: crop_height,
-                rotation: crop_rotation,
-            },
-        )
+        e.borrow_mut()
+            .set_image_transform(layer_idx, tx, ty, scale_x, scale_y, rotation);
     });
 }
 
@@ -762,7 +759,6 @@ pub fn get_stack_json() -> String {
                 serde_json::json!({
                     "kind": match &l.layer {
                         shade_lib::Layer::Image { .. } => "image",
-                        shade_lib::Layer::Crop { .. } => "crop",
                         shade_lib::Layer::Adjustment { .. } => "adjustment",
                         shade_lib::Layer::Text { .. } => "text",
                     },
@@ -771,13 +767,13 @@ pub fn get_stack_json() -> String {
                     "opacity": l.opacity,
                     "has_mask": l.mask.is_some(),
                     "mask_params": mask_params,
-                    "crop": match &l.layer {
-                        shade_lib::Layer::Crop { rect } => Some(serde_json::json!({
-                            "x": rect.x,
-                            "y": rect.y,
-                            "width": rect.width,
-                            "height": rect.height,
-                            "rotation": rect.rotation,
+                    "transform": match &l.layer {
+                        shade_lib::Layer::Image { transform, .. } => Some(serde_json::json!({
+                            "tx": transform.tx,
+                            "ty": transform.ty,
+                            "scale_x": transform.scale_x,
+                            "scale_y": transform.scale_y,
+                            "rotation": transform.rotation,
                         })),
                         _ => None,
                     },
@@ -810,10 +806,19 @@ pub fn get_stack_json() -> String {
                 })
             })
             .collect();
+        let frame = eng.stack.frame.map(|f| {
+            serde_json::json!({
+                "x": f.x,
+                "y": f.y,
+                "width": f.width,
+                "height": f.height,
+            })
+        });
         serde_json::json!({
             "layers": layers,
             "canvas_width": eng.canvas_width,
             "canvas_height": eng.canvas_height,
+            "frame": frame,
             "generation": eng.stack.generation,
         })
         .to_string()
@@ -824,6 +829,11 @@ pub fn get_stack_json() -> String {
 struct StackSnapshot {
     layers: Vec<shade_lib::LayerEntry>,
     mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+    frame: Option<Frame>,
+    /// Transform of the (excluded) base image layer, persisted separately since
+    /// the image layer itself is rebuilt from the source on load.
+    #[serde(default)]
+    image_transform: Option<shade_lib::AffineTransform>,
 }
 
 #[wasm_bindgen]
@@ -862,9 +872,15 @@ pub fn get_stack_snapshot_json() -> String {
                 }
             }
         }
+        let image_transform = eng.stack.layers.iter().find_map(|l| match &l.layer {
+            shade_lib::Layer::Image { transform, .. } => Some(transform.clone()),
+            _ => None,
+        });
         serde_json::to_string(&StackSnapshot {
             layers: non_image,
             mask_params: mp,
+            frame: eng.stack.frame,
+            image_transform,
         })
         .expect("stack snapshot serialization failed")
     })
@@ -875,8 +891,22 @@ pub fn replace_stack_json(json: &str) -> Result<(), JsValue> {
     let snap: StackSnapshot =
         serde_json::from_str(json).map_err(|err| JsValue::from_str(&err.to_string()))?;
     ENGINE.with(|e| {
-        e.borrow_mut()
-            .replace_non_image_layers(snap.layers, snap.mask_params);
+        let mut eng = e.borrow_mut();
+        eng.replace_non_image_layers(snap.layers, snap.mask_params);
+        eng.stack.frame = snap.frame;
+        if let Some(transform) = snap.image_transform {
+            for entry in eng.stack.layers.iter_mut() {
+                if let shade_lib::Layer::Image {
+                    transform: image_transform,
+                    ..
+                } = &mut entry.layer
+                {
+                    *image_transform = transform;
+                    break;
+                }
+            }
+            eng.stack.generation += 1;
+        }
     });
     Ok(())
 }
@@ -961,6 +991,16 @@ pub async fn render_snapshot_thumbnail(
     let mut stack = LayerStack::new();
     stack.add_image_layer(texture_id, canvas_width, canvas_height);
     stack.layers.extend(snap.layers.clone());
+    stack.frame = snap.frame;
+    if let Some(transform) = snap.image_transform.clone() {
+        if let shade_lib::Layer::Image {
+            transform: image_transform,
+            ..
+        } = &mut stack.layers[0].layer
+        {
+            *image_transform = transform;
+        }
+    }
     let base_idx = 1;
     for i in base_idx..stack.layers.len() {
         let Some(old_id) = stack.layers[i].mask else {
@@ -994,33 +1034,48 @@ pub async fn render_snapshot_thumbnail(
         stack.set_mask_with_params(i, mask, params.clone());
     }
     let sources = HashMap::from([(texture_id, image)]);
+    // The thumbnail must show the cropped/expanded output region (the frame),
+    // not the full source. The renderer's output region is the viewport `crop`,
+    // so render the frame region and size the output to the frame's aspect ratio
+    // within the requested box (avoids distortion when the frame isn't the full
+    // image).
+    let frame = stack.frame_or_full(canvas_width, canvas_height);
+    let fit = (target_width as f32 / frame.width.max(1.0))
+        .min(target_height as f32 / frame.height.max(1.0));
+    let out_width = ((frame.width.max(1.0) * fit).round() as u32).max(1);
+    let out_height = ((frame.height.max(1.0) * fit).round() as u32).max(1);
     let pixels = renderer
         .render_stack_preview(
             &stack,
             &sources,
             canvas_width,
             canvas_height,
-            target_width,
-            target_height,
-            None,
+            out_width,
+            out_height,
+            Some(GpuPreviewCrop {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+            }),
         )
         .await
         .map_err(|err| JsValue::from_str(&err.to_string()))?;
-    let frame = Object::new();
+    let result = Object::new();
     Reflect::set(
-        &frame,
+        &result,
         &JsValue::from_str("pixels"),
         &Uint8Array::from(pixels.as_slice()),
     )?;
     Reflect::set(
-        &frame,
+        &result,
         &JsValue::from_str("width"),
-        &JsValue::from_f64(target_width as f64),
+        &JsValue::from_f64(out_width as f64),
     )?;
     Reflect::set(
-        &frame,
+        &result,
         &JsValue::from_str("height"),
-        &JsValue::from_f64(target_height as f64),
+        &JsValue::from_f64(out_height as f64),
     )?;
-    Ok(frame.into())
+    Ok(result.into())
 }

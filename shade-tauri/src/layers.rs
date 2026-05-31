@@ -4,7 +4,7 @@ use crate::editor_state::{
 };
 use crate::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
-use shade_lib::{linear_lut, AdjustmentOp, CropRect, CurveControlPoint, MaskParams};
+use shade_lib::{linear_lut, AdjustmentOp, CurveControlPoint, MaskParams};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -16,8 +16,6 @@ pub async fn add_layer<R: tauri::Runtime>(
 ) -> Result<usize, String> {
     let idx = {
         let mut st = lock_editor_state(&state)?;
-        let canvas_width = st.canvas_width;
-        let canvas_height = st.canvas_height;
         match kind.as_str() {
             "adjustment" => st.stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
                 exposure: 0.0,
@@ -40,18 +38,74 @@ pub async fn add_layer<R: tauri::Runtime>(
                 lut: linear_lut(),
                 control_points: None,
             }]),
-            "crop" => st.stack.add_crop_layer(CropRect {
-                x: 0.0,
-                y: 0.0,
-                width: canvas_width as f32,
-                height: canvas_height as f32,
-                rotation: 0.0,
-            }),
             _ => return Err(format!("unknown layer kind: {kind}")),
         }
     };
     finalize_layer_stack_mutation(&app, &state).await?;
     Ok(idx)
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct SetImageTransformParams {
+    pub layer_idx: usize,
+    pub tx: f32,
+    pub ty: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub rotation: f32,
+}
+pub async fn set_image_transform<R: tauri::Runtime>(
+    params: SetImageTransformParams,
+    state: tauri::State<'_, Mutex<EditorState>>,
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    {
+        let mut st = lock_editor_state(&state)?;
+        let entry = st
+            .stack
+            .layers
+            .get_mut(params.layer_idx)
+            .ok_or_else(|| "layer index out of bounds".to_string())?;
+        let shade_lib::Layer::Image { transform, .. } = &mut entry.layer else {
+            return Err("target layer is not an image layer".into());
+        };
+        transform.tx = params.tx;
+        transform.ty = params.ty;
+        transform.scale_x = params.scale_x;
+        transform.scale_y = params.scale_y;
+        transform.rotation = params.rotation;
+        st.stack.generation += 1;
+    }
+    finalize_layer_stack_mutation(&app, &state).await?;
+    Ok(())
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct SetFrameParams {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+pub async fn set_frame<R: tauri::Runtime>(
+    params: SetFrameParams,
+    state: tauri::State<'_, Mutex<EditorState>>,
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    {
+        let mut st = lock_editor_state(&state)?;
+        if st.canvas_width == 0 || st.canvas_height == 0 {
+            return Err("cannot set frame without a loaded image".into());
+        }
+        // Mirror shade-wasm engine normalization: round origin, enforce a
+        // positive integer extent. Expansion beyond the canvas is allowed.
+        st.stack.set_frame(shade_lib::Frame {
+            x: params.x.round(),
+            y: params.y.round(),
+            width: params.width.round().max(1.0),
+            height: params.height.round().max(1.0),
+        });
+    }
+    finalize_layer_stack_mutation(&app, &state).await?;
+    Ok(())
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LayerVisibility {
@@ -188,6 +242,8 @@ pub struct LayerStackInfo {
     pub layers: Vec<LayerEntryInfo>,
     pub canvas_width: u32,
     pub canvas_height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<FrameValues>,
     pub generation: u64,
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -249,17 +305,29 @@ pub struct LayerEntryInfo {
     pub has_mask: bool,
     pub mask_params: Option<MaskParamsInfo>,
     pub adjustments: Option<AdjustmentValues>,
-    pub crop: Option<CropValues>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transform: Option<ImageTransformValues>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<TextLayerValues>,
 }
+/// Affine transform applied to an image layer. Mirrors shade-ui's
+/// `ImageTransformValues`.
 #[derive(Serialize, Deserialize, Debug)]
-pub struct CropValues {
+pub struct ImageTransformValues {
+    pub tx: f32,
+    pub ty: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub rotation: f32,
+}
+/// The document output frame (crop / canvas bounds) in source-image pixel
+/// coordinates. Mirrors shade-ui's `FrameValues`.
+#[derive(Serialize, Deserialize, Debug)]
+pub struct FrameValues {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
-    pub rotation: f32,
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct AdjustmentValues {
@@ -344,6 +412,12 @@ pub struct HslValues {
 pub(crate) struct StackSnapshot {
     pub(crate) layers: Vec<shade_lib::LayerEntry>,
     pub(crate) mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+    #[serde(default)]
+    pub(crate) frame: Option<shade_lib::Frame>,
+    /// Transform of the (excluded) base image layer, persisted separately since
+    /// the image layer itself is preserved/rebuilt from the source on load.
+    #[serde(default)]
+    pub(crate) image_transform: Option<shade_lib::AffineTransform>,
 }
 #[tauri::command]
 pub fn get_stack_snapshot(
@@ -365,9 +439,15 @@ pub fn get_stack_snapshot(
             }
         }
     }
+    let image_transform = st.stack.layers.iter().find_map(|l| match &l.layer {
+        shade_lib::Layer::Image { transform, .. } => Some(transform.clone()),
+        _ => None,
+    });
     serde_json::to_string(&StackSnapshot {
         layers: non_image,
         mask_params: mp,
+        frame: st.stack.frame,
+        image_transform,
     })
     .map_err(|e| e.to_string())
 }
@@ -399,6 +479,19 @@ pub async fn replace_stack<R: tauri::Runtime>(
         let w = st.canvas_width;
         let h = st.canvas_height;
         restore_masks_from_params(&mut st.stack, base_idx, &snap.mask_params, w, h);
+        st.stack.frame = snap.frame;
+        if let Some(transform) = snap.image_transform {
+            for entry in st.stack.layers.iter_mut() {
+                if let shade_lib::Layer::Image {
+                    transform: image_transform,
+                    ..
+                } = &mut entry.layer
+                {
+                    *image_transform = transform;
+                    break;
+                }
+            }
+        }
         st.stack.generation += 1;
     }
     broadcast_layer_stack(&app, &state).await;

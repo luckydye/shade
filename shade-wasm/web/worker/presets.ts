@@ -3,7 +3,6 @@ import type {
   BrowserPresetFile,
   BrowserPresetLayer,
   BrowserPresetsPlatform,
-  CropValues,
   MaskParamsInfo,
   PresetInfo,
 } from "shade-ui/src/types";

@@ -9,7 +9,7 @@ use shade_io::{
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
 use shade_lib::{
     from_acescct_f32, from_linear_srgb_f32, quantize_rgba_f32, to_acescct_f32,
-    to_linear_srgb_f32, AdjustmentOp, BlendMode, ColorParams, ColorSpace, CropRect,
+    to_linear_srgb_f32, AdjustmentOp, BlendMode, ColorParams, ColorSpace,
     FloatImage, GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop, Renderer,
     SharpenParams, ToneParams, VignetteParams,
 };
@@ -450,21 +450,14 @@ fn preview_crop_from_args(
     match (crop_x, crop_y, crop_width, crop_height) {
         (None, None, None, None) => Ok(None),
         (Some(x), Some(y), Some(width), Some(height)) => {
-            let rect = CropRect {
+            if width <= 0.0 || height <= 0.0 {
+                anyhow::bail!("crop_width and crop_height must be > 0");
+            }
+            Ok(Some(PreviewCrop {
                 x,
                 y,
                 width,
                 height,
-                rotation: 0.0,
-            };
-            if rect.width <= 0.0 || rect.height <= 0.0 {
-                anyhow::bail!("crop_width and crop_height must be > 0");
-            }
-            Ok(Some(PreviewCrop {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
             }))
         }
         _ => anyhow::bail!(

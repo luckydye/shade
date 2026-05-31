@@ -2,7 +2,7 @@ use crate::editor_state::{
     finalize_layer_stack_mutation, lock_editor_state, EditorState,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::{CropRect, MaskData, MaskParams};
+use shade_lib::{MaskData, MaskParams};
 use std::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -172,27 +172,5 @@ pub async fn get_mask_thumbnail(
         pixels,
         width,
         height,
-    })
-}
-pub(crate) fn normalize_crop_rect(
-    rect: CropRect,
-    canvas_width: u32,
-    canvas_height: u32,
-) -> Result<CropRect, String> {
-    if canvas_width == 0 || canvas_height == 0 {
-        return Err("cannot edit crop without a loaded image".into());
-    }
-    let max_width = canvas_width as f32;
-    let max_height = canvas_height as f32;
-    let width = rect.width.clamp(1.0, max_width);
-    let height = rect.height.clamp(1.0, max_height);
-    let x = rect.x.clamp(0.0, max_width - width);
-    let y = rect.y.clamp(0.0, max_height - height);
-    Ok(CropRect {
-        x,
-        y,
-        width,
-        height,
-        rotation: rect.rotation,
     })
 }

@@ -104,16 +104,6 @@ function applyEditOp(
 ) {
   const idx = params.layer_idx;
   switch (params.op) {
-    case "crop":
-      wasm.apply_crop(
-        idx,
-        params.crop_x as number,
-        params.crop_y as number,
-        params.crop_width as number,
-        params.crop_height as number,
-        (params.crop_rotation as number | undefined) ?? 0,
-      );
-      return;
     case "tone":
       wasm.apply_tone(
         idx,
@@ -216,7 +206,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       wasm.replace_stack_json(request.layers_json);
       broadcastLayerStack();
       return;
-    // ── Adjustments / crop (wasm) ───────────────────────────────────────
+    // ── Adjustments (wasm) ──────────────────────────────────────────────
     case "apply_edit":
       applyEditOp(
         request as unknown as Record<string, unknown> & {
@@ -226,6 +216,38 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       );
       broadcastLayerStack();
       return;
+    // ── Document frame / image transform (wasm) ─────────────────────────
+    case "set_frame": {
+      const p = request as unknown as {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      };
+      wasm.set_frame(p.x, p.y, p.width, p.height);
+      broadcastLayerStack();
+      return;
+    }
+    case "set_image_transform": {
+      const p = request as unknown as {
+        layer_idx: number;
+        tx: number;
+        ty: number;
+        scale_x: number;
+        scale_y: number;
+        rotation: number;
+      };
+      wasm.set_image_transform(
+        p.layer_idx,
+        p.tx,
+        p.ty,
+        p.scale_x,
+        p.scale_y,
+        p.rotation,
+      );
+      broadcastLayerStack();
+      return;
+    }
     // ── Masks (wasm) ────────────────────────────────────────────────────
     case "apply_gradient_mask": {
       const p = request as unknown as Record<string, unknown> & {

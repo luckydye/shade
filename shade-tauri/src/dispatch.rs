@@ -8,8 +8,9 @@ use crate::editor_state::{lock_editor_state, EditorState};
 use crate::image_loaders::list_pictures;
 use crate::layers::{
     add_layer, delete_layer, get_stack_snapshot, move_layer, rename_layer, replace_stack,
-    set_layer_opacity, set_layer_visible, DeleteLayerParams, LayerOpacityParams,
-    LayerVisibility, MoveLayerParams, RenameLayerParams,
+    set_frame, set_image_transform, set_layer_opacity, set_layer_visible,
+    DeleteLayerParams, LayerOpacityParams, LayerVisibility, MoveLayerParams,
+    RenameLayerParams, SetFrameParams, SetImageTransformParams,
 };
 use crate::masks::{
     apply_gradient_mask, create_brush_mask, remove_mask, stamp_brush_mask,
@@ -364,6 +365,36 @@ pub async fn dispatch_mutation<R: tauri::Runtime>(
                 app,
             )
             .await?;
+        }
+        M::SetImageTransform {
+            layer_idx,
+            tx,
+            ty,
+            scale_x,
+            scale_y,
+            rotation,
+        } => {
+            set_image_transform(
+                SetImageTransformParams {
+                    layer_idx,
+                    tx,
+                    ty,
+                    scale_x,
+                    scale_y,
+                    rotation,
+                },
+                state,
+                app,
+            )
+            .await?;
+        }
+        M::SetFrame {
+            x,
+            y,
+            width,
+            height,
+        } => {
+            set_frame(SetFrameParams { x, y, width, height }, state, app).await?;
         }
         M::AddFont { family, bytes } => {
             let _id = add_font(AddFontParams { family, bytes }, state, app).await?;

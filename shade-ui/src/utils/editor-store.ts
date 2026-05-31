@@ -3,16 +3,15 @@ import { createEffect, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
   AdjustmentValues,
-  CropValues,
+  ImageTransformValues,
   MaskParamsInfo,
   SharedPicture,
   TextLayerValues,
 } from "../types";
 import type { CropAspectRatioPreset } from "./crop-aspect";
-import { useOpenImage } from "./use-open-image";
 
 export interface LayerInfo {
-  kind: "image" | "adjustment" | "crop" | "text";
+  kind: "image" | "adjustment" | "text";
   name?: string | null;
   visible: boolean;
   opacity: number;
@@ -20,16 +19,19 @@ export interface LayerInfo {
   has_mask?: boolean;
   mask_params?: MaskParamsInfo | null;
   adjustments?: AdjustmentValues | null;
-  crop?: CropValues | null;
+  transform?: ImageTransformValues | null;
   text?: TextLayerValues | null;
 }
 
-export interface CropRect {
+/** The document output frame (crop / canvas bounds) in source-image pixel
+ * coordinates. Axis-aligned (no rotation). May extend beyond the source image
+ * (negative origin or dimensions exceeding the canvas) to expand the canvas
+ * with transparent margins. */
+export interface FrameRect {
   x: number;
   y: number;
   width: number;
   height: number;
-  rotation: number;
 }
 
 export type ArtboardSource =
@@ -50,6 +52,8 @@ export interface ArtboardState {
   height: number;
   sourceBitDepth: string;
   source: ArtboardSource;
+  /** Output frame in source-image coordinates. Defaults to the full image. */
+  frame: FrameRect;
   activeMediaLibraryId: string | null;
   activeMediaItemId: string | null;
   activeFingerprint: string | null;
@@ -87,9 +91,8 @@ export interface EditorState {
   viewportCenterY: number;
   viewportScreenWidth: number;
   viewportScreenHeight: number;
-  crop: CropRect;
-  cropDraft: CropRect | null;
-  isCropMode: boolean;
+  /** In-progress frame edit (while dragging a resize handle); null when idle. */
+  frameDraft: FrameRect | null;
   loadingMediaSrc: string | null;
 }
 
@@ -120,9 +123,7 @@ export const [state, setState] = createStore<EditorState>({
   viewportCenterY: 0,
   viewportScreenWidth: 0,
   viewportScreenHeight: 0,
-  crop: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-  cropDraft: null,
-  isCropMode: false,
+  frameDraft: null,
   loadingMediaSrc: null,
 });
 
@@ -210,8 +211,6 @@ export function getLayerDefaultName(kind: LayerInfo["kind"]) {
   switch (kind) {
     case "image":
       return "Image";
-    case "crop":
-      return "Crop";
     case "adjustment":
       return "Adjustment";
     case "text":
@@ -230,66 +229,60 @@ export function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-export function fullCanvasCrop(
+export function fullCanvasFrame(
   width = state.canvasWidth,
   height = state.canvasHeight,
-): CropRect {
-  return { x: 0, y: 0, width, height, rotation: 0 };
+): FrameRect {
+  return { x: 0, y: 0, width, height };
 }
 
-export function normalizeCropRect(
-  rect: CropRect,
-  canvasWidth = state.canvasWidth,
-  canvasHeight = state.canvasHeight,
-): CropRect {
-  if (canvasWidth <= 0 || canvasHeight <= 0) {
-    throw new Error("cannot normalize crop without a loaded image");
-  }
-  const x = clamp(Math.round(rect.x), 0, canvasWidth - 1);
-  const y = clamp(Math.round(rect.y), 0, canvasHeight - 1);
-  const maxWidth = canvasWidth - x;
-  const maxHeight = canvasHeight - y;
-  const width = clamp(Math.round(rect.width), 1, maxWidth);
-  const height = clamp(Math.round(rect.height), 1, maxHeight);
-  return { x, y, width, height, rotation: rect.rotation };
+/** Round to integer pixels and enforce a minimum 1px extent. Expansion beyond
+ * the source image is allowed, so the origin/extent are NOT clamped to the
+ * canvas. */
+export function normalizeFrameRect(rect: FrameRect): FrameRect {
+  return {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.max(1, Math.round(rect.width)),
+    height: Math.max(1, Math.round(rect.height)),
+  };
 }
 
-export function cropRectsMatch(a: CropRect, b: CropRect) {
-  return (
-    a.x === b.x &&
-    a.y === b.y &&
-    a.width === b.width &&
-    a.height === b.height &&
-    a.rotation === b.rotation
-  );
+export function framesMatch(a: FrameRect, b: FrameRect) {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-export function selectedLayerIsCrop() {
-  return (
-    state.selectedLayerIdx >= 0 && state.layers[state.selectedLayerIdx]?.kind === "crop"
-  );
+/** The committed output frame of the selected artboard (full image if none). */
+export function getSelectedFrame(): FrameRect {
+  const artboard = getSelectedArtboard();
+  return artboard?.frame ?? fullCanvasFrame();
 }
 
-export function getCommittedCropRect() {
-  const cropLayer = state.layers.find(
-    (layer) => layer.kind === "crop" && layer.visible && layer.crop,
-  );
-  if (cropLayer?.crop) {
-    return cropLayer.crop;
-  }
-  return fullCanvasCrop();
+/** The frame currently being edited (draft), or the committed frame. */
+export function getDraftFrame(): FrameRect {
+  return state.frameDraft ?? getSelectedFrame();
 }
 
-export function getDraftCropRect() {
-  return state.cropDraft ?? getCommittedCropRect();
+export function hasActiveFrame() {
+  return !framesMatch(getSelectedFrame(), fullCanvasFrame());
 }
 
-export function hasActiveCrop() {
-  return !cropRectsMatch(getCommittedCropRect(), fullCanvasCrop());
+export function setSelectedArtboardFrame(frame: FrameRect) {
+  const artboard = getSelectedArtboard();
+  if (!artboard) return;
+  setState("artboards", (candidate) => candidate.id === artboard.id, "frame", frame);
 }
 
-export function findCropLayerIdx() {
-  return state.layers.findIndex((layer) => layer.kind === "crop");
+/** Index of the (single) image layer, or -1 if none. */
+export function getEditorImageLayerIdx() {
+  return state.layers.findIndex((layer) => layer.kind === "image");
+}
+
+/** Whether the currently selected layer is the image layer. The artboard frame
+ * controls (viewport handles + inspector panel) and the image transform controls
+ * are only shown in this case. */
+export function isImageLayerSelected() {
+  return state.layers[state.selectedLayerIdx]?.kind === "image";
 }
 
 export function showEditorView() {
@@ -303,58 +296,24 @@ export function showMediaView() {
   setState("currentView", "media");
 }
 
-function startCrop() {
-  if (state.canvasWidth <= 0 || state.canvasHeight <= 0) {
-    throw new Error("cannot start crop mode without a loaded image");
-  }
-  setState({ isCropMode: true, cropDraft: state.crop });
-  void useOpenImage().refreshPreview();
+/** Begin a frame-resize drag: seed the draft from the committed frame. */
+function startFrameDraft() {
+  setState("frameDraft", getSelectedFrame());
 }
 
-function cancelCrop() {
-  if (!state.isCropMode) return;
-  setState({ isCropMode: false, cropDraft: null });
-  void useOpenImage().refreshPreview();
+/** Update the in-progress frame draft (during a resize drag). */
+function updateFrameDraft(next: FrameRect) {
+  setState("frameDraft", normalizeFrameRect(next));
 }
 
-function updateCropDraft(next: CropRect) {
-  if (!state.isCropMode) {
-    throw new Error("cannot update crop draft when crop mode is inactive");
-  }
-  setState("cropDraft", normalizeCropRect(next));
+function cancelFrameDraft() {
+  setState("frameDraft", null);
 }
 
-function resetCrop() {
-  if (state.canvasWidth <= 0 || state.canvasHeight <= 0) {
-    throw new Error("cannot reset crop without a loaded image");
-  }
-  const crop = fullCanvasCrop();
-  setState({ crop, cropDraft: state.isCropMode ? crop : null });
-  useOpenImage().resetViewport();
-}
-
-function applyCrop() {
-  if (!state.isCropMode || !state.cropDraft) {
-    throw new Error("cannot apply crop without an active draft");
-  }
-  const crop = normalizeCropRect(state.cropDraft);
-  setState({
-    crop,
-    cropDraft: null,
-    isCropMode: false,
-    viewportZoom: 1,
-    viewportCenterX: crop.x + crop.width * 0.5,
-    viewportCenterY: crop.y + crop.height * 0.5,
-  });
-  void useOpenImage().refreshPreview();
-}
-
-export function useCrop() {
+export function useFrame() {
   return {
-    start: startCrop,
-    cancel: cancelCrop,
-    updateDraft: updateCropDraft,
-    reset: resetCrop,
-    apply: applyCrop,
+    startDraft: startFrameDraft,
+    updateDraft: updateFrameDraft,
+    cancelDraft: cancelFrameDraft,
   };
 }

@@ -38,6 +38,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let rot_x = params.pivot_x + dx * params.cos_r + dy * params.sin_r;
   let rot_y = params.pivot_y - dx * params.sin_r + dy * params.cos_r;
 
+  // Canvas position outside the source rectangle is transparent. This lets the
+  // output frame extend beyond the source image (expanded canvas) with clean
+  // transparent margins instead of smeared edge pixels.
+  let in_u = (rot_x - params.in_x) / params.in_width;
+  let in_v = (rot_y - params.in_y) / params.in_height;
+  if (in_u < 0.0 || in_u > 1.0 || in_v < 0.0 || in_v > 1.0) {
+    textureStore(output_tex, vec2<i32>(gid.xy), vec4<f32>(0.0, 0.0, 0.0, 0.0));
+    return;
+  }
+
   // Canvas position → input texture pixel coordinate.
   let src_x = clamp(
     (rot_x - params.in_x) / params.in_width * f32(in_size.x) - 0.5,

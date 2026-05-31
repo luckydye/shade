@@ -1,5 +1,5 @@
 use shade_lib::{
-    AdjustmentOp, ColorParams, CropRect, DenoiseParams, FloatImage, GlowParams,
+    AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams,
     GrainParams, HslParams, LayerStack, PreviewCrop, Renderer, RendererMemoryStats,
     SharpenParams, TextureId, VignetteParams,
 };
@@ -220,12 +220,11 @@ fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
 fn crop_stack(texture_id: TextureId, step: f32) -> LayerStack {
     let mut stack = LayerStack::new();
     stack.add_image_layer(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
-    stack.add_crop_layer(CropRect {
+    stack.set_frame(Frame {
         x: 160.0 + step * 12.0,
         y: 80.0 + step * 9.0,
         width: 1320.0,
         height: 920.0,
-        rotation: (step - 4.0) * 0.015,
     });
     stack.add_adjustment_layer(vec![
         tone(0.15, 0.12),

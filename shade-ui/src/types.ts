@@ -42,6 +42,7 @@ export interface StackInfo {
   layers: LayerInfo[];
   canvas_width: number;
   canvas_height: number;
+  frame?: FrameValues | null;
   generation: number;
 }
 
@@ -176,16 +177,29 @@ export interface LayerInfo {
   has_mask?: boolean;
   mask_params?: MaskParamsInfo | null;
   adjustments?: AdjustmentValues | null;
-  crop?: CropValues | null;
+  transform?: ImageTransformValues | null;
   text?: TextLayerValues | null;
 }
 
-export interface CropValues {
+/** Affine transform applied to an image layer. Shares the shape of
+ * {@link TextTransformValues}; named distinctly to document intent. */
+export interface ImageTransformValues {
+  tx: number;
+  ty: number;
+  scale_x: number;
+  scale_y: number;
+  rotation: number;
+}
+
+/** The document output frame (crop / canvas bounds) in source-image pixel
+ * coordinates. May extend beyond the source image (negative origin or
+ * dimensions exceeding the canvas) to expand the canvas with transparent
+ * margins. Axis-aligned — no rotation. */
+export interface FrameValues {
   x: number;
   y: number;
   width: number;
   height: number;
-  rotation: number;
 }
 
 export type TextAlignName = "left" | "center" | "right" | "justify";
@@ -291,7 +305,8 @@ export interface PreviewRequest {
   target_width: number;
   target_height: number;
   crop?: PreviewCrop;
-  ignore_crop_layers?: boolean;
+  /** Render the full source image ignoring the document frame. */
+  ignore_frame?: boolean;
 }
 
 export type LibraryMode = "browse" | "sync";
@@ -335,12 +350,11 @@ export interface MediaLibrary {
 }
 
 export interface BrowserPresetLayer {
-  kind: "adjustment" | "crop";
+  kind: "adjustment";
   name: string | null;
   visible: boolean;
   opacity: number;
   adjustments: AdjustmentValues | null;
-  crop: CropValues | null;
   mask_params: MaskParamsInfo | null;
 }
 
@@ -505,7 +519,7 @@ export interface ArtboardViewport {
   target_width: number;
   target_height: number;
   priority?: number;
-  ignore_crop_layers?: boolean;
+  ignore_frame?: boolean;
 }
 
 export type PreviewQuality = "interactive" | "final";
@@ -604,6 +618,16 @@ export type MutationRequest =
       scale_y: number;
       rotation: number;
     }
+  | {
+      type: "set_image_transform";
+      layer_idx: number;
+      tx: number;
+      ty: number;
+      scale_x: number;
+      scale_y: number;
+      rotation: number;
+    }
+  | { type: "set_frame"; x: number; y: number; width: number; height: number }
   | { type: "add_font"; family: string; bytes: number[] }
   | { type: "prune_unused_fonts" }
   | { type: "set_media_rating"; fingerprint: string; rating: number | null }

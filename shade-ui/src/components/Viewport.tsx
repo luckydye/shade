@@ -16,33 +16,31 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  For,
   onCleanup,
   Show,
 } from "solid-js";
 import { render } from "solid-js/web";
-import type { MaskParamsInfo } from "../types";
+import type { ImageTransformValues, MaskParamsInfo } from "../types";
 import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
-  CROP_ASPECT_RATIO_OPTIONS,
-  type CropAspectRatioPreset,
-  type CropResizeHandle,
-  constrainCropDragToAspectRatio,
-  fitCropRectToAspectRatio,
-  resizeCropFromHandle,
+  type FrameResizeHandle,
+  constrainFrameToAspectRatio,
+  resizeFrameFromHandle,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
 import {
   type ArtboardState,
+  type FrameRect,
   clamp,
   cropAspectRatioPreset,
-  getCommittedCropRect,
+  getDraftFrame,
   getSelectedArtboard,
+  getSelectedFrame,
   moveArtboardBy,
-  setCropAspectRatioPreset,
   setState,
   setWhiteBalancePickerLayerIdx,
   state,
+  useFrame,
   whiteBalancePickerLayerIdx,
 } from "../utils/editor-store";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
@@ -54,32 +52,12 @@ import { MediaRating } from "./MediaRating";
 import { Slider } from "./Slider";
 import { TextQuickControls } from "./TextQuickControls";
 
-type CropHandle =
-  | "move"
-  | "top-left"
-  | "top"
-  | "top-right"
-  | "right"
-  | "bottom-right"
-  | "bottom"
-  | "bottom-left"
-  | "left"
-  | "rotate";
-
 type MaskHandle = "start" | "end" | "center" | "edge";
 
 type PressedArtboardChrome =
   | { kind: "title"; artboardId: string }
   | { kind: "close"; artboardId: string }
   | null;
-
-type CropRectWithRotation = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-};
 
 type Gesture =
   | {
@@ -93,12 +71,29 @@ type Gesture =
     }
   | { kind: "pinch"; dist: number; midX: number; midY: number }
   | {
-      kind: "crop";
+      kind: "frame_resize";
       pointerId: number;
-      handle: CropHandle;
+      handle: FrameResizeHandle;
       startX: number;
       startY: number;
-      crop: CropRectWithRotation;
+      startFrame: FrameRect;
+    }
+  | {
+      kind: "image_move";
+      pointerId: number;
+      layerIdx: number;
+      startX: number;
+      startY: number;
+      origin: ImageTransformValues;
+    }
+  | {
+      kind: "image_rotate";
+      pointerId: number;
+      layerIdx: number;
+      centerX: number;
+      centerY: number;
+      startAngle: number;
+      origin: ImageTransformValues;
     }
   | {
       kind: "mask";
@@ -168,27 +163,6 @@ export function getViewTransform(cssWidth: number, cssHeight: number): WorldTran
   );
 }
 
-export function getCropEditTransform(
-  cssWidth: number,
-  cssHeight: number,
-): WorldTransform {
-  const offset = getViewWorldOffset();
-  return buildTransform(
-    {
-      centerX: state.viewportCenterX + offset.x,
-      centerY: state.viewportCenterY + offset.y,
-      zoom: state.viewportZoom,
-    },
-    { width: cssWidth, height: cssHeight },
-    {
-      x: offset.x,
-      y: offset.y,
-      width: state.canvasWidth,
-      height: state.canvasHeight,
-    },
-  );
-}
-
 const HANDLE_SIZE = 10;
 const ARTBOARD_TITLE_HEIGHT = 24;
 const ARTBOARD_TITLE_PADDING_X = 10;
@@ -198,23 +172,6 @@ const ARTBOARD_CLOSE_MARGIN = 6;
 const ARTBOARD_CHROME_FADE = 0;
 const ARTBOARD_DRAG_THRESHOLD = 6;
 const CROP_ROTATION_SNAP_STEP = Math.PI / 36;
-
-function rotatePoint(
-  x: number,
-  y: number,
-  centerX: number,
-  centerY: number,
-  angle: number,
-) {
-  const deltaX = x - centerX;
-  const deltaY = y - centerY;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return {
-    x: centerX + deltaX * cos - deltaY * sin,
-    y: centerY + deltaX * sin + deltaY * cos,
-  };
-}
 
 function isMissingArtboardError(error: unknown) {
   return error instanceof Error && error.message === "artboard not found";
@@ -228,7 +185,6 @@ export const Viewport: Component = () => {
   const layers = useLayerStack();
   const [pressedArtboardChrome, setPressedArtboardChrome] =
     createSignal<PressedArtboardChrome>(null);
-  const [draftCrop, setDraftCrop] = createSignal<CropRectWithRotation | null>(null);
   const [draftMask, setDraftMask] = createSignal<MaskParamsInfo | null>(null);
   const [brushSize, setBrushSize] = createSignal(100);
   const [brushSoftness, setBrushSoftness] = createSignal(0.5);
@@ -261,18 +217,61 @@ export const Viewport: Component = () => {
 
   const TEXT_HANDLE_PADDING = 4;
 
-  const selectedCropLayer = () => {
-    const layer = state.layers[state.selectedLayerIdx];
-    return layer?.kind === "crop" && layer.crop ? layer : null;
+  // Live drag transform for the selected image layer. While dragging the image's
+  // move/rotate handles, the committed transform stays put (the renderer drives
+  // off the committed value); this draft only feeds the handle UI until commit.
+  const [draftImageTransform, setDraftImageTransform] = createSignal<{
+    layerIdx: number;
+    transform: ImageTransformValues;
+  } | null>(null);
+
+  const selectedImageLayerIdx = (): number => {
+    const idx = state.selectedLayerIdx;
+    return state.layers[idx]?.kind === "image" ? idx : -1;
   };
 
-  const activeCrop = () => draftCrop() ?? selectedCropLayer()?.crop ?? null;
-  const selectedCropAspectRatio = () =>
-    resolveCropAspectRatio(
-      cropAspectRatioPreset(),
-      state.canvasWidth,
-      state.canvasHeight,
-    );
+  const imageLayerTransform = (layerIdx: number): ImageTransformValues => {
+    const draft = draftImageTransform();
+    if (draft && draft.layerIdx === layerIdx) return draft.transform;
+    const tr = state.layers[layerIdx]?.transform;
+    return {
+      tx: tr?.tx ?? 0,
+      ty: tr?.ty ?? 0,
+      scale_x: tr?.scale_x ?? 1,
+      scale_y: tr?.scale_y ?? 1,
+      rotation: tr?.rotation ?? 0,
+    };
+  };
+
+  // Live image-transform preview during a drag. setImageTransform re-renders via
+  // the backend, so we coalesce to a single in-flight call plus the latest
+  // pending transform (mirroring the preview coalescing elsewhere) to keep the
+  // content tracking the handles without flooding the renderer.
+  let imageTransformPreviewInFlight = false;
+  let imageTransformPreviewPending: {
+    layerIdx: number;
+    transform: ImageTransformValues;
+  } | null = null;
+  async function flushImageTransformPreview() {
+    if (imageTransformPreviewInFlight) return;
+    const pending = imageTransformPreviewPending;
+    imageTransformPreviewPending = null;
+    if (!pending) return;
+    imageTransformPreviewInFlight = true;
+    try {
+      await layers.setImageTransform(pending.layerIdx, pending.transform);
+    } finally {
+      imageTransformPreviewInFlight = false;
+      if (imageTransformPreviewPending) void flushImageTransformPreview();
+    }
+  }
+  function scheduleImageTransformPreview(
+    layerIdx: number,
+    transform: ImageTransformValues,
+  ) {
+    imageTransformPreviewPending = { layerIdx, transform };
+    void flushImageTransformPreview();
+  }
 
   const selectedMaskParams = (): MaskParamsInfo | null => {
     if (state.selectedLayerPart !== "mask") return null;
@@ -288,35 +287,6 @@ export const Viewport: Component = () => {
 
   const activeMask = (): MaskParamsInfo | null => draftMask() ?? selectedMaskParams();
   const selectedArtboard = () => getSelectedArtboard();
-
-  async function applyCropAspectRatioPreset(preset: CropAspectRatioPreset) {
-    setCropAspectRatioPreset(preset);
-    const cropLayer = selectedCropLayer();
-    const crop = activeCrop();
-    if (!cropLayer || !crop) {
-      return;
-    }
-    const ratio = resolveCropAspectRatio(preset, state.canvasWidth, state.canvasHeight);
-    if (!ratio) {
-      return;
-    }
-    const nextCrop = fitCropRectToAspectRatio(
-      crop,
-      ratio,
-      state.canvasWidth,
-      state.canvasHeight,
-    );
-    setDraftCrop(nextCrop);
-    await layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
-      op: "crop",
-      crop_x: nextCrop.x,
-      crop_y: nextCrop.y,
-      crop_width: nextCrop.width,
-      crop_height: nextCrop.height,
-      crop_rotation: nextCrop.rotation,
-    });
-  }
 
   const brushCursorStyle = createMemo((): string | undefined => {
     if (activeMask()?.kind !== "brush") return undefined;
@@ -515,27 +485,7 @@ export const Viewport: Component = () => {
     if (transform.scale <= 0) {
       return null;
     }
-    let sampleX = cssX;
-    let sampleY = cssY;
-    const cropLayer = selectedCropLayer();
-    const committedCrop = cropLayer ? null : getCommittedCropRect();
-    if (committedCrop && committedCrop.rotation !== 0) {
-      const cropCenter = worldToScreen(
-        toWorldX(committedCrop.x + committedCrop.width * 0.5),
-        toWorldY(committedCrop.y + committedCrop.height * 0.5),
-        transform,
-      );
-      const unrotated = rotatePoint(
-        sampleX,
-        sampleY,
-        cropCenter.x,
-        cropCenter.y,
-        committedCrop.rotation,
-      );
-      sampleX = unrotated.x;
-      sampleY = unrotated.y;
-    }
-    const world = screenToWorld(sampleX, sampleY, transform);
+    const world = screenToWorld(cssX, cssY, transform);
     const localX = world.x - artboard.worldX;
     const localY = world.y - artboard.worldY;
     if (
@@ -546,18 +496,16 @@ export const Viewport: Component = () => {
     ) {
       return null;
     }
+    const frame = getSelectedFrame();
     if (
-      committedCrop &&
-      (localX < committedCrop.x ||
-        localY < committedCrop.y ||
-        localX >= committedCrop.x + committedCrop.width ||
-        localY >= committedCrop.y + committedCrop.height)
+      localX < frame.x ||
+      localY < frame.y ||
+      localX >= frame.x + frame.width ||
+      localY >= frame.y + frame.height
     ) {
       return null;
     }
-    const visiblePreview = cropLayer
-      ? null
-      : (image.previewTile() ?? artboard.previewTile);
+    const visiblePreview = image.previewTile() ?? artboard.previewTile;
     const visibleBackdrop = image.backdropTile() ?? artboard.backdropTile;
     return (
       sampleTileColor(visiblePreview, localX, localY) ??
@@ -733,129 +681,218 @@ export const Viewport: Component = () => {
     ctx.restore();
   }
 
-  function cropHandleAtPoint(x: number, y: number) {
-    if (!stageRef || !selectedCropLayer()) return null;
-    const t = getCropEditTransform(stageRef.clientWidth, stageRef.clientHeight);
+  /** Screen-space corner/edge anchor points of the selected artboard's draft
+   *  frame world-rect, keyed by handle name. */
+  function frameHandlePoints(
+    t: WorldTransform,
+  ): Record<FrameResizeHandle, { x: number; y: number }> | null {
+    const frame = getDraftFrame();
+    const tl = worldToScreen(toWorldX(frame.x), toWorldY(frame.y), t);
+    const br = worldToScreen(
+      toWorldX(frame.x + frame.width),
+      toWorldY(frame.y + frame.height),
+      t,
+    );
+    const midX = (tl.x + br.x) * 0.5;
+    const midY = (tl.y + br.y) * 0.5;
+    return {
+      "top-left": { x: tl.x, y: tl.y },
+      top: { x: midX, y: tl.y },
+      "top-right": { x: br.x, y: tl.y },
+      right: { x: br.x, y: midY },
+      "bottom-right": { x: br.x, y: br.y },
+      bottom: { x: midX, y: br.y },
+      "bottom-left": { x: tl.x, y: br.y },
+      left: { x: tl.x, y: midY },
+    };
+  }
+
+  /** Hit-test the selected artboard's frame world-rect. Corners/edges → the
+   *  matching resize handle; interior → "move"; outside → null. */
+  function frameHandleAtPoint(
+    screenX: number,
+    screenY: number,
+  ): FrameResizeHandle | "move" | null {
+    if (!stageRef) return null;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
     if (t.scale <= 0) return null;
-    const draft = activeCrop();
-    if (!draft) return null;
-    const center = worldToScreen(
-      toWorldX(draft.x + draft.width * 0.5),
-      toWorldY(draft.y + draft.height * 0.5),
-      t,
-    );
-    const cx = center.x;
-    const cy = center.y;
-    const cos = Math.cos(-draft.rotation);
-    const sin = Math.sin(-draft.rotation);
-    const dx = x - cx;
-    const dy = y - cy;
-    const lx = dx * cos - dy * sin + cx;
-    const ly = dx * sin + dy * cos + cy;
-    // Rotation handle: 30px above top-center in screen space
-    const rotHandleScreenY = cy - draft.height * 0.5 * t.scale - 30;
-    const rhDx = 0;
-    const rhDy = rotHandleScreenY - cy;
-    const rhScreenX =
-      cx + rhDx * Math.cos(draft.rotation) - rhDy * Math.sin(draft.rotation);
-    const rhScreenY =
-      cy + rhDx * Math.sin(draft.rotation) + rhDy * Math.cos(draft.rotation);
-    if (Math.hypot(x - rhScreenX, y - rhScreenY) <= HANDLE_SIZE + 4)
-      return "rotate" as CropHandle;
-    const { x: left, y: top } = worldToScreen(toWorldX(draft.x), toWorldY(draft.y), t);
-    const { x: right, y: bottom } = worldToScreen(
-      toWorldX(draft.x + draft.width),
-      toWorldY(draft.y + draft.height),
-      t,
-    );
-    const nearLeft = Math.abs(lx - left) <= HANDLE_SIZE;
-    const nearRight = Math.abs(lx - right) <= HANDLE_SIZE;
-    const nearTop = Math.abs(ly - top) <= HANDLE_SIZE;
-    const nearBottom = Math.abs(ly - bottom) <= HANDLE_SIZE;
-    const inside = lx >= left && lx <= right && ly >= top && ly <= bottom;
-    if (nearLeft && nearTop) return "top-left";
-    if (nearRight && nearTop) return "top-right";
-    if (nearRight && nearBottom) return "bottom-right";
-    if (nearLeft && nearBottom) return "bottom-left";
-    if (nearTop && inside) return "top";
-    if (nearRight && inside) return "right";
-    if (nearBottom && inside) return "bottom";
-    if (nearLeft && inside) return "left";
-    if (inside) return "move";
+    const points = frameHandlePoints(t);
+    if (!points) return null;
+    const SLOP = 8;
+    for (const handle of Object.keys(points) as FrameResizeHandle[]) {
+      const p = points[handle];
+      if (Math.abs(screenX - p.x) <= SLOP && Math.abs(screenY - p.y) <= SLOP) {
+        return handle;
+      }
+    }
+    const left = points["top-left"].x;
+    const top = points["top-left"].y;
+    const right = points["bottom-right"].x;
+    const bottom = points["bottom-right"].y;
+    if (screenX >= left && screenX <= right && screenY >= top && screenY <= bottom) {
+      return "move";
+    }
     return null;
   }
 
-  function drawCropOverlay(
+  /** Draw the selected artboard's frame outline + 8 resize handles. During a
+   *  resize drag, also dim the region outside the draft frame (crop preview). */
+  function drawFrameOverlay(
     ctx: CanvasRenderingContext2D,
     cssWidth: number,
     cssHeight: number,
   ) {
-    if (!selectedCropLayer()) return;
-    const t = getCropEditTransform(cssWidth, cssHeight);
+    // Frame resize handles are only shown when the image layer is selected.
+    if (!getSelectedArtboard() || selectedImageLayerIdx() < 0) return;
+    const t = getViewTransform(cssWidth, cssHeight);
     if (t.scale <= 0) return;
-    const draft = activeCrop();
-    if (!draft) return;
-    const width = draft.width * t.scale;
-    const height = draft.height * t.scale;
-    const center = worldToScreen(
-      toWorldX(draft.x + draft.width * 0.5),
-      toWorldY(draft.y + draft.height * 0.5),
-      t,
-    );
-    const cx = center.x;
-    const cy = center.y;
+    const points = frameHandlePoints(t);
+    if (!points) return;
+    const left = points["top-left"].x;
+    const top = points["top-left"].y;
+    const right = points["bottom-right"].x;
+    const bottom = points["bottom-right"].y;
+    const width = right - left;
+    const height = bottom - top;
+
     ctx.save();
-    // Dimmed overlay with rotated cutout
-    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-    ctx.beginPath();
-    ctx.rect(0, 0, cssWidth, cssHeight);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(draft.rotation);
-    ctx.rect(-width / 2, -height / 2, width, height);
-    ctx.restore();
-    ctx.fill("evenodd");
-    // Draw crop rect and grid in rotated space
-    ctx.translate(cx, cy);
-    ctx.rotate(draft.rotation);
+    if (gesture?.kind === "frame_resize") {
+      // Dim everything outside the draft frame to show what's cropped out.
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.beginPath();
+      ctx.rect(0, 0, cssWidth, cssHeight);
+      ctx.rect(left, top, width, height);
+      ctx.fill("evenodd");
+    }
     ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(-width / 2, -height / 2, width, height);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
-    ctx.beginPath();
-    ctx.moveTo(-width / 2 + width / 3, -height / 2);
-    ctx.lineTo(-width / 2 + width / 3, height / 2);
-    ctx.moveTo(-width / 2 + (width * 2) / 3, -height / 2);
-    ctx.lineTo(-width / 2 + (width * 2) / 3, height / 2);
-    ctx.moveTo(-width / 2, -height / 2 + height / 3);
-    ctx.lineTo(width / 2, -height / 2 + height / 3);
-    ctx.moveTo(-width / 2, -height / 2 + (height * 2) / 3);
-    ctx.lineTo(width / 2, -height / 2 + (height * 2) / 3);
-    ctx.stroke();
-    // Corner and edge handles
+    ctx.strokeRect(left, top, width, height);
     ctx.fillStyle = "#ffffff";
-    for (const [hx, hy] of [
-      [-width / 2, -height / 2],
-      [0, -height / 2],
-      [width / 2, -height / 2],
-      [width / 2, 0],
-      [width / 2, height / 2],
-      [0, height / 2],
-      [-width / 2, height / 2],
-      [-width / 2, 0],
-    ]) {
-      ctx.fillRect(hx - 3, hy - 3, 6, 6);
+    for (const handle of Object.keys(points) as FrameResizeHandle[]) {
+      const p = points[handle];
+      ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
     }
-    // Rotation handle: circle above top-center
+    ctx.restore();
+  }
+
+  /** Screen-space geometry of the selected image layer's bounding box AFTER its
+   *  (draft-aware) affine transform — four corners, center, and the top-edge
+   *  midpoint + outward normal used to place the rotation handle. The forward
+   *  transform mirrors the renderer: canvas = center + R(θ)·S·(p − center) + t. */
+  function imageLayerScreenBox(layerIdx: number, t: WorldTransform) {
+    const artboard = getSelectedArtboard();
+    if (!artboard) return null;
+    const w = artboard.width;
+    const h = artboard.height;
+    const tr = imageLayerTransform(layerIdx);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const cos = Math.cos(tr.rotation);
+    const sin = Math.sin(tr.rotation);
+    const toScreen = (sx: number, sy: number) => {
+      const ux = (sx - cx) * tr.scale_x;
+      const uy = (sy - cy) * tr.scale_y;
+      const canvasX = cx + ux * cos - uy * sin + tr.tx;
+      const canvasY = cy + ux * sin + uy * cos + tr.ty;
+      return worldToScreen(toWorldX(canvasX), toWorldY(canvasY), t);
+    };
+    const corners = [
+      toScreen(0, 0),
+      toScreen(w, 0),
+      toScreen(w, h),
+      toScreen(0, h),
+    ];
+    const center = worldToScreen(toWorldX(cx + tr.tx), toWorldY(cy + tr.ty), t);
+    const topMidX = (corners[0].x + corners[1].x) * 0.5;
+    const topMidY = (corners[0].y + corners[1].y) * 0.5;
+    // Outward normal of the top edge (perpendicular to corner0→corner1),
+    // pointing away from the center, so the rotation handle sits above the box
+    // regardless of rotation.
+    let nx = -(corners[1].y - corners[0].y);
+    let ny = corners[1].x - corners[0].x;
+    const nlen = Math.hypot(nx, ny) || 1;
+    nx /= nlen;
+    ny /= nlen;
+    if ((topMidX - center.x) * nx + (topMidY - center.y) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    return {
+      corners,
+      centerX: center.x,
+      centerY: center.y,
+      topMidX,
+      topMidY,
+      normalX: nx,
+      normalY: ny,
+    };
+  }
+
+  /** Screen position of the rotation handle for the selected image layer. */
+  function imageRotateHandlePoint(box: NonNullable<ReturnType<typeof imageLayerScreenBox>>) {
+    return {
+      x: box.topMidX + box.normalX * IMAGE_ROTATE_HANDLE_OFFSET,
+      y: box.topMidY + box.normalY * IMAGE_ROTATE_HANDLE_OFFSET,
+    };
+  }
+
+  const IMAGE_ROTATE_HANDLE_OFFSET = 30;
+
+  /** Returns true when the pointer is over the selected image layer's rotation
+   *  handle (a small circle above its top-center). */
+  function imageRotateHandleAtPoint(
+    screenX: number,
+    screenY: number,
+    layerIdx: number,
+  ): boolean {
+    if (!stageRef) return false;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (t.scale <= 0) return false;
+    const box = imageLayerScreenBox(layerIdx, t);
+    if (!box) return false;
+    const handle = imageRotateHandlePoint(box);
+    return Math.hypot(screenX - handle.x, screenY - handle.y) <= HANDLE_SIZE + 4;
+  }
+
+  /** Draw move/rotate chrome for the selected image layer (committed transform):
+   *  bounding box, corner markers, and a rotation handle above top-center. */
+  function drawImageLayerOverlay(
+    ctx: CanvasRenderingContext2D,
+    cssWidth: number,
+    cssHeight: number,
+  ) {
+    const idx = selectedImageLayerIdx();
+    if (idx < 0) return;
+    const t = getViewTransform(cssWidth, cssHeight);
+    if (t.scale <= 0) return;
+    const box = imageLayerScreenBox(idx, t);
+    if (!box) return;
+    ctx.save();
+    ctx.strokeStyle = "rgba(96, 165, 250, 0.95)";
+    ctx.lineWidth = 1.5;
+    // Transformed (possibly rotated/scaled) bounding quad.
     ctx.beginPath();
-    ctx.arc(0, -height / 2 - 30, 5, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
-    ctx.beginPath();
-    ctx.moveTo(0, -height / 2);
-    ctx.lineTo(0, -height / 2 - 25);
+    ctx.moveTo(box.corners[0].x, box.corners[0].y);
+    for (let i = 1; i < box.corners.length; i += 1) {
+      ctx.lineTo(box.corners[i].x, box.corners[i].y);
+    }
+    ctx.closePath();
     ctx.stroke();
+    ctx.fillStyle = "#60a5fa";
+    for (const c of box.corners) {
+      ctx.fillRect(c.x - 3, c.y - 3, 6, 6);
+    }
+    // Rotation handle along the top edge's outward normal.
+    const handle = imageRotateHandlePoint(box);
+    ctx.strokeStyle = "rgba(96, 165, 250, 0.6)";
+    ctx.beginPath();
+    ctx.moveTo(box.topMidX, box.topMidY);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#60a5fa";
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1042,14 +1079,13 @@ export const Viewport: Component = () => {
         const isSelected = artboard.id === selectedArtboard.id;
         const shouldFadeChrome =
           visibleArtboardIds.length === 1 && visibleArtboardIds[0] === artboard.id;
-        const cropLayer = isSelected ? selectedCropLayer() : null;
-        const committedCrop = isSelected ? getCommittedCropRect() : null;
-        const clip = cropLayer || !committedCrop ? undefined : committedCrop;
+        const clip = isSelected ? { ...getDraftFrame(), rotation: 0 } : undefined;
         const visibleBackdrop = isSelected
           ? (image.backdropTile() ?? artboard.backdropTile)
           : artboard.backdropTile;
-        const visiblePreview =
-          isSelected && !cropLayer ? (image.previewTile() ?? artboard.previewTile) : null;
+        const visiblePreview = isSelected
+          ? (image.previewTile() ?? artboard.previewTile)
+          : null;
         const sx = worldArtboard.worldX * t.scale + t.dx;
         const sy = worldArtboard.worldY * t.scale + t.dy;
         const sw = worldArtboard.width * t.scale;
@@ -1062,19 +1098,29 @@ export const Viewport: Component = () => {
           }
         }
         compositeArtboard(ctx, worldArtboard, visibleBackdrop, visiblePreview, t, clip);
+        // Screen rect of the artboard frame (the output region). For the
+        // selected artboard this tracks the in-progress resize draft.
+        const frame = isSelected ? getDraftFrame() : artboard.frame;
+        const ffx = (artboard.worldX + frame.x) * t.scale + t.dx;
+        const ffy = (artboard.worldY + frame.y) * t.scale + t.dy;
+        const ffw = frame.width * t.scale;
+        const ffh = frame.height * t.scale;
+        // Always draw a 1px border around the artboard frame.
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 148, 148, 0.7)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ffx, ffy, ffw, ffh);
+        ctx.restore();
         ctx.save();
         ctx.globalAlpha = shouldFadeChrome ? ARTBOARD_CHROME_FADE : 1;
-        ctx.strokeStyle = "rgba(148, 148, 148, 0.7)";
-        ctx.lineWidth = isSelected ? 2 : 1;
-        ctx.strokeRect(sx, sy, sw, sh);
         ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, monospace";
         const measured = ctx.measureText(artboard.title);
         const labelWidth = Math.min(
           ARTBOARD_TITLE_MAX_WIDTH,
           measured.width + ARTBOARD_TITLE_PADDING_X * 2,
         );
-        const labelX = sx;
-        const labelY = sy - ARTBOARD_TITLE_HEIGHT - 6;
+        const labelX = ffx;
+        const labelY = ffy - ARTBOARD_TITLE_HEIGHT - 6;
         const pressedChrome = pressedArtboardChrome();
         const titlePressed =
           pressedChrome?.kind === "title" && pressedChrome.artboardId === artboard.id;
@@ -1096,7 +1142,7 @@ export const Viewport: Component = () => {
           labelY + ARTBOARD_TITLE_HEIGHT * 0.5,
           labelWidth - ARTBOARD_TITLE_PADDING_X * 2,
         );
-        const closeX = sx + sw - ARTBOARD_CLOSE_SIZE;
+        const closeX = ffx + ffw - ARTBOARD_CLOSE_SIZE;
         const closeY = labelY;
         ctx.fillStyle = closePressed
           ? "rgba(214, 214, 214, 0.98)"
@@ -1116,7 +1162,8 @@ export const Viewport: Component = () => {
       }
     }
 
-    drawCropOverlay(ctx, cssWidth, cssHeight);
+    drawFrameOverlay(ctx, cssWidth, cssHeight);
+    drawImageLayerOverlay(ctx, cssWidth, cssHeight);
     drawMaskOverlay(ctx, cssWidth, cssHeight);
     drawTextOverlay(ctx, cssWidth, cssHeight);
     syncTextControls(cssWidth, cssHeight);
@@ -1139,6 +1186,8 @@ export const Viewport: Component = () => {
     image.previewTile();
     loadingArtboardImage();
     draftTextOffset();
+    draftImageTransform();
+    state.frameDraft;
     whiteBalancePickerLayerIdx();
     drawFrame();
   });
@@ -1200,11 +1249,6 @@ export const Viewport: Component = () => {
     onCleanup(() => {
       cancelled = true;
     });
-  });
-
-  createEffect(() => {
-    const cropLayer = selectedCropLayer();
-    setDraftCrop(cropLayer?.crop ?? null);
   });
 
   createEffect(() => {
@@ -1354,24 +1398,71 @@ export const Viewport: Component = () => {
     const clickedArtboard = artboardAtPoint(e.clientX - rect.left, e.clientY - rect.top);
     lastStagePointer = { x: e.clientX, y: e.clientY };
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (selectedCropLayer() && e.button === 0) {
-      const handle = cropHandleAtPoint(e.clientX - rect.left, e.clientY - rect.top);
-      if (!handle) return;
-      const crop = activeCrop();
-      if (!crop) {
-        throw new Error("crop interaction requires a crop layer");
+    // Precedence: (1) frame resize handle, (2) image rotate handle, (3) image
+    // move (interior of artboard, image layer selected). All are left-button.
+    if (e.button === 0) {
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      // Frame resize handles are only active when the image layer is selected.
+      const frameHit =
+        selectedImageLayerIdx() >= 0 ? frameHandleAtPoint(sx, sy) : null;
+      if (frameHit && frameHit !== "move") {
+        useFrame().startDraft();
+        gesture = {
+          kind: "frame_resize",
+          pointerId: e.pointerId,
+          handle: frameHit,
+          startX: sx,
+          startY: sy,
+          startFrame: { ...getSelectedFrame() },
+        };
+        stageRef.setPointerCapture(e.pointerId);
+        drawFrame();
+        return;
       }
-      gesture = {
-        kind: "crop",
-        pointerId: e.pointerId,
-        handle,
-        startX: e.clientX,
-        startY: e.clientY,
-        crop,
-      };
-      stageRef.setPointerCapture(e.pointerId);
-      drawFrame();
-      return;
+      const imageIdx = selectedImageLayerIdx();
+      if (imageIdx >= 0) {
+        if (imageRotateHandleAtPoint(sx, sy, imageIdx)) {
+          const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+          const box = imageLayerScreenBox(imageIdx, t);
+          if (box) {
+            const startAngle = Math.atan2(sy - box.centerY, sx - box.centerX);
+            gesture = {
+              kind: "image_rotate",
+              pointerId: e.pointerId,
+              layerIdx: imageIdx,
+              centerX: box.centerX,
+              centerY: box.centerY,
+              startAngle,
+              origin: imageLayerTransform(imageIdx),
+            };
+            setDraftImageTransform({
+              layerIdx: imageIdx,
+              transform: imageLayerTransform(imageIdx),
+            });
+            stageRef.setPointerCapture(e.pointerId);
+            drawFrame();
+            return;
+          }
+        }
+        if (clickedArtboard) {
+          gesture = {
+            kind: "image_move",
+            pointerId: e.pointerId,
+            layerIdx: imageIdx,
+            startX: sx,
+            startY: sy,
+            origin: imageLayerTransform(imageIdx),
+          };
+          setDraftImageTransform({
+            layerIdx: imageIdx,
+            transform: imageLayerTransform(imageIdx),
+          });
+          stageRef.setPointerCapture(e.pointerId);
+          drawFrame();
+          return;
+        }
+      }
     }
     if (activeMask()?.kind === "brush" && e.button === 0) {
       const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
@@ -1696,68 +1787,58 @@ export const Viewport: Component = () => {
       drawFrame();
       return;
     }
-    // Crop handle drag
-    const t = getCropEditTransform(stageRef.clientWidth, stageRef.clientHeight);
-    if (t.scale <= 0) {
-      throw new Error("crop mode requires visible image bounds");
-    }
-    const start = gesture.crop;
-    if (gesture.handle === "rotate") {
-      const center = worldToScreen(
-        toWorldX(start.x + start.width * 0.5),
-        toWorldY(start.y + start.height * 0.5),
-        t,
-      );
+    if (gesture.kind === "frame_resize") {
+      const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+      if (t.scale <= 0) return;
       const rect = stageRef.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const rawAngle = Math.atan2(mx - center.x, -(my - center.y));
-      const angle = e.shiftKey
-        ? Math.round(rawAngle / CROP_ROTATION_SNAP_STEP) * CROP_ROTATION_SNAP_STEP
-        : rawAngle;
-      setDraftCrop({ ...start, rotation: angle });
+      const deltaX = (e.clientX - rect.left - gesture.startX) / t.scale;
+      const deltaY = (e.clientY - rect.top - gesture.startY) / t.scale;
+      const ratio = resolveCropAspectRatio(
+        cropAspectRatioPreset(),
+        state.canvasWidth,
+        state.canvasHeight,
+      );
+      const next = ratio
+        ? constrainFrameToAspectRatio(gesture.startFrame, gesture.handle, deltaX, deltaY, ratio)
+        : resizeFrameFromHandle(gesture.startFrame, gesture.handle, deltaX, deltaY);
+      useFrame().updateDraft(next);
       drawFrame();
       return;
     }
-    const rawDx = (e.clientX - gesture.startX) / t.scale;
-    const rawDy = (e.clientY - gesture.startY) / t.scale;
-    const cos = Math.cos(-start.rotation);
-    const sin = Math.sin(-start.rotation);
-    const deltaX = rawDx * cos - rawDy * sin;
-    const deltaY = rawDx * sin + rawDy * cos;
-    let next = start;
-    const aspectRatio = selectedCropAspectRatio();
-    if (gesture.handle === "move") {
-      next = {
-        ...start,
-        x: Math.min(Math.max(0, start.x + rawDx), state.canvasWidth - start.width),
-        y: Math.min(Math.max(0, start.y + rawDy), state.canvasHeight - start.height),
+    if (gesture.kind === "image_move") {
+      const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+      if (t.scale <= 0) return;
+      const rect = stageRef.getBoundingClientRect();
+      const dx = (e.clientX - rect.left - gesture.startX) / t.scale;
+      const dy = (e.clientY - rect.top - gesture.startY) / t.scale;
+      const transform = {
+        ...gesture.origin,
+        tx: gesture.origin.tx + dx,
+        ty: gesture.origin.ty + dy,
       };
-    } else if (aspectRatio) {
-      next = constrainCropDragToAspectRatio(
-        start,
-        gesture.handle as CropResizeHandle,
-        deltaX,
-        deltaY,
-        aspectRatio,
-        state.canvasWidth,
-        state.canvasHeight,
-      );
-    } else {
-      next = resizeCropFromHandle(
-        start,
-        gesture.handle as CropResizeHandle,
-        deltaX,
-        deltaY,
-        state.canvasWidth,
-        state.canvasHeight,
-      );
+      setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
+      scheduleImageTransformPreview(gesture.layerIdx, transform);
+      drawFrame();
+      return;
     }
-    setDraftCrop(next);
-    drawFrame();
+    if (gesture.kind === "image_rotate") {
+      const rect = stageRef.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const angle = Math.atan2(my - gesture.centerY, mx - gesture.centerX);
+      let rotation = gesture.origin.rotation + (angle - gesture.startAngle);
+      if (e.shiftKey) {
+        rotation = Math.round(rotation / CROP_ROTATION_SNAP_STEP) * CROP_ROTATION_SNAP_STEP;
+      }
+      const transform = { ...gesture.origin, rotation };
+      setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
+      scheduleImageTransformPreview(gesture.layerIdx, transform);
+      drawFrame();
+      return;
+    }
   };
 
-  const onPointerUp = (e?: PointerEvent) => {
+  const onPointerUp = async (e?: PointerEvent) => {
     if (e) {
       activePointers.delete(e.pointerId);
     }
@@ -1829,12 +1910,36 @@ export const Viewport: Component = () => {
       return;
     }
     if (
-      (gesture?.kind === "crop" || gesture?.kind === "mask") &&
+      (gesture?.kind === "frame_resize" ||
+        gesture?.kind === "image_move" ||
+        gesture?.kind === "image_rotate" ||
+        gesture?.kind === "mask") &&
       stageRef &&
       e &&
       stageRef.hasPointerCapture(e.pointerId)
     ) {
       stageRef.releasePointerCapture(e.pointerId);
+    }
+    if (gesture?.kind === "frame_resize") {
+      gesture = null;
+      await layers.setFrame(getDraftFrame());
+      useFrame().cancelDraft();
+      drawFrame();
+      return;
+    }
+    if (gesture?.kind === "image_move" || gesture?.kind === "image_rotate") {
+      const g = gesture;
+      const draft = draftImageTransform();
+      gesture = null;
+      if (draft && draft.layerIdx === g.layerIdx) {
+        // Commit the final transform, then clear the draft so the overlay keeps
+        // tracking the dragged value until the committed transform has landed in
+        // the store (avoids a one-frame snap-back).
+        await layers.setImageTransform(g.layerIdx, draft.transform);
+      }
+      setDraftImageTransform(null);
+      drawFrame();
+      return;
     }
     if (gesture?.kind === "mask") {
       const mp = draftMask();
@@ -1859,22 +1964,6 @@ export const Viewport: Component = () => {
           });
         }
         setDraftMask(null);
-      }
-      gesture = null;
-      return;
-    }
-    if (gesture?.kind === "crop") {
-      const crop = draftCrop();
-      if (crop && selectedCropLayer()) {
-        void layers.applyEdit({
-          layer_idx: state.selectedLayerIdx,
-          op: "crop",
-          crop_x: crop.x,
-          crop_y: crop.y,
-          crop_width: crop.width,
-          crop_height: crop.height,
-          crop_rotation: crop.rotation,
-        });
       }
       gesture = null;
       return;
@@ -2040,24 +2129,6 @@ export const Viewport: Component = () => {
           {whiteBalancePickerLayerIdx() !== null && (
             <div class="pointer-events-none absolute left-4 top-4 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
               Pick neutral
-            </div>
-          )}
-          {selectedCropLayer() && activeCrop() && (
-            <div class="absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
-              <span>Crop</span>
-              <select
-                value={cropAspectRatioPreset()}
-                onChange={(event) =>
-                  void applyCropAspectRatioPreset(
-                    event.currentTarget.value as CropAspectRatioPreset,
-                  )
-                }
-                class="pointer-events-auto rounded-full border border-white/10 bg-black/30 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 outline-none transition-colors hover:border-white/20 focus-visible:border-white/30"
-              >
-                <For each={CROP_ASPECT_RATIO_OPTIONS}>
-                  {(option) => <option value={option.value}>{option.label}</option>}
-                </For>
-              </select>
             </div>
           )}
           {activeMask() && (

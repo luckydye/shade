@@ -1,7 +1,7 @@
 use crate::layers::{
-    AdjustmentValues, ColorValues, CropValues, CurvesValues, DenoiseValues, GlowValues,
-    GrainValues, HslValues, LayerEntryInfo, LayerStackInfo, LsCurveValues,
-    MaskParamsInfo, SharpenValues, ToneValues, VignetteValues,
+    AdjustmentValues, ColorValues, CurvesValues, DenoiseValues, FrameValues, GlowValues,
+    GrainValues, HslValues, ImageTransformValues, LayerEntryInfo, LayerStackInfo,
+    LsCurveValues, MaskParamsInfo, SharpenValues, ToneValues, VignetteValues,
 };
 use crate::snapshots::persist_current_edit_version;
 use crate::text_layers::{
@@ -87,10 +87,16 @@ pub(crate) fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
             Some((id, synced))
         })
         .collect();
+    let image_transform = stack.layers.iter().find_map(|entry| match &entry.layer {
+        shade_lib::Layer::Image { transform, .. } => Some(transform.clone()),
+        _ => None,
+    });
     PersistedLayerData {
         layers,
         mask_params,
         fonts,
+        frame: stack.frame,
+        image_transform,
     }
 }
 pub(crate) fn ensure_non_image_layers(
@@ -114,6 +120,8 @@ pub(crate) fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String>
         layers,
         mask_params: HashMap::new(),
         fonts: HashMap::new(),
+        frame: None,
+        image_transform: None,
     })
 }
 pub(crate) fn restore_masks_from_params(
@@ -232,6 +240,16 @@ pub(crate) fn build_persisted_layer_stack(
         height,
     );
     restore_fonts_into_stack(&mut stack, &persisted.data.fonts);
+    stack.frame = persisted.data.frame;
+    if let Some(transform) = &persisted.data.image_transform {
+        if let shade_lib::Layer::Image {
+            transform: image_transform,
+            ..
+        } = &mut stack.layers[0].layer
+        {
+            *image_transform = transform.clone();
+        }
+    }
     stack.generation += 1;
     Ok(stack)
 }
@@ -244,6 +262,13 @@ pub(crate) struct PersistedLayerData {
     /// for back-compat with snapshots saved before text layers existed.
     #[serde(default)]
     pub(crate) fonts: HashMap<FontId, FontEntry>,
+    /// Document output frame (crop / expanded canvas). The image layer is
+    /// excluded from persisted layers, so the frame and the image transform are
+    /// stored alongside and reapplied on load.
+    #[serde(default)]
+    pub(crate) frame: Option<shade_lib::Frame>,
+    #[serde(default)]
+    pub(crate) image_transform: Option<shade_lib::AffineTransform>,
 }
 #[derive(Debug)]
 pub(crate) struct PersistedEditVersion {
@@ -418,7 +443,6 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
         .map(|l| LayerEntryInfo {
             kind: match &l.layer {
                 shade_lib::Layer::Image { .. } => "image".into(),
-                shade_lib::Layer::Crop { .. } => "crop".into(),
                 shade_lib::Layer::Adjustment { .. } => "adjustment".into(),
                 shade_lib::Layer::Text { .. } => "text".into(),
             },
@@ -431,13 +455,13 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
                 .mask
                 .and_then(|id| st.stack.mask_params.get(&id))
                 .map(MaskParamsInfo::from),
-            crop: match &l.layer {
-                shade_lib::Layer::Crop { rect } => Some(CropValues {
-                    x: rect.x,
-                    y: rect.y,
-                    width: rect.width,
-                    height: rect.height,
-                    rotation: rect.rotation,
+            transform: match &l.layer {
+                shade_lib::Layer::Image { transform, .. } => Some(ImageTransformValues {
+                    tx: transform.tx,
+                    ty: transform.ty,
+                    scale_x: transform.scale_x,
+                    scale_y: transform.scale_y,
+                    rotation: transform.rotation,
                 }),
                 _ => None,
             },
@@ -488,7 +512,6 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
             },
             adjustments: match &l.layer {
                 shade_lib::Layer::Image { .. } => None,
-                shade_lib::Layer::Crop { .. } => None,
                 shade_lib::Layer::Text { .. } => None,
                 shade_lib::Layer::Adjustment { ops } => {
                     let mut adjustments = AdjustmentValues::default();
@@ -599,6 +622,12 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
         layers,
         canvas_width: st.canvas_width,
         canvas_height: st.canvas_height,
+        frame: st.stack.frame.map(|f| FrameValues {
+            x: f.x,
+            y: f.y,
+            width: f.width,
+            height: f.height,
+        }),
         generation: st.stack.generation,
     }
 }

@@ -16,6 +16,7 @@ const {
   moveLayer,
   removeMask,
   renameLayer,
+  setFrame,
   stampBrushMask,
 } = layers;
 const selectLayer = layers.select;
@@ -24,8 +25,8 @@ const setLayerVisible = layers.setVisible;
 
 import {
   type ArtboardSource,
-  fullCanvasCrop,
   getSelectedArtboard,
+  getSelectedFrame,
   showEditorView,
   showMediaView,
   state,
@@ -48,8 +49,7 @@ type LayerEditOp =
   | "grain"
   | "glow"
   | "hsl"
-  | "denoise"
-  | "crop";
+  | "denoise";
 
 type CurvePoint = {
   x: number;
@@ -157,23 +157,8 @@ function requireAdjustmentLayer(layerIndex: number) {
   return layer;
 }
 
-function requireCropLayer(layerIndex: number) {
-  const layer = requireLayerIndex(layerIndex);
-  if (layer.kind !== "crop") {
-    throw new Error("target layer must be a crop layer");
-  }
-  return layer;
-}
-
-function defaultLayerInsertPosition(kind: string) {
-  if (kind !== "crop") {
-    return state.layers.length;
-  }
-  const imageLayerIdx = state.layers.findIndex((layer) => layer.kind === "image");
-  if (imageLayerIdx < 0) {
-    throw new Error("cannot add a crop layer without an image layer");
-  }
-  return imageLayerIdx + 1;
+function defaultLayerInsertPosition(_kind: string) {
+  return state.layers.length;
 }
 
 function resolveMediaItem(items: MediaItem[], args: JsonObject) {
@@ -246,23 +231,6 @@ function currentHsl(layerIndex: number) {
   );
 }
 
-function currentCrop(layerIndex: number) {
-  return requireCropLayer(layerIndex).crop ?? fullCanvasCrop();
-}
-
-function resolveCropLayerIndex(args: JsonObject) {
-  const explicit = args.layerIndex;
-  if (explicit !== undefined) {
-    return readInteger(args, "layerIndex");
-  }
-  if (
-    state.selectedLayerIdx >= 0 &&
-    state.layers[state.selectedLayerIdx]?.kind === "crop"
-  ) {
-    return state.selectedLayerIdx;
-  }
-  throw new Error("layerIndex is required when no crop layer is selected");
-}
 
 function currentDenoise(layerIndex: number) {
   return (
@@ -555,19 +523,6 @@ async function handleApplyLayerEdit(args: unknown) {
       });
       break;
     }
-    case "crop": {
-      const current = currentCrop(layerIndex);
-      await applyEdit({
-        layer_idx: layerIndex,
-        op,
-        crop_x: readOptionalFiniteNumber(values, "x") ?? current.x,
-        crop_y: readOptionalFiniteNumber(values, "y") ?? current.y,
-        crop_width: readOptionalFiniteNumber(values, "width") ?? current.width,
-        crop_height: readOptionalFiniteNumber(values, "height") ?? current.height,
-        crop_rotation: readOptionalFiniteNumber(values, "rotation") ?? current.rotation,
-      });
-      break;
-    }
     default:
       throw new Error(`unsupported layer edit op: ${op}`);
   }
@@ -740,23 +695,17 @@ export async function executeRemoteControlTool(
     }
     case "apply_layer_edit":
       return handleApplyLayerEdit(call.arguments);
+    case "set_frame":
     case "set_crop_rect": {
-      const args = assertObject(call.arguments, "set_crop_rect arguments");
-      const layerIndex = resolveCropLayerIndex(args);
-      const current = currentCrop(layerIndex);
-      await applyEdit({
-        layer_idx: layerIndex,
-        op: "crop",
-        crop_x: readOptionalFiniteNumber(args, "x") ?? current.x,
-        crop_y: readOptionalFiniteNumber(args, "y") ?? current.y,
-        crop_width: readOptionalFiniteNumber(args, "width") ?? current.width,
-        crop_height: readOptionalFiniteNumber(args, "height") ?? current.height,
-        crop_rotation: readOptionalFiniteNumber(args, "rotation") ?? current.rotation,
+      const args = assertObject(call.arguments, "set_frame arguments");
+      const current = getSelectedFrame();
+      await setFrame({
+        x: readOptionalFiniteNumber(args, "x") ?? current.x,
+        y: readOptionalFiniteNumber(args, "y") ?? current.y,
+        width: readOptionalFiniteNumber(args, "width") ?? current.width,
+        height: readOptionalFiniteNumber(args, "height") ?? current.height,
       });
-      return {
-        layerIndex,
-        layer: state.layers[layerIndex],
-      };
+      return { frame: getSelectedFrame() };
     }
     case "set_layer_mask":
       return handleSetLayerMask(call.arguments);

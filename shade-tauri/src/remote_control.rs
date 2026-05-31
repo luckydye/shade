@@ -442,13 +442,13 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "add_layer",
-            "Add adjustment, curves, ls_curve, or crop layer.",
+            "Add adjustment, curves, or ls_curve layer.",
             json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["adjustment", "curves", "ls_curve", "crop"],
+                        "enum": ["adjustment", "curves", "ls_curve"],
                     },
                     "position": { "type": "integer", "minimum": 0 }
                 },
@@ -522,7 +522,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "apply_layer_edit",
-            "Apply crop or adjustment values to one layer.",
+            "Apply adjustment values to one layer.",
             json!({
                 "type": "object",
                 "properties": {
@@ -539,8 +539,7 @@ fn tool_definitions() -> Vec<Value> {
                             "grain",
                             "glow",
                             "hsl",
-                            "denoise",
-                            "crop"
+                            "denoise"
                         ]
                     },
                     "values": { "type": "object" }
@@ -550,17 +549,15 @@ fn tool_definitions() -> Vec<Value> {
             }),
         ),
         tool(
-            "set_crop_rect",
-            "Set crop rectangle values on crop layer.",
+            "set_frame",
+            "Set the document output frame (crop / canvas bounds) in source-image pixels.",
             json!({
                 "type": "object",
                 "properties": {
-                    "layerIndex": { "type": "integer", "minimum": 0 },
                     "x": { "type": "number" },
                     "y": { "type": "number" },
                     "width": { "type": "number" },
-                    "height": { "type": "number" },
-                    "rotation": { "type": "number" }
+                    "height": { "type": "number" }
                 },
                 "additionalProperties": false,
             }),

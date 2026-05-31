@@ -503,12 +503,15 @@ impl Renderer {
         assert!(target_width > 0, "preview target_width must be > 0");
         assert!(target_height > 0, "preview target_height must be > 0");
         let crop = normalize_preview_crop(crop, canvas_width, canvas_height);
-        let mut current_view = crop.clone();
-        let mut post_crop_view = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: canvas_width as f32,
-            height: canvas_height as f32,
+        let current_view = crop.clone();
+        // The output frame is the document's crop/canvas region (source-image
+        // coordinates), independent of the viewport `crop` (the zoom window).
+        let frame = stack.frame_or_full(canvas_width, canvas_height);
+        let post_crop_view = PreviewCrop {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
         };
 
         // 1. Create accumulator texture (black RGBA8).
@@ -550,7 +553,10 @@ impl Renderer {
 
             // 2a. Compute layer result texture.
             let layer_result: wgpu::Texture = match &entry.layer {
-                Layer::Image { texture_id, .. } => {
+                Layer::Image {
+                    texture_id,
+                    transform,
+                } => {
                     if let Some(image) = image_sources.get(texture_id) {
                         let source_texture = self.texture_cache.get_or_insert_with(
                             TextureCacheKey::from_image(*texture_id, image),
@@ -725,6 +731,34 @@ impl Renderer {
                             .map(|t| t as &wgpu::Texture)
                             .unwrap_or(&*source_texture);
                         let src_size = crop_input.size();
+                        // Map the image layer's affine transform (translate,
+                        // per-axis scale, rotation about the image center) into
+                        // the crop pipeline's sampling uniform. The shader maps
+                        // each output canvas pixel back to a source texel via:
+                        //   rot = pivot + R(-θ)·(canvas - pivot)
+                        //   src = (rot - in_origin) / in_extent
+                        // Choosing pivot = center + translation, in_extent =
+                        // src·scale and in_origin = center·(1-scale) + translation
+                        // realises canvas = center + R(θ)·S·(s - center) + t,
+                        // with out-of-[0,1] source coords rendered transparent
+                        // (so a scaled/rotated image leaves clean transparent
+                        // margins inside the frame).
+                        let src_w = src_size.width as f32;
+                        let src_h = src_size.height as f32;
+                        let center_x = src_w * 0.5;
+                        let center_y = src_h * 0.5;
+                        // AffineTransform::identity() uses unit scale; guard
+                        // against a degenerate zero scale collapsing the image.
+                        let scale_x = if transform.scale_x == 0.0 {
+                            1.0
+                        } else {
+                            transform.scale_x
+                        };
+                        let scale_y = if transform.scale_y == 0.0 {
+                            1.0
+                        } else {
+                            transform.scale_y
+                        };
                         let image_result = self.crop_pipeline.process_to_size(
                             &self.ctx,
                             crop_input,
@@ -735,14 +769,14 @@ impl Renderer {
                                 out_y: current_view.y,
                                 out_width: current_view.width,
                                 out_height: current_view.height,
-                                pivot_x: 0.0,
-                                pivot_y: 0.0,
-                                in_x: 0.0,
-                                in_y: 0.0,
-                                in_width: src_size.width as f32,
-                                in_height: src_size.height as f32,
-                                cos_r: 1.0,
-                                sin_r: 0.0,
+                                pivot_x: center_x + transform.tx,
+                                pivot_y: center_y + transform.ty,
+                                in_x: center_x * (1.0 - scale_x) + transform.tx,
+                                in_y: center_y * (1.0 - scale_y) + transform.ty,
+                                in_width: src_w * scale_x,
+                                in_height: src_h * scale_y,
+                                cos_r: transform.rotation.cos(),
+                                sin_r: transform.rotation.sin(),
                             },
                         )?;
                         if let Some((_, _, textures)) = full_res_source.take() {
@@ -756,104 +790,6 @@ impl Renderer {
                     } else {
                         // No source image: skip this layer.
                         continue;
-                    }
-                }
-                Layer::Crop { rect } => {
-                    let prev_view = current_view.clone();
-                    if rect.rotation != 0.0 {
-                        post_crop_view = PreviewCrop {
-                            x: rect.x,
-                            y: rect.y,
-                            width: rect.width,
-                            height: rect.height,
-                        };
-                        // For rotation: the output texture represents prev_view (the viewport).
-                        // out_* must be prev_view so each output pixel maps to its correct canvas
-                        // coordinate. current_view is not updated — the accumulator still covers
-                        // prev_view after this layer.
-                        if let Some((src_size, ref raw_source, ref preprocess)) =
-                            full_res_source
-                        {
-                            let src_tex = preprocess
-                                .last()
-                                .map(|t| t as &wgpu::Texture)
-                                .unwrap_or(&**raw_source);
-                            self.crop_pipeline.process_to_size(
-                                &self.ctx,
-                                src_tex,
-                                target_width,
-                                target_height,
-                                CropUniform {
-                                    out_x: prev_view.x,
-                                    out_y: prev_view.y,
-                                    out_width: prev_view.width,
-                                    out_height: prev_view.height,
-                                    pivot_x: rect.x + rect.width * 0.5,
-                                    pivot_y: rect.y + rect.height * 0.5,
-                                    in_x: 0.0,
-                                    in_y: 0.0,
-                                    in_width: src_size.width as f32,
-                                    in_height: src_size.height as f32,
-                                    cos_r: rect.rotation.cos(),
-                                    sin_r: rect.rotation.sin(),
-                                },
-                            )?
-                        } else {
-                            // No source image — fall back to accumulator.
-                            self.crop_pipeline.process(
-                                &self.ctx,
-                                current_accum,
-                                CropUniform {
-                                    out_x: prev_view.x,
-                                    out_y: prev_view.y,
-                                    out_width: prev_view.width,
-                                    out_height: prev_view.height,
-                                    pivot_x: rect.x + rect.width * 0.5,
-                                    pivot_y: rect.y + rect.height * 0.5,
-                                    in_x: prev_view.x,
-                                    in_y: prev_view.y,
-                                    in_width: prev_view.width,
-                                    in_height: prev_view.height,
-                                    cos_r: rect.rotation.cos(),
-                                    sin_r: rect.rotation.sin(),
-                                },
-                            )?
-                        }
-                    } else {
-                        let cropped_view = intersect_preview_crop(
-                            &prev_view,
-                            &PreviewCrop {
-                                x: rect.x,
-                                y: rect.y,
-                                width: rect.width,
-                                height: rect.height,
-                            },
-                        );
-                        current_view = cropped_view.clone();
-                        post_crop_view = PreviewCrop {
-                            x: rect.x,
-                            y: rect.y,
-                            width: rect.width,
-                            height: rect.height,
-                        };
-                        self.crop_pipeline.process(
-                            &self.ctx,
-                            current_accum,
-                            CropUniform {
-                                out_x: cropped_view.x,
-                                out_y: cropped_view.y,
-                                out_width: cropped_view.width,
-                                out_height: cropped_view.height,
-                                pivot_x: rect.x + rect.width * 0.5,
-                                pivot_y: rect.y + rect.height * 0.5,
-                                in_x: prev_view.x,
-                                in_y: prev_view.y,
-                                in_width: prev_view.width,
-                                in_height: prev_view.height,
-                                cos_r: 1.0,
-                                sin_r: 0.0,
-                            },
-                        )?
                     }
                 }
                 Layer::Adjustment { ops } => {
@@ -1596,34 +1532,19 @@ fn normalize_preview_crop(
     canvas_width: u32,
     canvas_height: u32,
 ) -> PreviewCrop {
-    let max_width = canvas_width as f32;
-    let max_height = canvas_height as f32;
+    // The viewport window may extend beyond the source image (negative origin or
+    // dimensions past the canvas) to support an expanded frame / canvas. Areas
+    // outside the source are sampled as transparent, so only a positive extent is
+    // enforced here — no clamping to canvas bounds.
     let mut crop = crop.unwrap_or(PreviewCrop {
         x: 0.0,
         y: 0.0,
-        width: max_width,
-        height: max_height,
+        width: canvas_width as f32,
+        height: canvas_height as f32,
     });
-    crop.width = crop.width.clamp(1.0, max_width);
-    crop.height = crop.height.clamp(1.0, max_height);
-    crop.x = crop.x.clamp(0.0, max_width - crop.width);
-    crop.y = crop.y.clamp(0.0, max_height - crop.height);
+    crop.width = crop.width.max(1.0);
+    crop.height = crop.height.max(1.0);
     crop
-}
-
-fn intersect_preview_crop(a: &PreviewCrop, b: &PreviewCrop) -> PreviewCrop {
-    let x = a.x.max(b.x);
-    let y = a.y.max(b.y);
-    let right = (a.x + a.width).min(b.x + b.width);
-    let bottom = (a.y + a.height).min(b.y + b.height);
-    assert!(right > x, "preview crop intersection width must be > 0");
-    assert!(bottom > y, "preview crop intersection height must be > 0");
-    PreviewCrop {
-        x,
-        y,
-        width: right - x,
-        height: bottom - y,
-    }
 }
 
 fn full_texture_effect_space(texture: &wgpu::Texture) -> EffectSpace {
@@ -1860,13 +1781,13 @@ mod tests {
         FloatImage, PreviewCrop, Renderer,
     };
     use shade_lib::{
-        AdjustmentOp, ColorSpace, ColorTransformUniform, CropRect, GlowParams,
+        AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams,
         LayerStack, MaskData, TextureId, ToneParams, VignetteParams,
     };
     use std::collections::HashMap;
 
     #[test]
-    fn normalize_preview_crop_clamps_to_canvas() {
+    fn normalize_preview_crop_allows_out_of_bounds() {
         let crop = normalize_preview_crop(
             Some(PreviewCrop {
                 x: -50.0,
@@ -1878,9 +1799,9 @@ mod tests {
             100,
         );
 
-        assert_eq!(crop.x, 0.0);
-        assert_eq!(crop.y, 50.0);
-        assert_eq!(crop.width, 200.0);
+        assert_eq!(crop.x, -50.0);
+        assert_eq!(crop.y, 90.0);
+        assert_eq!(crop.width, 400.0);
         assert_eq!(crop.height, 50.0);
     }
 
@@ -2208,17 +2129,29 @@ mod tests {
             return;
         };
         let (mut stack, sources) = make_4x4_source();
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 2.0,
             y: 0.0,
             width: 2.0,
             height: 4.0,
-            rotation: 0.0,
         });
 
         // Render at the crop's native resolution: 2×4 target for a 2×4 crop.
         let texture = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 2, 4, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                4,
+                4,
+                2,
+                4,
+                Some(PreviewCrop {
+                    x: 2.0,
+                    y: 0.0,
+                    width: 2.0,
+                    height: 4.0,
+                }),
+            )
             .expect("render");
         let pixels = renderer
             .readback_work_texture_to_f32(&texture, 2, 4)
@@ -2243,17 +2176,29 @@ mod tests {
             return;
         };
         let (mut stack, sources) = make_4x4_source();
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 2.0,
             y: 0.0,
             width: 2.0,
             height: 4.0,
-            rotation: 0.0,
         });
 
         // Preview: canvas=4×4, target=2×2 (half res).
         let texture = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 2, 2, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                4,
+                4,
+                2,
+                2,
+                Some(PreviewCrop {
+                    x: 2.0,
+                    y: 0.0,
+                    width: 2.0,
+                    height: 4.0,
+                }),
+            )
             .expect("render");
         let pixels = renderer
             .readback_work_texture_to_f32(&texture, 2, 2)
@@ -2280,281 +2225,163 @@ mod tests {
         );
     }
 
-    /// When a preview crop (zoomed-in view) is active AND there is a crop layer,
-    /// the crop transform must be applied relative to the original canvas coordinates.
-    /// This is the core scenario: preview shows a sub-region, crop is in canvas space.
+    /// A frame of None must render identically to a frame covering the full canvas.
     #[tokio::test]
-    async fn crop_layer_with_preview_crop_uses_canvas_coordinates() {
-        let Some(renderer) = renderer_or_skip().await else {
-            return;
-        };
-        let (mut stack, sources) = make_4x4_source();
-        // Crop to bottom-right 2×2 (canvas coords: x=2, y=2, w=2, h=2).
-        stack.add_crop_layer(CropRect {
-            x: 2.0,
-            y: 2.0,
-            width: 2.0,
-            height: 2.0,
-            rotation: 0.0,
-        });
-
-        // Full-res render for reference.
-        let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 2, 2, None)
-            .expect("full-res render");
-        let px_full = renderer
-            .readback_work_texture_to_f32(&tex_full, 2, 2)
-            .await
-            .expect("readback");
-        let r_full = r_channels(&px_full);
-
-        // Preview render: preview crop = full canvas, but target = 2×2 (downscaled).
-        // This should produce the same result as the full-res path at 2×2.
-        let tex_preview = renderer
-            .render_stack_preview_texture(
-                &stack,
-                &sources,
-                4,
-                4,
-                2,
-                2,
-                Some(PreviewCrop {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 4.0,
-                    height: 4.0,
-                }),
-            )
-            .expect("preview render");
-        let px_preview = renderer
-            .readback_work_texture_to_f32(&tex_preview, 2, 2)
-            .await
-            .expect("readback");
-        let r_preview = r_channels(&px_preview);
-
-        // Both renders cover the same canvas region at the same target size.
-        // Results must be identical.
-        assert_eq!(
-            r_full, r_preview,
-            "full-res and explicit full-canvas preview must match:\nfull={r_full:?}\npreview={r_preview:?}"
-        );
-    }
-
-    /// When the preview crop exactly covers the crop region at native resolution,
-    /// the result must match a render without a preview crop at the same target size.
-    /// This is the key invariant: the crop transform is applied in canvas coordinates
-    /// regardless of what preview region is active.
-    #[tokio::test]
-    async fn crop_layer_with_zoomed_preview_shows_correct_region() {
-        let Some(renderer) = renderer_or_skip().await else {
-            return;
-        };
-        let (mut stack, sources) = make_4x4_source();
-        // Crop to right half: x=2, y=0, w=2, h=4.
-        stack.add_crop_layer(CropRect {
-            x: 2.0,
-            y: 0.0,
-            width: 2.0,
-            height: 4.0,
-            rotation: 0.0,
-        });
-
-        // Render WITHOUT preview crop at native crop resolution (2×4).
-        let tex_no_crop = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 2, 4, None)
-            .expect("render without preview crop");
-        let px_no_crop = renderer
-            .readback_work_texture_to_f32(&tex_no_crop, 2, 4)
-            .await
-            .expect("readback");
-        let r_no_crop = r_channels(&px_no_crop);
-
-        // Render WITH preview crop covering the crop region at same resolution.
-        let tex_with_crop = renderer
-            .render_stack_preview_texture(
-                &stack,
-                &sources,
-                4,
-                4,
-                2,
-                4,
-                Some(PreviewCrop {
-                    x: 2.0,
-                    y: 0.0,
-                    width: 2.0,
-                    height: 4.0,
-                }),
-            )
-            .expect("render with preview crop");
-        let px_with_crop = renderer
-            .readback_work_texture_to_f32(&tex_with_crop, 2, 4)
-            .await
-            .expect("readback");
-        let r_with_crop = r_channels(&px_with_crop);
-
-        // Both should produce values from the crop region (source cols 2-3).
-        let expected = [3.0, 4.0, 7.0, 8.0, 11.0, 12.0, 15.0, 16.0];
-        for (i, want) in expected.iter().enumerate() {
-            let diff_no_crop = (r_no_crop[i] - want).abs();
-            let diff_with_crop = (r_with_crop[i] - want).abs();
-            assert!(
-                diff_no_crop < 0.6,
-                "no-crop pixel {i}: expected {want}, got {}",
-                r_no_crop[i]
-            );
-            assert!(
-                diff_with_crop < 0.6,
-                "with-crop pixel {i}: expected {want}, got {}",
-                r_with_crop[i]
-            );
-        }
-    }
-
-    /// Crop with rotation: the preview render must match the full-res render.
-    /// A 90° rotation of a square region should swap axes.
-    #[tokio::test]
-    async fn crop_with_rotation_preview_matches_full_res() {
-        let Some(renderer) = renderer_or_skip().await else {
-            return;
-        };
-        let (mut stack, sources) = make_4x4_source();
-        // Crop center 2×2 region with 90° rotation.
-        stack.add_crop_layer(CropRect {
-            x: 1.0,
-            y: 1.0,
-            width: 2.0,
-            height: 2.0,
-            rotation: std::f32::consts::FRAC_PI_2,
-        });
-
-        // Full-res render (target = canvas = 4×4).
-        let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 4, 4, None)
-            .expect("full render");
-        let px_full = renderer
-            .readback_work_texture_to_f32(&tex_full, 4, 4)
-            .await
-            .expect("readback");
-        let r_full = r_channels(&px_full);
-
-        // Preview render at half resolution.
-        let tex_half = renderer
-            .render_stack_preview_texture(&stack, &sources, 4, 4, 2, 2, None)
-            .expect("half render");
-        let px_half = renderer
-            .readback_work_texture_to_f32(&tex_half, 2, 2)
-            .await
-            .expect("readback");
-        let r_half = r_channels(&px_half);
-
-        // The 2×2 preview should be a downscaled version of the 4×4 full render.
-        // Average each 2×2 block of the full render and compare.
-        let mut expected = Vec::with_capacity(4);
-        for row in 0..2 {
-            for col in 0..2 {
-                let tl = r_full[(row * 2) * 4 + col * 2];
-                let tr = r_full[(row * 2) * 4 + col * 2 + 1];
-                let bl = r_full[(row * 2 + 1) * 4 + col * 2];
-                let br = r_full[(row * 2 + 1) * 4 + col * 2 + 1];
-                expected.push((tl + tr + bl + br) / 4.0);
-            }
-        }
-
-        for i in 0..4 {
-            let diff = (r_half[i] - expected[i]).abs();
-            assert!(
-                diff < 1.5,
-                "pixel {i}: half_res={}, expected≈{}, diff={diff}",
-                r_half[i],
-                expected[i]
-            );
-        }
-    }
-
-    /// Rotated crop on a non-square canvas: the preview render (at lower resolution)
-    /// must match the full-resolution render downscaled to the same size.
-    /// On an 8×4 canvas with a square 4×4 crop + 90° rotation, the preview target
-    /// of 4×4 introduces non-uniform scaling (2× horizontal, 1× vertical).
-    /// The bug: rotation is applied in the non-uniformly-scaled preview space
-    /// instead of the original canvas space, distorting the result.
-    #[tokio::test]
-    async fn crop_rotation_invariant_under_non_uniform_preview_scaling() {
+    async fn frame_none_matches_full_canvas_frame() {
         let Some(renderer) = renderer_or_skip().await else {
             return;
         };
 
-        // 8×4 canvas. Pixel R = row * 8 + col + 1.
-        let mut pixels = Vec::with_capacity(8 * 4 * 4);
-        for row in 0..4u32 {
-            for col in 0..8u32 {
-                pixels.push((row * 8 + col + 1) as f32);
-                pixels.push(0.0);
-                pixels.push(0.0);
-                pixels.push(1.0);
-            }
-        }
-        let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 8, 4);
-        // Square crop in the center with 90° rotation.
-        stack.add_crop_layer(CropRect {
-            x: 2.0,
+        let (stack_none, sources) = make_4x4_source();
+        let tex_none = renderer
+            .render_stack_preview_texture(&stack_none, &sources, 4, 4, 4, 4, None)
+            .expect("render none");
+        let px_none = renderer
+            .readback_work_texture_to_f32(&tex_none, 4, 4)
+            .await
+            .expect("readback");
+        let r_none = r_channels(&px_none);
+
+        let (mut stack_frame, _) = make_4x4_source();
+        stack_frame.set_frame(Frame {
+            x: 0.0,
             y: 0.0,
             width: 4.0,
             height: 4.0,
-            rotation: std::f32::consts::FRAC_PI_2,
         });
-        let mut sources: HashMap<TextureId, FloatImage> = HashMap::new();
-        sources.insert(
-            1,
-            FloatImage {
-                width: 8,
-                height: 4,
-                pixels: pixels.into(),
-            },
+        let tex_frame = renderer
+            .render_stack_preview_texture(&stack_frame, &sources, 4, 4, 4, 4, None)
+            .expect("render full frame");
+        let px_frame = renderer
+            .readback_work_texture_to_f32(&tex_frame, 4, 4)
+            .await
+            .expect("readback");
+        let r_frame = r_channels(&px_frame);
+
+        assert_eq!(
+            r_none, r_frame,
+            "frame None must match full-canvas frame:\nnone={r_none:?}\nframe={r_frame:?}"
+        );
+    }
+
+    /// An expanded frame (larger than the canvas) must produce transparent margins
+    /// outside the original source region while keeping interior pixels opaque.
+    #[tokio::test]
+    async fn expanded_frame_produces_transparent_margins() {
+        let Some(renderer) = renderer_or_skip().await else {
+            return;
+        };
+
+        let (mut stack, sources) = make_4x4_source();
+        stack.set_frame(Frame {
+            x: -2.0,
+            y: -2.0,
+            width: 8.0,
+            height: 8.0,
+        });
+
+        let texture = renderer
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                4,
+                4,
+                8,
+                8,
+                Some(PreviewCrop {
+                    x: -2.0,
+                    y: -2.0,
+                    width: 8.0,
+                    height: 8.0,
+                }),
+            )
+            .expect("render");
+        let pixels = renderer
+            .readback_work_texture_to_f32(&texture, 8, 8)
+            .await
+            .expect("readback");
+
+        // Top-left corner (output pixel 0) maps to canvas (-2,-2): outside the source.
+        let corner_alpha = pixels[3];
+        assert!(
+            corner_alpha < 0.05,
+            "top-left margin should be transparent, got alpha={corner_alpha}"
         );
 
-        // Full-res render: target = 8×4 (canvas resolution).
-        // The crop operates in an 8×4 accumulator, where the crop rect's
-        // target-space representation preserves the square aspect ratio (4×4).
-        let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 8, 4, 8, 4, None)
-            .expect("full-res render");
-        let px_full = renderer
-            .readback_work_texture_to_f32(&tex_full, 8, 4)
+        // Center output pixel maps inside the original 0..4 source region.
+        let center_idx = (4 * 8 + 4) * 4;
+        let center_alpha = pixels[center_idx + 3];
+        assert!(
+            center_alpha > 0.95,
+            "interior pixel should be opaque, got alpha={center_alpha}"
+        );
+    }
+
+    fn set_image_transform(stack: &mut LayerStack, tx: f32, ty: f32, sx: f32, sy: f32, rot: f32) {
+        if let shade_lib::Layer::Image { transform, .. } = &mut stack.layers[0].layer {
+            transform.tx = tx;
+            transform.ty = ty;
+            transform.scale_x = sx;
+            transform.scale_y = sy;
+            transform.rotation = rot;
+        } else {
+            panic!("layer 0 is not an image layer");
+        }
+    }
+
+    /// Translating an image layer shifts its content; the area it vacates
+    /// becomes transparent.
+    #[tokio::test]
+    async fn image_transform_translation_shifts_content() {
+        let Some(renderer) = renderer_or_skip().await else {
+            return;
+        };
+        let (mut stack, sources) = make_4x4_source();
+        // Shift the image right by 2 source pixels.
+        set_image_transform(&mut stack, 2.0, 0.0, 1.0, 1.0, 0.0);
+
+        let texture = renderer
+            .render_stack_preview_texture(&stack, &sources, 4, 4, 4, 4, None)
+            .expect("render");
+        let pixels = renderer
+            .readback_work_texture_to_f32(&texture, 4, 4)
             .await
             .expect("readback");
 
-        // Downsample the full-res result to 4×4 by averaging 2×1 blocks.
-        let mut r_reference = Vec::with_capacity(16);
+        // Left two columns are vacated → transparent; right two columns opaque.
         for row in 0..4 {
-            for col in 0..4 {
-                let l = px_full[(row * 8 + col * 2) * 4]; // R of left pixel
-                let r = px_full[(row * 8 + col * 2 + 1) * 4]; // R of right pixel
-                r_reference.push((l + r) / 2.0);
-            }
+            let left = pixels[(row * 4 + 0) * 4 + 3];
+            let right = pixels[(row * 4 + 3) * 4 + 3];
+            assert!(left < 0.05, "left column should be transparent, got {left}");
+            assert!(right > 0.95, "right column should be opaque, got {right}");
         }
+    }
 
-        // Preview render: 4×4 target for 8×4 canvas (non-uniform scaling).
-        let tex_preview = renderer
-            .render_stack_preview_texture(&stack, &sources, 8, 4, 4, 4, None)
-            .expect("preview render");
-        let px_preview = renderer
-            .readback_work_texture_to_f32(&tex_preview, 4, 4)
+    /// Scaling an image layer below 1× leaves a transparent margin inside the
+    /// frame around the shrunken content.
+    #[tokio::test]
+    async fn image_transform_scale_leaves_transparent_margin() {
+        let Some(renderer) = renderer_or_skip().await else {
+            return;
+        };
+        let (mut stack, sources) = make_4x4_source();
+        // Shrink to half size about the image center.
+        set_image_transform(&mut stack, 0.0, 0.0, 0.5, 0.5, 0.0);
+
+        let texture = renderer
+            .render_stack_preview_texture(&stack, &sources, 4, 4, 4, 4, None)
+            .expect("render");
+        let pixels = renderer
+            .readback_work_texture_to_f32(&texture, 4, 4)
             .await
             .expect("readback");
-        let r_preview = r_channels(&px_preview);
 
-        // The preview should match the downscaled full-res render.
-        // A large difference means rotation was distorted by non-uniform scaling.
-        for i in 0..r_reference.len() {
-            let diff = (r_preview[i] - r_reference[i]).abs();
-            assert!(
-                diff < 1.5,
-                "pixel {i}: reference={}, preview={}, diff={diff} — rotation distorted by non-uniform scaling",
-                r_reference[i],
-                r_preview[i]
-            );
-        }
+        // Corner is outside the half-scaled image → transparent.
+        let corner = pixels[3];
+        assert!(corner < 0.05, "corner should be transparent, got {corner}");
+        // The central pixels remain covered by the shrunken image.
+        let center = pixels[(1 * 4 + 1) * 4 + 3];
+        assert!(center > 0.95, "center should be opaque, got {center}");
     }
 
     #[tokio::test]
@@ -2931,12 +2758,11 @@ mod tests {
 
         let mut stack = LayerStack::new();
         stack.add_image_layer(1, 16, 16);
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 4.0,
             y: 3.0,
             width: 8.0,
             height: 6.0,
-            rotation: 0.0,
         });
         stack.add_adjustment_layer(vec![AdjustmentOp::Vignette(VignetteParams {
             amount: 1.0,
@@ -2956,7 +2782,20 @@ mod tests {
         );
 
         let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 16, 16, 8, 6, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                16,
+                16,
+                8,
+                6,
+                Some(PreviewCrop {
+                    x: 4.0,
+                    y: 3.0,
+                    width: 8.0,
+                    height: 6.0,
+                }),
+            )
             .expect("full cropped render");
         let px_full = renderer
             .readback_work_texture_to_f32(&tex_full, 8, 6)
@@ -3023,12 +2862,11 @@ mod tests {
 
         let mut stack = LayerStack::new();
         stack.add_image_layer(1, 8, 8);
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 2.0,
             y: 2.0,
             width: 4.0,
             height: 4.0,
-            rotation: 0.0,
         });
 
         let mut sources = HashMap::new();
@@ -3042,7 +2880,20 @@ mod tests {
         );
 
         let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 8, 8, 4, 4, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                8,
+                8,
+                4,
+                4,
+                Some(PreviewCrop {
+                    x: 2.0,
+                    y: 2.0,
+                    width: 4.0,
+                    height: 4.0,
+                }),
+            )
             .expect("full cropped render");
         let px_full = renderer
             .readback_work_texture_to_f32(&tex_full, 4, 4)
@@ -3190,561 +3041,6 @@ mod tests {
         }
     }
 
-    // ── CPU-side viewport transform pipeline ──────────────────────────────
-    //
-    // Replicates the crop.wgsl shader math in pure Rust so the coordinate
-    // transform pipeline can be tested without a GPU.
-
-    use crate::pipelines::CropUniform;
-
-    /// CPU replica of crop.wgsl: for output pixel (gid_x, gid_y) in an
-    /// output texture of (out_w, out_h), compute the source (x, y) in the
-    /// input texture of (in_w, in_h).
-    fn cpu_crop_sample(
-        gid_x: u32,
-        gid_y: u32,
-        out_w: u32,
-        out_h: u32,
-        in_w: u32,
-        in_h: u32,
-        p: &CropUniform,
-    ) -> (f32, f32) {
-        let u = (gid_x as f32 + 0.5) / out_w as f32;
-        let v = (gid_y as f32 + 0.5) / out_h as f32;
-        let canvas_x = p.out_x + u * p.out_width;
-        let canvas_y = p.out_y + v * p.out_height;
-
-        let dx = canvas_x - p.pivot_x;
-        let dy = canvas_y - p.pivot_y;
-        let rot_x = p.pivot_x + dx * p.cos_r + dy * p.sin_r;
-        let rot_y = p.pivot_y - dx * p.sin_r + dy * p.cos_r;
-
-        let src_x = ((rot_x - p.in_x) / p.in_width * in_w as f32 - 0.5)
-            .clamp(0.0, (in_w - 1) as f32);
-        let src_y = ((rot_y - p.in_y) / p.in_height * in_h as f32 - 0.5)
-            .clamp(0.0, (in_h - 1) as f32);
-        (src_x, src_y)
-    }
-
-    /// CPU bilinear sample from an RGBA f32 image stored row-major.
-    fn cpu_bilinear(pixels: &[f32], w: u32, h: u32, sx: f32, sy: f32) -> [f32; 4] {
-        let x0 = (sx.floor() as u32).min(w - 1);
-        let y0 = (sy.floor() as u32).min(h - 1);
-        let x1 = (x0 + 1).min(w - 1);
-        let y1 = (y0 + 1).min(h - 1);
-        let wx = sx - x0 as f32;
-        let wy = sy - y0 as f32;
-        let idx = |x: u32, y: u32| (y * w + x) as usize * 4;
-        let mut out = [0.0f32; 4];
-        for c in 0..4 {
-            let tl = pixels[idx(x0, y0) + c];
-            let tr = pixels[idx(x1, y0) + c];
-            let bl = pixels[idx(x0, y1) + c];
-            let br = pixels[idx(x1, y1) + c];
-            let top = tl * (1.0 - wx) + tr * wx;
-            let bot = bl * (1.0 - wx) + br * wx;
-            out[c] = top * (1.0 - wy) + bot * wy;
-        }
-        out
-    }
-
-    /// Run the full CPU pipeline: Image layer (viewport crop) → Crop layer.
-    /// Returns the final RGBA f32 buffer at (target_w × target_h).
-    fn cpu_render_image_then_crop(
-        source: &[f32],
-        src_w: u32,
-        src_h: u32,
-        target_w: u32,
-        target_h: u32,
-        viewport: &PreviewCrop,
-        crop: &CropRect,
-    ) -> Vec<f32> {
-        // Step 1: Image layer — sample source into (target_w × target_h)
-        //         using the viewport crop (no rotation).
-        let image_uniform = CropUniform {
-            out_x: viewport.x,
-            out_y: viewport.y,
-            out_width: viewport.width,
-            out_height: viewport.height,
-            pivot_x: 0.0,
-            pivot_y: 0.0,
-            in_x: 0.0,
-            in_y: 0.0,
-            in_width: src_w as f32,
-            in_height: src_h as f32,
-            cos_r: 1.0,
-            sin_r: 0.0,
-        };
-        let mut accum = vec![0.0f32; (target_w * target_h * 4) as usize];
-        for gy in 0..target_h {
-            for gx in 0..target_w {
-                let (sx, sy) = cpu_crop_sample(
-                    gx,
-                    gy,
-                    target_w,
-                    target_h,
-                    src_w,
-                    src_h,
-                    &image_uniform,
-                );
-                let px = cpu_bilinear(source, src_w, src_h, sx, sy);
-                let off = (gy * target_w + gx) as usize * 4;
-                accum[off..off + 4].copy_from_slice(&px);
-            }
-        }
-
-        // Step 2: Crop layer.
-        // When rotation is non-zero, sample from the FULL source (not the
-        // viewport-cropped accumulator) so rotated positions outside the
-        // viewport still resolve to valid source pixels.
-        let (crop_src, crop_src_w, crop_src_h, crop_in) = if crop.rotation != 0.0 {
-            (
-                source,
-                src_w,
-                src_h,
-                CropUniform {
-                    out_x: crop.x,
-                    out_y: crop.y,
-                    out_width: crop.width,
-                    out_height: crop.height,
-                    pivot_x: crop.x + crop.width * 0.5,
-                    pivot_y: crop.y + crop.height * 0.5,
-                    in_x: 0.0,
-                    in_y: 0.0,
-                    in_width: src_w as f32,
-                    in_height: src_h as f32,
-                    cos_r: crop.rotation.cos(),
-                    sin_r: crop.rotation.sin(),
-                },
-            )
-        } else {
-            let prev_view = viewport;
-            (
-                accum.as_slice(),
-                target_w,
-                target_h,
-                CropUniform {
-                    out_x: crop.x,
-                    out_y: crop.y,
-                    out_width: crop.width,
-                    out_height: crop.height,
-                    pivot_x: crop.x + crop.width * 0.5,
-                    pivot_y: crop.y + crop.height * 0.5,
-                    in_x: prev_view.x,
-                    in_y: prev_view.y,
-                    in_width: prev_view.width,
-                    in_height: prev_view.height,
-                    cos_r: 1.0,
-                    sin_r: 0.0,
-                },
-            )
-        };
-        let mut output = vec![0.0f32; (target_w * target_h * 4) as usize];
-        for gy in 0..target_h {
-            for gx in 0..target_w {
-                let (sx, sy) = cpu_crop_sample(
-                    gx, gy, target_w, target_h, crop_src_w, crop_src_h, &crop_in,
-                );
-                let px = cpu_bilinear(crop_src, crop_src_w, crop_src_h, sx, sy);
-                let off = (gy * target_w + gx) as usize * 4;
-                output[off..off + 4].copy_from_slice(&px);
-            }
-        }
-        output
-    }
-
-    fn make_grid(w: u32, h: u32) -> Vec<f32> {
-        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
-        for row in 0..h {
-            for col in 0..w {
-                pixels.push((row * w + col + 1) as f32);
-                pixels.push(0.0);
-                pixels.push(0.0);
-                pixels.push(1.0);
-            }
-        }
-        pixels
-    }
-
-    fn r_from(pixels: &[f32]) -> Vec<f32> {
-        pixels.chunks(4).map(|px| px[0]).collect()
-    }
-
-    #[test]
-    fn cpu_crop_no_rotation_identity() {
-        // 4×4 source, full-canvas viewport, crop right half, no rotation.
-        let source = make_grid(4, 4);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 4.0,
-            height: 4.0,
-        };
-        let crop = CropRect {
-            x: 2.0,
-            y: 0.0,
-            width: 2.0,
-            height: 4.0,
-            rotation: 0.0,
-        };
-        let out = cpu_render_image_then_crop(&source, 4, 4, 4, 4, &viewport, &crop);
-        let r = r_from(&out);
-        // Output covers crop rect (2,0)-(4,4) at 4×4 target.
-        // Each column covers 0.5 canvas units. Center of col 0 → canvas_x = 2.25 → src col ≈ 2.
-        for (i, val) in r.iter().enumerate() {
-            assert!(
-                *val >= 2.5 && *val <= 16.5,
-                "pixel {i}: R={val} outside crop region"
-            );
-        }
-    }
-
-    #[test]
-    fn cpu_crop_90deg_rotation_square_canvas() {
-        // 4×4 source, 90° rotation of center 2×2 crop.
-        let source = make_grid(4, 4);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 4.0,
-            height: 4.0,
-        };
-        let crop = CropRect {
-            x: 1.0,
-            y: 1.0,
-            width: 2.0,
-            height: 2.0,
-            rotation: std::f32::consts::FRAC_PI_2,
-        };
-
-        // Full-res: target = canvas = 4×4.
-        let full = cpu_render_image_then_crop(&source, 4, 4, 4, 4, &viewport, &crop);
-        let r_full = r_from(&full);
-
-        // Half-res: target = 2×2 for same 4×4 canvas.
-        let half = cpu_render_image_then_crop(&source, 4, 4, 2, 2, &viewport, &crop);
-        let r_half = r_from(&half);
-
-        // The 2×2 result should approximate the 4×4 result downsampled by
-        // averaging 2×2 blocks.
-        let mut expected = Vec::with_capacity(4);
-        for row in 0..2 {
-            for col in 0..2 {
-                let tl = r_full[(row * 2) * 4 + col * 2];
-                let tr = r_full[(row * 2) * 4 + col * 2 + 1];
-                let bl = r_full[(row * 2 + 1) * 4 + col * 2];
-                let br = r_full[(row * 2 + 1) * 4 + col * 2 + 1];
-                expected.push((tl + tr + bl + br) / 4.0);
-            }
-        }
-        for i in 0..4 {
-            let diff = (r_half[i] - expected[i]).abs();
-            assert!(
-                diff < 1.5,
-                "pixel {i}: half={}, expected≈{}, diff={diff}",
-                r_half[i],
-                expected[i],
-            );
-        }
-    }
-
-    /// The key bug scenario: non-square canvas with a rotated crop.
-    /// On an 8×4 canvas, a square 4×4 crop with 90° rotation.
-    /// When the target is 4×4 (non-uniform scaling: 2× horizontal, 1× vertical),
-    /// the rotation must still happen in canvas space, not in the scaled
-    /// preview-pixel space.
-    #[test]
-    fn cpu_crop_rotation_non_uniform_scaling() {
-        let source = make_grid(8, 4);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 8.0,
-            height: 4.0,
-        };
-        let crop = CropRect {
-            x: 2.0,
-            y: 0.0,
-            width: 4.0,
-            height: 4.0,
-            rotation: std::f32::consts::FRAC_PI_2,
-        };
-
-        // Full-res reference: target = 8×4 (uniform 1:1 mapping for image layer).
-        let full = cpu_render_image_then_crop(&source, 8, 4, 8, 4, &viewport, &crop);
-        // Downsample 8×4 → 4×4 by averaging 2×1 horizontal pairs.
-        let mut r_ref = Vec::with_capacity(16);
-        for row in 0..4 {
-            for col in 0..4 {
-                let l = full[(row * 8 + col * 2) * 4];
-                let r = full[(row * 8 + col * 2 + 1) * 4];
-                r_ref.push((l + r) / 2.0);
-            }
-        }
-
-        // Preview: target = 4×4 for 8×4 canvas (non-uniform scaling).
-        let preview = cpu_render_image_then_crop(&source, 8, 4, 4, 4, &viewport, &crop);
-        let r_preview = r_from(&preview);
-
-        for i in 0..r_ref.len() {
-            let diff = (r_preview[i] - r_ref[i]).abs();
-            assert!(
-                diff < 1.5,
-                "pixel {i}: reference={}, preview={}, diff={diff} — \
-                 rotation distorted by non-uniform scaling",
-                r_ref[i],
-                r_preview[i],
-            );
-        }
-    }
-
-    /// Verify that a 45° rotation on a non-square canvas samples from the
-    /// correct canvas-space coordinates regardless of preview resolution.
-    #[test]
-    fn cpu_crop_45deg_non_square_canvas() {
-        let source = make_grid(8, 4);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 8.0,
-            height: 4.0,
-        };
-        let crop = CropRect {
-            x: 2.0,
-            y: 0.0,
-            width: 4.0,
-            height: 4.0,
-            rotation: std::f32::consts::FRAC_PI_4,
-        };
-
-        let full = cpu_render_image_then_crop(&source, 8, 4, 8, 4, &viewport, &crop);
-        let mut r_ref = Vec::with_capacity(16);
-        for row in 0..4 {
-            for col in 0..4 {
-                let l = full[(row * 8 + col * 2) * 4];
-                let r = full[(row * 8 + col * 2 + 1) * 4];
-                r_ref.push((l + r) / 2.0);
-            }
-        }
-
-        let preview = cpu_render_image_then_crop(&source, 8, 4, 4, 4, &viewport, &crop);
-        let r_preview = r_from(&preview);
-
-        for i in 0..r_ref.len() {
-            let diff = (r_preview[i] - r_ref[i]).abs();
-            assert!(
-                diff < 1.5,
-                "pixel {i}: reference={}, preview={}, diff={diff}",
-                r_ref[i],
-                r_preview[i],
-            );
-        }
-    }
-
-    /// Test that the crop shader samples pixels from the expected canvas-space
-    /// position after rotation.
-    #[test]
-    fn cpu_crop_sample_positions_after_rotation() {
-        // 8×4 canvas. Crop (2,0,4,4) with 90° rotation, pivot at (4,2).
-        // Full-canvas input: in = (0,0,8,4), texture = 8×4.
-        let p = CropUniform {
-            out_x: 2.0,
-            out_y: 0.0,
-            out_width: 4.0,
-            out_height: 4.0,
-            pivot_x: 4.0,
-            pivot_y: 2.0,
-            in_x: 0.0,
-            in_y: 0.0,
-            in_width: 8.0,
-            in_height: 4.0,
-            cos_r: 0.0,
-            sin_r: 1.0,
-        };
-
-        // gid (2,2) in 4×4 output: u=0.625, v=0.625.
-        // canvas = (2+2.5, 0+2.5) = (4.5, 2.5).
-        // dx=0.5, dy=0.5. rot = (4+0.5, 2-0.5) = (4.5, 1.5).
-        // src = (4.5-0)/8*8 - 0.5 = 4.0, (1.5-0)/4*4 - 0.5 = 1.0.
-        let (sx, sy) = cpu_crop_sample(2, 2, 4, 4, 8, 4, &p);
-        assert!((sx - 4.0).abs() < 0.01, "gid(2,2) src_x={sx}, expected 4.0");
-        assert!((sy - 1.0).abs() < 0.01, "gid(2,2) src_y={sy}, expected 1.0");
-
-        // gid (0,0): u=0.125, v=0.125. canvas=(2.5, 0.5).
-        // dx=-1.5, dy=-1.5. rot = (4-1.5, 2+1.5) = (2.5, 3.5).
-        // src = (2.5/8*8-0.5, 3.5/4*4-0.5) = (2.0, 3.0).
-        let (sx, sy) = cpu_crop_sample(0, 0, 4, 4, 8, 4, &p);
-        assert!((sx - 2.0).abs() < 0.01, "gid(0,0) src_x={sx}, expected 2.0");
-        assert!((sy - 3.0).abs() < 0.01, "gid(0,0) src_y={sy}, expected 3.0");
-    }
-
-    /// Edge case: small rotation (5°) on a wide canvas.
-    /// Ensures the transform doesn't degenerate for small angles.
-    #[test]
-    fn cpu_crop_small_rotation_wide_canvas() {
-        let source = make_grid(16, 4);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 16.0,
-            height: 4.0,
-        };
-        let crop = CropRect {
-            x: 6.0,
-            y: 0.0,
-            width: 4.0,
-            height: 4.0,
-            rotation: 5.0f32.to_radians(),
-        };
-
-        // Full-res reference: target = 16×4.
-        let full = cpu_render_image_then_crop(&source, 16, 4, 16, 4, &viewport, &crop);
-        // Downsample 16×4 → 4×4 by averaging 4×1 blocks.
-        let mut r_ref = Vec::with_capacity(16);
-        for row in 0..4 {
-            for col in 0..4 {
-                let mut sum = 0.0;
-                for dx in 0..4 {
-                    sum += full[(row * 16 + col * 4 + dx) * 4];
-                }
-                r_ref.push(sum / 4.0);
-            }
-        }
-
-        let preview = cpu_render_image_then_crop(&source, 16, 4, 4, 4, &viewport, &crop);
-        let r_preview = r_from(&preview);
-
-        for i in 0..r_ref.len() {
-            let diff = (r_preview[i] - r_ref[i]).abs();
-            assert!(
-                diff < 2.0,
-                "pixel {i}: reference={}, preview={}, diff={diff}",
-                r_ref[i],
-                r_preview[i],
-            );
-        }
-    }
-
-    /// Diagnostic: when viewport=crop rect and there's rotation, the crop
-    /// layer must produce the same result as when viewport=full canvas.
-    #[test]
-    fn cpu_crop_rotation_viewport_must_match_full_canvas() {
-        let source = make_grid(8, 8);
-        let crop = CropRect {
-            x: 2.0,
-            y: 2.0,
-            width: 4.0,
-            height: 4.0,
-            rotation: std::f32::consts::FRAC_PI_4,
-        };
-
-        let full = cpu_render_image_then_crop(
-            &source,
-            8,
-            8,
-            4,
-            4,
-            &PreviewCrop {
-                x: 0.0,
-                y: 0.0,
-                width: 8.0,
-                height: 8.0,
-            },
-            &crop,
-        );
-        let r_full = r_from(&full);
-
-        let preview = cpu_render_image_then_crop(
-            &source,
-            8,
-            8,
-            4,
-            4,
-            &PreviewCrop {
-                x: 2.0,
-                y: 2.0,
-                width: 4.0,
-                height: 4.0,
-            },
-            &crop,
-        );
-        let r_preview = r_from(&preview);
-
-        eprintln!("--- viewport = crop rect ---");
-        for row in 0..4 {
-            let v: Vec<String> = (0..4)
-                .map(|c| format!("{:6.1}", r_preview[row * 4 + c]))
-                .collect();
-            eprintln!("  row {row}: {}", v.join(" "));
-        }
-        eprintln!("--- viewport = full canvas (reference) ---");
-        for row in 0..4 {
-            let v: Vec<String> = (0..4)
-                .map(|c| format!("{:6.1}", r_full[row * 4 + c]))
-                .collect();
-            eprintln!("  row {row}: {}", v.join(" "));
-        }
-
-        let mut max_diff = 0.0f32;
-        for i in 0..r_full.len() {
-            max_diff = max_diff.max((r_preview[i] - r_full[i]).abs());
-        }
-        assert!(
-            max_diff < 2.0,
-            "max diff={max_diff} — rotation is not canvas-space invariant"
-        );
-    }
-
-    /// Counterpart: when the viewport covers the full canvas, the rotated
-    /// crop at different target resolutions must still agree.
-    #[test]
-    fn cpu_crop_rotation_full_viewport_different_resolutions() {
-        let source = make_grid(8, 8);
-        let viewport = PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: 8.0,
-            height: 8.0,
-        };
-        let crop = CropRect {
-            x: 2.0,
-            y: 2.0,
-            width: 4.0,
-            height: 4.0,
-            rotation: std::f32::consts::FRAC_PI_2,
-        };
-
-        // 8×8 target (high-res).
-        let hi = cpu_render_image_then_crop(&source, 8, 8, 8, 8, &viewport, &crop);
-        let r_hi = r_from(&hi);
-
-        // Downsample to 4×4 by averaging 2×2 blocks.
-        let mut r_ref = Vec::with_capacity(16);
-        for row in 0..4 {
-            for col in 0..4 {
-                let tl = r_hi[(row * 2) * 8 + col * 2];
-                let tr = r_hi[(row * 2) * 8 + col * 2 + 1];
-                let bl = r_hi[(row * 2 + 1) * 8 + col * 2];
-                let br = r_hi[(row * 2 + 1) * 8 + col * 2 + 1];
-                r_ref.push((tl + tr + bl + br) / 4.0);
-            }
-        }
-
-        // 4×4 target directly.
-        let lo = cpu_render_image_then_crop(&source, 8, 8, 4, 4, &viewport, &crop);
-        let r_lo = r_from(&lo);
-
-        for i in 0..r_ref.len() {
-            let diff = (r_lo[i] - r_ref[i]).abs();
-            assert!(
-                diff < 2.0,
-                "pixel {i}: reference={}, lo_res={}, diff={diff}",
-                r_ref[i],
-                r_lo[i],
-            );
-        }
-    }
-
     /// Non-square canvas with crop: verifies that non-uniform preview scaling
     /// does not distort the crop region.
     #[tokio::test]
@@ -3766,12 +3062,11 @@ mod tests {
         let mut stack = LayerStack::new();
         stack.add_image_layer(1, 8, 2);
         // Crop to right half: x=4, y=0, w=4, h=2.
-        stack.add_crop_layer(CropRect {
+        stack.set_frame(Frame {
             x: 4.0,
             y: 0.0,
             width: 4.0,
             height: 2.0,
-            rotation: 0.0,
         });
         let mut sources: HashMap<TextureId, FloatImage> = HashMap::new();
         sources.insert(
@@ -3785,7 +3080,20 @@ mod tests {
 
         // Full-res: target = 4×2 (native crop size).
         let tex_full = renderer
-            .render_stack_preview_texture(&stack, &sources, 8, 2, 4, 2, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                8,
+                2,
+                4,
+                2,
+                Some(PreviewCrop {
+                    x: 4.0,
+                    y: 0.0,
+                    width: 4.0,
+                    height: 2.0,
+                }),
+            )
             .expect("full render");
         let px_full = renderer
             .readback_work_texture_to_f32(&tex_full, 4, 2)
@@ -3795,7 +3103,20 @@ mod tests {
 
         // Preview: heavily downscaled to 2×2 (non-uniform: 4x horizontal, 1x vertical).
         let tex_small = renderer
-            .render_stack_preview_texture(&stack, &sources, 8, 2, 2, 2, None)
+            .render_stack_preview_texture(
+                &stack,
+                &sources,
+                8,
+                2,
+                2,
+                2,
+                Some(PreviewCrop {
+                    x: 4.0,
+                    y: 0.0,
+                    width: 4.0,
+                    height: 2.0,
+                }),
+            )
             .expect("small render");
         let px_small = renderer
             .readback_work_texture_to_f32(&tex_small, 2, 2)

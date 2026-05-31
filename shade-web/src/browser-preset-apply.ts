@@ -122,18 +122,7 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
 
 export async function applyBrowserPresetLayer(layer: BrowserPresetLayer) {
   const layerIdx = await addLayer(layer.kind);
-  if (layer.kind === "crop") {
-    if (!layer.crop) throw new Error("crop layer is missing crop values");
-    await applyEdit({
-      layer_idx: layerIdx,
-      op: "crop",
-      crop_x: layer.crop.x,
-      crop_y: layer.crop.y,
-      crop_width: layer.crop.width,
-      crop_height: layer.crop.height,
-      crop_rotation: layer.crop.rotation,
-    });
-  } else if (layer.adjustments) {
+  if (layer.adjustments) {
     await applyAdjustment(layerIdx, layer.adjustments);
   }
   if (layer.mask_params) {

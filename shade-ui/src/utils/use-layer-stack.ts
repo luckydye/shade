@@ -2,10 +2,13 @@ import { createRoot } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import {
+  type FrameRect,
+  fullCanvasFrame,
   isAdjustmentSliderActive,
   type LayerInfo,
   resolveSelectedLayerIdx,
   resolveSelectedLayerPart,
+  setSelectedArtboardFrame,
   setState,
   state,
 } from "./editor-store";
@@ -13,6 +16,7 @@ import { onRestore, recordSnapshot } from "./history";
 import type {
   CurveControlPoint,
   GradientMaskParams,
+  ImageTransformValues,
   TextStylePatch,
   TextTransformValues,
 } from "../types";
@@ -25,6 +29,7 @@ interface LayerStackInfoLike {
   layers: LayerInfo[];
   canvas_width: number;
   canvas_height: number;
+  frame?: FrameRect | null;
   generation: number;
 }
 
@@ -46,6 +51,12 @@ function applyLayerStackInfo(info: LayerStackInfoLike) {
       state.selectedLayerPart,
     ),
   });
+  // The engine owns the frame; mirror it onto the selected artboard.
+  if (hasEditorContent && info.canvas_width > 0 && info.canvas_height > 0) {
+    setSelectedArtboardFrame(
+      info.frame ?? fullCanvasFrame(info.canvas_width, info.canvas_height),
+    );
+  }
 }
 
 async function refresh(): Promise<void> {
@@ -183,22 +194,6 @@ async function runLayerMutation(work: () => Promise<unknown>) {
   await work();
   await refresh();
   await useOpenImage().refreshPreview();
-}
-
-function applyCropLayerEdit(layerIdx: number, params: Record<string, unknown>) {
-  if (params.op !== "crop") {
-    throw new Error("crop layers only accept the crop op");
-  }
-  setState("layers", layerIdx, "crop", {
-    x: params.crop_x as number,
-    y: params.crop_y as number,
-    width: params.crop_width as number,
-    height: params.crop_height as number,
-    rotation:
-      (params.crop_rotation as number | undefined) ??
-      state.layers[layerIdx]?.crop?.rotation ??
-      0,
-  });
 }
 
 function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unknown>) {
@@ -370,13 +365,8 @@ async function applyEdit(params: Record<string, unknown>) {
   if (!layer) {
     throw new Error("applyEdit target layer is out of bounds");
   }
-  if (layer.kind === "crop") {
-    applyCropLayerEdit(layerIdx, params);
-    await queueEdit(params);
-    return;
-  }
   if (layer.kind !== "adjustment") {
-    throw new Error("applyEdit target layer must be an adjustment or crop layer");
+    throw new Error("applyEdit target layer must be an adjustment layer");
   }
   applyAdjustmentLayerEdit(layerIdx, params);
   await queueEdit(params);
@@ -517,6 +507,18 @@ async function setTextTransform(layerIdx: number, transform: TextTransformValues
   await runLayerMutation(() => bridge.setTextTransform(layerIdx, transform));
 }
 
+async function setImageTransform(layerIdx: number, transform: ImageTransformValues) {
+  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform));
+}
+
+/** Commit the document output frame (crop / canvas bounds). */
+async function setFrame(frame: FrameRect) {
+  // Optimistic update so the artboard tracks immediately; refresh() reconciles
+  // with the backend-normalized value.
+  setSelectedArtboardFrame(frame);
+  await runLayerMutation(() => bridge.setFrame(frame));
+}
+
 // ── Composable surface ─────────────────────────────────────────────────────
 
 export function useLayerStack() {
@@ -539,6 +541,8 @@ export function useLayerStack() {
     updateTextContent,
     updateTextStyle,
     setTextTransform,
+    setImageTransform,
+    setFrame,
     loadPreset,
     applyPresetSnapshot,
     loadSnapshot,

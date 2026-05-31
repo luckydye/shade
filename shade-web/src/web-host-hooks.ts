@@ -259,16 +259,26 @@ export const webHostHooks: HostHooks = {
   },
   async exportImage(path) {
     const stack = await this.getLayerStack();
-    const cropLayer = stack.layers.find(
-      (layer) => layer.kind === "crop" && layer.visible && layer.crop,
-    );
-    const crop = cropLayer?.crop;
+    // The export output region is the document frame (crop / expanded canvas).
+    const frameRect = (
+      stack as typeof stack & {
+        frame?: { x: number; y: number; width: number; height: number } | null;
+      }
+    ).frame ?? {
+      x: 0,
+      y: 0,
+      width: stack.canvas_width,
+      height: stack.canvas_height,
+    };
     const frame = await this.renderPreview({
-      target_width: crop?.width ?? stack.canvas_width,
-      target_height: crop?.height ?? stack.canvas_height,
-      crop: crop
-        ? { x: crop.x, y: crop.y, width: crop.width, height: crop.height }
-        : undefined,
+      target_width: Math.max(1, Math.round(frameRect.width)),
+      target_height: Math.max(1, Math.round(frameRect.height)),
+      crop: {
+        x: frameRect.x,
+        y: frameRect.y,
+        width: frameRect.width,
+        height: frameRect.height,
+      },
     });
     const blob = await imageDataToBlob(previewFrameToImageData(frame));
     downloadBlob(blob, path || "shade-export.png");
