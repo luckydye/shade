@@ -249,6 +249,10 @@ export interface FontInfo {
   family: string;
   /** Decimal-encoded `u64` content hash (FNV-1a over the blob). */
   blob_hash: string;
+  /** True for the bundled variable font — the only one with a drivable `wght`
+   * axis out of the box. Grouped under "System" in the picker and used to seed
+   * new text layers. */
+  is_default: boolean;
 }
 
 /** Partial style update - undefined fields leave the corresponding style

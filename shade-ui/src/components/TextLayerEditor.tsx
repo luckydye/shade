@@ -1,6 +1,6 @@
 import { type Component, createMemo, For, Show } from "solid-js";
-import type { LayerInfo } from "../utils/editor-store";
 import type { TextAlignName, TextStyleValues } from "../types";
+import type { LayerInfo } from "../utils/editor-store";
 import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
 
@@ -61,6 +61,11 @@ export const TextLayerEditor: Component<{
 
   const { fonts, addFont, pruneUnusedFonts } = useFontList();
   const layers = useLayerStack();
+
+  // The bundled variable font(s) the engine always provides, split from user
+  // uploads so the picker can group them under "System" / "Uploaded".
+  const systemFonts = createMemo(() => fonts().filter((f) => f.is_default));
+  const uploadedFonts = createMemo(() => fonts().filter((f) => !f.is_default));
 
   const onContentInput = (event: InputEvent) => {
     const target = event.currentTarget as HTMLTextAreaElement;
@@ -160,13 +165,24 @@ export const TextLayerEditor: Component<{
                   when={fonts().length > 0}
                   fallback={<option value="">No fonts uploaded</option>}
                 >
-                  <For each={fonts()}>
-                    {(f) => (
-                      <option value={String(f.font_id)}>
-                        {f.family} (#{f.font_id})
-                      </option>
-                    )}
-                  </For>
+                  <Show when={systemFonts().length > 0}>
+                    <optgroup label="System">
+                      <For each={systemFonts()}>
+                        {(f) => <option value={String(f.font_id)}>{f.family}</option>}
+                      </For>
+                    </optgroup>
+                  </Show>
+                  <Show when={uploadedFonts().length > 0}>
+                    <optgroup label="Uploaded">
+                      <For each={uploadedFonts()}>
+                        {(f) => (
+                          <option value={String(f.font_id)}>
+                            {f.family} (#{f.font_id})
+                          </option>
+                        )}
+                      </For>
+                    </optgroup>
+                  </Show>
                 </Show>
               </select>
               <Show when={fonts().length > 0}>

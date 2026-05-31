@@ -226,11 +226,18 @@ pub struct FontInfo {
     pub font_id: u64,
     pub family: String,
     pub blob_hash: String,
+    /// True for the bundled variable font (the only one with a drivable `wght`
+    /// axis out of the box). Lets the UI group it under "System" and seed new
+    /// text from it, distinct from same-named uploads.
+    pub is_default: bool,
 }
 pub fn list_fonts(
     state: tauri::State<'_, Mutex<EditorState>>,
 ) -> Result<Vec<FontInfo>, String> {
-    let st = lock_editor_state(&state)?;
+    let mut st = lock_editor_state(&state)?;
+    // Guarantee the bundled variable font is always registered (and thus always
+    // selectable), even on projects that only have uploaded fonts. Idempotent.
+    let default_id = st.stack.ensure_default_font();
     let mut out: Vec<FontInfo> = st
         .stack
         .fonts
@@ -239,6 +246,7 @@ pub fn list_fonts(
             font_id: *id,
             family: e.family.clone(),
             blob_hash: e.blob_hash.to_string(),
+            is_default: *id == default_id,
         })
         .collect();
     out.sort_by_key(|f| f.font_id);

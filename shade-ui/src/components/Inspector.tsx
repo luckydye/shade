@@ -1280,12 +1280,12 @@ export const Inspector: Component = () => {
     return imageLayerIdx + 1;
   };
 
-  /** "Add text" entry: picks the first registered font, or `font_id = 0` as
-   * a placeholder when none exist (the user is expected to upload a font
-   * via the editor's font picker afterwards). */
+  /** "Add text" entry: seeds from the bundled variable (System) font so weight
+   * is adjustable out of the box. Falls back to `font_id = 0`, which makes the
+   * engine lazily register that same bundled default. */
   const handleAddTextLayer = async () => {
     const list = fonts();
-    const fontId = list.length > 0 ? list[0].font_id : 0;
+    const fontId = list.find((f) => f.is_default)?.font_id ?? 0;
     await layers.addTextLayer("Text", fontId, 32, topLayerInsertPosition());
     // The engine lazily registers the bundled default font (variable Inter)
     // when the placeholder `0` isn't a real font, so refresh the list to

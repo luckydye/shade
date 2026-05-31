@@ -382,12 +382,15 @@ pub fn add_font(family: String, blob: Vec<u8>) -> u64 {
     ENGINE.with(|e| e.borrow_mut().add_font(&family, blob))
 }
 
-/// Returns a JSON array of `{font_id, family, blob_hash}` entries.
+/// Returns a JSON array of `{font_id, family, blob_hash, is_default}` entries.
 #[wasm_bindgen]
 pub fn list_fonts_json() -> String {
     ENGINE.with(|e| {
+        let mut e = e.borrow_mut();
+        // Guarantee the bundled variable font is always registered (and thus
+        // always selectable), even on projects with only uploaded fonts.
+        let default_id = e.ensure_default_font();
         let entries: Vec<_> = e
-            .borrow()
             .list_fonts()
             .into_iter()
             .map(|(id, family, hash)| {
@@ -395,6 +398,7 @@ pub fn list_fonts_json() -> String {
                     "font_id": id,
                     "family": family,
                     "blob_hash": hash.to_string(),
+                    "is_default": id == default_id,
                 })
             })
             .collect();

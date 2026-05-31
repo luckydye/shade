@@ -523,6 +523,12 @@ impl WasmEngine {
         self.stack.add_font(family, blob)
     }
 
+    /// Register the bundled variable default font if absent, returning its
+    /// FontId. Idempotent. Used to guarantee it is always selectable.
+    pub fn ensure_default_font(&mut self) -> FontId {
+        self.stack.ensure_default_font()
+    }
+
     /// `(font_id, family, blob_hash)` for every registered font.
     pub fn list_fonts(&self) -> Vec<(FontId, String, u64)> {
         let mut out: Vec<_> = self
