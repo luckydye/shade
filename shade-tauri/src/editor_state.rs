@@ -163,9 +163,11 @@ pub(crate) fn restore_fonts_into_stack(
     stack: &mut LayerStack,
     fonts: &HashMap<FontId, FontEntry>,
 ) {
-    for (id, entry) in fonts {
-        stack.fonts.insert(*id, entry.clone());
-    }
+    // Delegates to `LayerStack::restore_fonts`, which also advances the font-id
+    // counter past the restored ids — `next_font_id` isn't persisted, so a
+    // restored stack would otherwise re-allocate from 0 and overwrite a
+    // restored font on the next `add_font`/`ensure_default_font`.
+    stack.restore_fonts(fonts);
 }
 
 pub(crate) fn restore_persisted_layers(

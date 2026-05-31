@@ -768,11 +768,30 @@ impl LayerStack {
         if let Some(existing) = self.find_font_by_hash(entry.blob_hash) {
             return existing;
         }
+        // Defensive: never reuse an occupied id. The counter can lag behind the
+        // map after `restore_fonts` inserts persisted ids, and overwriting an
+        // existing font would silently repoint any text layer referencing it.
+        while self.fonts.contains_key(&self.next_font_id) {
+            self.next_font_id += 1;
+        }
         let id = self.next_font_id;
         self.next_font_id += 1;
         self.fonts.insert(id, entry);
         self.generation += 1;
         id
+    }
+
+    /// Insert externally-persisted fonts at their original ids (so existing
+    /// `Layer::Text` references stay valid) and advance the id counter past
+    /// them. `next_font_id` is not part of [`PersistedLayerData`], so without
+    /// this a freshly-restored stack would start allocating at 0 and the next
+    /// [`Self::add_font`]/[`Self::ensure_default_font`] would overwrite a
+    /// restored font — repointing the text layer that referenced it.
+    pub fn restore_fonts(&mut self, fonts: &std::collections::HashMap<FontId, FontEntry>) {
+        for (id, entry) in fonts {
+            self.fonts.insert(*id, entry.clone());
+            self.next_font_id = self.next_font_id.max(*id + 1);
+        }
     }
 
     /// Look up a previously registered font by its content hash.
@@ -1066,6 +1085,31 @@ mod tests {
     fn mask_new_full_is_all_opaque() {
         let m = MaskData::new_full(4, 4);
         assert!(m.pixels.iter().all(|&p| p == 255));
+    }
+
+    #[test]
+    fn restore_fonts_advances_counter_so_add_font_never_overwrites() {
+        // Reproduces the save/reload font-aliasing bug: a restored project's
+        // fonts land at their original ids, but `next_font_id` isn't persisted.
+        // Without advancing it, the next add_font reuses id 0 and clobbers the
+        // restored font — silently repointing any text layer that referenced it
+        // (e.g. the variable font, breaking weight changes).
+        let restored = FontEntry::new("Restored", b"restored-font-bytes".to_vec());
+        let mut persisted = std::collections::HashMap::new();
+        persisted.insert(0u64, restored.clone());
+
+        let mut stack = LayerStack::new();
+        stack.restore_fonts(&persisted);
+        assert!(stack.fonts.contains_key(&0));
+
+        // Registering a different font must not overwrite the restored id 0.
+        let new_id = stack.add_font("New", b"different-font-bytes".to_vec());
+        assert_ne!(new_id, 0, "add_font overwrote the restored font at id 0");
+        assert_eq!(
+            stack.fonts.get(&0).map(|e| e.blob_hash),
+            Some(restored.blob_hash),
+            "restored font at id 0 was clobbered",
+        );
     }
 
     #[test]
