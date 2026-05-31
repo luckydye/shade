@@ -1799,7 +1799,10 @@ export const Inspector: Component = () => {
           <span class="inline-flex h-4 w-4 items-center justify-center text-[12px] leading-none text-[var(--text-dim)]">
             +
           </span>
-          <span />
+          <span
+            class="inline-flex h-4 w-4 items-center justify-center text-[var(--text-dim)] [&>svg]:h-4 [&>svg]:w-4"
+            innerHTML={sparkSvg}
+          />
           <span>Add Adjustment</span>
           <span />
           <span />

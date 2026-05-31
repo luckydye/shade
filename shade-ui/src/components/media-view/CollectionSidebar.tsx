@@ -202,8 +202,9 @@ export const CollectionSidebar: Component = () => {
                   type="button"
                   class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] hover:bg-[var(--surface-hover)] hover:text-[var(--danger-hover-text)]"
                   onClick={() => {
+                    const id = menuId();
                     closeContextMenu();
-                    void collections.handleDeleteCollection(menuId());
+                    void collections.handleDeleteCollection(id);
                   }}
                 >
                   Delete
