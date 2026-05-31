@@ -142,26 +142,31 @@ impl TextLayoutEngine {
             ));
         }
 
-        // Advance correction for variable fonts.
+        // Per-line horizontal offset correction. Two effects ride the same
+        // running sum (`corr_px`), reset at the start of each visual line:
         //
-        // cosmic-text (any version through 0.14) shapes against the font's
-        // *default* master — it has no API to set variation axes, so the
-        // rustybuzz face it builds reports default-weight advances regardless
-        // of the requested `Weight`. Meanwhile we extract each glyph's outline
-        // at the *actual* weight (see `outline_glyph`). For Inter the advance
-        // grows up to ~20% from Regular to Black, so without correction heavy
-        // weights render with Regular spacing and visibly overcrowd.
+        // 1. Variable-font advance correction. cosmic-text (through 0.14)
+        //    shapes against the font's *default* master — it has no API to set
+        //    variation axes, so the rustybuzz face reports default-weight
+        //    advances regardless of the requested `Weight`. We extract each
+        //    glyph's outline at the *actual* weight (see `outline_glyph`); for
+        //    Inter the advance grows up to ~20% from Regular to Black, so
+        //    without correction heavy weights overcrowd. We add the cumulative
+        //    per-glyph advance delta of all glyphs before this one on the line.
         //
-        // We patch this without re-shaping (which would lose cosmic's bidi,
-        // line-breaking, and kerning): for each glyph we add the *cumulative*
-        // per-glyph advance delta of all glyphs visually before it on the same
-        // line. cosmic packs glyphs left-to-right in pixel space in visual
-        // order regardless of script, and `layout_runs()` yields one
-        // visually-ordered glyph array per line, so a running sum over that
-        // array repositions correctly for both LTR and RTL. Kerning lives in
-        // `glyph.x`/`x_offset` (untouched) so it is preserved. Alignment is not
-        // yet wired into the buffer (always left), so anchoring each line at
-        // its first glyph is exact today; revisit if center/right/justify lands.
+        // 2. Letter spacing (tracking). cosmic-text has no native tracking, so
+        //    `style.letter_spacing` (extra canvas px between glyphs) was a
+        //    dead field. We add one unit of spacing per preceding glyph.
+        //
+        // Both are applied without re-shaping (which would lose cosmic's bidi,
+        // line-breaking, and kerning). cosmic packs glyphs left-to-right in
+        // pixel space in visual order regardless of script, and `layout_runs()`
+        // yields one visually-ordered glyph array per line, so a running sum
+        // over that array repositions correctly for both LTR and RTL. Kerning
+        // lives in `glyph.x`/`x_offset` (untouched) so it is preserved.
+        // Caveat: cosmic's wrap points and (left-only, today) alignment are
+        // computed from un-corrected widths — exact for left-aligned text;
+        // revisit if center/right/justify or spacing-aware wrapping lands.
         let db = self.font_system.db();
         // Memo of normalized advance delta (em-fraction) per shaped glyph; the
         // requested weight is uniform across this layout call.
@@ -207,6 +212,9 @@ impl TextLayoutEngine {
                         )
                     });
                 corr_px += d * glyph.font_size;
+                // Tracking: push every subsequent glyph on this line one more
+                // letter_spacing along.
+                corr_px += style.letter_spacing;
             }
         }
         Ok(placed)
@@ -468,6 +476,28 @@ mod tests {
 
         assert!(placed_black.iter().all(|g| g.weight == 900));
         assert!(placed_regular.iter().all(|g| g.weight == 400));
+    }
+
+    #[test]
+    fn positive_letter_spacing_widens_and_negative_tightens() {
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let content = TextContent::new("spacing");
+
+        let base = TextStyle::new(font_id, 48.0); // letter_spacing 0.0
+        let mut wide = base.clone();
+        wide.letter_spacing = 8.0;
+        let mut tight = base.clone();
+        tight.letter_spacing = -3.0;
+
+        let w_base = line_width(&engine.layout(&content, &base).unwrap());
+        let w_wide = line_width(&engine.layout(&content, &wide).unwrap());
+        let w_tight = line_width(&engine.layout(&content, &tight).unwrap());
+
+        // 7 glyphs → 6 gaps between them; the first glyph never shifts, so the
+        // span grows by exactly spacing × (n − 1).
+        let n = content.text.chars().count() as f32;
+        assert!((w_wide - w_base - 8.0 * (n - 1.0)).abs() < 0.5);
+        assert!(w_tight < w_base);
     }
 
     #[test]

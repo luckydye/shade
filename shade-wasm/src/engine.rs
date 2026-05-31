@@ -541,6 +541,18 @@ impl WasmEngine {
         font_id: FontId,
         size_px: f32,
     ) -> usize {
+        // If the caller passed a font id that isn't registered (e.g. the UI
+        // placeholder `0` when the user hasn't uploaded a font yet), lazily
+        // register the bundled default — variable Inter — so the layer renders
+        // something *and* its `wght` axis is actually drivable from the editor.
+        // Without this the layer references a non-existent font, shaping fails,
+        // and the text is silently skipped (so "change weight" appears to do
+        // nothing). Mirrors the Tauri `add_text_layer` path.
+        let font_id = if self.stack.fonts.contains_key(&font_id) {
+            font_id
+        } else {
+            self.stack.ensure_default_font()
+        };
         let mut style = TextStyle::new(font_id, size_px);
         style.color = [1.0, 1.0, 1.0, 1.0];
         self.stack.add_text_layer(TextContent::new(content), style)

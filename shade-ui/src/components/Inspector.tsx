@@ -326,7 +326,7 @@ export const Inspector: Component = () => {
     renamePreset,
   } = usePresets();
   const { snapshots, refetch: refetchSnapshots, saveSnapshot } = useSnapshotList();
-  const { fonts } = useFontList();
+  const { fonts, refetch: refetchFonts } = useFontList();
   const [presetStatus, setPresetStatus] = createSignal<string | null>(null);
   const [isPresetBusy, setIsPresetBusy] = createSignal(false);
   const [editingPresetName, setEditingPresetName] = createSignal<string | null>(null);
@@ -1287,6 +1287,10 @@ export const Inspector: Component = () => {
     const list = fonts();
     const fontId = list.length > 0 ? list[0].font_id : 0;
     await layers.addTextLayer("Text", fontId, 32, topLayerInsertPosition());
+    // The engine lazily registers the bundled default font (variable Inter)
+    // when the placeholder `0` isn't a real font, so refresh the list to
+    // surface it in the picker.
+    await refetchFonts();
   };
 
   const withPresetBusy = async (fn: () => Promise<void>) => {

@@ -185,8 +185,8 @@ export const TextLayerEditor: Component<{
               label="Size"
               value={t().style.size_px}
               defaultValue={32}
-              min={4}
-              max={256}
+              min={9}
+              max={420}
               step={1}
               valueLabel={`${Math.round(t().style.size_px)} px`}
               onChange={(v) =>
