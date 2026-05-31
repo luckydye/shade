@@ -1089,7 +1089,10 @@ impl Renderer {
         // the draw call stays tight.
         let mut buffer_layout = GlyphBufferLayout::new();
         for p in &placed {
-            if buffer_layout.meta_index(p.font_id, p.glyph_id).is_some() {
+            if buffer_layout
+                .meta_index(p.font_id, p.glyph_id, p.weight)
+                .is_some()
+            {
                 continue;
             }
             let entry = stack.fonts.get(&p.font_id).ok_or_else(|| {
@@ -1098,21 +1101,30 @@ impl Renderer {
                     p.font_id
                 )
             })?;
+            // The `wght` axis is applied here, at outline extraction: a variable
+            // font yields a distinct outline per weight. Must match the weight
+            // the layout stage used to correct advances, or glyph shapes and
+            // spacing disagree.
             let glyph = outline_glyph(
                 &entry.blob,
                 p.glyph_id,
+                p.weight,
                 DEFAULT_BANDS_PER_AXIS,
                 DEFAULT_BANDS_PER_AXIS,
             )?;
             if glyph.curves.is_empty() {
                 continue;
             }
-            buffer_layout.add_glyph(p.font_id, p.glyph_id, &glyph);
+            buffer_layout.add_glyph(p.font_id, p.glyph_id, p.weight, &glyph);
         }
 
         let renderable: Vec<PlacedGlyph> = placed
             .into_iter()
-            .filter(|p| buffer_layout.meta_index(p.font_id, p.glyph_id).is_some())
+            .filter(|p| {
+                buffer_layout
+                    .meta_index(p.font_id, p.glyph_id, p.weight)
+                    .is_some()
+            })
             .collect();
         if renderable.is_empty() {
             return Ok(None);

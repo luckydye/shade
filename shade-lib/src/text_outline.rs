@@ -24,7 +24,11 @@
 //! a fixed em-units error tolerance.
 
 use anyhow::{anyhow, Result};
-use ttf_parser::{Face, GlyphId, OutlineBuilder};
+use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
+
+/// OpenType weight axis tag (`wght`). Driving this axis is how a single variable
+/// font blob yields every weight from Thin to Black.
+const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
 /// A 2D point in font em-units (Y-up, native TrueType orientation).
 pub type Point2 = [f32; 2];
@@ -309,6 +313,12 @@ fn build_axis_bands(
 
 /// Extract a single glyph's outline from an OTF/TTF blob in em-units.
 ///
+/// `weight` is the OpenType `wght` value (100..=900) to apply if the blob is a
+/// variable font carrying a `wght` axis — this is what makes a single variable
+/// Inter render every weight. For a static font (no `wght` axis) the call is a
+/// no-op and the glyph's only master is returned, matching legacy behaviour.
+/// ttf-parser clamps the value to the axis's declared range.
+///
 /// `num_h_bands` and `num_v_bands` control the per-axis granularity; pass
 /// [`DEFAULT_BANDS_PER_AXIS`] for both if unsure. Returns an empty
 /// `GlyphCurves` (no curves, no bands) for glyphs without outlines
@@ -316,11 +326,16 @@ fn build_axis_bands(
 pub fn outline_glyph(
     blob: &[u8],
     glyph_id: u16,
+    weight: u16,
     num_h_bands: usize,
     num_v_bands: usize,
 ) -> Result<GlyphCurves> {
-    let face = Face::parse(blob, 0)
+    let mut face = Face::parse(blob, 0)
         .map_err(|e| anyhow!("ttf-parser face parse failed: {e:?}"))?;
+    // Applies gvar/CFF2 deltas to the outline and the advance below. On a
+    // static face `set_variation` returns `None`; we ignore that — the default
+    // (and only) master is exactly what legacy callers got.
+    face.set_variation(WGHT_AXIS, weight as f32);
     let units_per_em = face.units_per_em();
     let advance = face
         .glyph_hor_advance(GlyphId(glyph_id))
@@ -657,7 +672,38 @@ mod tests {
 
     #[test]
     fn outline_glyph_rejects_invalid_blob() {
-        let err = outline_glyph(b"not a font", 0, 16, 16).unwrap_err();
+        let err = outline_glyph(b"not a font", 0, 400, 16, 16).unwrap_err();
         assert!(format!("{err}").contains("ttf-parser"));
+    }
+
+    #[test]
+    fn wght_axis_changes_advance_and_outline_on_bundled_inter() {
+        // The bundled default font is variable Inter; driving `wght` must
+        // actually move the outline and advance, otherwise "all the weights"
+        // is a lie and only Regular ever renders.
+        use ttf_parser::Face;
+        let blob = crate::text::DEFAULT_FONT_BYTES;
+        let face = Face::parse(blob, 0).unwrap();
+        // 'i' has one of the largest relative advance swings across weights.
+        let gid = face.glyph_index('i').unwrap().0;
+
+        let thin = outline_glyph(blob, gid, 100, 16, 16).unwrap();
+        let regular = outline_glyph(blob, gid, 400, 16, 16).unwrap();
+        let black = outline_glyph(blob, gid, 900, 16, 16).unwrap();
+
+        // Advance grows monotonically with weight (Inter: heavier == wider).
+        assert!(
+            thin.advance < regular.advance && regular.advance < black.advance,
+            "advances not increasing with weight: {} {} {}",
+            thin.advance,
+            regular.advance,
+            black.advance
+        );
+
+        // The outline itself differs — a heavier stem widens the em bbox.
+        assert_ne!(
+            regular.em_bbox, black.em_bbox,
+            "outline did not change between Regular and Black"
+        );
     }
 }

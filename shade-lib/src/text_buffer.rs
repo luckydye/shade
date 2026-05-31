@@ -91,6 +91,11 @@ pub struct PlacedGlyph {
     pub y: f32,
     pub size_px: f32,
     pub color: [f32; 4],
+    /// OpenType `wght` applied to this glyph when extracting its outline from a
+    /// variable font (100..=900). For static fonts this has no effect on the
+    /// outline but still discriminates the glyph cache key, so it should mirror
+    /// the requested weight. See [`crate::text_outline::outline_glyph`].
+    pub weight: u16,
 }
 
 /// Accumulator that builds the four shared storage buffers from a stream of
@@ -105,7 +110,11 @@ pub struct GlyphBufferLayout {
     /// Global curve indices (in `QuadBezier` units), referenced by headers.
     pub band_curves: Vec<u32>,
     pub glyph_metas: Vec<GpuGlyphMeta>,
-    glyph_lookup: HashMap<(FontId, u16), u32>,
+    /// Keyed by `(FontId, glyph_id, weight)`: a variable font yields a distinct
+    /// outline per `wght`, so two weights of the same glyph must not alias. For
+    /// static fonts the weights produce identical outlines (harmless duplicate
+    /// entries, only when multiple weights of a static font appear together).
+    glyph_lookup: HashMap<(FontId, u16, u16), u32>,
 }
 
 impl GlyphBufferLayout {
@@ -114,20 +123,21 @@ impl GlyphBufferLayout {
     }
 
     /// Look up an already-encoded glyph; returns `None` if not yet added.
-    pub fn meta_index(&self, font_id: FontId, glyph_id: u16) -> Option<u32> {
-        self.glyph_lookup.get(&(font_id, glyph_id)).copied()
+    pub fn meta_index(&self, font_id: FontId, glyph_id: u16, weight: u16) -> Option<u32> {
+        self.glyph_lookup.get(&(font_id, glyph_id, weight)).copied()
     }
 
     /// Append `glyph`'s curves, bands, and metadata to the buffers, returning
-    /// the newly-assigned meta index. If `(font_id, glyph_id)` is already
-    /// present, returns the existing index without modifying any buffer.
+    /// the newly-assigned meta index. If `(font_id, glyph_id, weight)` is
+    /// already present, returns the existing index without modifying any buffer.
     pub fn add_glyph(
         &mut self,
         font_id: FontId,
         glyph_id: u16,
+        weight: u16,
         glyph: &GlyphCurves,
     ) -> u32 {
-        if let Some(existing) = self.meta_index(font_id, glyph_id) {
+        if let Some(existing) = self.meta_index(font_id, glyph_id, weight) {
             return existing;
         }
         // Curves: append all of this glyph's quadratics. `curves_base` is the
@@ -170,7 +180,8 @@ impl GlyphBufferLayout {
         };
         let meta_index = self.glyph_metas.len() as u32;
         self.glyph_metas.push(meta);
-        self.glyph_lookup.insert((font_id, glyph_id), meta_index);
+        self.glyph_lookup
+            .insert((font_id, glyph_id, weight), meta_index);
         meta_index
     }
 
@@ -180,13 +191,16 @@ impl GlyphBufferLayout {
     pub fn build_instances(&self, placed: &[PlacedGlyph]) -> Result<Vec<GpuPlacedGlyph>> {
         let mut out = Vec::with_capacity(placed.len());
         for p in placed {
-            let meta_index = self.meta_index(p.font_id, p.glyph_id).ok_or_else(|| {
-                anyhow!(
-                    "placed glyph (font={}, id={}) has no registered meta",
-                    p.font_id,
-                    p.glyph_id
-                )
-            })?;
+            let meta_index =
+                self.meta_index(p.font_id, p.glyph_id, p.weight)
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "placed glyph (font={}, id={}, weight={}) has no registered meta",
+                            p.font_id,
+                            p.glyph_id,
+                            p.weight
+                        )
+                    })?;
             // `TextStyle::color` is documented as linear sRGB, but the layer
             // textures the rasterized glyphs land in are ACEScct (the engine's
             // working space). Without this conversion, anti-aliased glyph
@@ -282,7 +296,7 @@ mod tests {
     fn add_glyph_lays_out_curves_headers_and_meta() {
         let mut layout = GlyphBufferLayout::new();
         let g = sample_glyph();
-        let idx = layout.add_glyph(7, 42, &g);
+        let idx = layout.add_glyph(7, 42, 400, &g);
         assert_eq!(idx, 0);
 
         // 2 curves × 6 floats.
@@ -313,12 +327,12 @@ mod tests {
     fn add_glyph_is_idempotent_on_font_glyph_pair() {
         let mut layout = GlyphBufferLayout::new();
         let g = sample_glyph();
-        let a = layout.add_glyph(1, 5, &g);
+        let a = layout.add_glyph(1, 5, 400, &g);
         let curves_len = layout.curves.len();
         let headers_len = layout.band_headers.len();
         let band_curves_len = layout.band_curves.len();
         let metas_len = layout.glyph_metas.len();
-        let b = layout.add_glyph(1, 5, &g);
+        let b = layout.add_glyph(1, 5, 400, &g);
         assert_eq!(a, b);
         assert_eq!(layout.curves.len(), curves_len);
         assert_eq!(layout.band_headers.len(), headers_len);
@@ -327,13 +341,29 @@ mod tests {
     }
 
     #[test]
+    fn add_glyph_distinguishes_weights_of_same_glyph() {
+        // A variable font yields a different outline per weight, so the same
+        // (font, glyph) at two weights must occupy two cache slots.
+        let mut layout = GlyphBufferLayout::new();
+        let g = sample_glyph();
+        let regular = layout.add_glyph(1, 5, 400, &g);
+        let bold = layout.add_glyph(1, 5, 700, &g);
+        assert_ne!(regular, bold);
+        assert_eq!(layout.glyph_count(), 2);
+        assert_eq!(layout.meta_index(1, 5, 400), Some(regular));
+        assert_eq!(layout.meta_index(1, 5, 700), Some(bold));
+        // A weight never added is absent even though the glyph exists.
+        assert!(layout.meta_index(1, 5, 900).is_none());
+    }
+
+    #[test]
     fn add_glyph_remaps_local_curve_indices_to_global() {
         // Two distinct glyphs sharing local curve indices [1, 0] / [0, 1].
         // The second glyph's band_curves entries must be offset by 2.
         let mut layout = GlyphBufferLayout::new();
         let g = sample_glyph();
-        layout.add_glyph(1, 5, &g);
-        layout.add_glyph(1, 6, &g);
+        layout.add_glyph(1, 5, 400, &g);
+        layout.add_glyph(1, 6, 400, &g);
         // First glyph contributes [1, 0, 0, 1]; second [3, 2, 2, 3] (shifted by 2).
         assert_eq!(layout.band_curves, vec![1, 0, 0, 1, 3, 2, 2, 3]);
 
@@ -397,7 +427,7 @@ mod tests {
             units_per_em: 1000,
         };
         let mut layout = GlyphBufferLayout::new();
-        layout.add_glyph(1, 1, &g);
+        layout.add_glyph(1, 1, 400, &g);
         assert_eq!(layout.band_headers.len(), 8);
         let meta = layout.glyph_metas[0];
         assert_eq!(meta.band_max_y, 2); // 3 H bands
@@ -426,7 +456,7 @@ mod tests {
             advance: 250.0,
             units_per_em: 1000,
         };
-        let idx = layout.add_glyph(1, 0, &empty);
+        let idx = layout.add_glyph(1, 0, 400, &empty);
         assert_eq!(idx, 0);
         assert!(layout.curves.is_empty());
         assert!(layout.band_headers.is_empty());
@@ -439,15 +469,15 @@ mod tests {
     #[test]
     fn meta_index_returns_none_for_unregistered_glyph() {
         let layout = GlyphBufferLayout::new();
-        assert!(layout.meta_index(1, 99).is_none());
+        assert!(layout.meta_index(1, 99, 400).is_none());
     }
 
     #[test]
     fn build_instances_maps_placed_glyphs_to_meta_indices() {
         let mut layout = GlyphBufferLayout::new();
         let g = sample_glyph();
-        let m1 = layout.add_glyph(1, 5, &g);
-        let m2 = layout.add_glyph(1, 6, &g);
+        let m1 = layout.add_glyph(1, 5, 400, &g);
+        let m2 = layout.add_glyph(1, 6, 400, &g);
         let placed = [
             PlacedGlyph {
                 font_id: 1,
@@ -456,6 +486,7 @@ mod tests {
                 y: 100.0,
                 size_px: 24.0,
                 color: [1.0, 0.0, 0.0, 1.0],
+                weight: 400,
             },
             PlacedGlyph {
                 font_id: 1,
@@ -464,6 +495,7 @@ mod tests {
                 y: 100.0,
                 size_px: 24.0,
                 color: [0.0, 1.0, 0.0, 1.0],
+                weight: 400,
             },
         ];
         let instances = layout.build_instances(&placed).unwrap();
@@ -491,6 +523,7 @@ mod tests {
             y: 0.0,
             size_px: 16.0,
             color: [1.0; 4],
+            weight: 400,
         }];
         let err = layout.build_instances(&placed).unwrap_err();
         let msg = format!("{err}");
@@ -501,7 +534,7 @@ mod tests {
     #[test]
     fn buffers_are_pod_castable_to_bytes() {
         let mut layout = GlyphBufferLayout::new();
-        layout.add_glyph(1, 5, &sample_glyph());
+        layout.add_glyph(1, 5, 400, &sample_glyph());
         let _curves_bytes: &[u8] = bytemuck::cast_slice(&layout.curves);
         let _headers_bytes: &[u8] = bytemuck::cast_slice(&layout.band_headers);
         let _band_curves_bytes: &[u8] = bytemuck::cast_slice(&layout.band_curves);

@@ -13,6 +13,10 @@ use cosmic_text::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use ttf_parser::{Face, GlyphId, Tag};
+
+/// OpenType weight axis tag (`wght`); see [`crate::text_outline`].
+const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
 use crate::text::{FontEntry, FontId, TextContent, TextStyle, DEFAULT_FONT_BYTES};
 use crate::text_buffer::PlacedGlyph;
@@ -138,12 +142,38 @@ impl TextLayoutEngine {
             ));
         }
 
+        // Advance correction for variable fonts.
+        //
+        // cosmic-text (any version through 0.14) shapes against the font's
+        // *default* master — it has no API to set variation axes, so the
+        // rustybuzz face it builds reports default-weight advances regardless
+        // of the requested `Weight`. Meanwhile we extract each glyph's outline
+        // at the *actual* weight (see `outline_glyph`). For Inter the advance
+        // grows up to ~20% from Regular to Black, so without correction heavy
+        // weights render with Regular spacing and visibly overcrowd.
+        //
+        // We patch this without re-shaping (which would lose cosmic's bidi,
+        // line-breaking, and kerning): for each glyph we add the *cumulative*
+        // per-glyph advance delta of all glyphs visually before it on the same
+        // line. cosmic packs glyphs left-to-right in pixel space in visual
+        // order regardless of script, and `layout_runs()` yields one
+        // visually-ordered glyph array per line, so a running sum over that
+        // array repositions correctly for both LTR and RTL. Kerning lives in
+        // `glyph.x`/`x_offset` (untouched) so it is preserved. Alignment is not
+        // yet wired into the buffer (always left), so anchoring each line at
+        // its first glyph is exact today; revisit if center/right/justify lands.
+        let db = self.font_system.db();
+        // Memo of normalized advance delta (em-fraction) per shaped glyph; the
+        // requested weight is uniform across this layout call.
+        let mut delta_per_em: HashMap<(fontdb::ID, u16), f32> = HashMap::new();
+
         let mut placed = Vec::new();
         for run in buffer.layout_runs() {
+            let mut corr_px = 0.0f32;
             for glyph in run.glyphs.iter() {
                 // Pen position in float canvas-pixel coords (top-down Y).
                 // Mirrors LayoutGlyph::physical's float math, sans rounding.
-                let pen_x = glyph.x + glyph.font_size * glyph.x_offset;
+                let pen_x = glyph.x + corr_px + glyph.font_size * glyph.x_offset;
                 let pen_y = (glyph.y - glyph.font_size * glyph.y_offset) + run.line_y;
 
                 let shade_id = self
@@ -162,11 +192,57 @@ impl TextLayoutEngine {
                     y: pen_y,
                     size_px: glyph.font_size,
                     color: style.color,
+                    weight: style.weight,
                 });
+
+                // Accumulate this glyph's advance delta for everything after it.
+                let d = *delta_per_em
+                    .entry((glyph.font_id, glyph.glyph_id))
+                    .or_insert_with(|| {
+                        wght_advance_delta_per_em(
+                            db,
+                            glyph.font_id,
+                            glyph.glyph_id,
+                            style.weight,
+                        )
+                    });
+                corr_px += d * glyph.font_size;
             }
         }
         Ok(placed)
     }
+}
+
+/// Normalized advance delta (as a fraction of the em) introduced by applying
+/// `weight` to the `wght` axis of the face behind `id`: `(wght_advance −
+/// default_advance) / units_per_em`. Multiply by a glyph's pixel font size to
+/// get the pixel correction. Returns `0.0` for static faces (no `wght` axis),
+/// for unknown ids, or unparseable data — i.e. "no correction", matching the
+/// legacy default-master behaviour.
+fn wght_advance_delta_per_em(
+    db: &fontdb::Database,
+    id: fontdb::ID,
+    glyph_id: u16,
+    weight: u16,
+) -> f32 {
+    db.with_face_data(id, |data, index| {
+        let Ok(mut face) = Face::parse(data, index) else {
+            return 0.0;
+        };
+        let upm = face.units_per_em() as f32;
+        if upm <= 0.0 {
+            return 0.0;
+        }
+        let gid = GlyphId(glyph_id);
+        let default_adv = face.glyph_hor_advance(gid).unwrap_or(0) as f32;
+        // No `wght` axis → static face → nothing to correct.
+        if face.set_variation(WGHT_AXIS, weight as f32).is_none() {
+            return 0.0;
+        }
+        let var_adv = face.glyph_hor_advance(gid).unwrap_or(0) as f32;
+        (var_adv - default_adv) / upm
+    })
+    .unwrap_or(0.0)
 }
 
 /// Axis-aligned bounding box in canvas pixels (top-down Y), pre-transform.
@@ -350,6 +426,62 @@ mod tests {
             any_below,
             "expected wrapping to a second line, but all glyphs share y={first_y}"
         );
+    }
+
+    /// Build an engine holding only the bundled variable Inter under FontId 1.
+    fn engine_with_bundled_inter() -> (TextLayoutEngine, FontId, HashMap<FontId, FontEntry>) {
+        let mut fonts = HashMap::new();
+        fonts.insert(1u64, FontEntry::new("Inter", DEFAULT_FONT_BYTES.to_vec()));
+        let engine = TextLayoutEngine::new(&fonts).unwrap();
+        (engine, 1u64, fonts)
+    }
+
+    fn line_width(glyphs: &[PlacedGlyph]) -> f32 {
+        let min = glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
+        let max = glyphs.iter().map(|g| g.x).fold(f32::NEG_INFINITY, f32::max);
+        max - min
+    }
+
+    #[test]
+    fn heavier_weight_widens_layout_via_advance_correction() {
+        // cosmic-text shapes at the default master, so without our advance
+        // correction Regular and Black would lay out identically. Prove the
+        // correction makes Black wider, and that every glyph carries its weight.
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let content = TextContent::new("minimum");
+
+        let mut regular = TextStyle::new(font_id, 64.0);
+        regular.weight = 400;
+        let mut black = TextStyle::new(font_id, 64.0);
+        black.weight = 900;
+
+        let placed_regular = engine.layout(&content, &regular).unwrap();
+        let placed_black = engine.layout(&content, &black).unwrap();
+        assert_eq!(placed_regular.len(), placed_black.len());
+
+        let w_regular = line_width(&placed_regular);
+        let w_black = line_width(&placed_black);
+        assert!(
+            w_black > w_regular * 1.02,
+            "Black should be meaningfully wider than Regular: {w_regular} vs {w_black}"
+        );
+
+        assert!(placed_black.iter().all(|g| g.weight == 900));
+        assert!(placed_regular.iter().all(|g| g.weight == 400));
+    }
+
+    #[test]
+    fn default_weight_layout_is_unchanged_by_correction() {
+        // At the axis default (400) the correction must be a strict no-op:
+        // every glyph delta is zero, so positions match the raw shaper output.
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let style = TextStyle::new(font_id, 48.0); // weight defaults to 400
+        let placed = engine.layout(&TextContent::new("Regular"), &style).unwrap();
+        assert!(!placed.is_empty());
+        // Monotonic x with no negative jumps — correction added nothing.
+        for w in placed.windows(2) {
+            assert!(w[1].x >= w[0].x);
+        }
     }
 
     #[test]

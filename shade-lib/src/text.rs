@@ -145,10 +145,14 @@ impl FontEntry {
     }
 }
 
-/// Bundled default font (Inter Regular, SIL OFL). Used as a fallback when a
-/// `Layer::Text` references a font that has not been uploaded — so the user
-/// always sees *something* render. See `LayerStack::ensure_default_font`.
-pub const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+/// Bundled default font (Inter, SIL OFL) — the *variable* build, carrying the
+/// full `wght` 100..=900 axis (plus `opsz`) in a single blob. Used as the
+/// fallback when a `Layer::Text` references a font that has not been uploaded,
+/// so the user always sees *something* render — and so every Inter weight is
+/// available out of the box without uploading per-weight files. The `wght`
+/// axis is applied at outline-extraction time; see
+/// [`crate::text_outline::outline_glyph`]. See `LayerStack::ensure_default_font`.
+pub const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/InterVariable.ttf");
 
 /// Family label registered for [`DEFAULT_FONT_BYTES`].
 pub const DEFAULT_FONT_FAMILY: &str = "Inter";
