@@ -86,6 +86,35 @@ impl GpuContext {
         })
     }
 
+    /// Clear a work texture to fully transparent (0,0,0,0). Work textures come
+    /// from a reuse pool and are NOT zero-initialized, so any pass that does not
+    /// write every output pixel (e.g. compositing a layer with transparent
+    /// margins onto the base accumulator) would otherwise reveal stale pixels
+    /// from a previous frame.
+    pub fn clear_work_texture(&self, texture: &wgpu::Texture) {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("clear work texture"),
+            });
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("clear work texture pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        self.queue.submit(std::iter::once(encoder.finish()));
+    }
+
     pub fn release_work_texture(&self, texture: wgpu::Texture) {
         let size = texture.size();
         let key = (size.width, size.height);

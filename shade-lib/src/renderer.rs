@@ -514,10 +514,15 @@ impl Renderer {
             height: frame.height,
         };
 
-        // 1. Create accumulator texture (black RGBA8).
+        // 1. Create accumulator texture and clear it to transparent. Work
+        // textures are pooled and reused, so without this clear the first
+        // layer's transparent regions (e.g. the margins left by a scaled or
+        // rotated image transform) would composite over stale pixels from a
+        // previous frame.
         let accum_tex =
             self.ctx
                 .acquire_work_texture(target_width, target_height, "accumulator");
+        self.ctx.clear_work_texture(&accum_tex);
 
         // We accumulate results via a mutable "current accumulator" Texture reference.
         // Because wgpu textures aren't Clone, we keep a Vec and always work with the last.
