@@ -906,27 +906,20 @@ impl Renderer {
                 }
             };
 
-            // 2b. Optional mask texture.
+            // 2b. Optional mask texture, uploaded at its native (full canvas)
+            // resolution. The composite shader projects each output texel through
+            // `crop` into mask space and bilinearly samples it, so the mask is no
+            // longer pre-resampled to the preview size with nearest-neighbour.
             let mask_tex_opt: Option<wgpu::Texture> = if let Some(mask_id) = entry.mask {
-                if let Some(mask_data) = stack.masks.get(&mask_id) {
-                    let scaled = resample_mask_region(
+                stack.masks.get(&mask_id).map(|mask_data| {
+                    upload_mask_texture(
+                        device,
+                        queue,
                         &mask_data.pixels,
                         mask_data.width,
                         mask_data.height,
-                        target_width,
-                        target_height,
-                        &crop,
-                    );
-                    Some(upload_mask_texture(
-                        device,
-                        queue,
-                        &scaled,
-                        target_width,
-                        target_height,
-                    ))
-                } else {
-                    None
-                }
+                    )
+                })
             } else {
                 None
             };
@@ -941,6 +934,7 @@ impl Renderer {
                 blend_mode: entry.blend_mode.to_u32(),
                 has_mask,
                 layer_premultiplied,
+                crop: [crop.x, crop.y, crop.width, crop.height],
             };
 
             // 2d. Composite.
@@ -1688,39 +1682,6 @@ fn view_uv_mapping(
     )
 }
 
-fn resample_mask_region(
-    pixels: &[u8],
-    source_width: u32,
-    source_height: u32,
-    target_width: u32,
-    target_height: u32,
-    crop: &PreviewCrop,
-) -> Vec<u8> {
-    let x_map: Vec<_> = (0..target_width)
-        .map(|x| {
-            sample_position(x, target_width, crop.x, crop.width, source_width)
-                .round()
-                .clamp(0.0, (source_width - 1) as f32) as usize
-        })
-        .collect();
-    let y_map: Vec<_> = (0..target_height)
-        .map(|y| {
-            sample_position(y, target_height, crop.y, crop.height, source_height)
-                .round()
-                .clamp(0.0, (source_height - 1) as f32) as usize
-                * source_width as usize
-        })
-        .collect();
-    let mut output = vec![0u8; (target_width * target_height) as usize];
-    for (y, src_row) in y_map.into_iter().enumerate() {
-        let out_row = y * target_width as usize;
-        for (x, src_x) in x_map.iter().copied().enumerate() {
-            output[out_row + x] = pixels[src_row + src_x];
-        }
-    }
-    output
-}
-
 fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
     match op {
         AdjustmentOp::Tone {
@@ -1757,20 +1718,6 @@ fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
             params.luma_strength == 0.0 && params.chroma_strength == 0.0
         }
     }
-}
-
-fn sample_position(
-    output_index: u32,
-    output_size: u32,
-    crop_start: f32,
-    crop_size: f32,
-    source_size: u32,
-) -> f32 {
-    if output_size == 1 {
-        return (crop_start + crop_size * 0.5).clamp(0.0, (source_size - 1) as f32);
-    }
-    let t = (output_index as f32 + 0.5) / output_size as f32;
-    (crop_start + t * crop_size - 0.5).clamp(0.0, (source_size - 1) as f32)
 }
 
 fn u8_rgba_to_f32(pixels: &[u8]) -> Vec<f32> {
@@ -1909,8 +1856,8 @@ fn rgba_display_f32_to_u8(pixels: &[f32]) -> Vec<u8> {
 mod tests {
     use super::{
         acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, encode_preview_pixels,
-        normalize_preview_crop, resample_mask_region, rgba_display_f32_to_u8,
-        view_uv_mapping, FloatImage, PreviewCrop, Renderer,
+        normalize_preview_crop, rgba_display_f32_to_u8, view_uv_mapping,
+        FloatImage, PreviewCrop, Renderer,
     };
     use shade_lib::{
         AdjustmentOp, ColorSpace, ColorTransformUniform, CropRect, GlowParams,
@@ -1956,26 +1903,6 @@ mod tests {
 
         assert_eq!(offset, (0.125, 0.2));
         assert_eq!(scale, (0.25, 0.3));
-    }
-
-    #[test]
-    fn resample_mask_region_reads_only_selected_crop() {
-        let pixels = vec![1, 2, 3, 4, 5, 6, 7, 8];
-        let output = resample_mask_region(
-            &pixels,
-            4,
-            2,
-            2,
-            2,
-            &PreviewCrop {
-                x: 0.0,
-                y: 0.0,
-                width: 2.0,
-                height: 2.0,
-            },
-        );
-
-        assert_eq!(output, vec![1, 2, 5, 6]);
     }
 
     #[test]

@@ -1534,16 +1534,23 @@ export const Viewport: Component = () => {
       const world = screenToWorld(sx, sy, t);
       const imgX = world.x - getViewWorldOffset().x;
       const imgY = world.y - getViewWorldOffset().y;
-      // Interpolate stamps along the path to avoid gaps at high speed
-      const dist = Math.hypot(imgX - gesture.lastImgX, imgY - gesture.lastImgY);
+      // Interpolate stamps along the path to avoid gaps at high speed. Stamps
+      // are placed at fixed `spacing` intervals and the leftover distance is
+      // carried into the next move event (by anchoring `lastImg` at the final
+      // stamp) so spacing stays consistent across events rather than collapsing
+      // to a single endpoint stamp on short segments.
+      const dx = imgX - gesture.lastImgX;
+      const dy = imgY - gesture.lastImgY;
+      const dist = Math.hypot(dx, dy);
       const spacing = Math.max(1, brushSize() * 0.3);
       if (dist >= spacing) {
-        const steps = Math.floor(dist / spacing);
         const { erase } = gesture;
-        for (let i = 1; i <= steps; i++) {
-          const f = i / steps;
-          const ix = gesture.lastImgX + (imgX - gesture.lastImgX) * f;
-          const iy = gesture.lastImgY + (imgY - gesture.lastImgY) * f;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        let d = spacing;
+        for (; d <= dist; d += spacing) {
+          const ix = gesture.lastImgX + ux * d;
+          const iy = gesture.lastImgY + uy * d;
           brushOverlay.stamp(ix, iy, brushSize(), brushSoftness(), erase);
           void layers.stampBrushMask(
             state.selectedLayerIdx,
@@ -1554,11 +1561,12 @@ export const Viewport: Component = () => {
             erase,
           );
         }
+        const lastD = d - spacing;
         gesture = {
           kind: "brush_paint",
           pointerId: gesture.pointerId,
-          lastImgX: imgX,
-          lastImgY: imgY,
+          lastImgX: gesture.lastImgX + ux * lastD,
+          lastImgY: gesture.lastImgY + uy * lastD,
           erase,
         };
       }

@@ -1286,7 +1286,7 @@ export const Inspector: Component = () => {
   const handleAddTextLayer = async () => {
     const list = fonts();
     const fontId = list.find((f) => f.is_default)?.font_id ?? 0;
-    await layers.addTextLayer("Text", fontId, 32, topLayerInsertPosition());
+    await layers.addTextLayer("Text", fontId, 120, topLayerInsertPosition());
     // The engine lazily registers the bundled default font (variable Inter)
     // when the placeholder `0` isn't a real font, so refresh the list to
     // surface it in the picker.

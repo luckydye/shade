@@ -794,6 +794,49 @@ impl LayerStack {
         }
     }
 
+    /// Register the bundled default font for any text reference whose `FontId`
+    /// is not present in [`Self::fonts`].
+    ///
+    /// The bundled default is registered lazily (via [`Self::ensure_default_font`]
+    /// / `list_fonts`) and is only serialized when it happens to live in `fonts`
+    /// at save time — so a restored document or loaded snapshot can carry a text
+    /// layer pointing at an id with no font behind it. The renderer skips such a
+    /// layer entirely ("font_id N is not registered with the engine"). Backfilling
+    /// the bundled blob at the referenced id keeps the reference valid, so the
+    /// layer renders with the default face instead of vanishing. Idempotent.
+    pub fn backfill_missing_text_fonts(&mut self) {
+        let mut missing: std::collections::HashSet<FontId> =
+            std::collections::HashSet::new();
+        for entry in &self.layers {
+            if let Layer::Text { style, content, .. } = &entry.layer {
+                if !self.fonts.contains_key(&style.font_id) {
+                    missing.insert(style.font_id);
+                }
+                for span in &content.spans {
+                    if let Some(id) = span.override_font {
+                        if !self.fonts.contains_key(&id) {
+                            missing.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        for id in missing {
+            self.fonts.insert(
+                id,
+                FontEntry::new(
+                    text::DEFAULT_FONT_FAMILY,
+                    text::DEFAULT_FONT_BYTES.to_vec(),
+                ),
+            );
+            self.next_font_id = self.next_font_id.max(id + 1);
+        }
+        self.generation += 1;
+    }
+
     /// Look up a previously registered font by its content hash.
     pub fn find_font_by_hash(&self, hash: FontBlobHash) -> Option<FontId> {
         self.fonts
@@ -1379,6 +1422,36 @@ mod tests {
             }
             other => panic!("expected text layer, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn backfill_missing_text_fonts_registers_default_for_dangling_reference() {
+        let mut stack = LayerStack::new();
+        // Text layer references font id 7, which no font backs (mimics a
+        // restored doc/snapshot whose default font wasn't serialized).
+        stack.add_text_layer(TextContent::new("Hi"), TextStyle::new(7, 24.0));
+        assert!(!stack.fonts.contains_key(&7));
+
+        stack.backfill_missing_text_fonts();
+
+        assert!(stack.fonts.contains_key(&7), "dangling font_id was not backfilled");
+        // The counter must advance past the backfilled id so a later add_font
+        // can't overwrite it.
+        let new_id = stack.add_font("Other", b"other-bytes".to_vec());
+        assert_ne!(new_id, 7);
+    }
+
+    #[test]
+    fn backfill_missing_text_fonts_leaves_registered_references_untouched() {
+        let mut stack = LayerStack::new();
+        let font_id = stack.add_font("Sans", b"font-bytes".to_vec());
+        stack.add_text_layer(TextContent::new("Hi"), TextStyle::new(font_id, 24.0));
+        let before = stack.fonts.get(&font_id).map(|e| e.blob_hash);
+
+        stack.backfill_missing_text_fonts();
+
+        assert_eq!(stack.fonts.len(), 1, "should not add a font when all refs resolve");
+        assert_eq!(stack.fonts.get(&font_id).map(|e| e.blob_hash), before);
     }
 
     #[test]

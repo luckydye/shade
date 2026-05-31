@@ -137,11 +137,18 @@ pub async fn update_text_style<R: tauri::Runtime>(
         if let Some(v) = params.font_id {
             style.font_id = v;
         }
+        // Ignore non-positive size / line height: cosmic-text panics on a zero
+        // line height, and a transient 0 (e.g. a cleared input field) must not
+        // be persisted into the layer or it would break every later render.
         if let Some(v) = params.size_px {
-            style.size_px = v;
+            if v > 0.0 {
+                style.size_px = v;
+            }
         }
         if let Some(v) = params.line_height {
-            style.line_height = v;
+            if v > 0.0 {
+                style.line_height = v;
+            }
         }
         if let Some(v) = params.letter_spacing {
             style.letter_spacing = v;

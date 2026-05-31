@@ -102,7 +102,15 @@ impl TextLayoutEngine {
                     )
                 })?;
 
-        let metrics = Metrics::new(style.size_px, style.size_px * style.line_height);
+        // cosmic-text asserts `line_height != 0` (buffer.rs:251) and panics on
+        // the render/thumbnail worker — which, undefended, blocks the document
+        // from opening at all. A run with a non-positive size or line height has
+        // no visible glyphs anyway, so treat it as empty rather than crash.
+        let line_px = style.size_px * style.line_height;
+        if !(style.size_px > 0.0) || !(line_px > 0.0) {
+            return Ok(Vec::new());
+        }
+        let metrics = Metrics::new(style.size_px, line_px);
         let mut buffer = Buffer::new(&mut self.font_system, metrics);
         buffer.set_size(&mut self.font_system, style.max_width, None);
 
@@ -384,6 +392,26 @@ mod tests {
     }
 
     // ── Live tests using a real system font ───────────────────────────────
+
+    #[test]
+    fn zero_size_text_yields_empty_glyphs_without_panicking() {
+        // A non-positive size/line-height previously reached cosmic-text's
+        // `line height cannot be 0` assertion and took down the render worker.
+        let Some((mut engine, font_id, _fonts)) = skip_or_engine_with_font() else {
+            return;
+        };
+        let zero_size = engine
+            .layout(&TextContent::new("Hello"), &TextStyle::new(font_id, 0.0))
+            .expect("zero size should not error");
+        assert!(zero_size.is_empty());
+
+        let mut zero_line_height = TextStyle::new(font_id, 32.0);
+        zero_line_height.line_height = 0.0;
+        let placed = engine
+            .layout(&TextContent::new("Hello"), &zero_line_height)
+            .expect("zero line height should not error");
+        assert!(placed.is_empty());
+    }
 
     #[test]
     fn shapes_ascii_text_into_left_to_right_glyphs() {

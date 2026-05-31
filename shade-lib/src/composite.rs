@@ -25,24 +25,30 @@ pub struct CompositeUniform {
     /// edges interpolate in linear space — the only place alpha compositing
     /// is mathematically correct.
     pub layer_premultiplied: u32,
+    /// Canvas-pixel region this composite target covers: `[x, y, width, height]`.
+    /// The shader projects each output texel through this crop into the
+    /// full-resolution mask and bilinearly samples it. Ignored when `has_mask` is 0.
+    pub crop: [f32; 4],
 }
 
 pub struct CompositePipeline {
     pipeline: ComputePipeline,
     bind_group_layout: BindGroupLayout,
     white_mask_texture: Texture,
+    mask_sampler: wgpu::Sampler,
 }
 
 impl CompositePipeline {
     pub fn new(ctx: &GpuContext) -> Result<Self> {
         let device = &ctx.device;
 
-        // 5 bindings:
+        // 6 bindings:
         //   0 — base_tex (texture_2d<f32>, non-filterable float)
         //   1 — layer_tex (texture_2d<f32>, non-filterable float)
-        //   2 — mask_tex (texture_2d<f32>, non-filterable float)
+        //   2 — mask_tex (texture_2d<f32>, filterable float — bilinearly sampled)
         //   3 — output_tex (storage texture write, rgba8unorm)
         //   4 — params uniform
+        //   5 — mask_samp (filtering sampler)
         let bind_group_layout =
             device.create_bind_group_layout(&BindGroupLayoutDescriptor {
                 label: Some("composite bind group layout"),
@@ -76,7 +82,7 @@ impl CompositePipeline {
                         visibility: ShaderStages::COMPUTE,
                         ty: BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float {
-                                filterable: false,
+                                filterable: true,
                             },
                             view_dimension: TextureViewDimension::D2,
                             multisampled: false,
@@ -103,6 +109,12 @@ impl CompositePipeline {
                         },
                         count: None,
                     },
+                    BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: ShaderStages::COMPUTE,
+                        ty: BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
                 ],
             });
 
@@ -126,11 +138,22 @@ impl CompositePipeline {
             cache: None,
         });
         let white_mask_texture = create_white_mask_texture(&ctx.device, &ctx.queue);
+        let mask_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("mask sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
 
         Ok(Self {
             pipeline,
             bind_group_layout,
             white_mask_texture,
+            mask_sampler,
         })
     }
 
@@ -201,6 +224,10 @@ impl CompositePipeline {
                 BindGroupEntry {
                     binding: 4,
                     resource: uniform_buf.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::Sampler(&self.mask_sampler),
                 },
             ],
         });

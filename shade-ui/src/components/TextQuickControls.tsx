@@ -4,7 +4,7 @@ import { useLayerStack } from "../utils/use-layer-stack";
 
 const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 const SIZE_STEP = 4;
-const MIN_SIZE = 4;
+const MIN_SIZE = 0;
 const MAX_SIZE = 2000;
 
 /**

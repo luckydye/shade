@@ -1,8 +1,9 @@
 use crate::db::library_db_conn;
 use crate::editor_state::{
     broadcast_layer_stack, ensure_non_image_layers, lock_editor_state,
-    non_image_layer_data, parse_layer_data, restore_masks_from_params, EditorState,
-    PersistedEditVersion, PersistedLayerData,
+    non_image_layer_data, parse_layer_data, restore_fonts_into_stack,
+    restore_masks_from_params, EditorState, PersistedEditVersion,
+    PersistedLayerData,
 };
 use crate::media_metadata::unix_timestamp_millis;
 use serde::{Deserialize, Serialize};
@@ -360,6 +361,10 @@ pub async fn load_snapshot<R: tauri::Runtime>(
             w,
             h,
         );
+        // Snapshots carry their own font blobs; restore them (and backfill the
+        // bundled default for any still-missing reference) so text layers don't
+        // get skipped after a snapshot load.
+        restore_fonts_into_stack(&mut st.stack, &snapshot.data.fonts);
         st.stack.generation += 1;
         st.current_snapshot_id = Some(snapshot.id);
     }

@@ -3,6 +3,9 @@ struct CompositeParams {
     blend_mode: u32,  // 0=Normal, 1=Multiply, 2=Screen, 3=Overlay, 4=SoftLight, 5=Luminosity
     has_mask: u32,    // 0 or 1
     layer_premultiplied: u32,  // 0 = straight-alpha ACEScct, 1 = premultiplied ACEScct (text)
+    // The canvas-pixel region this composite target maps onto, used to project an
+    // output texel back into the full-resolution mask. xy = origin, zw = size.
+    crop: vec4<f32>,
 };
 
 @group(0) @binding(0) var base_tex: texture_2d<f32>;
@@ -10,6 +13,7 @@ struct CompositeParams {
 @group(0) @binding(2) var mask_tex: texture_2d<f32>;
 @group(0) @binding(3) var output_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(4) var<uniform> params: CompositeParams;
+@group(0) @binding(5) var mask_samp: sampler;
 
 // ACEScct ↔ linear AP1. Matches the CPU functions in `color.rs` exactly so
 // round-tripping a pixel through this shader is bit-identical to bypassing it.
@@ -68,7 +72,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var mask_val: f32 = 1.0;
     if (params.has_mask == 1u) {
-        mask_val = textureLoad(mask_tex, p, 0).r;
+        // The mask is bound at its native (full canvas) resolution. Project this
+        // output texel's centre through the crop region into canvas-pixel space,
+        // then normalise by the mask's own dimensions so the linear sampler
+        // bilinearly filters it — no CPU-side nearest-neighbour resample.
+        let target_dims = vec2<f32>(textureDimensions(base_tex));
+        let mask_dims = vec2<f32>(textureDimensions(mask_tex));
+        let t = (vec2<f32>(gid.xy) + vec2<f32>(0.5)) / target_dims;
+        let canvas_pos = params.crop.xy + t * params.crop.zw;
+        let uv = canvas_pos / mask_dims;
+        mask_val = textureSampleLevel(mask_tex, mask_samp, uv, 0.0).r;
     }
 
     if (params.layer_premultiplied == 1u) {
