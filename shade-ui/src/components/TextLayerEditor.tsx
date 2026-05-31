@@ -3,7 +3,6 @@ import type { LayerInfo } from "../utils/editor-store";
 import type { TextAlignName, TextStyleValues } from "../types";
 import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
-import { Slider } from "./Slider";
 
 const ALIGN_OPTIONS: { value: TextAlignName; label: string }[] = [
   { value: "left", label: "Left" },
@@ -181,42 +180,54 @@ export const TextLayerEditor: Component<{
               </Show>
             </div>
 
-            <Slider
-              label="Size"
-              value={t().style.size_px}
-              defaultValue={32}
-              min={9}
-              max={420}
-              step={1}
-              valueLabel={`${Math.round(t().style.size_px)} px`}
-              onChange={(v) =>
-                void layers.updateTextStyle(props.layerIdx, { size_px: v })
-              }
-            />
+            <div class="grid grid-cols-3 gap-2">
+              <label class="flex flex-col gap-1">
+                <span class={FIELD_LABEL_CLASS}>Size (px)</span>
+                <input
+                  type="number"
+                  step="1"
+                  class={FIELD_INPUT_CLASS}
+                  value={Math.round(t().style.size_px)}
+                  onInput={(e) => {
+                    const value = Number((e.currentTarget as HTMLInputElement).value);
+                    if (!Number.isFinite(value)) return;
+                    void layers.updateTextStyle(props.layerIdx, { size_px: value });
+                  }}
+                />
+              </label>
 
-            <Slider
-              label="Line height"
-              value={t().style.line_height}
-              defaultValue={1.2}
-              min={0.5}
-              max={3}
-              step={0.05}
-              onChange={(v) =>
-                void layers.updateTextStyle(props.layerIdx, { line_height: v })
-              }
-            />
+              <label class="flex flex-col gap-1">
+                <span class={FIELD_LABEL_CLASS}>Line height</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  class={FIELD_INPUT_CLASS}
+                  value={t().style.line_height}
+                  onInput={(e) => {
+                    const value = Number((e.currentTarget as HTMLInputElement).value);
+                    if (!Number.isFinite(value)) return;
+                    void layers.updateTextStyle(props.layerIdx, { line_height: value });
+                  }}
+                />
+              </label>
 
-            <Slider
-              label="Letter spacing"
-              value={t().style.letter_spacing}
-              defaultValue={0}
-              min={-10}
-              max={40}
-              step={0.5}
-              onChange={(v) =>
-                void layers.updateTextStyle(props.layerIdx, { letter_spacing: v })
-              }
-            />
+              <label class="flex flex-col gap-1">
+                <span class={FIELD_LABEL_CLASS}>Letter spacing</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  class={FIELD_INPUT_CLASS}
+                  value={t().style.letter_spacing}
+                  onInput={(e) => {
+                    const value = Number((e.currentTarget as HTMLInputElement).value);
+                    if (!Number.isFinite(value)) return;
+                    void layers.updateTextStyle(props.layerIdx, {
+                      letter_spacing: value,
+                    });
+                  }}
+                />
+              </label>
+            </div>
 
             <div class="flex flex-col gap-1">
               <span class={FIELD_LABEL_CLASS}>Color</span>

@@ -1,0 +1,312 @@
+import {
+  buildTransform,
+  compositeArtboard,
+  computeFitScale,
+  createAnchorLayer,
+  makeBrushCursor,
+  screenToWorld,
+  worldToScreen,
+  type Artboard,
+  type FitReference,
+  type RenderedTile,
+  type ScreenSize,
+  type ViewportCamera,
+  type WorldTransform,
+} from "@shade/viewport";
+
+// ---------------------------------------------------------------------------
+// Scene: a single artboard at the world origin with one full-cover image tile.
+// ---------------------------------------------------------------------------
+
+const ART_W = 1200;
+const ART_H = 800;
+
+const artboard: Artboard = { worldX: 0, worldY: 0, width: ART_W, height: ART_H };
+
+// "zoom = 1" means this rect exactly fits the screen. We use the whole artboard.
+const fit: FitReference = { x: 0, y: 0, width: ART_W, height: ART_H };
+
+// Procedurally paint an ImageData so the example needs no asset files. The
+// compositor caches a canvas surface per ImageData identity, so we build it once.
+function makeTile(): RenderedTile {
+  const canvas = document.createElement("canvas");
+  canvas.width = ART_W;
+  canvas.height = ART_H;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, ART_W, ART_H);
+  grad.addColorStop(0, "#2b3a67");
+  grad.addColorStop(1, "#b5446e");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, ART_W, ART_H);
+
+  // A checker grid makes pan/zoom legible.
+  const cell = 80;
+  ctx.fillStyle = "rgba(255,255,255,0.06)";
+  for (let y = 0; y < ART_H; y += cell) {
+    for (let x = 0; x < ART_W; x += cell) {
+      if (((x / cell + y / cell) & 1) === 0) ctx.fillRect(x, y, cell, cell);
+    }
+  }
+
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, ART_W - 4, ART_H - 4);
+
+  const image = ctx.getImageData(0, 0, ART_W, ART_H);
+  return { image, x: 0, y: 0, width: ART_W, height: ART_H };
+}
+
+const tile = makeTile();
+
+// ---------------------------------------------------------------------------
+// A "text layer" living INSIDE the artboard (artboard-local coordinates). It is
+// drawn onto the canvas in world space, so it scales with zoom like real canvas
+// content. Its bounding box is what the floating size-control anchors to.
+// ---------------------------------------------------------------------------
+
+const textLayer = {
+  content: "Edit me",
+  // Top-left of the text in artboard-local pixels.
+  x: 260,
+  y: 330,
+  fontSize: 150, // artboard pixels
+};
+
+const measureCtx = document.createElement("canvas").getContext("2d")!;
+
+function textFont(sizePx: number): string {
+  return `bold ${sizePx}px system-ui, sans-serif`;
+}
+
+// The text's bounding box in artboard-local coordinates — the same shape a real
+// layer's `bounds` would have, and exactly what AnchorTarget consumes.
+function textBounds() {
+  measureCtx.font = textFont(textLayer.fontSize);
+  const width = measureCtx.measureText(textLayer.content).width;
+  const height = textLayer.fontSize * 1.0; // rough cap height for the demo
+  return { x: textLayer.x, y: textLayer.y, width, height };
+}
+
+// Draw the text onto the canvas at the current transform (screen space).
+function drawText(t: WorldTransform) {
+  const b = textBounds();
+  const tl = worldToScreen(artboard.worldX + b.x, artboard.worldY + b.y, t);
+  ctx.save();
+  ctx.font = textFont(textLayer.fontSize * t.scale);
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(textLayer.content, tl.x, tl.y);
+  // Faint bounding box so you can see what the control is anchored to.
+  ctx.strokeStyle = "rgba(96,165,250,0.9)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(tl.x, tl.y, b.width * t.scale, b.height * t.scale);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Camera state. centerX/centerY is the world point shown at screen center.
+// ---------------------------------------------------------------------------
+
+// This example uses free, unbounded panning (infinite-canvas feel) — the camera
+// center moves wherever you drag. The library also ships `clampCamera`, which
+// keeps the view inside the fit reference (the photo-editor behavior, where you
+// can't scroll past the image); we deliberately don't use it here.
+let camera: ViewportCamera = {
+  centerX: fit.x + fit.width / 2,
+  centerY: fit.y + fit.height / 2,
+  zoom: 1,
+};
+
+const canvas = document.getElementById("stage") as HTMLCanvasElement;
+const ctx = canvas.getContext("2d")!;
+const stat = document.getElementById("stat")!;
+
+// ---------------------------------------------------------------------------
+// Overlay anchor: a floating size control glued to the text's bounding box.
+// It keeps a constant screen size while you pan/zoom, and re-targets whenever
+// the bounds change. This is the new @shade/viewport primitive in action.
+// ---------------------------------------------------------------------------
+
+const anchors = createAnchorLayer();
+document.body.appendChild(anchors.root);
+
+const sizeControl = anchors.add({ artboard, ...textBounds() }, {
+  placement: "top",
+  offset: { x: 0, y: -10 }, // 10px gap above the box
+  hideWhenOffscreen: true,
+  className: "size-control",
+});
+
+function bumpFontSize(delta: number) {
+  textLayer.fontSize = Math.max(24, Math.min(400, textLayer.fontSize + delta));
+  refreshAnchor();
+  draw();
+}
+
+// Build the control's contents once.
+sizeControl.element.innerHTML = `
+  <button data-act="dec" title="Smaller">A−</button>
+  <span data-role="label"></span>
+  <button data-act="inc" title="Larger">A+</button>`;
+const sizeLabel = sizeControl.element.querySelector("[data-role=label]")!;
+sizeControl.element.addEventListener("click", (e) => {
+  const act = (e.target as HTMLElement).closest("button")?.dataset.act;
+  if (act === "inc") bumpFontSize(10);
+  else if (act === "dec") bumpFontSize(-10);
+});
+
+// Keep the control pointed at the current bounds and refresh its label.
+function refreshAnchor() {
+  sizeControl.setTarget({ artboard, ...textBounds() });
+  sizeLabel.textContent = `${Math.round(textLayer.fontSize)} px`;
+}
+refreshAnchor();
+
+let screen: ScreenSize = { width: 0, height: 0 };
+let dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  screen = { width: window.innerWidth, height: window.innerHeight };
+  canvas.width = Math.round(screen.width * dpr);
+  canvas.height = Math.round(screen.height * dpr);
+  canvas.style.width = `${screen.width}px`;
+  canvas.style.height = `${screen.height}px`;
+  draw();
+}
+
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, screen.width, screen.height);
+
+  const t = buildTransform(camera, screen, fit);
+  compositeArtboard(ctx, artboard, tile, null, t);
+  drawText(t);
+  // Reposition the floating control for the new transform.
+  anchors.sync(t);
+
+  const fitScale = computeFitScale(screen, fit);
+  stat.textContent =
+    `zoom ${camera.zoom.toFixed(2)}× · ` +
+    `${Math.round(t.scale * 100) / 100} px/world · ` +
+    `center ${camera.centerX.toFixed(0)}, ${camera.centerY.toFixed(0)} · ` +
+    `fit ${fitScale.toFixed(3)}`;
+
+  if (brushOn) updateBrushCursor(t.scale);
+}
+
+// ---------------------------------------------------------------------------
+// Pan: drag with the pointer.
+// ---------------------------------------------------------------------------
+
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+
+canvas.addEventListener("pointerdown", (e) => {
+  dragging = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  canvas.classList.add("panning");
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const t = buildTransform(camera, screen, fit);
+  // Convert the pixel delta into a world-space delta and move the camera the
+  // opposite way so the grabbed point stays under the cursor.
+  const dxWorld = (e.clientX - lastX) / t.scale;
+  const dyWorld = (e.clientY - lastY) / t.scale;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  camera = {
+    zoom: camera.zoom,
+    centerX: camera.centerX - dxWorld,
+    centerY: camera.centerY - dyWorld,
+  };
+  draw();
+});
+
+function endDrag(e: PointerEvent) {
+  dragging = false;
+  canvas.classList.remove("panning");
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+}
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+
+// ---------------------------------------------------------------------------
+// Zoom: wheel, anchored on the cursor so the point under it stays put.
+// ---------------------------------------------------------------------------
+
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 20;
+
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    const before = buildTransform(camera, screen, fit);
+    const anchor = screenToWorld(e.clientX, e.clientY, before);
+
+    const factor = Math.exp(-e.deltaY * 0.0015);
+    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * factor));
+
+    // Re-center so the world point under the cursor maps back to the cursor.
+    const fitScale = computeFitScale(screen, fit);
+    const newScale = fitScale * zoom;
+    const centerX = anchor.x - (e.clientX - screen.width / 2) / newScale;
+    const centerY = anchor.y - (e.clientY - screen.height / 2) / newScale;
+
+    camera = { zoom, centerX, centerY };
+    draw();
+  },
+  { passive: false },
+);
+
+// ---------------------------------------------------------------------------
+// Brush cursor toggle — demonstrates makeBrushCursor scaling with zoom.
+// ---------------------------------------------------------------------------
+
+const BRUSH_RADIUS = 40; // world units
+let brushOn = false;
+
+function updateBrushCursor(screenScale: number) {
+  canvas.style.cursor = makeBrushCursor(BRUSH_RADIUS, screenScale);
+}
+
+// ---------------------------------------------------------------------------
+// Controls.
+// ---------------------------------------------------------------------------
+
+document.getElementById("fit")!.addEventListener("click", () => {
+  camera = { zoom: 1, centerX: fit.x + fit.width / 2, centerY: fit.y + fit.height / 2 };
+  draw();
+});
+
+document.getElementById("reset")!.addEventListener("click", () => {
+  // 1:1 — one image pixel per screen pixel (zoom = 1 / fitScale).
+  const fitScale = computeFitScale(screen, fit);
+  camera = {
+    zoom: 1 / fitScale,
+    centerX: fit.x + fit.width / 2,
+    centerY: fit.y + fit.height / 2,
+  };
+  draw();
+});
+
+const brushBtn = document.getElementById("brush") as HTMLButtonElement;
+brushBtn.addEventListener("click", () => {
+  brushOn = !brushOn;
+  brushBtn.setAttribute("aria-pressed", String(brushOn));
+  if (brushOn) {
+    updateBrushCursor(buildTransform(camera, screen, fit).scale);
+  } else {
+    canvas.style.cursor = "";
+  }
+});
+
+window.addEventListener("resize", resize);
+resize();
