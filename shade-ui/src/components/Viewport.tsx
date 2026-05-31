@@ -1,6 +1,11 @@
 import { makeBrushCursor } from "@shade/viewport/brush-cursor";
 import { compositeArtboard } from "@shade/viewport/compositor";
 import {
+  type Anchor,
+  type AnchorLayer,
+  createAnchorLayer,
+} from "@shade/viewport/overlay-anchor";
+import {
   buildTransform,
   screenToWorld,
   type WorldTransform,
@@ -15,7 +20,9 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
+import { render } from "solid-js/web";
 import type { MaskParamsInfo } from "../types";
+import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
   CROP_ASPECT_RATIO_OPTIONS,
   type CropAspectRatioPreset,
@@ -25,7 +32,6 @@ import {
   resizeCropFromHandle,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
-import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
   type ArtboardState,
   clamp,
@@ -46,6 +52,7 @@ import { useToneSmoothing } from "../utils/use-tone-smoothing";
 import { Button } from "./Button";
 import { MediaRating } from "./MediaRating";
 import { Slider } from "./Slider";
+import { TextQuickControls } from "./TextQuickControls";
 
 type CropHandle =
   | "move"
@@ -233,6 +240,14 @@ export const Viewport: Component = () => {
   let lastStagePointer: { x: number; y: number } | null = null;
   const setToneTarget = useToneSmoothing();
   let gesture: Gesture | null = null;
+
+  // Floating, in-viewport controls for the selected text layer (size + weight),
+  // anchored to the text's bounding box via the @shade/viewport overlay-anchor
+  // primitive. Created once the stage container exists; positioned every frame
+  // in `syncTextControls`.
+  let textControlsLayer: AnchorLayer | null = null;
+  let textControlsAnchor: Anchor | null = null;
+  let disposeTextControls: (() => void) | null = null;
 
   // Live drag offset for a text layer (image-pixel deltas). The rasterized
   // glyphs stay where they are until commit on pointer-up; the selection
@@ -962,6 +977,32 @@ export const Viewport: Component = () => {
     ctx.restore();
   }
 
+  /** Position the floating text controls over the selected text layer's box,
+   *  or hide them when no text layer is selected. Mirrors `drawTextOverlay`'s
+   *  geometry but drives a DOM element instead of canvas pixels. */
+  function syncTextControls(cssWidth: number, cssHeight: number) {
+    const anchor = textControlsAnchor;
+    const layerLayer = textControlsLayer;
+    if (!anchor || !layerLayer) return;
+    const idx = state.selectedLayerIdx;
+    const layer = state.layers[idx];
+    const bounds = layer?.kind === "text" ? effectiveTextBounds(idx) : null;
+    if (!bounds) {
+      anchor.setVisible(false);
+      return;
+    }
+    const offset = getViewWorldOffset();
+    anchor.setTarget({
+      artboard: { worldX: offset.x, worldY: offset.y, width: 0, height: 0 },
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+    });
+    anchor.setVisible(true);
+    layerLayer.sync(getViewTransform(cssWidth, cssHeight));
+  }
+
   function drawFrame() {
     const container = containerRef();
     if (!canvasRef || !container) return;
@@ -1078,6 +1119,7 @@ export const Viewport: Component = () => {
     drawCropOverlay(ctx, cssWidth, cssHeight);
     drawMaskOverlay(ctx, cssWidth, cssHeight);
     drawTextOverlay(ctx, cssWidth, cssHeight);
+    syncTextControls(cssWidth, cssHeight);
   }
 
   createEffect(() => {
@@ -1099,6 +1141,40 @@ export const Viewport: Component = () => {
     draftTextOffset();
     whiteBalancePickerLayerIdx();
     drawFrame();
+  });
+
+  // Mount the text controls overlay once the stage container exists. The anchor
+  // element is owned by the overlay layer; we render the Solid control into it
+  // and let `syncTextControls` position it each frame.
+  createEffect(() => {
+    const container = containerRef();
+    if (!container || textControlsLayer) return;
+    const overlay = createAnchorLayer();
+    container.appendChild(overlay.root);
+    const anchor = overlay.add(
+      {
+        artboard: { worldX: 0, worldY: 0, width: 0, height: 0 },
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+      },
+      { placement: "top", offset: { x: 0, y: -12 }, hideWhenOffscreen: true },
+    );
+    anchor.setVisible(false);
+    disposeTextControls = render(
+      () => <TextQuickControls layerIdx={() => state.selectedLayerIdx} />,
+      anchor.element,
+    );
+    textControlsLayer = overlay;
+    textControlsAnchor = anchor;
+  });
+
+  onCleanup(() => {
+    disposeTextControls?.();
+    textControlsLayer?.destroy();
+    textControlsLayer = null;
+    textControlsAnchor = null;
   });
 
   createEffect(() => {
