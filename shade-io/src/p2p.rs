@@ -123,7 +123,9 @@ enum Response {
         has_more: bool,
     },
     Thumbnail(Vec<u8>),
-    ThumbnailBatch { items: Vec<PeerThumbnail> },
+    ThumbnailBatch {
+        items: Vec<PeerThumbnail>,
+    },
     ImageBytes(Vec<u8>),
     // presence
     Awareness(AwarenessState),

@@ -1,9 +1,8 @@
 use shade_lib::{
     build_curve_lut_from_points, linear_lut, to_acescct_f32, AdjustmentOp, ColorParams,
-    CurveControlPoint, DenoiseParams, FloatImage, FontEntry, FontId, Frame,
-    GlowParams, GrainParams, HslParams, Layer, LayerStack, MaskData, MaskParams,
-    SharpenParams, TextAlign, TextAnchor, TextContent, TextStyle, TextureId, ToneParams,
-    VignetteParams,
+    CurveControlPoint, DenoiseParams, FloatImage, FontEntry, FontId, Frame, GlowParams,
+    GrainParams, HslParams, Layer, LayerStack, MaskData, MaskParams, SharpenParams,
+    TextAlign, TextAnchor, TextContent, TextStyle, TextureId, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 
@@ -520,7 +519,12 @@ impl WasmEngine {
     /// Register a runtime-fetched system font (the lazily-loaded Noto on web),
     /// optionally making it the preferred default, then re-hydrate any system
     /// entries that were stripped on a prior document load. Returns its FontId.
-    pub fn register_system_font(&mut self, family: &str, blob: Vec<u8>, make_default: bool) -> FontId {
+    pub fn register_system_font(
+        &mut self,
+        family: &str,
+        blob: Vec<u8>,
+        make_default: bool,
+    ) -> FontId {
         let id = self.stack.register_system_font(family, blob, make_default);
         self.stack.rehydrate_system_fonts();
         id

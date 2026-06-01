@@ -63,12 +63,14 @@ mod macos {
         define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
     };
     use objc2_app_kit::{
-        NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
-        NSEvent, NSEventModifierFlags, NSEventType, NSFilePromiseProvider,
-        NSFilePromiseProviderDelegate, NSImage, NSPasteboardWriting, NSView, NSWindow,
+        NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession,
+        NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType,
+        NSFilePromiseProvider, NSFilePromiseProviderDelegate, NSImage,
+        NSPasteboardWriting, NSView, NSWindow,
     };
     use objc2_foundation::{
-        NSError, NSMutableArray, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURL,
+        NSError, NSMutableArray, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
+        NSURL,
     };
     use tauri::ipc::Channel;
 
@@ -138,7 +140,8 @@ mod macos {
 
     impl FilePromiseDelegate {
         fn new(path: String, filename: String, mtm: MainThreadMarker) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(PromiseDelegateIvars { path, filename });
+            let this =
+                Self::alloc(mtm).set_ivars(PromiseDelegateIvars { path, filename });
             unsafe { msg_send![super(this), init] }
         }
     }
@@ -196,7 +199,11 @@ mod macos {
             }
 
             #[unsafe(method(draggingSession:movedToPoint:))]
-            unsafe fn moved_to_point(&self, _session: &NSDraggingSession, screen_point: NSPoint) {
+            unsafe fn moved_to_point(
+                &self,
+                _session: &NSDraggingSession,
+                screen_point: NSPoint,
+            ) {
                 self.emit("move", screen_point, false);
             }
 
@@ -300,27 +307,32 @@ mod macos {
         let dragging_items = NSMutableArray::new();
         let mut delegates: Vec<Retained<FilePromiseDelegate>> = Vec::new();
         for item in items {
-            let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> = if is_remote(&item.path)
-            {
-                let delegate =
-                    FilePromiseDelegate::new(item.path.clone(), item.filename.clone(), mtm);
-                let file_type = NSString::from_str(file_type_for(&item.filename));
-                let provider = NSFilePromiseProvider::initWithFileType_delegate(
-                    NSFilePromiseProvider::alloc(),
-                    &file_type,
-                    ProtocolObject::from_ref(&*delegate),
-                );
-                delegates.push(delegate);
-                ProtocolObject::from_retained(provider)
-            } else {
-                let url = NSURL::fileURLWithPath_isDirectory(
-                    &NSString::from_str(&item.path),
-                    false,
-                );
-                ProtocolObject::from_retained(url)
-            };
-            let dragging_item =
-                NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), &writer);
+            let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> =
+                if is_remote(&item.path) {
+                    let delegate = FilePromiseDelegate::new(
+                        item.path.clone(),
+                        item.filename.clone(),
+                        mtm,
+                    );
+                    let file_type = NSString::from_str(file_type_for(&item.filename));
+                    let provider = NSFilePromiseProvider::initWithFileType_delegate(
+                        NSFilePromiseProvider::alloc(),
+                        &file_type,
+                        ProtocolObject::from_ref(&*delegate),
+                    );
+                    delegates.push(delegate);
+                    ProtocolObject::from_retained(provider)
+                } else {
+                    let url = NSURL::fileURLWithPath_isDirectory(
+                        &NSString::from_str(&item.path),
+                        false,
+                    );
+                    ProtocolObject::from_retained(url)
+                };
+            let dragging_item = NSDraggingItem::initWithPasteboardWriter(
+                NSDraggingItem::alloc(),
+                &writer,
+            );
             dragging_item.setDraggingFrame_contents(image_rect, Some(&*image));
             dragging_items.addObject(&*dragging_item);
         }
@@ -358,7 +370,10 @@ mod macos {
         let local = items.iter().find(|i| !is_remote(&i.path));
         if let Some(item) = local {
             let image = unsafe {
-                NSImage::initByReferencingFile(NSImage::alloc(), &NSString::from_str(&item.path))
+                NSImage::initByReferencingFile(
+                    NSImage::alloc(),
+                    &NSString::from_str(&item.path),
+                )
             };
             if let Some(image) = image {
                 let size = image.size();

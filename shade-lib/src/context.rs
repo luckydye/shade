@@ -93,11 +93,11 @@ impl GpuContext {
     /// from a previous frame.
     pub fn clear_work_texture(&self, texture: &wgpu::Texture) {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("clear work texture"),
-            });
+        let mut encoder =
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("clear work texture"),
+                });
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("clear work texture pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

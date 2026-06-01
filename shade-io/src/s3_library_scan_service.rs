@@ -262,7 +262,10 @@ pub async fn scan_s3_library_into_snapshot(
             break;
         };
         // Forward-progress guard against a server that ignores `start-after`.
-        if start_after.as_deref().is_some_and(|prev| last_key.as_str() <= prev) {
+        if start_after
+            .as_deref()
+            .is_some_and(|prev| last_key.as_str() <= prev)
+        {
             break;
         }
         for object in page.objects {

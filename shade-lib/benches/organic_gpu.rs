@@ -1,7 +1,7 @@
 use shade_lib::{
-    AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams,
-    GrainParams, HslParams, LayerStack, PreviewCrop, Renderer, RendererMemoryStats,
-    SharpenParams, TextureId, VignetteParams,
+    AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams, GrainParams,
+    HslParams, LayerStack, PreviewCrop, Renderer, RendererMemoryStats, SharpenParams,
+    TextureId, VignetteParams,
 };
 use std::collections::HashMap;
 use std::hint::black_box;

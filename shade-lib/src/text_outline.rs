@@ -380,12 +380,20 @@ pub fn outline_glyph(
         log::warn!(
             "outline_glyph id={glyph_id} curves={} bbox=[{},{}]-[{},{}]",
             collector.curves.len(),
-            lo[0], lo[1], hi[0], hi[1],
+            lo[0],
+            lo[1],
+            hi[0],
+            hi[1],
         );
         for (i, q) in collector.curves.iter().enumerate() {
             log::warn!(
                 "  curve {i}: p0=({:.1},{:.1}) p1=({:.1},{:.1}) p2=({:.1},{:.1})",
-                q.p0[0], q.p0[1], q.p1[0], q.p1[1], q.p2[0], q.p2[1]
+                q.p0[0],
+                q.p0[1],
+                q.p1[0],
+                q.p1[1],
+                q.p2[0],
+                q.p2[1]
             );
         }
     }

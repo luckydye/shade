@@ -29,8 +29,8 @@ use std::collections::HashMap;
 
 use crate::color::linear_to_acescct_channel;
 use crate::text::FontId;
-use crate::ColorMatrix3x3;
 use crate::text_outline::GlyphCurves;
+use crate::ColorMatrix3x3;
 
 /// Number of floats stored per quadratic Bézier in the curves buffer
 /// (3 control points × 2 coords).
@@ -191,16 +191,16 @@ impl GlyphBufferLayout {
     pub fn build_instances(&self, placed: &[PlacedGlyph]) -> Result<Vec<GpuPlacedGlyph>> {
         let mut out = Vec::with_capacity(placed.len());
         for p in placed {
-            let meta_index =
-                self.meta_index(p.font_id, p.glyph_id, p.weight)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "placed glyph (font={}, id={}, weight={}) has no registered meta",
-                            p.font_id,
-                            p.glyph_id,
-                            p.weight
-                        )
-                    })?;
+            let meta_index = self
+                .meta_index(p.font_id, p.glyph_id, p.weight)
+                .ok_or_else(|| {
+                    anyhow!(
+                        "placed glyph (font={}, id={}, weight={}) has no registered meta",
+                        p.font_id,
+                        p.glyph_id,
+                        p.weight
+                    )
+                })?;
             // `TextStyle::color` is documented as linear sRGB, but the layer
             // textures the rasterized glyphs land in are ACEScct (the engine's
             // working space). Without this conversion, anti-aliased glyph
@@ -508,7 +508,14 @@ mod tests {
         // passes through and the RGB has been transformed (i.e. is no longer
         // the input).
         assert_eq!(instances[0].color[3], 1.0);
-        assert_ne!([instances[0].color[0], instances[0].color[1], instances[0].color[2]], [1.0, 0.0, 0.0]);
+        assert_ne!(
+            [
+                instances[0].color[0],
+                instances[0].color[1],
+                instances[0].color[2]
+            ],
+            [1.0, 0.0, 0.0]
+        );
         assert_eq!(instances[1].meta_index, m2);
         assert_eq!(instances[1].xy_size, [30.0, 100.0, 24.0, 0.0]);
     }

@@ -1,6 +1,10 @@
 #[cfg_attr(not(feature = "video"), allow(unused_imports))]
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use shade_io::p2p::{
+    AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
+    SyncSnapshotInfo,
+};
 use shade_io::{
     generate_desktop_thumbnail, load_image, load_image_f32_with_info, save_image,
     scan_directory_images,
@@ -9,13 +13,9 @@ use shade_io::{
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
 use shade_lib::{
     from_acescct_f32, from_linear_srgb_f32, quantize_rgba_f32, to_acescct_f32,
-    to_linear_srgb_f32, AdjustmentOp, BlendMode, ColorParams, ColorSpace,
-    FloatImage, GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop, Renderer,
-    SharpenParams, ToneParams, VignetteParams,
-};
-use shade_io::p2p::{
-    AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
-    SyncSnapshotInfo,
+    to_linear_srgb_f32, AdjustmentOp, BlendMode, ColorParams, ColorSpace, FloatImage,
+    GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop, Renderer, SharpenParams,
+    ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

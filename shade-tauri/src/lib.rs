@@ -51,7 +51,9 @@ pub struct ThumbnailService {
     pub render_sender: crossbeam_channel::Sender<render::ThumbnailRenderJob>,
     pub decode_semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
-pub struct ThumbnailProgressService(pub std::sync::Arc<thumbnail_progress::ThumbnailProgress>);
+pub struct ThumbnailProgressService(
+    pub std::sync::Arc<thumbnail_progress::ThumbnailProgress>,
+);
 pub type ThumbnailCancellationMap =
     std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>;
 pub struct ThumbnailCancellationRegistry(pub std::sync::Mutex<ThumbnailCancellationMap>);

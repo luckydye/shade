@@ -1248,7 +1248,9 @@ impl Renderer {
         );
         queue.submit(std::iter::once(encoder.finish()));
         let slice = buf.slice(..);
-        let done = std::sync::Arc::new(std::sync::Mutex::new(None::<Result<(), wgpu::BufferAsyncError>>));
+        let done = std::sync::Arc::new(std::sync::Mutex::new(
+            None::<Result<(), wgpu::BufferAsyncError>>,
+        ));
         let done_clone = done.clone();
         slice.map_async(MapMode::Read, move |r| {
             *done_clone.lock().unwrap() = Some(r);
@@ -1782,12 +1784,12 @@ fn rgba_display_f32_to_u8(pixels: &[f32]) -> Vec<u8> {
 mod tests {
     use super::{
         acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, encode_preview_pixels,
-        normalize_preview_crop, rgba_display_f32_to_u8, view_uv_mapping,
-        FloatImage, PreviewCrop, Renderer,
+        normalize_preview_crop, rgba_display_f32_to_u8, view_uv_mapping, FloatImage,
+        PreviewCrop, Renderer,
     };
     use shade_lib::{
-        AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams,
-        LayerStack, MaskData, TextureId, ToneParams, VignetteParams,
+        AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams, LayerStack,
+        MaskData, TextureId, ToneParams, VignetteParams,
     };
     use std::collections::HashMap;
 
@@ -2322,7 +2324,14 @@ mod tests {
         );
     }
 
-    fn set_image_transform(stack: &mut LayerStack, tx: f32, ty: f32, sx: f32, sy: f32, rot: f32) {
+    fn set_image_transform(
+        stack: &mut LayerStack,
+        tx: f32,
+        ty: f32,
+        sx: f32,
+        sy: f32,
+        rot: f32,
+    ) {
         if let shade_lib::Layer::Image { transform, .. } = &mut stack.layers[0].layer {
             transform.tx = tx;
             transform.ty = ty;

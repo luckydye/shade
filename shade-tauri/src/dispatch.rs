@@ -18,10 +18,11 @@ use crate::masks::{
 };
 use crate::media_libraries::{
     add_media_library, add_s3_media_library, build_library_listing,
-    delete_media_library_item, enrich_listing_metadata, get_s3_media_library,
-    list_media_libraries, refresh_library_index, remove_media_library, set_library_mode,
-    copy_media_to_library, set_media_library_order, update_s3_media_library,
-    upload_media_library_file, upload_media_library_path, upload_media_library_url,
+    copy_media_to_library, delete_media_library_item, enrich_listing_metadata,
+    get_s3_media_library, list_media_libraries, refresh_library_index,
+    remove_media_library, set_library_mode, set_media_library_order,
+    update_s3_media_library, upload_media_library_file, upload_media_library_path,
+    upload_media_library_url,
 };
 use crate::media_metadata::{
     list_media_ratings, persist_media_rating, persist_media_tags,
@@ -394,7 +395,17 @@ pub async fn dispatch_mutation<R: tauri::Runtime>(
             width,
             height,
         } => {
-            set_frame(SetFrameParams { x, y, width, height }, state, app).await?;
+            set_frame(
+                SetFrameParams {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+                state,
+                app,
+            )
+            .await?;
         }
         M::AddFont { family, bytes } => {
             let _id = add_font(AddFontParams { family, bytes }, state, app).await?;

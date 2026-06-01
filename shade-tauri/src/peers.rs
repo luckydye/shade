@@ -367,8 +367,10 @@ pub async fn sync_peer_thumbnails<R: tauri::Runtime>(
 
     for chunk in pending.chunks(shade_io::p2p::THUMBNAIL_BATCH_SIZE) {
         let ids: Vec<String> = chunk.iter().map(|p| p.id.clone()).collect();
-        let modified_by_id: HashMap<&str, Option<u64>> =
-            chunk.iter().map(|p| (p.id.as_str(), p.modified_at)).collect();
+        let modified_by_id: HashMap<&str, Option<u64>> = chunk
+            .iter()
+            .map(|p| (p.id.as_str(), p.modified_at))
+            .collect();
         let items = p2p
             .get_peer_thumbnail_batch(&peer_endpoint_id, &ids)
             .await
@@ -376,8 +378,10 @@ pub async fn sync_peer_thumbnails<R: tauri::Runtime>(
         for item in items {
             completed += 1;
             if let Some(bytes) = item.bytes {
-                let modified_at =
-                    modified_by_id.get(item.picture_id.as_str()).copied().flatten();
+                let modified_at = modified_by_id
+                    .get(item.picture_id.as_str())
+                    .copied()
+                    .flatten();
                 let key = crate::image_loaders::peer_thumbnail_cache_path(
                     &peer_endpoint_id,
                     &item.picture_id,
@@ -671,7 +675,9 @@ impl<R: tauri::Runtime> shade_io::p2p::PeerProvider for AppPeerProvider<R> {
             // Generate (and locally cache) the thumbnail, then recover the
             // fingerprint the wrapper discards by reading it back from the cache
             // under the same key the load used.
-            let bytes = load_thumbnail_bytes(self.app.clone(), picture_id).await.ok();
+            let bytes = load_thumbnail_bytes(self.app.clone(), picture_id)
+                .await
+                .ok();
             let fingerprint = if bytes.is_some() {
                 cache
                     .get(&shade_io::thumbnail_cache_key(picture_id))

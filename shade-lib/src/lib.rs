@@ -782,7 +782,10 @@ impl LayerStack {
     /// renders. It is the preferred default only until a richer one (Noto) is
     /// registered.
     pub fn ensure_fallback_font(&mut self) -> FontId {
-        let id = self.add_font(text::FALLBACK_FONT_FAMILY, text::FALLBACK_FONT_BYTES.to_vec());
+        let id = self.add_font(
+            text::FALLBACK_FONT_FAMILY,
+            text::FALLBACK_FONT_BYTES.to_vec(),
+        );
         if let Some(entry) = self.fonts.get_mut(&id) {
             entry.system = true;
         }
@@ -850,16 +853,14 @@ impl LayerStack {
     /// document load). Stripped entries with no available source are left empty
     /// — the renderer skips them until the source arrives, then this runs again.
     pub fn rehydrate_system_fonts(&mut self) {
-        if !self
-            .fonts
-            .values()
-            .any(|e| e.system && e.blob.is_empty())
-        {
+        if !self.fonts.values().any(|e| e.system && e.blob.is_empty()) {
             return;
         }
         let mut sources: HashMap<String, Vec<u8>> = HashMap::new();
         for (family, bytes) in text::embedded_system_fonts() {
-            sources.entry(family.to_string()).or_insert_with(|| bytes.to_vec());
+            sources
+                .entry(family.to_string())
+                .or_insert_with(|| bytes.to_vec());
         }
         for entry in self.fonts.values() {
             if !entry.blob.is_empty() {
@@ -923,7 +924,10 @@ impl LayerStack {
     /// System fonts arrive here with their blob stripped (see [`FontEntry`]);
     /// re-hydration refills them from embedded/registered sources so the
     /// restored references render without the document carrying the bytes.
-    pub fn restore_fonts(&mut self, fonts: &std::collections::HashMap<FontId, FontEntry>) {
+    pub fn restore_fonts(
+        &mut self,
+        fonts: &std::collections::HashMap<FontId, FontEntry>,
+    ) {
         for (id, entry) in fonts {
             self.fonts.insert(*id, entry.clone());
             self.next_font_id = self.next_font_id.max(*id + 1);
@@ -961,8 +965,10 @@ impl LayerStack {
             return;
         }
         for id in missing {
-            let mut entry =
-                FontEntry::new(text::FALLBACK_FONT_FAMILY, text::FALLBACK_FONT_BYTES.to_vec());
+            let mut entry = FontEntry::new(
+                text::FALLBACK_FONT_FAMILY,
+                text::FALLBACK_FONT_BYTES.to_vec(),
+            );
             entry.system = true;
             self.fonts.insert(id, entry);
             self.next_font_id = self.next_font_id.max(id + 1);
@@ -1559,14 +1565,20 @@ mod tests {
         let mut loaded: LayerStack = serde_json::from_str(&json).expect("deserialize");
         let entry = loaded.fonts.get(&id).expect("font entry survives load");
         assert!(entry.system, "system flag must round-trip");
-        assert!(entry.blob.is_empty(), "blob must be empty before re-hydration");
+        assert!(
+            entry.blob.is_empty(),
+            "blob must be empty before re-hydration"
+        );
 
         // A same-family source (mirroring the web's runtime-fetched Noto) lets
         // re-hydration refill the stripped bytes without a document carrying them.
         loaded.add_font("TestSystem", bytes.clone());
         loaded.rehydrate_system_fonts();
         let entry = loaded.fonts.get(&id).expect("font entry");
-        assert_eq!(entry.blob, bytes, "system font re-hydrated from same-family source");
+        assert_eq!(
+            entry.blob, bytes,
+            "system font re-hydrated from same-family source"
+        );
     }
 
     #[test]
@@ -1600,7 +1612,10 @@ mod tests {
 
         stack.backfill_missing_text_fonts();
 
-        assert!(stack.fonts.contains_key(&7), "dangling font_id was not backfilled");
+        assert!(
+            stack.fonts.contains_key(&7),
+            "dangling font_id was not backfilled"
+        );
         // The counter must advance past the backfilled id so a later add_font
         // can't overwrite it.
         let new_id = stack.add_font("Other", b"other-bytes".to_vec());
@@ -1616,7 +1631,11 @@ mod tests {
 
         stack.backfill_missing_text_fonts();
 
-        assert_eq!(stack.fonts.len(), 1, "should not add a font when all refs resolve");
+        assert_eq!(
+            stack.fonts.len(),
+            1,
+            "should not add a font when all refs resolve"
+        );
         assert_eq!(stack.fonts.get(&font_id).map(|e| e.blob_hash), before);
     }
 
@@ -1627,8 +1646,14 @@ mod tests {
         let uploaded = stack.add_font("Upload", b"upload-bytes".to_vec());
         // Neither is referenced by a text layer.
         let removed = stack.remove_unused_fonts();
-        assert_eq!(removed, 1, "only the uploaded, unreferenced font is dropped");
-        assert!(stack.fonts.contains_key(&sys), "system font must survive pruning");
+        assert_eq!(
+            removed, 1,
+            "only the uploaded, unreferenced font is dropped"
+        );
+        assert!(
+            stack.fonts.contains_key(&sys),
+            "system font must survive pruning"
+        );
         assert!(!stack.fonts.contains_key(&uploaded));
     }
 

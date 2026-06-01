@@ -108,11 +108,12 @@ impl ThumbnailProgress {
 
     fn emit(&self, payload: Option<(u64, u64, u64)>) {
         if let Some((completed, total, seq)) = payload {
-            self.channel.send_blocking(ChannelMessage::ThumbnailProgress {
-                completed,
-                total,
-                seq,
-            });
+            self.channel
+                .send_blocking(ChannelMessage::ThumbnailProgress {
+                    completed,
+                    total,
+                    seq,
+                });
         }
     }
 }

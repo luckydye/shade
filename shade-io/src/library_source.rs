@@ -268,7 +268,10 @@ pub async fn list_s3_objects(
         // Guard against a server that ignores `start-after`: keys are returned
         // in ascending order, so the last key must advance past our cursor or
         // we'd loop forever re-listing the same page.
-        if start_after.as_deref().is_some_and(|prev| last_key.as_str() <= prev) {
+        if start_after
+            .as_deref()
+            .is_some_and(|prev| last_key.as_str() <= prev)
+        {
             break;
         }
         objects.extend(page.objects);

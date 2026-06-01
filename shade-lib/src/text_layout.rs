@@ -18,7 +18,9 @@ use ttf_parser::{Face, GlyphId, Tag};
 /// OpenType weight axis tag (`wght`); see [`crate::text_outline`].
 const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
-use crate::text::{FontEntry, FontId, TextAlign, TextContent, TextStyle, FALLBACK_FONT_BYTES};
+use crate::text::{
+    FontEntry, FontId, TextAlign, TextContent, TextStyle, FALLBACK_FONT_BYTES,
+};
 use crate::text_buffer::PlacedGlyph;
 
 /// Stateful layout engine. Owns a `cosmic_text::FontSystem` populated from
@@ -132,17 +134,15 @@ impl TextLayoutEngine {
         // CJK input. Catch that panic and translate it to a normal Err so
         // the caller can skip the text layer instead of crashing the render
         // worker (and downstream, the whole preview / thumbnail pipeline).
-        let shape_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-            || {
-                buffer.set_text(
-                    &mut self.font_system,
-                    &content.text,
-                    attrs,
-                    Shaping::Advanced,
-                );
-                buffer.shape_until_scroll(&mut self.font_system, false);
-            },
-        ));
+        let shape_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            buffer.set_text(
+                &mut self.font_system,
+                &content.text,
+                attrs,
+                Shaping::Advanced,
+            );
+            buffer.shape_until_scroll(&mut self.font_system, false);
+        }));
         if shape_result.is_err() {
             return Err(anyhow!(
                 "cosmic-text shaper aborted (likely missing script fallback for {:?})",
@@ -222,11 +222,9 @@ impl TextLayoutEngine {
                 // Whether this glyph's source cluster is pure whitespace, used
                 // to find inter-word gaps when justifying. `.get` guards against
                 // any index surprise rather than panicking the render worker.
-                ws.push(
-                    line_text
-                        .get(glyph.start..glyph.end)
-                        .map_or(false, |s| !s.is_empty() && s.chars().all(char::is_whitespace)),
-                );
+                ws.push(line_text.get(glyph.start..glyph.end).map_or(false, |s| {
+                    !s.is_empty() && s.chars().all(char::is_whitespace)
+                }));
 
                 // Accumulate this glyph's advance delta for everything after it.
                 let d = *delta_per_em
@@ -583,7 +581,8 @@ mod tests {
     }
 
     /// Build an engine holding only the bundled variable Inter under FontId 1.
-    fn engine_with_bundled_inter() -> (TextLayoutEngine, FontId, HashMap<FontId, FontEntry>) {
+    fn engine_with_bundled_inter(
+    ) -> (TextLayoutEngine, FontId, HashMap<FontId, FontEntry>) {
         let mut fonts = HashMap::new();
         fonts.insert(1u64, FontEntry::new("Inter", FALLBACK_FONT_BYTES.to_vec()));
         let engine = TextLayoutEngine::new(&fonts).unwrap();
@@ -718,7 +717,10 @@ mod tests {
         let placed = engine.layout(&TextContent::new("abc"), &style).unwrap();
         let min_x = placed.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
         // First glyph sits at (or extremely near) the box's left edge, x≈0.
-        assert!(min_x.abs() < 1.0, "left-aligned text should start at x≈0, got {min_x}");
+        assert!(
+            min_x.abs() < 1.0,
+            "left-aligned text should start at x≈0, got {min_x}"
+        );
     }
 
     #[test]

@@ -165,20 +165,13 @@ async fn inter_xkma_has_no_internal_stroke_dropouts() {
 /// Count pixels that are coverage-painted in regions where there should
 /// be no text at all — between letters and to the sides. Each region is
 /// known to be empty in the "XKMA" string, so any dark output is bleed.
-fn count_exterior_bleed(
-    pixels: &[u8],
-    w: u32,
-    _h: u32,
-    y_min: u32,
-    y_max: u32,
-) -> usize {
+fn count_exterior_bleed(pixels: &[u8], w: u32, _h: u32, y_min: u32, y_max: u32) -> usize {
     // Inter-letter gaps and outside regions for our specific test layout.
     // (X, K, M, A occupy ~[105-199], [219-302], [322-433], [452-549].)
     // Gap regions include the columns immediately after each letter's
     // right edge, which is exactly where the quad-boundary bleed shows up.
-    let bleed_x_ranges: &[(u32, u32)] = &[
-        (0, 100), (200, 218), (303, 321), (434, 451), (550, w),
-    ];
+    let bleed_x_ranges: &[(u32, u32)] =
+        &[(0, 100), (200, 218), (303, 321), (434, 451), (550, w)];
     let mut bleed = 0usize;
     for y in y_min..y_max {
         for &(x0, x1) in bleed_x_ranges {

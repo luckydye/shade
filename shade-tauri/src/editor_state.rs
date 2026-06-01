@@ -9,7 +9,9 @@ use crate::text_layers::{
     TextTransformValues,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::{to_acescct_f32, AdjustmentOp, FloatImage, FontEntry, FontId, LayerStack};
+use shade_lib::{
+    to_acescct_f32, AdjustmentOp, FloatImage, FontEntry, FontId, LayerStack,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
