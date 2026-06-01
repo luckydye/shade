@@ -18,12 +18,12 @@ pub async fn add_text_layer<R: tauri::Runtime>(
     let idx = {
         let mut st = lock_editor_state(&state)?;
         // If the caller passed a font id that isn't registered (e.g. the UI
-        // placeholder `0` when the user hasn't uploaded a font yet), lazily
-        // register the bundled default so the layer renders something.
+        // placeholder `0` when the user hasn't uploaded a font yet), seed the
+        // preferred default (Noto Sans KR on native) so the layer renders.
         let font_id = if st.stack.fonts.contains_key(&params.font_id) {
             params.font_id
         } else {
-            st.stack.ensure_default_font()
+            st.stack.default_font_id()
         };
         let mut style = shade_lib::TextStyle::new(font_id, params.size_px);
         style.color = [1.0, 1.0, 1.0, 1.0];
@@ -233,18 +233,21 @@ pub struct FontInfo {
     pub font_id: u64,
     pub family: String,
     pub blob_hash: String,
-    /// True for the bundled variable font (the only one with a drivable `wght`
-    /// axis out of the box). Lets the UI group it under "System" and seed new
-    /// text from it, distinct from same-named uploads.
+    /// True for the single preferred default font (Noto Sans KR), seeded into
+    /// new text layers.
     pub is_default: bool,
+    /// True for bundled system fonts (Inter + Noto). Lets the UI group them
+    /// under "System", distinct from same-named user uploads.
+    pub is_system: bool,
 }
 pub fn list_fonts(
     state: tauri::State<'_, Mutex<EditorState>>,
 ) -> Result<Vec<FontInfo>, String> {
     let mut st = lock_editor_state(&state)?;
-    // Guarantee the bundled variable font is always registered (and thus always
-    // selectable), even on projects that only have uploaded fonts. Idempotent.
-    let default_id = st.stack.ensure_default_font();
+    // Guarantee the bundled system fonts (Inter + Noto) are always registered
+    // (and thus always selectable), even on projects that only have uploaded
+    // fonts. Idempotent. Also re-hydrates any system blobs stripped on save.
+    let default_id = st.stack.ensure_system_fonts();
     let mut out: Vec<FontInfo> = st
         .stack
         .fonts
@@ -254,6 +257,7 @@ pub fn list_fonts(
             family: e.family.clone(),
             blob_hash: e.blob_hash.to_string(),
             is_default: *id == default_id,
+            is_system: e.system,
         })
         .collect();
     out.sort_by_key(|f| f.font_id);

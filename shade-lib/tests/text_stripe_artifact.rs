@@ -13,7 +13,7 @@
 
 use shade_lib::{
     FloatImage, LayerStack, PreviewCrop, Renderer, TextContent, TextStyle,
-    DEFAULT_FONT_BYTES, DEFAULT_FONT_FAMILY,
+    FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -82,7 +82,7 @@ async fn inter_xkma_has_no_internal_stroke_dropouts() {
     let texture_id: u64 = 1;
     stack.add_image_layer(texture_id, canvas_w, canvas_h);
 
-    let font_id = stack.add_font(DEFAULT_FONT_FAMILY, DEFAULT_FONT_BYTES.to_vec());
+    let font_id = stack.add_font(FALLBACK_FONT_FAMILY, FALLBACK_FONT_BYTES.to_vec());
     let mut style = TextStyle::new(font_id, 154.0);
     style.color = [0.0, 0.0, 0.0, 1.0];
     stack.add_text_layer(TextContent::new("XKMA"), style);

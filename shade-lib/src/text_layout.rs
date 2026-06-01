@@ -18,7 +18,7 @@ use ttf_parser::{Face, GlyphId, Tag};
 /// OpenType weight axis tag (`wght`); see [`crate::text_outline`].
 const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
-use crate::text::{FontEntry, FontId, TextAlign, TextContent, TextStyle, DEFAULT_FONT_BYTES};
+use crate::text::{FontEntry, FontId, TextAlign, TextContent, TextStyle, FALLBACK_FONT_BYTES};
 use crate::text_buffer::PlacedGlyph;
 
 /// Stateful layout engine. Owns a `cosmic_text::FontSystem` populated from
@@ -67,7 +67,7 @@ impl TextLayoutEngine {
         // even though no shade FontId points at it.
         if db.is_empty() {
             db.load_font_source(fontdb::Source::Binary(Arc::new(
-                DEFAULT_FONT_BYTES.to_vec(),
+                FALLBACK_FONT_BYTES.to_vec(),
             )));
         }
 
@@ -585,7 +585,7 @@ mod tests {
     /// Build an engine holding only the bundled variable Inter under FontId 1.
     fn engine_with_bundled_inter() -> (TextLayoutEngine, FontId, HashMap<FontId, FontEntry>) {
         let mut fonts = HashMap::new();
-        fonts.insert(1u64, FontEntry::new("Inter", DEFAULT_FONT_BYTES.to_vec()));
+        fonts.insert(1u64, FontEntry::new("Inter", FALLBACK_FONT_BYTES.to_vec()));
         let engine = TextLayoutEngine::new(&fonts).unwrap();
         (engine, 1u64, fonts)
     }

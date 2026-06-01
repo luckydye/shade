@@ -174,7 +174,7 @@ pub(crate) fn restore_fonts_into_stack(
     // Delegates to `LayerStack::restore_fonts`, which also advances the font-id
     // counter past the restored ids — `next_font_id` isn't persisted, so a
     // restored stack would otherwise re-allocate from 0 and overwrite a
-    // restored font on the next `add_font`/`ensure_default_font`.
+    // restored font on the next `add_font`/`ensure_fallback_font`.
     stack.restore_fonts(fonts);
     // The bundled default font is registered lazily and isn't always serialized,
     // so a restored text layer can reference an id with no font behind it; back

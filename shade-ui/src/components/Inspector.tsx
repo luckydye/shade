@@ -1209,16 +1209,16 @@ export const Inspector: Component = () => {
 
   const topLayerInsertPosition = () => state.layers.length;
 
-  /** "Add text" entry: seeds from the bundled variable (System) font so weight
-   * is adjustable out of the box. Falls back to `font_id = 0`, which makes the
-   * engine lazily register that same bundled default. */
+  /** "Add text" entry: seeds from the preferred default (System) font — Noto
+   * Sans KR, which covers Latin + Hangul + CJK — so weight is adjustable out of
+   * the box. Falls back to `font_id = 0`, which makes the engine seed that same
+   * default itself. */
   const handleAddTextLayer = async () => {
     const list = fonts();
     const fontId = list.find((f) => f.is_default)?.font_id ?? 0;
     await layers.addTextLayer("Text", fontId, 120, topLayerInsertPosition());
-    // The engine lazily registers the bundled default font (variable Inter)
-    // when the placeholder `0` isn't a real font, so refresh the list to
-    // surface it in the picker.
+    // The engine seeds the preferred default font when the placeholder `0`
+    // isn't a real font, so refresh the list to surface it in the picker.
     await refetchFonts();
   };
 

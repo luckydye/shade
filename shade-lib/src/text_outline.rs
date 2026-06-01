@@ -682,7 +682,7 @@ mod tests {
         // actually move the outline and advance, otherwise "all the weights"
         // is a lie and only Regular ever renders.
         use ttf_parser::Face;
-        let blob = crate::text::DEFAULT_FONT_BYTES;
+        let blob = crate::text::FALLBACK_FONT_BYTES;
         let face = Face::parse(blob, 0).unwrap();
         // 'i' has one of the largest relative advance swings across weights.
         let gid = face.glyph_index('i').unwrap().0;

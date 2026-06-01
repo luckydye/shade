@@ -23,6 +23,11 @@ import type {
   ReadRequest,
 } from "shade-ui/src/types";
 import init, * as wasm from "shade-wasm";
+// The default font is too large (~10 MB) to embed in the wasm bundle, so on the
+// web it is fetched lazily at runtime and registered as the preferred default.
+// `?url` keeps it out of the JS/wasm bundle — Vite emits it as a separate
+// hashed asset served from the app origin.
+import notoFontUrl from "../../../shade-lib/assets/NotoSansKR.ttf?url";
 import { browserCollectionsPlatform } from "./collections";
 import { browserPresetsPlatform } from "./presets";
 import { browserRatingsPlatform } from "./ratings";
@@ -50,6 +55,41 @@ function ensureWasmReady(): Promise<void> {
       throw error;
     });
   initPromise = p;
+  return p;
+}
+
+let defaultFontPromise: Promise<void> | null = null;
+
+/**
+ * Fetch the bundled-but-not-embedded default font (Noto Sans KR) and register
+ * it as the preferred default system font. Idempotent and non-blocking: text
+ * renders with the embedded Inter fallback until this resolves. On success it
+ * re-broadcasts the stack (so any Hangul/CJK text re-renders) and emits
+ * `fonts_changed` so the picker and new-text seed pick up the new default.
+ */
+function ensureDefaultFontLoaded(): Promise<void> {
+  if (defaultFontPromise) return defaultFontPromise;
+  const p = (async () => {
+    await ensureWasmReady();
+    const response = await fetch(notoFontUrl);
+    if (!response.ok) {
+      throw new Error(`failed to fetch default font: ${response.status}`);
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    (
+      wasm as unknown as {
+        set_default_font: (family: string, blob: Uint8Array) => bigint;
+      }
+    ).set_default_font("Noto Sans KR", bytes);
+    broadcastLayerStack();
+    send({ type: "fonts_changed" });
+  })().catch((error: unknown) => {
+    // Reset so a later trigger can retry; the Inter fallback keeps text usable.
+    defaultFontPromise = null;
+    // eslint-disable-next-line no-console
+    console.error("[shade-web worker] default font load failed", error);
+  });
+  defaultFontPromise = p;
   return p;
 }
 
@@ -769,3 +809,8 @@ self.onmessage = (event: MessageEvent<unknown>) => {
   // Otherwise it's a legacy `{ type, requestId, ... }` message.
   void handleLegacy(data);
 };
+
+// Start fetching the default font as soon as the worker spins up so it is ready
+// (or nearly so) by the time the user adds text. Non-blocking — everything
+// works with the embedded Inter fallback until it lands.
+void ensureDefaultFontLoaded();

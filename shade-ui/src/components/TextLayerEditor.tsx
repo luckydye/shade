@@ -62,10 +62,10 @@ export const TextLayerEditor: Component<{
   const { fonts, addFont, pruneUnusedFonts } = useFontList();
   const layers = useLayerStack();
 
-  // The bundled variable font(s) the engine always provides, split from user
-  // uploads so the picker can group them under "System" / "Uploaded".
-  const systemFonts = createMemo(() => fonts().filter((f) => f.is_default));
-  const uploadedFonts = createMemo(() => fonts().filter((f) => !f.is_default));
+  // The bundled fonts the engine always provides (Inter + Noto Sans KR), split
+  // from user uploads so the picker can group them under "System" / "Uploaded".
+  const systemFonts = createMemo(() => fonts().filter((f) => f.is_system));
+  const uploadedFonts = createMemo(() => fonts().filter((f) => !f.is_system));
 
   const onContentInput = (event: InputEvent) => {
     const target = event.currentTarget as HTMLTextAreaElement;

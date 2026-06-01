@@ -385,28 +385,41 @@ pub fn add_font(family: String, blob: Vec<u8>) -> u64 {
     ENGINE.with(|e| e.borrow_mut().add_font(&family, blob))
 }
 
-/// Returns a JSON array of `{font_id, family, blob_hash, is_default}` entries.
+/// Returns a JSON array of `{font_id, family, blob_hash, is_default, is_system}`
+/// entries. `is_system` marks the bundled fonts (Inter + Noto) so the picker can
+/// group them under "System"; `is_default` marks the single preferred default
+/// new text seeds from.
 #[wasm_bindgen]
 pub fn list_fonts_json() -> String {
     ENGINE.with(|e| {
         let mut e = e.borrow_mut();
-        // Guarantee the bundled variable font is always registered (and thus
+        // Guarantee the bundled system fonts are always registered (and thus
         // always selectable), even on projects with only uploaded fonts.
-        let default_id = e.ensure_default_font();
+        let default_id = e.ensure_system_fonts();
         let entries: Vec<_> = e
             .list_fonts()
             .into_iter()
-            .map(|(id, family, hash)| {
+            .map(|(id, family, hash, system)| {
                 serde_json::json!({
                     "font_id": id,
                     "family": family,
                     "blob_hash": hash.to_string(),
                     "is_default": id == default_id,
+                    "is_system": system,
                 })
             })
             .collect();
         serde_json::to_string(&entries).expect("font list serialization failed")
     })
+}
+
+/// Register a runtime-fetched font as the preferred default system font (the
+/// lazily-loaded Noto Sans KR on the web build) and return its FontId. The blob
+/// is marked a system font, so it is stripped from saved documents and
+/// re-hydrated from this registration on load.
+#[wasm_bindgen]
+pub fn set_default_font(family: String, blob: Vec<u8>) -> u64 {
+    ENGINE.with(|e| e.borrow_mut().register_system_font(&family, blob, true))
 }
 
 #[wasm_bindgen]

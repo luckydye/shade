@@ -18,6 +18,9 @@ export default defineConfig({
         resolve(__dirname, "."),
         resolve(__dirname, "../shade-ui"),
         resolve(__dirname, "../shade-wasm"),
+        // The default font (Noto Sans KR) is imported `?url` from here by the
+        // worker and lazy-fetched at runtime instead of bundled into the wasm.
+        resolve(__dirname, "../shade-lib"),
       ],
     },
     headers: {

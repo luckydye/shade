@@ -263,10 +263,12 @@ export interface FontInfo {
   family: string;
   /** Decimal-encoded `u64` content hash (FNV-1a over the blob). */
   blob_hash: string;
-  /** True for the bundled variable font — the only one with a drivable `wght`
-   * axis out of the box. Grouped under "System" in the picker and used to seed
+  /** True for the single preferred default font (Noto Sans KR), used to seed
    * new text layers. */
   is_default: boolean;
+  /** True for bundled system fonts (Inter + Noto). Grouped under "System" in
+   * the picker, distinct from user uploads. */
+  is_system: boolean;
 }
 
 /** Partial style update - undefined fields leave the corresponding style
@@ -590,6 +592,7 @@ export type ChannelMessage =
     }
   | { type: "collection_changed"; collection_id: string }
   | { type: "preset_list_changed" }
+  | { type: "fonts_changed" }
   | { type: "camera_hosts_changed"; hosts: string[] }
   | { type: "layer_stack_snapshot"; stack: unknown }
   | { type: "media_metadata_changed"; fingerprints: string[] }

@@ -510,21 +510,31 @@ impl WasmEngine {
         self.stack.add_font(family, blob)
     }
 
-    /// Register the bundled variable default font if absent, returning its
-    /// FontId. Idempotent. Used to guarantee it is always selectable.
-    pub fn ensure_default_font(&mut self) -> FontId {
-        self.stack.ensure_default_font()
+    /// Register every system font this build provides (Inter fallback; Noto is
+    /// added at runtime on web) and designate the preferred default. Returns the
+    /// default FontId. Idempotent.
+    pub fn ensure_system_fonts(&mut self) -> FontId {
+        self.stack.ensure_system_fonts()
     }
 
-    /// `(font_id, family, blob_hash)` for every registered font.
-    pub fn list_fonts(&self) -> Vec<(FontId, String, u64)> {
+    /// Register a runtime-fetched system font (the lazily-loaded Noto on web),
+    /// optionally making it the preferred default, then re-hydrate any system
+    /// entries that were stripped on a prior document load. Returns its FontId.
+    pub fn register_system_font(&mut self, family: &str, blob: Vec<u8>, make_default: bool) -> FontId {
+        let id = self.stack.register_system_font(family, blob, make_default);
+        self.stack.rehydrate_system_fonts();
+        id
+    }
+
+    /// `(font_id, family, blob_hash, is_system)` for every registered font.
+    pub fn list_fonts(&self) -> Vec<(FontId, String, u64, bool)> {
         let mut out: Vec<_> = self
             .stack
             .fonts
             .iter()
-            .map(|(id, e)| (*id, e.family.clone(), e.blob_hash))
+            .map(|(id, e)| (*id, e.family.clone(), e.blob_hash, e.system))
             .collect();
-        out.sort_by_key(|(id, _, _)| *id);
+        out.sort_by_key(|(id, _, _, _)| *id);
         out
     }
 
@@ -535,16 +545,16 @@ impl WasmEngine {
         size_px: f32,
     ) -> usize {
         // If the caller passed a font id that isn't registered (e.g. the UI
-        // placeholder `0` when the user hasn't uploaded a font yet), lazily
-        // register the bundled default — variable Inter — so the layer renders
-        // something *and* its `wght` axis is actually drivable from the editor.
-        // Without this the layer references a non-existent font, shaping fails,
-        // and the text is silently skipped (so "change weight" appears to do
-        // nothing). Mirrors the Tauri `add_text_layer` path.
+        // placeholder `0` when the user hasn't uploaded a font yet), seed the
+        // preferred default (Noto when loaded, else the Inter fallback) so the
+        // layer renders something *and* its `wght` axis is actually drivable
+        // from the editor. Without this the layer references a non-existent
+        // font, shaping fails, and the text is silently skipped (so "change
+        // weight" appears to do nothing). Mirrors the Tauri `add_text_layer`.
         let font_id = if self.stack.fonts.contains_key(&font_id) {
             font_id
         } else {
-            self.stack.ensure_default_font()
+            self.stack.default_font_id()
         };
         let mut style = TextStyle::new(font_id, size_px);
         style.color = [1.0, 1.0, 1.0, 1.0];
