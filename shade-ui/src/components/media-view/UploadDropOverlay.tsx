@@ -1,7 +1,7 @@
 import type { Component } from "solid-js";
 import { onCleanup, onMount, Show } from "solid-js";
-import { useMediaUploadHandlers } from "../../utils/use-media-upload-handlers";
 import { useMediaLibrary } from "../../utils/use-media-library";
+import { useMediaUploadHandlers } from "../../utils/use-media-upload-handlers";
 
 export const UploadDropOverlay: Component = () => {
   const mediaLibrary = useMediaLibrary();

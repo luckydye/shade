@@ -15,12 +15,7 @@ function touchDistance(touches: TouchList) {
 }
 
 export function usePinchGesture(options: PinchGestureOptions) {
-  const {
-    target,
-    stepScale = 1.045,
-    wheelStepDelta = 18,
-    onDelta,
-  } = options;
+  const { target, stepScale = 1.045, wheelStepDelta = 18, onDelta } = options;
   let touchStartDistance: number | null = null;
   let touchAppliedDelta = 0;
   let wheelDelta = 0;

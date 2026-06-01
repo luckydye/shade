@@ -91,7 +91,8 @@ function parseFrameHeader(buffer: ArrayBuffer): {
 }
 
 function frameToImageData(frame: PreviewFramePush): ImageData {
-  const colorSpace = frame.color_space === "display_p3" ? "display-p3" : frame.color_space;
+  const colorSpace =
+    frame.color_space === "display_p3" ? "display-p3" : frame.color_space;
   if (frame.kind === "rgba-float16" || frame.kind === "rgba_float16") {
     const Float16 = (
       globalThis as unknown as {

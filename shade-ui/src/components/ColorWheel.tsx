@@ -446,15 +446,13 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
   let lastTapTime = 0;
   let lastTapId = -1;
   let clearDragListeners: (() => void) | null = null;
-  let dragStart:
-    | {
-        pointerX: number;
-        pointerY: number;
-        localX: number;
-        localY: number;
-        point: WheelPoint;
-      }
-    | null = null;
+  let dragStart: {
+    pointerX: number;
+    pointerY: number;
+    localX: number;
+    localY: number;
+    point: WheelPoint;
+  } | null = null;
 
   const [svgSize, setSvgSize] = createSignal(200);
   const [draggingId, setDraggingId] = createSignal<number | null>(null);
@@ -536,7 +534,14 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
   });
 
   createEffect(() => {
-    drawScope(canvasRef, svgSize(), sourceCanvas(), scopeRadius(), ringInner(), ringOuter());
+    drawScope(
+      canvasRef,
+      svgSize(),
+      sourceCanvas(),
+      scopeRadius(),
+      ringInner(),
+      ringOuter(),
+    );
   });
 
   const svgPolar = (event: { clientX: number; clientY: number }) => {

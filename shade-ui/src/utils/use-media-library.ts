@@ -25,8 +25,8 @@ const mediaLibraryStore = createRoot(() => {
   const selectedLibrary = createMemo(
     () => libraryEntries().find((library) => library.id === selectedLibraryId()) ?? null,
   );
-  const selectedLibraryIsRefreshing = createMemo(() =>
-    isLocalLibraryRefreshing(selectedLibrary()) === true,
+  const selectedLibraryIsRefreshing = createMemo(
+    () => isLocalLibraryRefreshing(selectedLibrary()) === true,
   );
   const selectedLibraryIsOffline = createMemo(() =>
     isLibraryOffline(selectedLibrary(), onlinePeerIds()),

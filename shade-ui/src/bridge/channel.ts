@@ -75,8 +75,7 @@ export async function installCoordinationChannel(
  */
 function shadeProtocolUrl(path: string) {
   const normalized = path.startsWith("/") ? path : `/${path}`;
-  const userAgent =
-    typeof navigator !== "undefined" ? navigator.userAgent : "";
+  const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
   if (isTauriRuntime() && /\bAndroid\b/i.test(userAgent)) {
     return `http://shade.localhost${normalized}`;
   }

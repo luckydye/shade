@@ -1,6 +1,5 @@
 export { makeBrushCursor } from "./brush-cursor";
 export { compositeArtboard, releaseTileSurface } from "./compositor";
-export { createAnchorLayer } from "./overlay-anchor";
 export type {
   Anchor,
   AnchorLayer,
@@ -9,6 +8,7 @@ export type {
   AnchorTarget,
   UnitPoint,
 } from "./overlay-anchor";
+export { createAnchorLayer } from "./overlay-anchor";
 export type { ScreenSize, WorldTransform } from "./transform";
 export {
   buildTransform,

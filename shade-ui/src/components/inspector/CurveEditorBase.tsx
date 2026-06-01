@@ -9,8 +9,8 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { state, viewportToneSample } from "../../utils/editor-store";
 import type { AdjustmentValues } from "../../types";
+import { state, viewportToneSample } from "../../utils/editor-store";
 import { useOpenImage } from "../../utils/use-open-image";
 import {
   buildLuminanceHistogram,
@@ -60,13 +60,11 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
   let lastTapTime = 0;
   let lastTapId = -1;
   let clearCurveDragListeners: (() => void) | null = null;
-  let dragStart:
-    | {
-        pointerX: number;
-        pointerY: number;
-        point: EditableControlPoint;
-      }
-    | null = null;
+  let dragStart: {
+    pointerX: number;
+    pointerY: number;
+    point: EditableControlPoint;
+  } | null = null;
 
   createEffect(
     on(

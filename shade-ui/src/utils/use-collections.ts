@@ -21,8 +21,7 @@ const mediaCollectionsStore = createRoot(() => {
 
   const [collectionList, { refetch: refetchCollections }] = createResource(
     mediaLibrary.selectedLibraryId,
-    (libraryId) =>
-      libraryId ? bridge.listCollections(libraryId) : Promise.resolve([]),
+    (libraryId) => (libraryId ? bridge.listCollections(libraryId) : Promise.resolve([])),
   );
   const [collectionItemList, { refetch: refetchCollectionItems }] = createResource(
     selectedCollectionId,

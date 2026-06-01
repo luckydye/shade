@@ -62,7 +62,10 @@ function previewPayloadToArrayBuffer(payload: unknown): ArrayBuffer | null {
     return payload;
   }
   if (payload instanceof Uint8Array) {
-    return payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength);
+    return payload.buffer.slice(
+      payload.byteOffset,
+      payload.byteOffset + payload.byteLength,
+    );
   }
   if (Array.isArray(payload) && payload.every((value) => typeof value === "number")) {
     return new Uint8Array(payload).buffer;

@@ -23,16 +23,16 @@ import { render } from "solid-js/web";
 import type { ImageTransformValues, MaskParamsInfo } from "../types";
 import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
-  type FrameResizeHandle,
   constrainFrameToAspectRatio,
+  type FrameResizeHandle,
   resizeFrameFromHandle,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
 import {
   type ArtboardState,
-  type FrameRect,
   clamp,
   cropAspectRatioPreset,
+  type FrameRect,
   getDraftFrame,
   getSelectedArtboard,
   getSelectedFrame,
@@ -796,12 +796,7 @@ export const Viewport: Component = () => {
       const canvasY = cy + ux * sin + uy * cos + tr.ty;
       return worldToScreen(toWorldX(canvasX), toWorldY(canvasY), t);
     };
-    const corners = [
-      toScreen(0, 0),
-      toScreen(w, 0),
-      toScreen(w, h),
-      toScreen(0, h),
-    ];
+    const corners = [toScreen(0, 0), toScreen(w, 0), toScreen(w, h), toScreen(0, h)];
     const center = worldToScreen(toWorldX(cx + tr.tx), toWorldY(cy + tr.ty), t);
     const topMidX = (corners[0].x + corners[1].x) * 0.5;
     const topMidY = (corners[0].y + corners[1].y) * 0.5;
@@ -829,7 +824,9 @@ export const Viewport: Component = () => {
   }
 
   /** Screen position of the rotation handle for the selected image layer. */
-  function imageRotateHandlePoint(box: NonNullable<ReturnType<typeof imageLayerScreenBox>>) {
+  function imageRotateHandlePoint(
+    box: NonNullable<ReturnType<typeof imageLayerScreenBox>>,
+  ) {
     return {
       x: box.topMidX + box.normalX * IMAGE_ROTATE_HANDLE_OFFSET,
       y: box.topMidY + box.normalY * IMAGE_ROTATE_HANDLE_OFFSET,
@@ -1425,8 +1422,7 @@ export const Viewport: Component = () => {
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
       // Frame resize handles are only active when the image layer is selected.
-      const frameHit =
-        selectedImageLayerIdx() >= 0 ? frameHandleAtPoint(sx, sy) : null;
+      const frameHit = selectedImageLayerIdx() >= 0 ? frameHandleAtPoint(sx, sy) : null;
       if (frameHit && frameHit !== "move") {
         useFrame().startDraft();
         gesture = {
@@ -1820,7 +1816,13 @@ export const Viewport: Component = () => {
         state.canvasHeight,
       );
       const next = ratio
-        ? constrainFrameToAspectRatio(gesture.startFrame, gesture.handle, deltaX, deltaY, ratio)
+        ? constrainFrameToAspectRatio(
+            gesture.startFrame,
+            gesture.handle,
+            deltaX,
+            deltaY,
+            ratio,
+          )
         : resizeFrameFromHandle(gesture.startFrame, gesture.handle, deltaX, deltaY);
       useFrame().updateDraft(next);
       drawFrame();
@@ -1849,7 +1851,8 @@ export const Viewport: Component = () => {
       const angle = Math.atan2(my - gesture.centerY, mx - gesture.centerX);
       let rotation = gesture.origin.rotation + (angle - gesture.startAngle);
       if (e.shiftKey) {
-        rotation = Math.round(rotation / CROP_ROTATION_SNAP_STEP) * CROP_ROTATION_SNAP_STEP;
+        rotation =
+          Math.round(rotation / CROP_ROTATION_SNAP_STEP) * CROP_ROTATION_SNAP_STEP;
       }
       const transform = { ...gesture.origin, rotation };
       setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });

@@ -6,6 +6,8 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
+import { isTauriRuntime } from "../utils";
+import { filenameFromUrl, transformImageUrl } from "../utils/url-transformers";
 import {
   clipboardImageFiles,
   draggedItemCount,
@@ -17,16 +19,11 @@ import {
   targetAcceptsTextInput,
   type UploadDragFeedback,
 } from "./media-utils";
+import { useCollectionDrag } from "./use-collection-drag";
 import { useMediaItems } from "./use-media-items";
 import { useMediaLibrary } from "./use-media-library";
 import { useMediaUi } from "./use-media-ui";
-import {
-  filenameFromUrl,
-  transformImageUrl,
-} from "../utils/url-transformers";
-import { isTauriRuntime } from "../utils";
 import { listenNativeDragDrop } from "./use-native-drag-drop";
-import { useCollectionDrag } from "./use-collection-drag";
 
 export type MediaUploadProgress = {
   phase: "uploading" | "refreshing";
@@ -254,10 +251,7 @@ export function useMediaUploadHandlers() {
   }
 
   function handleUploadPaste(event: ClipboardEvent) {
-    if (
-      !mediaLibrary.canWriteSelectedLibrary() ||
-      targetAcceptsTextInput(event.target)
-    ) {
+    if (!mediaLibrary.canWriteSelectedLibrary() || targetAcceptsTextInput(event.target)) {
       return;
     }
     let files: File[];

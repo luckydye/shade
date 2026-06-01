@@ -44,7 +44,8 @@ export const Slider: Component<{
   } | null = null;
   let clearSliderDragListeners: (() => void) | null = null;
   let lastTap: { at: number; x: number; y: number; pointerType: string } | null = null;
-  const currentValue = () => (Number.isFinite(props.value) ? props.value : props.defaultValue);
+  const currentValue = () =>
+    Number.isFinite(props.value) ? props.value : props.defaultValue;
   const fraction = () =>
     clamp((currentValue() - props.min) / (props.max - props.min), 0, 1);
   const defaultFrac = () =>
@@ -71,8 +72,7 @@ export const Slider: Component<{
       activePointer.fine = fine;
     }
     const deltaFraction =
-      ((clientX - activePointer.startX) / activePointer.trackWidth) *
-      (fine ? 0.1 : 1);
+      ((clientX - activePointer.startX) / activePointer.trackWidth) * (fine ? 0.1 : 1);
     props.onChange(
       steppedValue(activePointer.startValue + deltaFraction * (props.max - props.min)),
     );

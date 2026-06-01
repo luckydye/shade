@@ -45,141 +45,139 @@ export const SelectionBar: Component = () => {
             {selectedCount()} selected
           </p>
           <div class="flex items-center gap-2">
-          <Button
-            type="button"
-            class={buttonClass}
-            onClick={() => void itemActions.handleOpenSelectedItems()}
-          >
-            Open Selected
-          </Button>
-          <Button
-            type="button"
-            class={buttonClass}
-            disabled={mediaUi.isSubmitting()}
-            onClick={() => void itemActions.handleExportSelected()}
-          >
-            Export Selected
-          </Button>
-          <div class="relative">
             <Button
               type="button"
               class={buttonClass}
-              disabled={mediaUi.isSubmitting() || selectedCount() === 0}
-              onClick={() => {
-                mediaUi.setShowApplyPresetMenu(!mediaUi.showApplyPresetMenu());
-                if (!presetStore.presets()) {
-                  void presetStore.refetch();
-                }
-              }}
+              onClick={() => void itemActions.handleOpenSelectedItems()}
             >
-              Apply Preset
+              Open Selected
             </Button>
-            <Show when={mediaUi.showApplyPresetMenu()}>
-              <div class="absolute top-full right-0 mt-1 min-w-[180px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
-                <Show
-                  when={presets().length > 0}
-                  fallback={
-                    <div class="px-3 py-2 text-[11px] font-medium text-[var(--text-faint)]">
-                      No presets saved
-                    </div>
+            <Button
+              type="button"
+              class={buttonClass}
+              disabled={mediaUi.isSubmitting()}
+              onClick={() => void itemActions.handleExportSelected()}
+            >
+              Export Selected
+            </Button>
+            <div class="relative">
+              <Button
+                type="button"
+                class={buttonClass}
+                disabled={mediaUi.isSubmitting() || selectedCount() === 0}
+                onClick={() => {
+                  mediaUi.setShowApplyPresetMenu(!mediaUi.showApplyPresetMenu());
+                  if (!presetStore.presets()) {
+                    void presetStore.refetch();
                   }
-                >
-                  <For each={presets()}>
-                    {(preset) => (
+                }}
+              >
+                Apply Preset
+              </Button>
+              <Show when={mediaUi.showApplyPresetMenu()}>
+                <div class="absolute top-full right-0 mt-1 min-w-[180px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
+                  <Show
+                    when={presets().length > 0}
+                    fallback={
+                      <div class="px-3 py-2 text-[11px] font-medium text-[var(--text-faint)]">
+                        No presets saved
+                      </div>
+                    }
+                  >
+                    <For each={presets()}>
+                      {(preset) => (
+                        <button
+                          type="button"
+                          class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40"
+                          disabled={mediaUi.isSubmitting()}
+                          onClick={() =>
+                            void itemActions.handleApplyPresetToSelected(preset.name)
+                          }
+                        >
+                          {preset.name}
+                        </button>
+                      )}
+                    </For>
+                    <button
+                      type="button"
+                      class="flex h-7 w-full items-center border-t border-[var(--border)] px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
+                      disabled={mediaUi.isSubmitting()}
+                      onClick={() => void itemActions.handleClearEditsForSelected()}
+                    >
+                      Clear Edits
+                    </button>
+                  </Show>
+                </div>
+              </Show>
+            </div>
+            <div class="relative">
+              <Button
+                type="button"
+                class={buttonClass}
+                onClick={() =>
+                  mediaUi.setShowAddToCollectionMenu(!mediaUi.showAddToCollectionMenu())
+                }
+              >
+                Add to Collection
+              </Button>
+              <Show when={mediaUi.showAddToCollectionMenu()}>
+                <div class="absolute top-full right-0 mt-1 min-w-[160px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
+                  <For each={collections.collections()}>
+                    {(col) => (
                       <button
                         type="button"
-                        class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40"
-                        disabled={mediaUi.isSubmitting()}
+                        class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
                         onClick={() =>
-                          void itemActions.handleApplyPresetToSelected(preset.name)
+                          void collections.handleAddToCollection(
+                            col.id,
+                            selectedCollectionFileHashes(),
+                          )
                         }
                       >
-                        {preset.name}
+                        {col.name}
                       </button>
                     )}
                   </For>
                   <button
                     type="button"
-                    class="flex h-7 w-full items-center border-t border-[var(--border)] px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
-                    disabled={mediaUi.isSubmitting()}
-                    onClick={() => void itemActions.handleClearEditsForSelected()}
+                    class="flex h-7 w-full items-center border-t border-[var(--border)] px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+                    onClick={() =>
+                      void collections.handleCreateAndAddToCollection(
+                        selectedCollectionFileHashes(),
+                      )
+                    }
                   >
-                    Clear Edits
+                    + New Collection
                   </button>
-                </Show>
-              </div>
+                </div>
+              </Show>
+            </div>
+            <Show when={collections.selectedCollectionId()}>
+              <Button
+                type="button"
+                class={dangerButtonClass}
+                onClick={() =>
+                  void collections
+                    .handleRemoveFromCollection(selectedCollectionFileHashes())
+                    .then(() => mediaSelection.setSelectedMediaItemIds([]))
+                }
+              >
+                Remove from Collection
+              </Button>
             </Show>
-          </div>
-          <div class="relative">
-            <Button
-              type="button"
-              class={buttonClass}
-              onClick={() =>
-                mediaUi.setShowAddToCollectionMenu(
-                  !mediaUi.showAddToCollectionMenu(),
-                )
-              }
-            >
-              Add to Collection
-            </Button>
-            <Show when={mediaUi.showAddToCollectionMenu()}>
-              <div class="absolute top-full right-0 mt-1 min-w-[160px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
-                <For each={collections.collections()}>
-                  {(col) => (
-                    <button
-                      type="button"
-                      class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
-                      onClick={() =>
-                        void collections.handleAddToCollection(
-                          col.id,
-                          selectedCollectionFileHashes(),
-                        )
-                      }
-                    >
-                      {col.name}
-                    </button>
-                  )}
-                </For>
-                <button
-                  type="button"
-                  class="flex h-7 w-full items-center border-t border-[var(--border)] px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
-                  onClick={() =>
-                    void collections.handleCreateAndAddToCollection(
-                      selectedCollectionFileHashes(),
-                    )
-                  }
-                >
-                  + New Collection
-                </button>
-              </div>
+            <Show when={mediaLibrary.canWriteSelectedLibrary()}>
+              <Button
+                type="button"
+                class={dangerButtonClass}
+                disabled={mediaUi.isSubmitting()}
+                onClick={() => void itemActions.handleDeleteSelectedItems()}
+              >
+                Delete Selected
+              </Button>
             </Show>
-          </div>
-          <Show when={collections.selectedCollectionId()}>
-            <Button
-              type="button"
-              class={dangerButtonClass}
-              onClick={() =>
-                void collections
-                  .handleRemoveFromCollection(selectedCollectionFileHashes())
-                  .then(() => mediaSelection.setSelectedMediaItemIds([]))
-              }
-            >
-              Remove from Collection
+            <Button type="button" class={buttonClass} onClick={cancelMediaSelection}>
+              Clear
             </Button>
-          </Show>
-          <Show when={mediaLibrary.canWriteSelectedLibrary()}>
-            <Button
-              type="button"
-              class={dangerButtonClass}
-              disabled={mediaUi.isSubmitting()}
-              onClick={() => void itemActions.handleDeleteSelectedItems()}
-            >
-              Delete Selected
-            </Button>
-          </Show>
-          <Button type="button" class={buttonClass} onClick={cancelMediaSelection}>
-            Clear
-          </Button>
           </div>
         </div>
       </div>

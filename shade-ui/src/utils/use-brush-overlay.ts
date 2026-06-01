@@ -1,7 +1,7 @@
 import { type Accessor, createEffect, createSignal } from "solid-js";
-import { state } from "./editor-store";
 import * as bridge from "../bridge/index";
 import type { MaskThumbnail } from "../types";
+import { state } from "./editor-store";
 
 // Lower bound for the overlay's long edge; the actual size tracks the
 // viewport's device-pixel resolution (see `init`) and is capped at the mask's

@@ -152,8 +152,7 @@ export function createAnchorLayer(doc: Document = document): AnchorLayer {
 
     let onscreen = true;
     if (options.hideWhenOffscreen) {
-      onscreen =
-        sx >= 0 && sy >= 0 && sx <= root.clientWidth && sy <= root.clientHeight;
+      onscreen = sx >= 0 && sy >= 0 && sx <= root.clientWidth && sy <= root.clientHeight;
     }
     const show = entry.visible && onscreen;
     entry.element.style.display = show ? "" : "none";

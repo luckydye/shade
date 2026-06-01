@@ -10,13 +10,13 @@ import {
   Show,
   Switch,
 } from "solid-js";
+import type { ImageTransformValues } from "../types";
 import {
   CROP_ASPECT_RATIO_OPTIONS,
   type CropAspectRatioPreset,
   fitFrameToAspectRatio,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
-import type { ImageTransformValues } from "../types";
 import {
   type ArtboardSource,
   cropAspectRatioPreset,
@@ -1109,10 +1109,7 @@ export const Inspector: Component = () => {
       rating: formatRating(artboard.activeMediaRating),
     };
   };
-  const setFrameField = (
-    field: "x" | "y" | "width" | "height",
-    value: number,
-  ) => {
+  const setFrameField = (field: "x" | "y" | "width" | "height", value: number) => {
     if (!Number.isFinite(value)) {
       throw new Error(`frame ${field} must be a finite number`);
     }

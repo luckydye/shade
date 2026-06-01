@@ -1,3 +1,6 @@
+import { releaseTileSurface } from "@shade/viewport/compositor";
+import { computeFitScale } from "@shade/viewport/transform";
+import type { FitReference, RenderedTile } from "@shade/viewport/types";
 import { type Accessor, createSignal } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
@@ -8,6 +11,13 @@ import {
   subscribeTiles,
 } from "../bridge/preview";
 import { getTransport } from "../bridge/transport";
+import type {
+  ArtboardViewport,
+  PreviewFrame,
+  PreviewQuality,
+  SharedPicture,
+} from "../types";
+import { isTauriRuntime } from "../utils";
 import {
   type ArtboardSource,
   type ArtboardState,
@@ -20,16 +30,6 @@ import {
   state,
 } from "./editor-store";
 import { resetHistory } from "./history";
-import { isTauriRuntime } from "../utils";
-import { releaseTileSurface } from "@shade/viewport/compositor";
-import { computeFitScale } from "@shade/viewport/transform";
-import type { FitReference, RenderedTile } from "@shade/viewport/types";
-import type {
-  ArtboardViewport,
-  PreviewFrame,
-  PreviewQuality,
-  SharedPicture,
-} from "../types";
 import { useLayerStack } from "./use-layer-stack";
 
 // ── Module state ────────────────────────────────────────────────────────────

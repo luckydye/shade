@@ -1,8 +1,8 @@
+import * as bridge from "../bridge/index";
 import type { MediaLibrary, SharedPicture } from "../types";
 import { normalizeModifiedAt } from "../utils";
 import type { MediaItem } from "./use-library-items";
 import { useOpenImage } from "./use-open-image";
-import * as bridge from "../bridge/index";
 
 export type LibraryEntry = MediaLibrary;
 export type VisiblePeerLibrary = MediaLibrary & { kind: "peer" };

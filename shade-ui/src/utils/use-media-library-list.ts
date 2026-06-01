@@ -9,12 +9,10 @@ import type {
 } from "../types";
 import { isTauriRuntime } from "../utils";
 
-let mediaLibraryListStore:
-  | {
-      libraries: InitializedResource<MediaLibrary[]>;
-      refetch: () => MediaLibrary[] | Promise<MediaLibrary[] | undefined> | null | undefined;
-    }
-  | null = null;
+let mediaLibraryListStore: {
+  libraries: InitializedResource<MediaLibrary[]>;
+  refetch: () => MediaLibrary[] | Promise<MediaLibrary[] | undefined> | null | undefined;
+} | null = null;
 
 function getMediaLibraryListStore() {
   if (mediaLibraryListStore) return mediaLibraryListStore;

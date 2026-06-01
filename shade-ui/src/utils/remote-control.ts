@@ -1,9 +1,9 @@
 import { mediaItemKey, openMediaItem } from "./media-utils";
 import { useLayerStack } from "./use-layer-stack";
 import { loadLibraryData, type MediaItem } from "./use-library-items";
+import { useMediaLibrary } from "./use-media-library";
 import { useMediaLibraryList } from "./use-media-library-list";
 import { useOpenImage } from "./use-open-image";
-import { useMediaLibrary } from "./use-media-library";
 
 const layers = useLayerStack();
 const mediaLibrary = useMediaLibrary();
@@ -230,7 +230,6 @@ function currentHsl(layerIndex: number) {
     }
   );
 }
-
 
 function currentDenoise(layerIndex: number) {
   return (

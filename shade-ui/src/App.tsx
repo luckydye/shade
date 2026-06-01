@@ -1,9 +1,9 @@
 import {
   type Accessor,
+  type Component,
   createEffect,
   createMemo,
   createSignal,
-  type Component,
   onCleanup,
   onMount,
   Show,
@@ -61,13 +61,11 @@ const AddLibraryEmptyState: Component<{
         <p class="text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)]">
           Media Library
         </p>
-        <h2 class="text-lg font-semibold text-[var(--text)]">
-          Add your first library
-        </h2>
+        <h2 class="text-lg font-semibold text-[var(--text)]">Add your first library</h2>
       </div>
       <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
-        Pick a folder with your images. Shade will index it and show it here in the
-        media view.
+        Pick a folder with your images. Shade will index it and show it here in the media
+        view.
       </p>
       <Button
         type="button"
@@ -177,10 +175,7 @@ const MediaLibraryView: Component<{
     normalizeFilenameFilter(filenameFilter()),
   );
   const visibleItems = createMemo(() =>
-    filterMediaItemsByFilename(
-      mediaItems.displayedItems(),
-      normalizedFilenameFilter(),
-    ),
+    filterMediaItemsByFilename(mediaItems.displayedItems(), normalizedFilenameFilter()),
   );
   const shouldShowLibraryScanState = createMemo(
     () => mediaItems.itemsLoading() || !mediaItems.isLibraryScanComplete(),
@@ -236,12 +231,15 @@ const MediaLibraryView: Component<{
         <div class="relative flex-1 min-h-0 flex flex-col">
           <UploadDropOverlay />
           <SelectionBar />
-          <Show when={mediaLibrary.hasLibraries()} fallback={
-            <AddLibraryEmptyState
-              isSubmitting={mediaUi.isSubmitting()}
-              onAddLibrary={() => void handleAddLibrary()}
-            />
-          }>
+          <Show
+            when={mediaLibrary.hasLibraries()}
+            fallback={
+              <AddLibraryEmptyState
+                isSubmitting={mediaUi.isSubmitting()}
+                onAddLibrary={() => void handleAddLibrary()}
+              />
+            }
+          >
             <Show
               when={visibleItems().length > 0}
               fallback={

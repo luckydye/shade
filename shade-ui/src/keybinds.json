@@ -9,8 +9,12 @@
   "editor.paste-edits": [
     "mod+v"
   ],
-  "editor.prev-image": ["arrowleft"],
-  "editor.next-image": ["arrowright"],
+  "editor.prev-image": [
+    "arrowleft"
+  ],
+  "editor.next-image": [
+    "arrowright"
+  ],
   "media.select-all": [
     "mod+a"
   ],

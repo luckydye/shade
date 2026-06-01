@@ -1,10 +1,10 @@
 import type { Component } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
-import { Button } from "../Button";
+import { useCollectionDrag } from "../../utils/use-collection-drag";
 import { useCollections } from "../../utils/use-collections";
 import { useMediaItems } from "../../utils/use-media-items";
 import { useMediaUi } from "../../utils/use-media-ui";
-import { useCollectionDrag } from "../../utils/use-collection-drag";
+import { Button } from "../Button";
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;

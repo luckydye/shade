@@ -9,9 +9,6 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import type { MediaItem } from "../../utils/use-library-items";
-import { usePinchGesture } from "../../utils/use-pinch-gesture";
-import { MediaTile } from "./MediaTile";
 import {
   collectionFingerprintForItem,
   dragSourceForItem,
@@ -21,6 +18,9 @@ import {
   modificationMonthKey,
 } from "../../utils/media-utils";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
+import type { MediaItem } from "../../utils/use-library-items";
+import { usePinchGesture } from "../../utils/use-pinch-gesture";
+import { MediaTile } from "./MediaTile";
 
 const GRID_GAP = 6;
 const MOBILE_GRID_GAP = 2;
@@ -101,14 +101,9 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     return PICTURE_GRID_ZOOM_LEVELS[props.zoomIndex] ?? 160;
   });
 
-  const gridGap = createMemo(() =>
-    viewportWidth() < 640 ? MOBILE_GRID_GAP : GRID_GAP,
-  );
+  const gridGap = createMemo(() => (viewportWidth() < 640 ? MOBILE_GRID_GAP : GRID_GAP));
   const columns = createMemo(() =>
-    Math.max(
-      1,
-      Math.floor((viewportWidth() + gridGap()) / (tileMinWidth() + gridGap())),
-    ),
+    Math.max(1, Math.floor((viewportWidth() + gridGap()) / (tileMinWidth() + gridGap()))),
   );
 
   const tileWidth = createMemo(() => {
@@ -513,7 +508,9 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
                             props.onOpenItem(item()!, src);
                           }}
                           onToggleSelection={() => props.onToggleSelection(id)}
-                          onShiftSelect={() => props.onRangeSelect(id, displayedItemIds())}
+                          onShiftSelect={() =>
+                            props.onRangeSelect(id, displayedItemIds())
+                          }
                           onFocus={() => props.onFocusItem(id)}
                           onDragHandlePointerDown={(event) =>
                             handleTilePointerDown(item()!, event)

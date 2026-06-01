@@ -1,17 +1,17 @@
 import {
+  type Artboard,
   buildTransform,
   compositeArtboard,
   computeFitScale,
   createAnchorLayer,
-  makeBrushCursor,
-  screenToWorld,
-  worldToScreen,
-  type Artboard,
   type FitReference,
+  makeBrushCursor,
   type RenderedTile,
   type ScreenSize,
+  screenToWorld,
   type ViewportCamera,
   type WorldTransform,
+  worldToScreen,
 } from "@shade/viewport";
 
 // ---------------------------------------------------------------------------
@@ -131,12 +131,15 @@ const stat = document.getElementById("stat")!;
 const anchors = createAnchorLayer();
 document.body.appendChild(anchors.root);
 
-const sizeControl = anchors.add({ artboard, ...textBounds() }, {
-  placement: "top",
-  offset: { x: 0, y: -10 }, // 10px gap above the box
-  hideWhenOffscreen: true,
-  className: "size-control",
-});
+const sizeControl = anchors.add(
+  { artboard, ...textBounds() },
+  {
+    placement: "top",
+    offset: { x: 0, y: -10 }, // 10px gap above the box
+    hideWhenOffscreen: true,
+    className: "size-control",
+  },
+);
 
 function bumpFontSize(delta: number) {
   textLayer.fontSize = Math.max(24, Math.min(400, textLayer.fontSize + delta));
