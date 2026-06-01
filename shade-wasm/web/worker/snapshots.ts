@@ -49,12 +49,13 @@ async function withReadStore<T>(
 
 /** Returns snapshots for the given fingerprint, ordered by display_index. */
 async function listBrowserSnapshots(fingerprint: string | null): Promise<SnapshotInfo[]> {
+  if (!fingerprint) return [];
   const all = (await withReadStore((store) =>
     store.getAll(),
   )) as StoredBrowserSnapshotRecord[];
   return all
     .filter((r) => recordFingerprint(r) === fingerprint)
-    .sort((a, b) => a.display_index - b.display_index)
+    .sort((a, b) => b.created_at - a.created_at)
     .map((r) => ({
       id: r.id,
       display_index: r.display_index,
@@ -62,6 +63,29 @@ async function listBrowserSnapshots(fingerprint: string | null): Promise<Snapsho
       is_current: r.is_current,
       peer_origin: null,
     }));
+}
+
+async function getLatestBrowserSnapshotInfoMap(
+  fingerprints: string[],
+): Promise<Map<string, { id: string; created_at: number }>> {
+  if (fingerprints.length === 0) return new Map();
+  const requested = new Set(fingerprints);
+  const all = (await withReadStore((store) =>
+    store.getAll(),
+  )) as StoredBrowserSnapshotRecord[];
+  const latestByFingerprint = new Map<string, { id: string; created_at: number }>();
+  for (const record of all) {
+    const fingerprint = recordFingerprint(record);
+    if (!fingerprint || !requested.has(fingerprint)) continue;
+    const existing = latestByFingerprint.get(fingerprint);
+    if (!existing || record.created_at > existing.created_at) {
+      latestByFingerprint.set(fingerprint, {
+        id: record.id,
+        created_at: record.created_at,
+      });
+    }
+  }
+  return latestByFingerprint;
 }
 
 function recordFingerprint(record: StoredBrowserSnapshotRecord): string | null {
@@ -102,6 +126,7 @@ export function browserSnapshotRecordToPresetFile(
     mask_params: record.mask_params ?? {},
     fonts: record.fonts ?? {},
     frame: record.frame ?? null,
+    image_transform: record.image_transform ?? null,
   };
 }
 
@@ -109,21 +134,44 @@ export function browserSnapshotRecordToPresetFile(
 async function getBrowserCurrentSnapshot(
   fingerprint: string | null,
 ): Promise<BrowserSnapshotData | null> {
+  if (!fingerprint) return null;
   const all = (await withReadStore((store) =>
     store.getAll(),
   )) as StoredBrowserSnapshotRecord[];
   const current = all.find((r) => r.is_current && recordFingerprint(r) === fingerprint);
-  if (!current) return null;
-  const record = normalizeSnapshotRecord(current);
+  return snapshotDataFromRecord(current ?? null);
+}
+
+async function getBrowserLatestSnapshot(
+  fingerprint: string | null,
+): Promise<BrowserSnapshotData | null> {
+  if (!fingerprint) return null;
+  const all = (await withReadStore((store) =>
+    store.getAll(),
+  )) as StoredBrowserSnapshotRecord[];
+  const latest = all
+    .filter((r) => recordFingerprint(r) === fingerprint)
+    .sort((a, b) => b.created_at - a.created_at)[0];
+  return snapshotDataFromRecord(latest ?? null);
+}
+
+function snapshotDataFromRecord(
+  stored: StoredBrowserSnapshotRecord | null,
+): BrowserSnapshotData | null {
+  if (!stored) return null;
+  const record = normalizeSnapshotRecord(stored);
   const file = browserSnapshotRecordToPresetFile(record);
-  if (file) return { id: current.id, file };
-  return { id: current.id, layers: record.layers as BrowserPresetLayer[] };
+  if (file) return { id: record.id, file };
+  return { id: record.id, layers: record.layers as BrowserPresetLayer[] };
 }
 
 async function saveBrowserSnapshot(
   file: BrowserPresetFile,
   fingerprint: string | null,
 ): Promise<EditSnapshotInfo> {
+  if (!fingerprint) {
+    throw new Error("cannot save a snapshot without a loaded image hash");
+  }
   const id = crypto.randomUUID();
   const created_at = Date.now();
   const db = await openDb();
@@ -156,6 +204,7 @@ async function saveBrowserSnapshot(
           mask_params: file.mask_params ?? {},
           fonts: file.fonts ?? {},
           frame: file.frame ?? null,
+          image_transform: file.image_transform ?? null,
         },
         id,
       );
@@ -180,6 +229,9 @@ async function persistCurrentBrowserSnapshot(
   file: BrowserPresetFile,
   fingerprint: string | null,
 ): Promise<EditSnapshotInfo> {
+  if (!fingerprint) {
+    throw new Error("cannot persist edits without a loaded image hash");
+  }
   const created_at = Date.now();
   const db = await openDb();
   return new Promise<EditSnapshotInfo>((resolve, reject) => {
@@ -212,6 +264,7 @@ async function persistCurrentBrowserSnapshot(
           mask_params: file.mask_params ?? {},
           fonts: file.fonts ?? {},
           frame: file.frame ?? null,
+          image_transform: file.image_transform ?? null,
         },
         id,
       );
@@ -273,8 +326,10 @@ async function markBrowserSnapshotCurrent(id: string): Promise<void> {
 
 export const browserSnapshotsPlatform: BrowserSnapshotsPlatform = {
   listSnapshots: listBrowserSnapshots,
+  getLatestSnapshotInfoMap: getLatestBrowserSnapshotInfoMap,
   getSnapshot: getBrowserSnapshot,
   getCurrentSnapshot: getBrowserCurrentSnapshot,
+  getLatestSnapshot: getBrowserLatestSnapshot,
   saveSnapshot: saveBrowserSnapshot,
   persistCurrentSnapshot: persistCurrentBrowserSnapshot,
   markSnapshotCurrent: markBrowserSnapshotCurrent,

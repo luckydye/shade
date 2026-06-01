@@ -7,6 +7,8 @@ import type {
   MediaLibrary,
 } from "shade-ui/src/types";
 import { requestToPromise, withStores } from "shade-wasm/indexed-db";
+import { browserRatingsPlatform } from "shade-wasm/worker/ratings";
+import { browserSnapshotsPlatform } from "shade-wasm/worker/snapshots";
 import {
   fileNameFromPath,
   loadBrowserEncodedBytes,
@@ -74,6 +76,7 @@ type BrowserMediaItemRecord = {
   relativePath: string;
   name: string;
   modified_at: number | null;
+  fingerprint?: string | null;
   fileHandle: BrowserFileHandle;
 };
 
@@ -179,18 +182,53 @@ function toMediaLibrary(record: BrowserMediaLibraryRecord): MediaLibrary {
 }
 
 function toLibraryImage(record: BrowserMediaItemRecord): LibraryImage {
+  const fingerprint =
+    typeof record.fingerprint === "string" && record.fingerprint.length > 0
+      ? record.fingerprint
+      : null;
   return {
     path: record.path,
     name: record.name,
     modified_at: record.modified_at,
-    fingerprint: null,
+    fingerprint,
     metadata: {
       has_snapshots: false,
       latest_snapshot_id: null,
+      latest_snapshot_created_at: null,
       rating: null,
       tags: [],
     },
   };
+}
+
+async function enrichLibraryImages(items: LibraryImage[]): Promise<LibraryImage[]> {
+  const fingerprints = [
+    ...new Set(items.map((item) => item.fingerprint).filter(Boolean) as string[]),
+  ];
+  if (fingerprints.length === 0) {
+    return items;
+  }
+  const [snapshotMap, ratings, tags] = await Promise.all([
+    browserSnapshotsPlatform.getLatestSnapshotInfoMap(fingerprints),
+    browserRatingsPlatform.listRatings(fingerprints),
+    browserRatingsPlatform.listTags(fingerprints),
+  ]);
+  return items.map((item) => {
+    const fingerprint = item.fingerprint;
+    if (!fingerprint) return item;
+    const latestSnapshot = snapshotMap.get(fingerprint);
+    return {
+      ...item,
+      metadata: {
+        ...item.metadata,
+        has_snapshots: latestSnapshot !== undefined,
+        latest_snapshot_id: latestSnapshot?.id ?? null,
+        latest_snapshot_created_at: latestSnapshot?.created_at ?? null,
+        rating: ratings[fingerprint] ?? null,
+        tags: tags[fingerprint] ?? [],
+      },
+    };
+  });
 }
 
 function cacheLibraryRecord(record: BrowserMediaLibraryRecord) {
@@ -293,7 +331,8 @@ async function scanDirectory(
 async function replaceLibraryItems(
   library: BrowserMediaLibraryRecord,
   items: BrowserMediaItemRecord[],
-) {
+): Promise<BrowserMediaItemRecord[]> {
+  let nextItems = items;
   await withStores(
     openDb,
     [LIBRARIES_STORE, ITEMS_STORE],
@@ -301,6 +340,21 @@ async function replaceLibraryItems(
     async (stores) => {
       await requestToPromise(stores[LIBRARIES_STORE].put(library, library.id));
       const keys = await requestToPromise(stores[ITEMS_STORE].getAllKeys());
+      const existingItems = await requestToPromise(stores[ITEMS_STORE].getAll());
+      const existingFingerprints = new Map(
+        (existingItems as BrowserMediaItemRecord[])
+          .filter(
+            (item) =>
+              item.libraryId === library.id &&
+              typeof item.fingerprint === "string" &&
+              item.fingerprint.length > 0,
+          )
+          .map((item) => [item.path, item.fingerprint as string]),
+      );
+      nextItems = items.map((item) => ({
+        ...item,
+        fingerprint: item.fingerprint ?? existingFingerprints.get(item.path) ?? null,
+      }));
       await Promise.all(
         keys
           .filter(
@@ -309,13 +363,16 @@ async function replaceLibraryItems(
           .map((key) => requestToPromise(stores[ITEMS_STORE].delete(key))),
       );
       await Promise.all(
-        items.map((item) =>
-          requestToPromise(stores[ITEMS_STORE].put(item, itemKey(item.path))),
+        nextItems.map((item) =>
+          requestToPromise(
+            stores[ITEMS_STORE].put(item, itemKey(item.path)),
+          ),
         ),
       );
     },
   );
   cacheLibraryRecord(library);
+  return nextItems;
 }
 
 function normalizeMountedImageAccessError(error: unknown): Error {
@@ -421,11 +478,26 @@ async function listBrowserLibraryImages(libraryId: string): Promise<LibraryImage
   }
   await assertReadable(library.rootHandle);
   const items = await scanDirectory(library.rootHandle, library.id);
-  await replaceLibraryItems(library, items);
+  const records = await replaceLibraryItems(library, items);
   return {
-    items: items.map((item) => toLibraryImage(item)),
+    items: await enrichLibraryImages(records.map((item) => toLibraryImage(item))),
     is_complete: true,
   };
+}
+
+async function registerBrowserImageFingerprint(path: string, fingerprint: string) {
+  if (!isBrowserMountedPath(path) || fingerprint.length === 0) {
+    return;
+  }
+  await withStores(openDb, [ITEMS_STORE], "readwrite", async (stores) => {
+    const existing = (await requestToPromise(
+      stores[ITEMS_STORE].get(itemKey(path)),
+    )) as BrowserMediaItemRecord | undefined;
+    if (!existing) return;
+    await requestToPromise(
+      stores[ITEMS_STORE].put({ ...existing, fingerprint }, itemKey(path)),
+    );
+  });
 }
 
 function isBrowserMountedPath(path: string): boolean {
@@ -460,6 +532,7 @@ async function fetchFile(path: string): Promise<Blob> {
 
 export const browserMediaPlatform: BrowserMediaPlatform & {
   getThumbnailBytes(path: string): Promise<Uint8Array>;
+  registerImageFingerprint(path: string, fingerprint: string): Promise<void>;
 } = {
   pickDirectory: pickBrowserDirectory,
   listMediaLibraries: listBrowserMediaLibraries,
@@ -489,4 +562,5 @@ export const browserMediaPlatform: BrowserMediaPlatform & {
     }
     return loadBrowserThumbnailBytes(fileNameFromPath(path), await fetchFile(path));
   },
+  registerImageFingerprint: registerBrowserImageFingerprint,
 };

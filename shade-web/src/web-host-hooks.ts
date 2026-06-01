@@ -264,7 +264,9 @@ export const webHostHooks: HostHooks = {
   // ── Image lifecycle ─────────────────────────────────────────────────
   async openImage(path) {
     const source = await browserMediaPlatform.getImageSource(path);
-    return loadEncodedBytes(source.bytes, source.fileName ?? path);
+    const info = await loadEncodedBytes(source.bytes, source.fileName ?? path);
+    await browserMediaPlatform.registerImageFingerprint(path, info.fingerprint);
+    return info;
   },
   async openImageFile(file) {
     const source = await browserMediaPlatform.getImageFileSource(file, file.name);

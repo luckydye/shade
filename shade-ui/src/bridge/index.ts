@@ -697,7 +697,7 @@ export async function setMediaRating(params: MediaRatingParams): Promise<void> {
 }
 
 /**
- * Applies the current snapshot for the given image path to the already-loaded image.
+ * Applies the current snapshot for the given fingerprint to the already-loaded image.
  * Returns true if a snapshot was applied, false if there was nothing to restore.
  * No-op on Tauri (the native runtime restores edit state automatically).
  */

@@ -109,14 +109,14 @@ function broadcastLayerStack() {
   }
 }
 
-async function broadcastAndPersistLayerStack() {
+async function finalizeLayerStackMutation() {
+  if (currentFingerprint) {
+    await browserSnapshotsPlatform.persistCurrentSnapshot(
+      currentPresetFile(true),
+      currentFingerprint,
+    );
+  }
   broadcastLayerStack();
-  if (!currentFingerprint) return;
-  const info = await browserSnapshotsPlatform.persistCurrentSnapshot(
-    currentPresetFile(true),
-    currentFingerprint,
-  );
-  send({ type: "snapshot_saved", fingerprint: currentFingerprint, id: info.id });
 }
 
 function currentPresetFile(includeFrame = false): BrowserPresetFile {
@@ -130,7 +130,10 @@ function currentPresetFile(includeFrame = false): BrowserPresetFile {
     mask_params: snapshot.mask_params,
     fonts: snapshot.fonts,
   };
-  if (includeFrame) file.frame = snapshot.frame ?? null;
+  if (includeFrame) {
+    file.frame = snapshot.frame ?? null;
+    file.image_transform = snapshot.image_transform ?? null;
+  }
   return file;
 }
 
@@ -145,6 +148,15 @@ function replaceWithPresetFile(file: BrowserPresetFile) {
       frame: Object.hasOwn(file, "frame") ? file.frame : (current.frame ?? null),
     }),
   );
+}
+
+function presetFileOnly(file: BrowserPresetFile): BrowserPresetFile {
+  return {
+    version: file.version,
+    layers: file.layers,
+    mask_params: file.mask_params ?? {},
+    fonts: file.fonts ?? {},
+  };
 }
 
 function applyEditOp(
@@ -228,31 +240,31 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     // ── Layer structure (wasm) ──────────────────────────────────────────
     case "add_layer":
       wasm.add_layer(request.kind);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "delete_layer":
       wasm.delete_layer(request.idx);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "move_layer":
       wasm.move_layer(request.from, request.to);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "set_layer_visible":
       wasm.set_layer_visible(request.idx, request.visible);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "set_layer_opacity":
       wasm.set_layer_opacity(request.idx, request.opacity);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "rename_layer":
       wasm.rename_layer(request.idx, request.name);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "replace_stack":
       wasm.replace_stack_json(request.layers_json);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     // ── Adjustments (wasm) ──────────────────────────────────────────────
     case "apply_edit":
@@ -262,7 +274,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
           op: string;
         },
       );
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     // ── Document frame / image transform (wasm) ─────────────────────────
     case "set_frame": {
@@ -273,7 +285,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         height: number;
       };
       wasm.set_frame(p.x, p.y, p.width, p.height);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     case "set_image_transform": {
@@ -286,17 +298,17 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         rotation: number;
       };
       wasm.set_image_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     // ── Text layers & fonts (wasm) ─────────────────────────────────────
     case "add_text_layer":
       wasm.add_text_layer(request.content, toWasmU64(request.font_id), request.size_px);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "update_text_content":
       wasm.update_text_content(request.layer_idx, request.content);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "update_text_style": {
       const {
@@ -308,7 +320,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       };
       void _type;
       wasm.update_text_style_json(layer_idx, JSON.stringify(patch));
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     case "set_text_transform": {
@@ -321,16 +333,16 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         rotation: number;
       };
       wasm.set_text_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     case "add_font":
       wasm.add_font(request.family, Uint8Array.from(request.bytes));
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "prune_unused_fonts":
       wasm.prune_unused_fonts();
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     // ── Masks (wasm) ────────────────────────────────────────────────────
     case "apply_gradient_mask": {
@@ -354,16 +366,16 @@ async function handleMutation(request: MutationRequest): Promise<void> {
           p.radius as number,
         );
       }
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     case "remove_mask":
       wasm.remove_mask(request.idx);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "create_brush_mask":
       wasm.create_brush_mask(request.idx);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     case "stamp_brush_mask": {
       const p = request as unknown as Record<string, unknown> & {
@@ -401,22 +413,17 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     case "load_preset": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
       replaceWithPresetFile(preset);
-      await broadcastAndPersistLayerStack();
+      await finalizeLayerStackMutation();
       return;
     }
     case "apply_preset_snapshot": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
       replaceWithPresetFile(preset);
-      broadcastLayerStack();
-      const info = await browserSnapshotsPlatform.saveSnapshot(
+      await browserSnapshotsPlatform.saveSnapshot(
         currentPresetFile(true),
         currentFingerprint,
       );
-      send({
-        type: "snapshot_saved",
-        fingerprint: currentFingerprint,
-        id: info.id,
-      });
+      broadcastLayerStack();
       return;
     }
     case "save_snapshot": {
@@ -434,6 +441,9 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     case "load_snapshot": {
       const record = await browserSnapshotsPlatform.getSnapshot(request.id);
       if (!record) throw new Error(`snapshot not found: ${request.id}`);
+      if (record.fingerprint !== currentFingerprint) {
+        throw new Error(`unknown snapshot id: ${request.id}`);
+      }
       const file = browserSnapshotRecordToPresetFile(record);
       if (!file) {
         throw new Error(
@@ -443,7 +453,6 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       replaceWithPresetFile(file);
       await browserSnapshotsPlatform.markSnapshotCurrent(request.id);
       broadcastLayerStack();
-      send({ type: "snapshot_saved", fingerprint: currentFingerprint, id: request.id });
       return;
     }
     // ── Collections (IndexedDB) ─────────────────────────────────────────
@@ -494,6 +503,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       send({ type: "media_metadata_changed", fingerprints: [request.fingerprint] });
       return;
     case "set_media_tags":
+      await browserRatingsPlatform.setTags(request.fingerprint, request.tags);
       send({ type: "media_metadata_changed", fingerprints: [request.fingerprint] });
       return;
     // ── Tauri-only ──────────────────────────────────────────────────────
@@ -578,11 +588,14 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         break;
       }
       case "get_snapshot_preset_json": {
-        const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(
+        const snapshot = await browserSnapshotsPlatform.getLatestSnapshot(
           request.fingerprint ?? currentFingerprint,
         );
         kind = "snapshot_preset_json";
-        value = snapshot && "file" in snapshot ? JSON.stringify(snapshot.file) : null;
+        value =
+          snapshot && "file" in snapshot
+            ? JSON.stringify(presetFileOnly(snapshot.file))
+            : null;
         break;
       }
       case "get_stack_snapshot": {

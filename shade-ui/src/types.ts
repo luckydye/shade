@@ -366,6 +366,7 @@ export interface BrowserPresetFile {
   mask_params?: Record<string, unknown>;
   fonts?: Record<string, unknown>;
   frame?: unknown | null;
+  image_transform?: unknown | null;
 }
 
 export interface BrowserMediaPlatform {
@@ -400,6 +401,7 @@ export interface BrowserSnapshotRecord {
   mask_params?: Record<string, unknown>;
   fonts?: Record<string, unknown>;
   frame?: unknown | null;
+  image_transform?: unknown | null;
 }
 
 export type BrowserSnapshotData =
@@ -408,8 +410,12 @@ export type BrowserSnapshotData =
 
 export interface BrowserSnapshotsPlatform {
   listSnapshots(fingerprint: string | null): Promise<SnapshotInfo[]>;
+  getLatestSnapshotInfoMap(
+    fingerprints: string[],
+  ): Promise<Map<string, { id: string; created_at: number }>>;
   getSnapshot(id: string): Promise<BrowserSnapshotRecord>;
   getCurrentSnapshot(fingerprint: string | null): Promise<BrowserSnapshotData | null>;
+  getLatestSnapshot(fingerprint: string | null): Promise<BrowserSnapshotData | null>;
   saveSnapshot(
     file: BrowserPresetFile,
     fingerprint: string | null,

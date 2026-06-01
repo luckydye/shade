@@ -172,6 +172,10 @@ async function renameBrowserPreset(
     if (!record.file) {
       throw new Error(`invalid preset record: ${normalizedOld}`);
     }
+    const existingNew = await requestToPromise(store.get(normalizedNew));
+    if (typeof existingNew === "object" && existingNew !== null) {
+      throw new Error(`preset already exists: ${normalizedNew}`);
+    }
     await requestToPromise(
       store.put(
         {
@@ -219,6 +223,9 @@ async function deleteBrowserPreset(name: string): Promise<void> {
     bundledPresetFile(normalizedName)
   ) {
     throw new Error(`cannot delete bundled preset: ${normalizedName}`);
+  }
+  if (typeof result !== "object" || result === null) {
+    throw new Error(`preset not found: ${normalizedName}`);
   }
   await withStore("readwrite", async (store) => {
     await requestToPromise(store.delete(normalizedName));
