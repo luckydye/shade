@@ -364,9 +364,7 @@ async function replaceLibraryItems(
       );
       await Promise.all(
         nextItems.map((item) =>
-          requestToPromise(
-            stores[ITEMS_STORE].put(item, itemKey(item.path)),
-          ),
+          requestToPromise(stores[ITEMS_STORE].put(item, itemKey(item.path))),
         ),
       );
     },
@@ -490,9 +488,9 @@ async function registerBrowserImageFingerprint(path: string, fingerprint: string
     return;
   }
   await withStores(openDb, [ITEMS_STORE], "readwrite", async (stores) => {
-    const existing = (await requestToPromise(
-      stores[ITEMS_STORE].get(itemKey(path)),
-    )) as BrowserMediaItemRecord | undefined;
+    const existing = (await requestToPromise(stores[ITEMS_STORE].get(itemKey(path)))) as
+      | BrowserMediaItemRecord
+      | undefined;
     if (!existing) return;
     await requestToPromise(
       stores[ITEMS_STORE].put({ ...existing, fingerprint }, itemKey(path)),

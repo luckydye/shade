@@ -47,9 +47,10 @@ export async function listBrowserRatings(ids: string[]): Promise<Record<string, 
     );
     const ratings: Record<string, number> = {};
     for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       const value = results[i];
-      if (typeof value === "number") {
-        ratings[ids[i]!] = value;
+      if (id !== undefined && typeof value === "number") {
+        ratings[id] = value;
       }
     }
     return ratings;
@@ -77,9 +78,10 @@ export async function listBrowserTags(ids: string[]): Promise<Record<string, str
     );
     const tags: Record<string, string[]> = {};
     for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       const value = results[i];
-      if (Array.isArray(value)) {
-        tags[ids[i]!] = normalizeTags(
+      if (id !== undefined && Array.isArray(value)) {
+        tags[id] = normalizeTags(
           value.filter((tag): tag is string => typeof tag === "string"),
         );
       }

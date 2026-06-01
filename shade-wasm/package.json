@@ -13,6 +13,7 @@
   "exports": {
     ".": "./web/index.ts",
     "./worker": "./web/worker/index.ts",
+    "./worker/ratings": "./web/worker/ratings.ts",
     "./worker/snapshots": "./web/worker/snapshots.ts",
     "./indexed-db": "./web/indexed-db.ts",
     "./pkg/shade_wasm.js": "./pkg/shade_wasm.js",
