@@ -18,7 +18,7 @@ use ttf_parser::{Face, GlyphId, Tag};
 /// OpenType weight axis tag (`wght`); see [`crate::text_outline`].
 const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
-use crate::text::{FontEntry, FontId, TextContent, TextStyle, DEFAULT_FONT_BYTES};
+use crate::text::{FontEntry, FontId, TextAlign, TextContent, TextStyle, DEFAULT_FONT_BYTES};
 use crate::text_buffer::PlacedGlyph;
 
 /// Stateful layout engine. Owns a `cosmic_text::FontSystem` populated from
@@ -172,16 +172,27 @@ impl TextLayoutEngine {
         // yields one visually-ordered glyph array per line, so a running sum
         // over that array repositions correctly for both LTR and RTL. Kerning
         // lives in `glyph.x`/`x_offset` (untouched) so it is preserved.
-        // Caveat: cosmic's wrap points and (left-only, today) alignment are
-        // computed from un-corrected widths — exact for left-aligned text;
-        // revisit if center/right/justify or spacing-aware wrapping lands.
+        //
+        // Horizontal alignment (Center/Right/Justify) is applied as a separate
+        // pass *after* this one (see below), because it needs each line's final
+        // corrected width. cosmic's own wrap points are still computed from
+        // un-corrected widths — exact for left-aligned text, and a sub-glyph
+        // approximation once advance/spacing corrections move the wrap column.
         let db = self.font_system.db();
         // Memo of normalized advance delta (em-fraction) per shaped glyph; the
         // requested weight is uniform across this layout call.
         let mut delta_per_em: HashMap<(fontdb::ID, u16), f32> = HashMap::new();
 
+        // Per visual line, the index range into `placed`, the line's final
+        // corrected width, and a per-glyph whitespace mask (for Justify). The
+        // alignment pass below needs all three.
+        let mut lines: Vec<LineInfo> = Vec::new();
+
         let mut placed = Vec::new();
         for run in buffer.layout_runs() {
+            let line_start = placed.len();
+            let line_text = run.text;
+            let mut ws = Vec::with_capacity(run.glyphs.len());
             let mut corr_px = 0.0f32;
             for glyph in run.glyphs.iter() {
                 // Pen position in float canvas-pixel coords (top-down Y).
@@ -208,6 +219,15 @@ impl TextLayoutEngine {
                     weight: style.weight,
                 });
 
+                // Whether this glyph's source cluster is pure whitespace, used
+                // to find inter-word gaps when justifying. `.get` guards against
+                // any index surprise rather than panicking the render worker.
+                ws.push(
+                    line_text
+                        .get(glyph.start..glyph.end)
+                        .map_or(false, |s| !s.is_empty() && s.chars().all(char::is_whitespace)),
+                );
+
                 // Accumulate this glyph's advance delta for everything after it.
                 let d = *delta_per_em
                     .entry((glyph.font_id, glyph.glyph_id))
@@ -224,8 +244,106 @@ impl TextLayoutEngine {
                 // letter_spacing along.
                 corr_px += style.letter_spacing;
             }
+            // `corr_px` now sums every advance delta plus one letter_spacing per
+            // glyph. The line's right edge gained the advance deltas and the
+            // (n-1) *interior* gaps — i.e. `corr_px` less the single trailing
+            // letter_spacing added past the last glyph.
+            let width = if placed.len() > line_start {
+                (run.line_w + corr_px - style.letter_spacing).max(0.0)
+            } else {
+                0.0
+            };
+            lines.push(LineInfo {
+                range: line_start..placed.len(),
+                width,
+                ws,
+            });
         }
+
+        align_lines(&mut placed, &lines, style.align, style.max_width);
         Ok(placed)
+    }
+}
+
+/// Bookkeeping for one visual line, produced by [`TextLayoutEngine::layout`]
+/// and consumed by [`align_lines`].
+struct LineInfo {
+    /// Index range of this line's glyphs within the flat `placed` vector.
+    range: std::ops::Range<usize>,
+    /// Final laid-out width in canvas pixels, including advance/letter-spacing
+    /// corrections — so Center/Right/Justify offsets are exact, not based on
+    /// cosmic's un-corrected width.
+    width: f32,
+    /// Whitespace mask, one entry per glyph in `range`. Used to locate
+    /// inter-word gaps when justifying.
+    ws: Vec<bool>,
+}
+
+/// Apply horizontal alignment by shifting already-placed glyphs in-place.
+///
+/// `Left` is a no-op (glyphs already start at the box's left edge). The
+/// reference width is the explicit layout box when wrapping is enabled,
+/// otherwise the widest line so a multi-line block aligns against itself.
+/// `Justify` stretches every line except the last by widening its inter-word
+/// gaps; a line with no interior whitespace keeps its natural flow.
+fn align_lines(
+    placed: &mut [PlacedGlyph],
+    lines: &[LineInfo],
+    align: TextAlign,
+    max_width: Option<f32>,
+) {
+    if align == TextAlign::Left || lines.is_empty() {
+        return;
+    }
+    let ref_width = match max_width {
+        Some(w) => w,
+        None => lines.iter().map(|l| l.width).fold(0.0f32, f32::max),
+    };
+    let last = lines.len() - 1;
+    for (i, line) in lines.iter().enumerate() {
+        if line.range.is_empty() {
+            continue;
+        }
+        let glyphs = &mut placed[line.range.clone()];
+        match align {
+            TextAlign::Left => {}
+            TextAlign::Center => {
+                let off = (ref_width - line.width) * 0.5;
+                for g in glyphs {
+                    g.x += off;
+                }
+            }
+            TextAlign::Right => {
+                let off = ref_width - line.width;
+                for g in glyphs {
+                    g.x += off;
+                }
+            }
+            TextAlign::Justify => {
+                let extra = ref_width - line.width;
+                // Index of the last visible glyph; everything past it is
+                // trailing whitespace that should not absorb stretch.
+                let last_visible = match line.ws.iter().rposition(|&w| !w) {
+                    Some(p) => p,
+                    None => continue, // blank line
+                };
+                // Interior word gaps: whitespace glyphs before the last visible.
+                let gaps = line.ws[..last_visible].iter().filter(|&&w| w).count();
+                // The final line, gap-less lines, and already-overflowing lines
+                // keep their natural left flow (standard typographic behaviour).
+                if i == last || gaps == 0 || extra <= 0.0 {
+                    continue;
+                }
+                let step = extra / gaps as f32;
+                let mut seen = 0usize;
+                for (j, g) in glyphs.iter_mut().enumerate() {
+                    g.x += step * seen as f32;
+                    if j < last_visible && line.ws[j] {
+                        seen += 1;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -540,6 +658,110 @@ mod tests {
         for w in placed.windows(2) {
             assert!(w[1].x >= w[0].x);
         }
+    }
+
+    /// Leftmost glyph x for a line, identified by glyphs sharing the same y.
+    fn line_left(glyphs: &[PlacedGlyph], y: f32) -> f32 {
+        glyphs
+            .iter()
+            .filter(|g| (g.y - y).abs() < 0.5)
+            .map(|g| g.x)
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    #[test]
+    fn center_and_right_shift_lines_within_the_box() {
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let content = TextContent::new("hello");
+
+        let mut left = TextStyle::new(font_id, 32.0);
+        left.max_width = Some(600.0);
+        left.align = TextAlign::Left;
+        let mut center = left.clone();
+        center.align = TextAlign::Center;
+        let mut right = left.clone();
+        right.align = TextAlign::Right;
+
+        let pl = engine.layout(&content, &left).unwrap();
+        let pc = engine.layout(&content, &center).unwrap();
+        let pr = engine.layout(&content, &right).unwrap();
+
+        let y = pl[0].y;
+        let left_x = line_left(&pl, y);
+        let center_x = line_left(&pc, y);
+        let right_x = line_left(&pr, y);
+
+        // Left starts at the box origin; center is offset by ~half the slack;
+        // right by the full slack. Strictly increasing left edges prove it.
+        assert!(left_x < center_x, "center should sit right of left");
+        assert!(center_x < right_x, "right should sit right of center");
+        // Right edge of the right-aligned line should land near the box width.
+        let right_max = pr.iter().map(|g| g.x + 0.6 * g.size_px).fold(0.0, f32::max);
+        assert!(
+            (right_max - 600.0).abs() < 0.6 * 32.0,
+            "right-aligned text should end near the box edge, got {right_max}"
+        );
+        // Center offset should be ~half the right offset.
+        assert!(
+            ((center_x - left_x) - (right_x - left_x) * 0.5).abs() < 1.0,
+            "center offset should be half the right offset"
+        );
+    }
+
+    #[test]
+    fn left_align_is_unchanged_from_no_align() {
+        // Left is the default and must be a strict no-op versus the box origin.
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let mut style = TextStyle::new(font_id, 32.0);
+        style.max_width = Some(500.0);
+        style.align = TextAlign::Left;
+        let placed = engine.layout(&TextContent::new("abc"), &style).unwrap();
+        let min_x = placed.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
+        // First glyph sits at (or extremely near) the box's left edge, x≈0.
+        assert!(min_x.abs() < 1.0, "left-aligned text should start at x≈0, got {min_x}");
+    }
+
+    #[test]
+    fn justify_stretches_all_but_the_last_line() {
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let mut style = TextStyle::new(font_id, 28.0);
+        style.max_width = Some(260.0);
+        style.align = TextAlign::Justify;
+        let placed = engine
+            .layout(&TextContent::new("the quick brown fox jumps over"), &style)
+            .unwrap();
+
+        // Distinct line y values, in top-down order.
+        let mut ys: Vec<f32> = Vec::new();
+        for g in &placed {
+            if !ys.iter().any(|y| (y - g.y).abs() < 0.5) {
+                ys.push(g.y);
+            }
+        }
+        ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(ys.len() >= 2, "test needs at least two wrapped lines");
+
+        let line_right = |y: f32| {
+            placed
+                .iter()
+                .filter(|g| (g.y - y).abs() < 0.5)
+                .map(|g| g.x + 0.6 * g.size_px)
+                .fold(0.0, f32::max)
+        };
+        // Every non-final line should reach near the right box edge.
+        for &y in &ys[..ys.len() - 1] {
+            assert!(
+                line_right(y) >= 260.0 - 0.6 * 28.0 - 1.0,
+                "justified line at y={y} should fill the box (right={})",
+                line_right(y)
+            );
+        }
+        // The final line is left as-is and should fall short of the edge.
+        let last_y = *ys.last().unwrap();
+        assert!(
+            line_right(last_y) < 260.0,
+            "final justified line should not be stretched"
+        );
     }
 
     #[test]
