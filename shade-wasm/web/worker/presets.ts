@@ -1,11 +1,10 @@
 import type {
-  AdjustmentValues,
   BrowserPresetFile,
-  BrowserPresetLayer,
   BrowserPresetsPlatform,
-  MaskParamsInfo,
   PresetInfo,
 } from "shade-ui/src/types";
+import cleanWarmPresetJson from "../../../shade-ui/src/bundled-presets/clean-warm.json?raw";
+import filmPresetJson from "../../../shade-ui/src/bundled-presets/film.json?raw";
 import { requestToPromise } from "../indexed-db";
 
 const DB_NAME = "shade-browser-presets";
@@ -15,7 +14,19 @@ const PRESETS_STORE = "presets";
 type BrowserPresetRecord = {
   name: string;
   file: BrowserPresetFile;
+  created_at?: number;
 };
+
+const BUNDLED_PRESETS = [
+  {
+    name: "Clean Warm",
+    json: cleanWarmPresetJson,
+  },
+  {
+    name: "Film",
+    json: filmPresetJson,
+  },
+] as const;
 
 function openDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
@@ -75,6 +86,12 @@ function assertPresetFile(file: BrowserPresetFile, name: string): BrowserPresetF
   return file;
 }
 
+function bundledPresetFile(name: string): BrowserPresetFile | null {
+  const entry = BUNDLED_PRESETS.find((preset) => preset.name === name);
+  if (!entry) return null;
+  return assertPresetFile(JSON.parse(entry.json) as BrowserPresetFile, name);
+}
+
 async function listBrowserPresets(): Promise<PresetInfo[]> {
   const records = await withStore("readonly", async (store) => {
     const result = await requestToPromise(store.getAll());
@@ -83,9 +100,24 @@ async function listBrowserPresets(): Promise<PresetInfo[]> {
     }
     return result as BrowserPresetRecord[];
   });
-  return records
-    .map((record) => ({ name: normalizePresetName(record.name) }))
-    .sort((left, right) => left.name.localeCompare(right.name));
+  const userPresets = records.map((record) => ({
+    name: normalizePresetName(record.name),
+    created_at: record.created_at ?? 0,
+    source: "user" as const,
+    read_only: false,
+  }));
+  const userNames = new Set(userPresets.map((preset) => preset.name));
+  const bundledPresets = BUNDLED_PRESETS.filter(
+    (preset) => !userNames.has(preset.name),
+  ).map((preset) => ({
+    name: preset.name,
+    created_at: 0,
+    source: "bundled" as const,
+    read_only: true,
+  }));
+  return [...bundledPresets, ...userPresets].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
 }
 
 async function saveBrowserPreset(
@@ -100,12 +132,18 @@ async function saveBrowserPreset(
         {
           name: normalizedName,
           file,
+          created_at: Date.now(),
         } satisfies BrowserPresetRecord,
         normalizedName,
       ),
     );
   });
-  return { name: normalizedName };
+  return {
+    name: normalizedName,
+    created_at: Date.now(),
+    source: "user",
+    read_only: false,
+  };
 }
 
 async function renameBrowserPreset(
@@ -115,11 +153,19 @@ async function renameBrowserPreset(
   const normalizedOld = normalizePresetName(oldName);
   const normalizedNew = normalizePresetName(newName);
   if (normalizedOld === normalizedNew) {
-    return { name: normalizedOld };
+    return {
+      name: normalizedOld,
+      created_at: Date.now(),
+      source: "user",
+      read_only: false,
+    };
   }
   return withStore("readwrite", async (store) => {
     const result = await requestToPromise(store.get(normalizedOld));
     if (typeof result !== "object" || result === null) {
+      if (bundledPresetFile(normalizedOld)) {
+        throw new Error(`cannot rename bundled preset: ${normalizedOld}`);
+      }
       throw new Error(`preset not found: ${normalizedOld}`);
     }
     const record = result as Partial<BrowserPresetRecord>;
@@ -128,12 +174,21 @@ async function renameBrowserPreset(
     }
     await requestToPromise(
       store.put(
-        { name: normalizedNew, file: record.file } satisfies BrowserPresetRecord,
+        {
+          name: normalizedNew,
+          file: record.file,
+          created_at: Date.now(),
+        } satisfies BrowserPresetRecord,
         normalizedNew,
       ),
     );
     await requestToPromise(store.delete(normalizedOld));
-    return { name: normalizedNew };
+    return {
+      name: normalizedNew,
+      created_at: Date.now(),
+      source: "user",
+      read_only: false,
+    };
   });
 }
 
@@ -143,6 +198,8 @@ async function loadBrowserPreset(name: string): Promise<BrowserPresetFile> {
     requestToPromise(store.get(normalizedName)),
   );
   if (typeof result !== "object" || result === null) {
+    const bundled = bundledPresetFile(normalizedName);
+    if (bundled) return bundled;
     throw new Error(`preset not found: ${normalizedName}`);
   }
   const record = result as Partial<BrowserPresetRecord>;
@@ -154,6 +211,15 @@ async function loadBrowserPreset(name: string): Promise<BrowserPresetFile> {
 
 async function deleteBrowserPreset(name: string): Promise<void> {
   const normalizedName = normalizePresetName(name);
+  const result = await withStore("readonly", async (store) =>
+    requestToPromise(store.get(normalizedName)),
+  );
+  if (
+    (typeof result !== "object" || result === null) &&
+    bundledPresetFile(normalizedName)
+  ) {
+    throw new Error(`cannot delete bundled preset: ${normalizedName}`);
+  }
   await withStore("readwrite", async (store) => {
     await requestToPromise(store.delete(normalizedName));
   });

@@ -1611,6 +1611,7 @@ export const Inspector: Component = () => {
                       <div
                         class="truncate text-[11px] font-medium text-[var(--text-strong)] cursor-default opacity-80"
                         onDblClick={() => {
+                          if (preset.read_only) return;
                           setEditingPresetName(preset.name);
                           setEditingPresetValue(preset.name);
                         }}
@@ -1653,8 +1654,8 @@ export const Inspector: Component = () => {
                 </Button>
                 <Button
                   type="button"
-                  disabled={isPresetBusy()}
                   onClick={() => void handleDeletePreset(preset.name)}
+                  disabled={isPresetBusy() || preset.read_only}
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-medium)] bg-[var(--surface)] text-[var(--text-dim)] transition-colors hover:border-[var(--danger-border,var(--border-active))] hover:text-[var(--danger-text,var(--text))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
                   title="Delete preset"
                 >

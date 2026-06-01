@@ -16,12 +16,17 @@
  * `{ type: "X_applied", requestId }` shape.
  */
 
-import type { ChannelMessage, MutationRequest, ReadRequest } from "shade-ui/src/types";
+import type {
+  BrowserPresetFile,
+  ChannelMessage,
+  MutationRequest,
+  ReadRequest,
+} from "shade-ui/src/types";
 import init, * as wasm from "shade-wasm";
 import { browserCollectionsPlatform } from "./collections";
 import { browserPresetsPlatform } from "./presets";
 import { browserRatingsPlatform } from "./ratings";
-import { browserSnapshotsPlatform } from "./snapshots";
+import { browserSnapshotRecordToPresetFile, browserSnapshotsPlatform } from "./snapshots";
 
 declare const self: {
   postMessage(msg: unknown, transferOrOptions?: unknown): void;
@@ -97,6 +102,36 @@ function broadcastLayerStack() {
     // eslint-disable-next-line no-console
     console.error("[shade-web worker] failed to broadcast stack", err);
   }
+}
+
+function currentPresetFile(includeFrame = false): BrowserPresetFile {
+  const snapshot = JSON.parse(wasm.get_stack_snapshot_json()) as Omit<
+    BrowserPresetFile,
+    "version"
+  >;
+  const file: BrowserPresetFile = {
+    version: 1,
+    layers: snapshot.layers,
+    mask_params: snapshot.mask_params,
+    fonts: snapshot.fonts,
+  };
+  if (includeFrame) file.frame = snapshot.frame ?? null;
+  return file;
+}
+
+function replaceWithPresetFile(file: BrowserPresetFile) {
+  const current = JSON.parse(wasm.get_stack_snapshot_json()) as Pick<
+    BrowserPresetFile,
+    "frame"
+  >;
+  wasm.replace_stack_json(
+    JSON.stringify({
+      ...file,
+      frame: Object.prototype.hasOwnProperty.call(file, "frame")
+        ? file.frame
+        : (current.frame ?? null),
+    }),
+  );
 }
 
 function applyEditOp(
@@ -237,14 +272,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         scale_y: number;
         rotation: number;
       };
-      wasm.set_image_transform(
-        p.layer_idx,
-        p.tx,
-        p.ty,
-        p.scale_x,
-        p.scale_y,
-        p.rotation,
-      );
+      wasm.set_image_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
       broadcastLayerStack();
       return;
     }
@@ -296,15 +324,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     }
     // ── Presets / snapshots (combine IndexedDB + wasm) ─────────────────
     case "save_preset": {
-      const stackJson = wasm.get_stack_json();
-      const stack = JSON.parse(stackJson) as {
-        layers: { kind: string }[];
-      };
-      const presetLayers = stack.layers.filter((l) => l.kind !== "image");
-      await browserPresetsPlatform.savePreset(request.name, {
-        version: 1,
-        layers: presetLayers as never,
-      });
+      await browserPresetsPlatform.savePreset(request.name, currentPresetFile());
       send({ type: "preset_list_changed" });
       return;
     }
@@ -324,69 +344,39 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       return;
     case "load_preset": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
-      // Replace non-image layers with the preset's layers, keep image layers.
-      const stackJson = wasm.get_stack_json();
-      const stack = JSON.parse(stackJson) as {
-        layers: { kind: string }[];
-        canvas_width: number;
-        canvas_height: number;
-      };
-      const imageLayers = stack.layers.filter((l) => l.kind === "image");
-      const newStack = {
-        layers: [...imageLayers, ...preset.layers],
-        canvas_width: stack.canvas_width,
-        canvas_height: stack.canvas_height,
-      };
-      wasm.replace_stack_json(JSON.stringify(newStack));
+      replaceWithPresetFile(preset);
       broadcastLayerStack();
       return;
     }
     case "apply_preset_snapshot": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
-      const stackJson = wasm.get_stack_json();
-      const stack = JSON.parse(stackJson) as {
-        layers: { kind: string }[];
-        canvas_width: number;
-        canvas_height: number;
-      };
-      const imageLayers = stack.layers.filter((l) => l.kind === "image");
-      wasm.replace_stack_json(
-        JSON.stringify({
-          layers: [...imageLayers, ...preset.layers],
-          canvas_width: stack.canvas_width,
-          canvas_height: stack.canvas_height,
-        }),
-      );
+      replaceWithPresetFile(preset);
       broadcastLayerStack();
-      const info = await browserSnapshotsPlatform.saveSnapshot(preset.layers, null);
+      const info = await browserSnapshotsPlatform.saveSnapshot(
+        currentPresetFile(true),
+        null,
+      );
       send({ type: "snapshot_saved", fingerprint: null, id: info.id });
       return;
     }
     case "save_snapshot": {
-      const stackJson = wasm.get_stack_json();
-      const stack = JSON.parse(stackJson) as { layers: { kind: string }[] };
-      const nonImage = stack.layers.filter((l) => l.kind !== "image");
-      const info = await browserSnapshotsPlatform.saveSnapshot(nonImage as never, null);
+      const info = await browserSnapshotsPlatform.saveSnapshot(
+        currentPresetFile(true),
+        null,
+      );
       send({ type: "snapshot_saved", fingerprint: null, id: info.id });
       return;
     }
     case "load_snapshot": {
       const record = await browserSnapshotsPlatform.getSnapshot(request.id);
       if (!record) throw new Error(`snapshot not found: ${request.id}`);
-      const stackJson = wasm.get_stack_json();
-      const stack = JSON.parse(stackJson) as {
-        layers: { kind: string }[];
-        canvas_width: number;
-        canvas_height: number;
-      };
-      const imageLayers = stack.layers.filter((l) => l.kind === "image");
-      wasm.replace_stack_json(
-        JSON.stringify({
-          layers: [...imageLayers, ...record.layers],
-          canvas_width: stack.canvas_width,
-          canvas_height: stack.canvas_height,
-        }),
-      );
+      const file = browserSnapshotRecordToPresetFile(record);
+      if (!file) {
+        throw new Error(
+          `snapshot uses an unsupported legacy browser format: ${request.id}`,
+        );
+      }
+      replaceWithPresetFile(file);
       broadcastLayerStack();
       return;
     }
@@ -524,7 +514,7 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
       case "get_snapshot_preset_json": {
         const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot("");
         kind = "snapshot_preset_json";
-        value = snapshot ? JSON.stringify({ version: 1, layers: snapshot.layers }) : null;
+        value = snapshot && "file" in snapshot ? JSON.stringify(snapshot.file) : null;
         break;
       }
       case "get_stack_snapshot": {

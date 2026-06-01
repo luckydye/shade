@@ -7,8 +7,19 @@ use crate::editor_state::{
 use crate::paths::{preset_file_path, presets_dir_path};
 use crate::snapshots::{persist_snapshot, save_new_snapshot, EditSnapshotInfo};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+
+const BUNDLED_PRESETS: &[(&str, &str)] = &[
+    (
+        "Clean Warm",
+        include_str!("../../shade-ui/src/bundled-presets/clean-warm.json"),
+    ),
+    (
+        "Film",
+        include_str!("../../shade-ui/src/bundled-presets/film.json"),
+    ),
+];
 
 #[derive(Serialize, Deserialize, Debug)]
 pub(crate) struct PresetFile {
@@ -23,39 +34,78 @@ pub(crate) struct PresetFile {
 pub struct PresetInfo {
     pub name: String,
     pub created_at: i64,
+    pub source: String,
+    pub read_only: bool,
+}
+
+fn bundled_preset_json(name: &str) -> Option<&'static str> {
+    BUNDLED_PRESETS
+        .iter()
+        .find(|(preset_name, _)| *preset_name == name)
+        .map(|(_, json)| *json)
+}
+
+fn read_preset_file(name: &str) -> Result<PresetFile, String> {
+    let path = preset_file_path(name)?;
+    let json = if path.exists() {
+        std::fs::read_to_string(&path).map_err(|e| e.to_string())?
+    } else if let Some(json) = bundled_preset_json(name.trim()) {
+        json.to_string()
+    } else {
+        return Err(format!("preset not found: {}", name.trim()));
+    };
+    let file: PresetFile = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    if file.version != 1 {
+        return Err(format!("unsupported preset version: {}", file.version));
+    }
+    Ok(file)
 }
 #[tauri::command]
 pub async fn list_presets() -> Result<Vec<PresetInfo>, String> {
     let dir = presets_dir_path()?;
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
     let mut presets = Vec::new();
-    for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if !path.is_file() {
+    let mut user_names = HashSet::new();
+    if dir.exists() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let created_at = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.created().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            user_names.insert(stem.to_string());
+            presets.push(PresetInfo {
+                name: stem.to_string(),
+                created_at,
+                source: "user".to_string(),
+                read_only: false,
+            });
+        }
+    }
+    for (name, _) in BUNDLED_PRESETS {
+        if user_names.contains(*name) {
             continue;
         }
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-            continue;
-        };
-        let created_at = entry
-            .metadata()
-            .ok()
-            .and_then(|m| m.created().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
         presets.push(PresetInfo {
-            name: stem.to_string(),
-            created_at,
+            name: (*name).to_string(),
+            created_at: 0,
+            source: "bundled".to_string(),
+            read_only: true,
         });
     }
-    presets.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    presets.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(presets)
 }
 #[tauri::command]
@@ -87,6 +137,8 @@ pub async fn save_preset(
     Ok(PresetInfo {
         name: name.trim().to_string(),
         created_at,
+        source: "user".to_string(),
+        read_only: false,
     })
 }
 #[tauri::command]
@@ -102,7 +154,12 @@ pub async fn save_preset_from_json(name: String, json: String) -> Result<(), Str
 #[tauri::command]
 pub async fn get_preset_json(name: String) -> Result<String, String> {
     let path = preset_file_path(&name)?;
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    if path.exists() {
+        return std::fs::read_to_string(&path).map_err(|e| e.to_string());
+    }
+    bundled_preset_json(name.trim())
+        .map(|json| json.to_string())
+        .ok_or_else(|| format!("preset not found: {}", name.trim()))
 }
 #[tauri::command]
 pub async fn get_snapshot_preset_json(
@@ -149,9 +206,14 @@ pub async fn rename_preset(
         return Ok(PresetInfo {
             name: new_name.trim().to_string(),
             created_at,
+            source: "user".to_string(),
+            read_only: false,
         });
     }
     if !old_path.exists() {
+        if bundled_preset_json(old_name.trim()).is_some() {
+            return Err(format!("cannot rename bundled preset: {}", old_name.trim()));
+        }
         return Err(format!("preset not found: {}", old_name.trim()));
     }
     if new_path.exists() {
@@ -161,12 +223,17 @@ pub async fn rename_preset(
     Ok(PresetInfo {
         name: new_name.trim().to_string(),
         created_at,
+        source: "user".to_string(),
+        read_only: false,
     })
 }
 #[tauri::command]
 pub async fn delete_preset(name: String) -> Result<(), String> {
     let path = preset_file_path(&name)?;
     if !path.exists() {
+        if bundled_preset_json(name.trim()).is_some() {
+            return Err(format!("cannot delete bundled preset: {}", name.trim()));
+        }
         return Err(format!("preset not found: {}", name.trim()));
     }
     std::fs::remove_file(&path).map_err(|e| e.to_string())
@@ -177,12 +244,7 @@ pub async fn load_preset<R: tauri::Runtime>(
     state: tauri::State<'_, Mutex<EditorState>>,
     app: tauri::AppHandle<R>,
 ) -> Result<(), String> {
-    let path = preset_file_path(&name)?;
-    let json = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let file: PresetFile = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-    if file.version != 1 {
-        return Err(format!("unsupported preset version: {}", file.version));
-    }
+    let file = read_preset_file(&name)?;
     {
         let mut st = lock_editor_state(&state)?;
         let image_layers: Vec<_> = st
@@ -215,12 +277,7 @@ pub async fn apply_preset_snapshot<R: tauri::Runtime>(
     state: tauri::State<'_, Mutex<EditorState>>,
     app: tauri::AppHandle<R>,
 ) -> Result<EditSnapshotInfo, String> {
-    let path = preset_file_path(&name)?;
-    let json = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let file: PresetFile = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-    if file.version != 1 {
-        return Err(format!("unsupported preset version: {}", file.version));
-    }
+    let file = read_preset_file(&name)?;
     {
         let mut st = lock_editor_state(&state)?;
         let image_layers: Vec<_> = st
@@ -259,12 +316,7 @@ pub async fn batch_apply_preset_snapshot<R: tauri::Runtime>(
     name: String,
     _app: tauri::AppHandle<R>,
 ) -> Result<u32, String> {
-    let preset_path = preset_file_path(&name)?;
-    let json = std::fs::read_to_string(&preset_path).map_err(|e| e.to_string())?;
-    let file: PresetFile = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-    if file.version != 1 {
-        return Err(format!("unsupported preset version: {}", file.version));
-    }
+    let file = read_preset_file(&name)?;
     let mut count = 0u32;
     for item in items {
         let fingerprint = match item.fingerprint {
@@ -292,4 +344,23 @@ pub async fn batch_apply_preset_snapshot<R: tauri::Runtime>(
         count += 1;
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_presets_parse() {
+        for (name, json) in BUNDLED_PRESETS {
+            let file: PresetFile = serde_json::from_str(json).unwrap_or_else(|error| {
+                panic!("bundled preset {name} failed to parse: {error}")
+            });
+            assert_eq!(file.version, 1);
+            assert!(
+                !file.layers.is_empty(),
+                "bundled preset {name} must contain at least one layer"
+            );
+        }
+    }
 }

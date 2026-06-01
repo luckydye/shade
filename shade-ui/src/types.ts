@@ -358,9 +358,14 @@ export interface BrowserPresetLayer {
   mask_params: MaskParamsInfo | null;
 }
 
+export type BrowserStackLayer = Record<string, unknown>;
+
 export interface BrowserPresetFile {
   version: number;
-  layers: BrowserPresetLayer[];
+  layers: BrowserStackLayer[];
+  mask_params?: Record<string, unknown>;
+  fonts?: Record<string, unknown>;
+  frame?: unknown | null;
 }
 
 export interface BrowserMediaPlatform {
@@ -391,18 +396,23 @@ export interface BrowserSnapshotRecord {
   display_index: number;
   created_at: number;
   is_current: boolean;
-  layers: BrowserPresetLayer[];
+  layers: BrowserStackLayer[] | BrowserPresetLayer[];
+  mask_params?: Record<string, unknown>;
+  fonts?: Record<string, unknown>;
+  frame?: unknown | null;
 }
+
+export type BrowserSnapshotData =
+  | { id: string; file: BrowserPresetFile }
+  | { id: string; layers: BrowserPresetLayer[] };
 
 export interface BrowserSnapshotsPlatform {
   listSnapshots(imagePath: string | null): Promise<SnapshotInfo[]>;
   getSnapshotPathMap(): Promise<Map<string, string>>;
   getSnapshot(id: string): Promise<BrowserSnapshotRecord>;
-  getCurrentSnapshot(
-    imagePath: string | null,
-  ): Promise<{ id: string; layers: BrowserPresetLayer[] } | null>;
+  getCurrentSnapshot(imagePath: string | null): Promise<BrowserSnapshotData | null>;
   saveSnapshot(
-    layers: BrowserPresetLayer[],
+    file: BrowserPresetFile,
     imagePath: string | null,
   ): Promise<EditSnapshotInfo>;
   markSnapshotCurrent(id: string): Promise<void>;
@@ -421,6 +431,8 @@ export interface S3MediaLibraryInput {
 export interface PresetInfo {
   name: string;
   created_at: number;
+  source?: "user" | "bundled";
+  read_only?: boolean;
 }
 
 export interface EditSnapshotInfo {

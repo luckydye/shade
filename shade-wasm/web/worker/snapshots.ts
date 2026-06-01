@@ -1,6 +1,8 @@
 import type {
+  BrowserPresetFile,
   BrowserPresetLayer,
   BrowserSnapshotRecord,
+  BrowserSnapshotData,
   BrowserSnapshotsPlatform,
   EditSnapshotInfo,
   SnapshotInfo,
@@ -79,17 +81,39 @@ async function getBrowserSnapshot(id: string): Promise<BrowserSnapshotRecord> {
   return result as BrowserSnapshotRecord;
 }
 
+function isStackLayer(layer: unknown): boolean {
+  return typeof layer === "object" && layer !== null && "layer" in layer;
+}
+
+export function browserSnapshotRecordToPresetFile(
+  record: BrowserSnapshotRecord,
+): BrowserPresetFile | null {
+  if (!Array.isArray(record.layers) || !record.layers.every(isStackLayer)) {
+    return null;
+  }
+  return {
+    version: 1,
+    layers: record.layers as BrowserPresetFile["layers"],
+    mask_params: record.mask_params ?? {},
+    fonts: record.fonts ?? {},
+    frame: record.frame ?? null,
+  };
+}
+
 /** Returns the current snapshot for the given image path, or null if none exists. */
 async function getBrowserCurrentSnapshot(
   imagePath: string | null,
-): Promise<{ id: string; layers: BrowserPresetLayer[] } | null> {
+): Promise<BrowserSnapshotData | null> {
   const all = (await withReadStore((store) => store.getAll())) as BrowserSnapshotRecord[];
   const current = all.find((r) => r.is_current && (r.image_path ?? null) === imagePath);
-  return current ? { id: current.id, layers: current.layers } : null;
+  if (!current) return null;
+  const file = browserSnapshotRecordToPresetFile(current);
+  if (file) return { id: current.id, file };
+  return { id: current.id, layers: current.layers as BrowserPresetLayer[] };
 }
 
 async function saveBrowserSnapshot(
-  layers: BrowserPresetLayer[],
+  file: BrowserPresetFile,
   imagePath: string | null,
 ): Promise<EditSnapshotInfo> {
   const id = crypto.randomUUID();
@@ -120,7 +144,10 @@ async function saveBrowserSnapshot(
           display_index: maxIndex + 1,
           created_at,
           is_current: true,
-          layers,
+          layers: file.layers,
+          mask_params: file.mask_params ?? {},
+          fonts: file.fonts ?? {},
+          frame: file.frame ?? null,
         },
         id,
       );

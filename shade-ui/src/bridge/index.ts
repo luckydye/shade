@@ -567,7 +567,7 @@ export async function listPresets(): Promise<PresetInfo[]> {
   return sendRead<PresetInfo[]>({ type: "list_presets" }, "presets");
 }
 
-export async function savePreset(name: string): Promise<PresetInfo | void> {
+export async function savePreset(name: string): Promise<void> {
   await sendMutation({ type: "save_preset", name });
   // The new preset's metadata is delivered via the PresetListChanged
   // channel notification; callers no longer receive a PresetInfo here.
@@ -601,10 +601,7 @@ export async function savePresetFromJson(name: string, json: string): Promise<vo
   return;
 }
 
-export async function renamePreset(
-  oldName: string,
-  newName: string,
-): Promise<PresetInfo | void> {
+export async function renamePreset(oldName: string, newName: string): Promise<void> {
   await sendMutation({ type: "rename_preset", old_name: oldName, new_name: newName });
   return;
 }

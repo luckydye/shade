@@ -1,4 +1,5 @@
 import type {
+  BrowserPresetLayer,
   DragPositionEvent,
   HostHooks,
   NativeDragDropPayload,
@@ -311,7 +312,12 @@ export const webHostHooks: HostHooks = {
   async restoreCurrentBrowserSnapshot(imagePath) {
     const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(imagePath);
     if (!snapshot) return false;
-    for (const layer of snapshot.layers) {
+    if ("file" in snapshot) {
+      const { replaceStack } = await import("shade-ui/src/bridge/index");
+      await replaceStack(JSON.stringify(snapshot.file));
+      return true;
+    }
+    for (const layer of snapshot.layers as BrowserPresetLayer[]) {
       await applyBrowserPresetLayer(layer);
     }
     return true;

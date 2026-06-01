@@ -218,6 +218,16 @@ pub(crate) fn restore_persisted_layers(
         state.canvas_height,
     );
     restore_fonts_into_stack(&mut state.stack, &persisted.data.fonts);
+    state.stack.frame = persisted.data.frame;
+    if let Some(transform) = &persisted.data.image_transform {
+        if let Some(shade_lib::Layer::Image {
+            transform: image_transform,
+            ..
+        }) = state.stack.layers.first_mut().map(|e| &mut e.layer)
+        {
+            *image_transform = transform.clone();
+        }
+    }
     state.stack.generation += 1;
     Ok(())
 }
