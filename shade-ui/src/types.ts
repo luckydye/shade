@@ -392,7 +392,7 @@ export interface BrowserPresetsPlatform {
 
 export interface BrowserSnapshotRecord {
   id: string;
-  image_path: string | null;
+  fingerprint: string | null;
   display_index: number;
   created_at: number;
   is_current: boolean;
@@ -407,13 +407,16 @@ export type BrowserSnapshotData =
   | { id: string; layers: BrowserPresetLayer[] };
 
 export interface BrowserSnapshotsPlatform {
-  listSnapshots(imagePath: string | null): Promise<SnapshotInfo[]>;
-  getSnapshotPathMap(): Promise<Map<string, string>>;
+  listSnapshots(fingerprint: string | null): Promise<SnapshotInfo[]>;
   getSnapshot(id: string): Promise<BrowserSnapshotRecord>;
-  getCurrentSnapshot(imagePath: string | null): Promise<BrowserSnapshotData | null>;
+  getCurrentSnapshot(fingerprint: string | null): Promise<BrowserSnapshotData | null>;
   saveSnapshot(
     file: BrowserPresetFile,
-    imagePath: string | null,
+    fingerprint: string | null,
+  ): Promise<EditSnapshotInfo>;
+  persistCurrentSnapshot(
+    file: BrowserPresetFile,
+    fingerprint: string | null,
   ): Promise<EditSnapshotInfo>;
   markSnapshotCurrent(id: string): Promise<void>;
 }
@@ -834,5 +837,5 @@ export interface HostHooks {
   renderPreview(request?: PreviewRequest): Promise<PreviewFrame>;
   getLayerStack(): Promise<StackInfo>;
   getMaskThumbnail(layerIdx: number, maxW: number, maxH: number): Promise<MaskThumbnail>;
-  restoreCurrentBrowserSnapshot(imagePath: string): Promise<boolean>;
+  restoreCurrentBrowserSnapshot(fingerprint: string): Promise<boolean>;
 }

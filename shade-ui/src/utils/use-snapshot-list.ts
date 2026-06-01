@@ -1,18 +1,18 @@
 import { createResource, createRoot, type InitializedResource } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
-import { getSelectedArtboard } from "./editor-store";
 import type { SnapshotInfo } from "../types";
+import { getSelectedArtboard } from "./editor-store";
 
-function currentImagePath(): string | null {
+function currentFingerprint(): string | null {
   const artboard = getSelectedArtboard();
-  return artboard?.source.kind === "path" ? artboard.source.path : null;
+  return artboard?.activeFingerprint ?? null;
 }
 
 const { snapshots, refetch } = createRoot(() => {
   const [resource, { refetch }] = createResource(
-    currentImagePath,
-    (imagePath) => bridge.listSnapshots(imagePath),
+    currentFingerprint,
+    (fingerprint) => bridge.listSnapshots(fingerprint),
     { initialValue: [] as SnapshotInfo[] },
   );
   onChannelMessage("snapshot_saved", () => {
@@ -40,5 +40,5 @@ export function useSnapshotList(): {
 // each save, which triggers the auto-refetch wired above.
 
 function saveSnapshot(): Promise<unknown> {
-  return bridge.saveSnapshot(currentImagePath());
+  return bridge.saveSnapshot();
 }

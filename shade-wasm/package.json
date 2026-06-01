@@ -8,7 +8,7 @@
     "build:dev": "../scripts/build-wasm-dev.sh"
   },
   "dependencies": {
-    "shade-ui": "../shade-ui"
+    "shade-ui": "workspace:*"
   },
   "exports": {
     ".": "./web/index.ts",

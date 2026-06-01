@@ -1,7 +1,7 @@
 use crate::engine::WasmEngine;
 use js_sys::{Object, Reflect, Uint8Array};
 use serde::{Deserialize, Serialize};
-use shade_io::load_image_bytes_f32_with_info;
+use shade_io::{fingerprint_from_bytes, load_image_bytes_f32_with_info};
 use shade_lib::{
     ColorParams, CurveControlPoint, DenoiseParams, Frame, HslParams, LayerStack,
     MaskData, MaskParams, PreviewCrop as GpuPreviewCrop, Renderer, TextureId, ToneParams,
@@ -23,6 +23,7 @@ pub struct LayerInfo {
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub source_bit_depth: String,
+    pub fingerprint: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -116,6 +117,7 @@ pub fn load_image_encoded(
     });
     ENGINE.with(|e| {
         let mut engine = e.borrow_mut();
+        let fingerprint = fingerprint_from_bytes(bytes).to_hex();
         let (image, info) = load_image_bytes_f32_with_info(bytes, file_name.as_deref())
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         engine.load_image_data(image);
@@ -124,6 +126,7 @@ pub fn load_image_encoded(
             canvas_width: engine.canvas_width,
             canvas_height: engine.canvas_height,
             source_bit_depth: info.bit_depth,
+            fingerprint,
         })
         .map_err(|err| JsValue::from_str(&err.to_string()))
     })
@@ -591,6 +594,16 @@ pub fn set_image_transform(
 pub fn get_stack_json() -> String {
     ENGINE.with(|e| {
         let eng = e.borrow();
+        let has_text = eng
+            .stack
+            .layers
+            .iter()
+            .any(|l| matches!(l.layer, shade_lib::Layer::Text { .. }));
+        let mut layout_engine = if has_text {
+            shade_lib::TextLayoutEngine::new(&eng.stack.fonts).ok()
+        } else {
+            None
+        };
         let layers: Vec<serde_json::Value> = eng
             .stack
             .layers
@@ -778,28 +791,41 @@ pub fn get_stack_json() -> String {
                         _ => None,
                     },
                     "text": match &l.layer {
-                        shade_lib::Layer::Text { content, style, transform } => Some(serde_json::json!({
-                            "content": content.text,
-                            "style": {
-                                "font_id": style.font_id,
-                                "size_px": style.size_px,
-                                "line_height": style.line_height,
-                                "letter_spacing": style.letter_spacing,
-                                "max_width": style.max_width,
-                                "align": text_align_to_str(style.align),
-                                "anchor": text_anchor_to_str(style.anchor),
-                                "weight": style.weight,
-                                "italic": style.italic,
-                                "color": style.color,
-                            },
-                            "transform": {
-                                "tx": transform.tx,
-                                "ty": transform.ty,
-                                "scale_x": transform.scale_x,
-                                "scale_y": transform.scale_y,
-                                "rotation": transform.rotation,
-                            },
-                        })),
+                        shade_lib::Layer::Text { content, style, transform } => {
+                            let bounds = layout_engine
+                                .as_mut()
+                                .and_then(|e| e.layout(content, style).ok())
+                                .and_then(|placed| shade_lib::compute_text_aabb(&placed))
+                                .map(|b| serde_json::json!({
+                                    "x": b.x + transform.tx,
+                                    "y": b.y + transform.ty,
+                                    "width": b.width,
+                                    "height": b.height,
+                                }));
+                            Some(serde_json::json!({
+                                "content": content.text,
+                                "style": {
+                                    "font_id": style.font_id,
+                                    "size_px": style.size_px,
+                                    "line_height": style.line_height,
+                                    "letter_spacing": style.letter_spacing,
+                                    "max_width": style.max_width,
+                                    "align": text_align_to_str(style.align),
+                                    "anchor": text_anchor_to_str(style.anchor),
+                                    "weight": style.weight,
+                                    "italic": style.italic,
+                                    "color": style.color,
+                                },
+                                "transform": {
+                                    "tx": transform.tx,
+                                    "ty": transform.ty,
+                                    "scale_x": transform.scale_x,
+                                    "scale_y": transform.scale_y,
+                                    "rotation": transform.rotation,
+                                },
+                                "bounds": bounds,
+                            }))
+                        }
                         _ => None,
                     },
                     "adjustments": adjustments,
@@ -829,11 +855,28 @@ pub fn get_stack_json() -> String {
 struct StackSnapshot {
     layers: Vec<shade_lib::LayerEntry>,
     mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+    #[serde(default)]
+    fonts: HashMap<shade_lib::FontId, shade_lib::FontEntry>,
     frame: Option<Frame>,
     /// Transform of the (excluded) base image layer, persisted separately since
     /// the image layer itself is rebuilt from the source on load.
     #[serde(default)]
     image_transform: Option<shade_lib::AffineTransform>,
+}
+
+fn referenced_text_fonts(
+    stack: &shade_lib::LayerStack,
+    layers: &[shade_lib::LayerEntry],
+) -> HashMap<shade_lib::FontId, shade_lib::FontEntry> {
+    let mut fonts = HashMap::new();
+    for entry in layers {
+        if let shade_lib::Layer::Text { style, .. } = &entry.layer {
+            if let Some(font) = stack.fonts.get(&style.font_id) {
+                fonts.insert(style.font_id, font.clone());
+            }
+        }
+    }
+    fonts
 }
 
 #[wasm_bindgen]
@@ -872,6 +915,7 @@ pub fn get_stack_snapshot_json() -> String {
                 }
             }
         }
+        let fonts = referenced_text_fonts(&eng.stack, &non_image);
         let image_transform = eng.stack.layers.iter().find_map(|l| match &l.layer {
             shade_lib::Layer::Image { transform, .. } => Some(transform.clone()),
             _ => None,
@@ -879,6 +923,7 @@ pub fn get_stack_snapshot_json() -> String {
         serde_json::to_string(&StackSnapshot {
             layers: non_image,
             mask_params: mp,
+            fonts,
             frame: eng.stack.frame,
             image_transform,
         })
@@ -893,6 +938,8 @@ pub fn replace_stack_json(json: &str) -> Result<(), JsValue> {
     ENGINE.with(|e| {
         let mut eng = e.borrow_mut();
         eng.replace_non_image_layers(snap.layers, snap.mask_params);
+        eng.stack.restore_fonts(&snap.fonts);
+        eng.stack.backfill_missing_text_fonts();
         eng.stack.frame = snap.frame;
         if let Some(transform) = snap.image_transform {
             for entry in eng.stack.layers.iter_mut() {
@@ -992,6 +1039,8 @@ pub async fn render_snapshot_thumbnail(
     stack.add_image_layer(texture_id, canvas_width, canvas_height);
     stack.layers.extend(snap.layers.clone());
     stack.frame = snap.frame;
+    stack.restore_fonts(&snap.fonts);
+    stack.backfill_missing_text_fonts();
     if let Some(transform) = snap.image_transform.clone() {
         if let shade_lib::Layer::Image {
             transform: image_transform,

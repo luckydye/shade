@@ -1,4 +1,9 @@
-import { createResource, createRoot, onCleanup, type InitializedResource } from "solid-js";
+import {
+  createResource,
+  createRoot,
+  type InitializedResource,
+  onCleanup,
+} from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import type { PresetInfo } from "../types";
@@ -11,10 +16,7 @@ export type MediaPresetStore = {
   deletePreset: (name: string) => Promise<void>;
   savePresetFromJson: (name: string, json: string) => Promise<void>;
   serializeCurrentPreset: () => Promise<string>;
-  getSnapshotPresetJson: (
-    fingerprint: string | null,
-    imagePath: string,
-  ) => Promise<string | null>;
+  getSnapshotPresetJson: (fingerprint: string | null) => Promise<string | null>;
 };
 
 const mediaPresetStore = createRoot(() => {

@@ -1,6 +1,14 @@
 import { createRoot } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
+import type {
+  CurveControlPoint,
+  GradientMaskParams,
+  ImageTransformValues,
+  TextStylePatch,
+  TextTransformValues,
+} from "../types";
+import { isTauriRuntime } from "../utils";
 import {
   type FrameRect,
   fullCanvasFrame,
@@ -13,14 +21,6 @@ import {
   state,
 } from "./editor-store";
 import { onRestore, recordSnapshot } from "./history";
-import type {
-  CurveControlPoint,
-  GradientMaskParams,
-  ImageTransformValues,
-  TextStylePatch,
-  TextTransformValues,
-} from "../types";
-import { isTauriRuntime } from "../utils";
 import { useOpenImage } from "./use-open-image";
 
 // ── Reactive stack sync ─────────────────────────────────────────────────────
@@ -454,8 +454,8 @@ async function loadPreset(name: string) {
   queueHistorySnapshot();
 }
 
-async function applyPresetSnapshot(name: string, imagePath: string | null) {
-  const snapshot = await bridge.applyPresetSnapshot(name, imagePath);
+async function applyPresetSnapshot(name: string) {
+  const snapshot = await bridge.applyPresetSnapshot(name);
   await refresh();
   await useOpenImage().refreshPreview();
   queueHistorySnapshot();

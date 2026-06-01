@@ -10,8 +10,8 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.1",
-    "shade-wasm": "../shade-wasm",
-    "shade-ui": "../shade-ui",
+    "shade-wasm": "workspace:*",
+    "shade-ui": "workspace:*",
     "solid-js": "^1.8.0"
   },
   "devDependencies": {

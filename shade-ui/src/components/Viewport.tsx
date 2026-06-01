@@ -1028,6 +1028,25 @@ export const Viewport: Component = () => {
       anchor.setVisible(false);
       return;
     }
+    const transform = getViewTransform(cssWidth, cssHeight);
+    const topCenter = worldToScreen(
+      toWorldX(bounds.x + bounds.width * 0.5),
+      toWorldY(bounds.y),
+      transform,
+    );
+    const bottomCenter = worldToScreen(
+      toWorldX(bounds.x + bounds.width * 0.5),
+      toWorldY(bounds.y + bounds.height),
+      transform,
+    );
+    const topGap = 48;
+    const bottomGap = 40;
+    const placeBelow = topCenter.y < topGap && bottomCenter.y + bottomGap <= cssHeight;
+    anchor.setOptions({
+      placement: placeBelow ? "bottom" : "top",
+      offset: { x: 0, y: placeBelow ? 12 : -12 },
+      hideWhenOffscreen: false,
+    });
     const offset = getViewWorldOffset();
     anchor.setTarget({
       artboard: { worldX: offset.x, worldY: offset.y, width: 0, height: 0 },
@@ -1037,7 +1056,7 @@ export const Viewport: Component = () => {
       height: bounds.height,
     });
     anchor.setVisible(true);
-    layerLayer.sync(getViewTransform(cssWidth, cssHeight));
+    layerLayer.sync(transform);
   }
 
   function drawFrame() {
@@ -1199,6 +1218,7 @@ export const Viewport: Component = () => {
     const container = containerRef();
     if (!container || textControlsLayer) return;
     const overlay = createAnchorLayer();
+    overlay.root.style.zIndex = "20";
     container.appendChild(overlay.root);
     const anchor = overlay.add(
       {
@@ -1217,6 +1237,7 @@ export const Viewport: Component = () => {
     );
     textControlsLayer = overlay;
     textControlsAnchor = anchor;
+    queueMicrotask(drawFrame);
   });
 
   onCleanup(() => {

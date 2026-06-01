@@ -37,6 +37,7 @@ declare const self: {
 
 let initPromise: Promise<void> | null = null;
 let rendererPromise: Promise<void> | null = null;
+let currentFingerprint: string | null = null;
 
 function ensureWasmReady(): Promise<void> {
   if (initPromise) return initPromise;
@@ -93,6 +94,10 @@ function send(msg: ChannelMessage) {
   self.postMessage(msg);
 }
 
+function toWasmU64(value: number): bigint {
+  return BigInt(value);
+}
+
 function broadcastLayerStack() {
   try {
     const json = wasm.get_stack_json();
@@ -102,6 +107,16 @@ function broadcastLayerStack() {
     // eslint-disable-next-line no-console
     console.error("[shade-web worker] failed to broadcast stack", err);
   }
+}
+
+async function broadcastAndPersistLayerStack() {
+  broadcastLayerStack();
+  if (!currentFingerprint) return;
+  const info = await browserSnapshotsPlatform.persistCurrentSnapshot(
+    currentPresetFile(true),
+    currentFingerprint,
+  );
+  send({ type: "snapshot_saved", fingerprint: currentFingerprint, id: info.id });
 }
 
 function currentPresetFile(includeFrame = false): BrowserPresetFile {
@@ -127,9 +142,7 @@ function replaceWithPresetFile(file: BrowserPresetFile) {
   wasm.replace_stack_json(
     JSON.stringify({
       ...file,
-      frame: Object.prototype.hasOwnProperty.call(file, "frame")
-        ? file.frame
-        : (current.frame ?? null),
+      frame: Object.hasOwn(file, "frame") ? file.frame : (current.frame ?? null),
     }),
   );
 }
@@ -215,31 +228,31 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     // ── Layer structure (wasm) ──────────────────────────────────────────
     case "add_layer":
       wasm.add_layer(request.kind);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "delete_layer":
       wasm.delete_layer(request.idx);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "move_layer":
       wasm.move_layer(request.from, request.to);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "set_layer_visible":
       wasm.set_layer_visible(request.idx, request.visible);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "set_layer_opacity":
       wasm.set_layer_opacity(request.idx, request.opacity);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "rename_layer":
       wasm.rename_layer(request.idx, request.name);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "replace_stack":
       wasm.replace_stack_json(request.layers_json);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     // ── Adjustments (wasm) ──────────────────────────────────────────────
     case "apply_edit":
@@ -249,7 +262,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
           op: string;
         },
       );
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     // ── Document frame / image transform (wasm) ─────────────────────────
     case "set_frame": {
@@ -260,7 +273,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         height: number;
       };
       wasm.set_frame(p.x, p.y, p.width, p.height);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     }
     case "set_image_transform": {
@@ -273,9 +286,52 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         rotation: number;
       };
       wasm.set_image_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     }
+    // ── Text layers & fonts (wasm) ─────────────────────────────────────
+    case "add_text_layer":
+      wasm.add_text_layer(request.content, toWasmU64(request.font_id), request.size_px);
+      await broadcastAndPersistLayerStack();
+      return;
+    case "update_text_content":
+      wasm.update_text_content(request.layer_idx, request.content);
+      await broadcastAndPersistLayerStack();
+      return;
+    case "update_text_style": {
+      const {
+        type: _type,
+        layer_idx,
+        ...patch
+      } = request as Record<string, unknown> & {
+        layer_idx: number;
+      };
+      void _type;
+      wasm.update_text_style_json(layer_idx, JSON.stringify(patch));
+      await broadcastAndPersistLayerStack();
+      return;
+    }
+    case "set_text_transform": {
+      const p = request as unknown as {
+        layer_idx: number;
+        tx: number;
+        ty: number;
+        scale_x: number;
+        scale_y: number;
+        rotation: number;
+      };
+      wasm.set_text_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
+      await broadcastAndPersistLayerStack();
+      return;
+    }
+    case "add_font":
+      wasm.add_font(request.family, Uint8Array.from(request.bytes));
+      await broadcastAndPersistLayerStack();
+      return;
+    case "prune_unused_fonts":
+      wasm.prune_unused_fonts();
+      await broadcastAndPersistLayerStack();
+      return;
     // ── Masks (wasm) ────────────────────────────────────────────────────
     case "apply_gradient_mask": {
       const p = request as unknown as Record<string, unknown> & {
@@ -298,16 +354,16 @@ async function handleMutation(request: MutationRequest): Promise<void> {
           p.radius as number,
         );
       }
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     }
     case "remove_mask":
       wasm.remove_mask(request.idx);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "create_brush_mask":
       wasm.create_brush_mask(request.idx);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     case "stamp_brush_mask": {
       const p = request as unknown as Record<string, unknown> & {
@@ -345,7 +401,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     case "load_preset": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
       replaceWithPresetFile(preset);
-      broadcastLayerStack();
+      await broadcastAndPersistLayerStack();
       return;
     }
     case "apply_preset_snapshot": {
@@ -354,17 +410,25 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       broadcastLayerStack();
       const info = await browserSnapshotsPlatform.saveSnapshot(
         currentPresetFile(true),
-        null,
+        currentFingerprint,
       );
-      send({ type: "snapshot_saved", fingerprint: null, id: info.id });
+      send({
+        type: "snapshot_saved",
+        fingerprint: currentFingerprint,
+        id: info.id,
+      });
       return;
     }
     case "save_snapshot": {
       const info = await browserSnapshotsPlatform.saveSnapshot(
         currentPresetFile(true),
-        null,
+        currentFingerprint,
       );
-      send({ type: "snapshot_saved", fingerprint: null, id: info.id });
+      send({
+        type: "snapshot_saved",
+        fingerprint: currentFingerprint,
+        id: info.id,
+      });
       return;
     }
     case "load_snapshot": {
@@ -377,7 +441,9 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         );
       }
       replaceWithPresetFile(file);
+      await browserSnapshotsPlatform.markSnapshotCurrent(request.id);
       broadcastLayerStack();
+      send({ type: "snapshot_saved", fingerprint: currentFingerprint, id: request.id });
       return;
     }
     // ── Collections (IndexedDB) ─────────────────────────────────────────
@@ -492,7 +558,7 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         break;
       case "list_snapshots":
         kind = "snapshots";
-        value = await browserSnapshotsPlatform.listSnapshots(null);
+        value = await browserSnapshotsPlatform.listSnapshots(currentFingerprint);
         break;
       case "list_collections":
         kind = "collections";
@@ -512,7 +578,9 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         break;
       }
       case "get_snapshot_preset_json": {
-        const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot("");
+        const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(
+          request.fingerprint ?? currentFingerprint,
+        );
         kind = "snapshot_preset_json";
         value = snapshot && "file" in snapshot ? JSON.stringify(snapshot.file) : null;
         break;
@@ -521,6 +589,12 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         await ensureWasmReady();
         kind = "stack_snapshot";
         value = wasm.get_stack_snapshot_json();
+        break;
+      }
+      case "list_fonts": {
+        await ensureWasmReady();
+        kind = "fonts";
+        value = JSON.parse(wasm.list_fonts_json());
         break;
       }
       case "list_peer_pictures":
@@ -556,6 +630,7 @@ async function handleLegacy(msg: Record<string, unknown>): Promise<void> {
     switch (msg.type) {
       case "init":
         await ensureWasmReady();
+        self.postMessage({ type: "ready" });
         break;
       case "load_image_encoded": {
         await ensureWasmReady();
@@ -566,6 +641,10 @@ async function handleLegacy(msg: Record<string, unknown>): Promise<void> {
           new Uint8Array(msg.bytes),
           (msg.fileName as string | null) ?? null,
         );
+        currentFingerprint =
+          typeof info.fingerprint === "string" && info.fingerprint.length > 0
+            ? info.fingerprint
+            : null;
         self.postMessage({
           type: "image_loaded",
           requestId,
@@ -573,6 +652,7 @@ async function handleLegacy(msg: Record<string, unknown>): Promise<void> {
           canvasWidth: info.canvas_width,
           canvasHeight: info.canvas_height,
           source_bit_depth: info.source_bit_depth,
+          fingerprint: info.fingerprint,
         });
         break;
       }

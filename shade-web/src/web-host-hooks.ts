@@ -18,7 +18,6 @@ import { getSharedWorker } from "./worker-transport";
 // on the web until they migrate to the unified MutationRequest protocol.
 
 let nextWorkerRequestId = 1;
-let workerReady = false;
 let workerReadyResolve: (() => void) | null = null;
 const workerReadyPromise = new Promise<void>((res) => {
   workerReadyResolve = res;
@@ -38,7 +37,6 @@ function ensureLegacyHandler() {
   worker.onmessage = (e: MessageEvent) => {
     const msg = e.data;
     if (msg?.type === "ready") {
-      workerReady = true;
       workerReadyResolve?.();
       return;
     }
@@ -137,13 +135,33 @@ async function loadEncodedBytes(bytes: ArrayBuffer, fileName?: string) {
     canvasWidth: number;
     canvasHeight: number;
     source_bit_depth: string;
+    fingerprint: string;
   }>({ type: "load_image_encoded", bytes, fileName }, "image_loaded", [bytes]);
   return {
     layer_count: result.layerCount,
     canvas_width: result.canvasWidth,
     canvas_height: result.canvasHeight,
     source_bit_depth: result.source_bit_depth,
-    fingerprint: null,
+    fingerprint: result.fingerprint,
+  };
+}
+
+function clonePreviewRequest(request?: PreviewRequest): PreviewRequest | undefined {
+  if (!request) return undefined;
+  return {
+    target_width: request.target_width,
+    target_height: request.target_height,
+    ...(request.crop
+      ? {
+          crop: {
+            x: request.crop.x,
+            y: request.crop.y,
+            width: request.crop.width,
+            height: request.crop.height,
+          },
+        }
+      : {}),
+    ...(request.ignore_frame !== undefined ? { ignore_frame: request.ignore_frame } : {}),
   };
 }
 
@@ -286,11 +304,12 @@ export const webHostHooks: HostHooks = {
   },
   async renderPreview(request?: PreviewRequest) {
     await ensureWorkerReady();
+    const safeRequest = clonePreviewRequest(request);
     const result = await workerCall<{
       pixels: Uint8Array;
       width: number;
       height: number;
-    }>({ type: "render_preview", request }, "preview_rendered");
+    }>({ type: "render_preview", request: safeRequest }, "preview_rendered");
     if (!(result.pixels instanceof Uint8Array)) {
       throw new Error("preview worker returned pixels in an unexpected format");
     }
@@ -309,8 +328,8 @@ export const webHostHooks: HostHooks = {
   async getMaskThumbnail() {
     throw new Error("getMaskThumbnail is only implemented for Tauri");
   },
-  async restoreCurrentBrowserSnapshot(imagePath) {
-    const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(imagePath);
+  async restoreCurrentBrowserSnapshot(fingerprint) {
+    const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(fingerprint);
     if (!snapshot) return false;
     if ("file" in snapshot) {
       const { replaceStack } = await import("shade-ui/src/bridge/index");

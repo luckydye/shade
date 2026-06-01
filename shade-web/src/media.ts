@@ -7,7 +7,6 @@ import type {
   MediaLibrary,
 } from "shade-ui/src/types";
 import { requestToPromise, withStores } from "shade-wasm/indexed-db";
-import { browserSnapshotsPlatform } from "shade-wasm/worker/snapshots";
 import {
   fileNameFromPath,
   loadBrowserEncodedBytes,
@@ -179,19 +178,15 @@ function toMediaLibrary(record: BrowserMediaLibraryRecord): MediaLibrary {
   };
 }
 
-function toLibraryImage(
-  record: BrowserMediaItemRecord,
-  snapshotMap: Map<string, string>,
-): LibraryImage {
-  const latestSnapshotId = snapshotMap.get(record.path) ?? null;
+function toLibraryImage(record: BrowserMediaItemRecord): LibraryImage {
   return {
     path: record.path,
     name: record.name,
     modified_at: record.modified_at,
     fingerprint: null,
     metadata: {
-      has_snapshots: latestSnapshotId !== null,
-      latest_snapshot_id: latestSnapshotId,
+      has_snapshots: false,
+      latest_snapshot_id: null,
       rating: null,
       tags: [],
     },
@@ -425,13 +420,10 @@ async function listBrowserLibraryImages(libraryId: string): Promise<LibraryImage
     throw new Error(`mounted library not found: ${libraryId}`);
   }
   await assertReadable(library.rootHandle);
-  const [items, snapshotMap] = await Promise.all([
-    scanDirectory(library.rootHandle, library.id),
-    browserSnapshotsPlatform.getSnapshotPathMap(),
-  ]);
+  const items = await scanDirectory(library.rootHandle, library.id);
   await replaceLibraryItems(library, items);
   return {
-    items: items.map((item) => toLibraryImage(item, snapshotMap)),
+    items: items.map((item) => toLibraryImage(item)),
     is_complete: true,
   };
 }

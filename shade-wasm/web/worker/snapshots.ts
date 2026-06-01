@@ -1,8 +1,8 @@
 import type {
   BrowserPresetFile,
   BrowserPresetLayer,
-  BrowserSnapshotRecord,
   BrowserSnapshotData,
+  BrowserSnapshotRecord,
   BrowserSnapshotsPlatform,
   EditSnapshotInfo,
   SnapshotInfo,
@@ -12,6 +12,10 @@ import { requestToPromise } from "../indexed-db";
 const DB_NAME = "shade-browser-snapshots";
 const DB_VERSION = 1;
 const STORE = "snapshots";
+
+type StoredBrowserSnapshotRecord = BrowserSnapshotRecord & {
+  image_path?: string | null;
+};
 
 function openDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
@@ -43,11 +47,13 @@ async function withReadStore<T>(
   }
 }
 
-/** Returns snapshots for the given imagePath, ordered by display_index. */
-async function listBrowserSnapshots(imagePath: string | null): Promise<SnapshotInfo[]> {
-  const all = (await withReadStore((store) => store.getAll())) as BrowserSnapshotRecord[];
+/** Returns snapshots for the given fingerprint, ordered by display_index. */
+async function listBrowserSnapshots(fingerprint: string | null): Promise<SnapshotInfo[]> {
+  const all = (await withReadStore((store) =>
+    store.getAll(),
+  )) as StoredBrowserSnapshotRecord[];
   return all
-    .filter((r) => (r.image_path ?? null) === imagePath)
+    .filter((r) => recordFingerprint(r) === fingerprint)
     .sort((a, b) => a.display_index - b.display_index)
     .map((r) => ({
       id: r.id,
@@ -58,19 +64,18 @@ async function listBrowserSnapshots(imagePath: string | null): Promise<SnapshotI
     }));
 }
 
-/** Returns a map from image path to the ID of the most recently created snapshot for that path. */
-async function getBrowserSnapshotPathMap(): Promise<Map<string, string>> {
-  const all = (await withReadStore((store) => store.getAll())) as BrowserSnapshotRecord[];
-  const latestByPath = new Map<string, { id: string; created_at: number }>();
-  for (const record of all) {
-    const path = record.image_path ?? null;
-    if (path === null) continue;
-    const existing = latestByPath.get(path);
-    if (!existing || record.created_at > existing.created_at) {
-      latestByPath.set(path, { id: record.id, created_at: record.created_at });
-    }
-  }
-  return new Map([...latestByPath.entries()].map(([path, { id }]) => [path, id]));
+function recordFingerprint(record: StoredBrowserSnapshotRecord): string | null {
+  return record.fingerprint ?? record.image_path ?? null;
+}
+
+function normalizeSnapshotRecord(
+  record: StoredBrowserSnapshotRecord,
+): BrowserSnapshotRecord {
+  const { image_path: _legacyImagePath, ...rest } = record;
+  return {
+    ...rest,
+    fingerprint: recordFingerprint(record),
+  };
 }
 
 async function getBrowserSnapshot(id: string): Promise<BrowserSnapshotRecord> {
@@ -78,7 +83,7 @@ async function getBrowserSnapshot(id: string): Promise<BrowserSnapshotRecord> {
   if (!result || typeof result !== "object") {
     throw new Error(`snapshot not found: ${id}`);
   }
-  return result as BrowserSnapshotRecord;
+  return normalizeSnapshotRecord(result as StoredBrowserSnapshotRecord);
 }
 
 function isStackLayer(layer: unknown): boolean {
@@ -100,21 +105,24 @@ export function browserSnapshotRecordToPresetFile(
   };
 }
 
-/** Returns the current snapshot for the given image path, or null if none exists. */
+/** Returns the current snapshot for the given image fingerprint, or null if none exists. */
 async function getBrowserCurrentSnapshot(
-  imagePath: string | null,
+  fingerprint: string | null,
 ): Promise<BrowserSnapshotData | null> {
-  const all = (await withReadStore((store) => store.getAll())) as BrowserSnapshotRecord[];
-  const current = all.find((r) => r.is_current && (r.image_path ?? null) === imagePath);
+  const all = (await withReadStore((store) =>
+    store.getAll(),
+  )) as StoredBrowserSnapshotRecord[];
+  const current = all.find((r) => r.is_current && recordFingerprint(r) === fingerprint);
   if (!current) return null;
-  const file = browserSnapshotRecordToPresetFile(current);
+  const record = normalizeSnapshotRecord(current);
+  const file = browserSnapshotRecordToPresetFile(record);
   if (file) return { id: current.id, file };
-  return { id: current.id, layers: current.layers as BrowserPresetLayer[] };
+  return { id: current.id, layers: record.layers as BrowserPresetLayer[] };
 }
 
 async function saveBrowserSnapshot(
   file: BrowserPresetFile,
-  imagePath: string | null,
+  fingerprint: string | null,
 ): Promise<EditSnapshotInfo> {
   const id = crypto.randomUUID();
   const created_at = Date.now();
@@ -124,15 +132,15 @@ async function saveBrowserSnapshot(
     const store = tx.objectStore(STORE);
     const getAllRequest = store.getAll();
     getAllRequest.onsuccess = () => {
-      const existing = getAllRequest.result as BrowserSnapshotRecord[];
-      const samePathRecords = existing.filter(
-        (r) => (r.image_path ?? null) === imagePath,
+      const existing = getAllRequest.result as StoredBrowserSnapshotRecord[];
+      const sameImageRecords = existing.filter(
+        (r) => recordFingerprint(r) === fingerprint,
       );
-      const maxIndex = samePathRecords.reduce(
+      const maxIndex = sameImageRecords.reduce(
         (max, r) => Math.max(max, r.display_index),
         0,
       );
-      for (const record of samePathRecords) {
+      for (const record of sameImageRecords) {
         if (record.is_current) {
           store.put({ ...record, is_current: false }, record.id);
         }
@@ -140,7 +148,7 @@ async function saveBrowserSnapshot(
       store.put(
         {
           id,
-          image_path: imagePath,
+          fingerprint,
           display_index: maxIndex + 1,
           created_at,
           is_current: true,
@@ -168,6 +176,62 @@ async function saveBrowserSnapshot(
   });
 }
 
+async function persistCurrentBrowserSnapshot(
+  file: BrowserPresetFile,
+  fingerprint: string | null,
+): Promise<EditSnapshotInfo> {
+  const created_at = Date.now();
+  const db = await openDb();
+  return new Promise<EditSnapshotInfo>((resolve, reject) => {
+    const tx = db.transaction([STORE], "readwrite");
+    const store = tx.objectStore(STORE);
+    const getAllRequest = store.getAll();
+    getAllRequest.onsuccess = () => {
+      const existing = getAllRequest.result as StoredBrowserSnapshotRecord[];
+      const sameImageRecords = existing.filter(
+        (r) => recordFingerprint(r) === fingerprint,
+      );
+      const current = sameImageRecords.find((r) => r.is_current);
+      const id = current?.id ?? crypto.randomUUID();
+      const display_index =
+        current?.display_index ??
+        sameImageRecords.reduce((max, r) => Math.max(max, r.display_index), 0) + 1;
+      for (const record of sameImageRecords) {
+        if (record.id !== id && record.is_current) {
+          store.put({ ...record, is_current: false }, record.id);
+        }
+      }
+      store.put(
+        {
+          id,
+          fingerprint,
+          display_index,
+          created_at,
+          is_current: true,
+          layers: file.layers,
+          mask_params: file.mask_params ?? {},
+          fonts: file.fonts ?? {},
+          frame: file.frame ?? null,
+        },
+        id,
+      );
+      tx.oncomplete = () => {
+        db.close();
+        resolve({ id });
+      };
+    };
+    getAllRequest.onerror = () => reject(getAllRequest.error);
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error("transaction aborted"));
+    };
+  });
+}
+
 async function markBrowserSnapshotCurrent(id: string): Promise<void> {
   const db = await openDb();
   return new Promise<void>((resolve, reject) => {
@@ -175,16 +239,16 @@ async function markBrowserSnapshotCurrent(id: string): Promise<void> {
     const store = tx.objectStore(STORE);
     const getAllRequest = store.getAll();
     getAllRequest.onsuccess = () => {
-      const all = getAllRequest.result as BrowserSnapshotRecord[];
+      const all = getAllRequest.result as StoredBrowserSnapshotRecord[];
       const target = all.find((r) => r.id === id);
       if (!target) {
         reject(new Error(`snapshot not found: ${id}`));
         tx.abort();
         return;
       }
-      const targetPath = target.image_path ?? null;
+      const targetFingerprint = recordFingerprint(target);
       for (const record of all) {
-        if ((record.image_path ?? null) !== targetPath) continue;
+        if (recordFingerprint(record) !== targetFingerprint) continue;
         const shouldBeCurrent = record.id === id;
         if (record.is_current !== shouldBeCurrent) {
           store.put({ ...record, is_current: shouldBeCurrent }, record.id);
@@ -209,9 +273,9 @@ async function markBrowserSnapshotCurrent(id: string): Promise<void> {
 
 export const browserSnapshotsPlatform: BrowserSnapshotsPlatform = {
   listSnapshots: listBrowserSnapshots,
-  getSnapshotPathMap: getBrowserSnapshotPathMap,
   getSnapshot: getBrowserSnapshot,
   getCurrentSnapshot: getBrowserCurrentSnapshot,
   saveSnapshot: saveBrowserSnapshot,
+  persistCurrentSnapshot: persistCurrentBrowserSnapshot,
   markSnapshotCurrent: markBrowserSnapshotCurrent,
 };

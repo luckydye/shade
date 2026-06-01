@@ -576,7 +576,6 @@ export async function savePreset(name: string): Promise<void> {
 
 export async function getSnapshotPresetJson(
   fingerprint: string | null,
-  imagePath: string,
 ): Promise<string | null> {
   if (!fingerprint) return null;
   return sendRead<string | null>(
@@ -618,8 +617,7 @@ export async function loadPreset(name: string): Promise<void> {
 
 export async function applyPresetSnapshot(
   name: string,
-  imagePath?: string | null,
-): Promise<EditSnapshotInfo | void> {
+): Promise<EditSnapshotInfo | undefined> {
   await sendMutation({ type: "apply_preset_snapshot", name });
   // Snapshot id is no longer returned through invoke; a future
   // `SnapshotSaved` ChannelMessage will surface it for callers that need it.
@@ -667,15 +665,15 @@ export async function batchExportImages(
   return completed;
 }
 
-export async function saveSnapshot(
-  imagePath?: string | null,
-): Promise<EditSnapshotInfo | void> {
+export async function saveSnapshot(): Promise<EditSnapshotInfo | undefined> {
   await sendMutation({ type: "save_snapshot" });
   // Snapshot id surfaces through the SnapshotSaved channel notification.
   return;
 }
 
-export async function listSnapshots(imagePath?: string | null): Promise<SnapshotInfo[]> {
+export async function listSnapshots(
+  _fingerprint?: string | null,
+): Promise<SnapshotInfo[]> {
   return sendRead<SnapshotInfo[]>({ type: "list_snapshots" }, "snapshots");
 }
 
@@ -703,9 +701,11 @@ export async function setMediaRating(params: MediaRatingParams): Promise<void> {
  * Returns true if a snapshot was applied, false if there was nothing to restore.
  * No-op on Tauri (the native runtime restores edit state automatically).
  */
-export async function restoreCurrentBrowserSnapshot(imagePath: string): Promise<boolean> {
+export async function restoreCurrentBrowserSnapshot(
+  fingerprint: string,
+): Promise<boolean> {
   const { getHostHooks } = await import("./host");
-  return getHostHooks().restoreCurrentBrowserSnapshot(imagePath);
+  return getHostHooks().restoreCurrentBrowserSnapshot(fingerprint);
 }
 
 export async function loadSnapshot(id: string): Promise<void> {

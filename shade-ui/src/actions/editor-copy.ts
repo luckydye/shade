@@ -1,7 +1,7 @@
 import type { ActionDef } from "../utils/actions";
-import { usePresets } from "../utils/use-presets";
 import { showToast } from "../utils/toast";
 import { useMediaSelection } from "../utils/use-media-selection";
+import { usePresets } from "../utils/use-presets";
 
 export const EditorCopy = {
   id: "editor.copy-edits",
@@ -17,7 +17,7 @@ export const EditorCopy = {
     if (ctx.currentView === "media") {
       const item = mediaSelection.focusedBatchItem();
       if (!item) return;
-      json = await presets.getSnapshotPresetJson(item.fingerprint, item.path);
+      json = await presets.getSnapshotPresetJson(item.fingerprint);
       if (!json) {
         showToast("No edits to copy");
         return;

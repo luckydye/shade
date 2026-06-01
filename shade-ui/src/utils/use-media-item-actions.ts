@@ -1,15 +1,15 @@
 import { createRoot } from "solid-js";
-import { openMediaItem } from "./media-utils";
 import { isTauriRuntime } from "../utils";
-import type { MediaItem } from "./use-library-items";
+import { openMediaItem } from "./media-utils";
 import { useBatchOperations } from "./use-batch-operations";
 import { useLayerStack } from "./use-layer-stack";
-import { useMediaLibraryList } from "./use-media-library-list";
-import { useOpenImage } from "./use-open-image";
+import type { MediaItem } from "./use-library-items";
 import { useMediaItems } from "./use-media-items";
 import { useMediaLibrary } from "./use-media-library";
+import { useMediaLibraryList } from "./use-media-library-list";
 import { useMediaSelection } from "./use-media-selection";
 import { useMediaUi } from "./use-media-ui";
+import { useOpenImage } from "./use-open-image";
 
 const mediaBatchStore = createRoot(() => useBatchOperations());
 
@@ -107,10 +107,10 @@ export function useMediaItemActions() {
               latest_snapshot_id: item.metadata.latestSnapshotId,
             };
             await useOpenImage().openPeer(item.peerId, picture);
-            await layerOps.applyPresetSnapshot(name, null);
+            await layerOps.applyPresetSnapshot(name);
           } else {
             await useOpenImage().open(item.path);
-            await layerOps.applyPresetSnapshot(name, item.path);
+            await layerOps.applyPresetSnapshot(name);
           }
           mediaUi.setMediaActionStatus(
             `Applying ${name}... (${index + 1}/${items.length})`,

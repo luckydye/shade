@@ -924,10 +924,9 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
     }
     setState({ sourceBitDepth: info.source_bit_depth });
     await useLayerStack().refresh();
-    if (artboard.source.kind === "path") {
-      const restored = await imageBridge.restoreCurrentBrowserSnapshot(
-        artboard.source.path,
-      );
+    const fingerprint = info.fingerprint ?? artboard.activeFingerprint;
+    if (fingerprint) {
+      const restored = await imageBridge.restoreCurrentBrowserSnapshot(fingerprint);
       if (restored) {
         await useLayerStack().refresh();
       }
@@ -1071,8 +1070,8 @@ async function openImageFrom(
     resetViewportStateForArtboard(info.canvas_width, info.canvas_height);
     setState({ sourceBitDepth: info.source_bit_depth });
     await useLayerStack().refresh();
-    if (source.kind === "path") {
-      const restored = await imageBridge.restoreCurrentBrowserSnapshot(source.path);
+    if (info.fingerprint) {
+      const restored = await imageBridge.restoreCurrentBrowserSnapshot(info.fingerprint);
       if (restored) {
         await useLayerStack().refresh();
       }
