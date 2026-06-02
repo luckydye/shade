@@ -61,11 +61,12 @@ function ensureWasmReady(): Promise<void> {
 let defaultFontPromise: Promise<void> | null = null;
 
 /**
- * Fetch the bundled-but-not-embedded default font (Noto Sans KR) and register
- * it as the preferred default system font. Idempotent and non-blocking: text
- * renders with the embedded Inter fallback until this resolves. On success it
- * re-broadcasts the stack (so any Hangul/CJK text re-renders) and emits
- * `fonts_changed` so the picker and new-text seed pick up the new default.
+ * Fetch the bundled-but-not-embedded default font (Noto Sans KR), register it as
+ * the preferred default, and announce it via `fonts_changed` so the picker and
+ * new-text seed pick it up. Runs once at worker startup. Non-blocking: text uses
+ * the embedded Inter fallback until this resolves. The engine retains the bytes
+ * (see `reapply_default_font`), so even if this `fonts_changed` is missed, the
+ * font reappears on the next `list_fonts`.
  */
 function ensureDefaultFontLoaded(): Promise<void> {
   if (defaultFontPromise) return defaultFontPromise;
@@ -810,7 +811,6 @@ self.onmessage = (event: MessageEvent<unknown>) => {
   void handleLegacy(data);
 };
 
-// Start fetching the default font as soon as the worker spins up so it is ready
-// (or nearly so) by the time the user adds text. Non-blocking — everything
-// works with the embedded Inter fallback until it lands.
+// Start fetching the default font as soon as the worker spins up. Non-blocking —
+// everything works with the embedded Inter fallback until it lands.
 void ensureDefaultFontLoaded();

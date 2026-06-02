@@ -951,6 +951,11 @@ pub fn replace_stack_json(json: &str) -> Result<(), JsValue> {
     ENGINE.with(|e| {
         let mut eng = e.borrow_mut();
         eng.replace_non_image_layers(snap.layers, snap.mask_params);
+        // Register the bundled system fonts (Inter + the runtime-fetched Noto)
+        // *before* restoring, so `restore_fonts` can remap the snapshot's stripped
+        // system-font references onto these live entries instead of overwriting
+        // ids — which previously clobbered Inter and made all text render Noto.
+        eng.ensure_system_fonts();
         eng.stack.restore_fonts(&snap.fonts);
         eng.stack.backfill_missing_text_fonts();
         eng.stack.frame = snap.frame;
@@ -1053,6 +1058,9 @@ pub async fn render_snapshot_thumbnail(
     stack.layers.extend(snap.layers.clone());
     stack.frame = snap.frame;
     stack.restore_fonts(&snap.fonts);
+    // Refill the runtime-fetched default font (web: Noto) into this one-off
+    // render stack; the snapshot only carries a stripped entry for it.
+    ENGINE.with(|e| e.borrow().apply_default_font_to(&mut stack));
     stack.backfill_missing_text_fonts();
     if let Some(transform) = snap.image_transform.clone() {
         if let shade_lib::Layer::Image {

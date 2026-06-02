@@ -904,11 +904,7 @@ impl LayerStack {
         // Defensive: never reuse an occupied id. The counter can lag behind the
         // map after `restore_fonts` inserts persisted ids, and overwriting an
         // existing font would silently repoint any text layer referencing it.
-        while self.fonts.contains_key(&self.next_font_id) {
-            self.next_font_id += 1;
-        }
-        let id = self.next_font_id;
-        self.next_font_id += 1;
+        let id = self.alloc_font_id();
         self.fonts.insert(id, entry);
         self.generation += 1;
         id
@@ -928,11 +924,75 @@ impl LayerStack {
         &mut self,
         fonts: &std::collections::HashMap<FontId, FontEntry>,
     ) {
-        for (id, entry) in fonts {
-            self.fonts.insert(*id, entry.clone());
-            self.next_font_id = self.next_font_id.max(*id + 1);
+        // Bundled/system fonts are session-managed: re-registered fresh each run
+        // (often at *different* ids) with their blobs stripped from the saved
+        // document. So a snapshot's system-font entry must NOT be re-inserted at
+        // its old id — that id may now belong to a *different* live system font,
+        // and overwriting it corrupts the registry (e.g. clobbering the live
+        // Inter with Noto, so every text layer ends up rendering Noto). Instead,
+        // remap references to the live bundled font of the same family.
+        let live_system: HashMap<String, FontId> = self
+            .fonts
+            .iter()
+            .filter(|(_, e)| e.system && !e.blob.is_empty())
+            .map(|(id, e)| (e.family.clone(), *id))
+            .collect();
+
+        let mut remap: HashMap<FontId, FontId> = HashMap::new();
+        for (old_id, entry) in fonts {
+            if entry.system {
+                if let Some(&live_id) = live_system.get(&entry.family) {
+                    if live_id != *old_id {
+                        remap.insert(*old_id, live_id);
+                    }
+                    continue;
+                }
+                // No live bundled font of this family yet (e.g. the web build's
+                // Noto before its lazy fetch finishes). Fall through to insert the
+                // stripped entry so the reference resolves once bytes arrive —
+                // but never on top of a live entry of a *different* family.
+            }
+            match self.fonts.get(old_id) {
+                Some(existing) if existing.family != entry.family => {
+                    let new_id = self.alloc_font_id();
+                    self.fonts.insert(new_id, entry.clone());
+                    remap.insert(*old_id, new_id);
+                }
+                _ => {
+                    self.fonts.insert(*old_id, entry.clone());
+                    self.next_font_id = self.next_font_id.max(*old_id + 1);
+                }
+            }
+        }
+
+        if !remap.is_empty() {
+            for layer in self.layers.iter_mut() {
+                if let Layer::Text { style, content, .. } = &mut layer.layer {
+                    if let Some(&new_id) = remap.get(&style.font_id) {
+                        style.font_id = new_id;
+                    }
+                    for span in content.spans.iter_mut() {
+                        if let Some(of) = span.override_font {
+                            if let Some(&new_id) = remap.get(&of) {
+                                span.override_font = Some(new_id);
+                            }
+                        }
+                    }
+                }
+            }
+            self.generation += 1;
         }
         self.rehydrate_system_fonts();
+    }
+
+    /// Allocate an unused [`FontId`], advancing past any occupied slot.
+    fn alloc_font_id(&mut self) -> FontId {
+        while self.fonts.contains_key(&self.next_font_id) {
+            self.next_font_id += 1;
+        }
+        let id = self.next_font_id;
+        self.next_font_id += 1;
+        id
     }
 
     /// Register the always-embedded fallback font for any text reference whose
@@ -1579,6 +1639,44 @@ mod tests {
             entry.blob, bytes,
             "system font re-hydrated from same-family source"
         );
+    }
+
+    #[test]
+    fn restore_fonts_remaps_system_refs_instead_of_clobbering_live_fonts() {
+        // Reproduces the web corruption: a snapshot saved when Noto was id 1
+        // is restored into a session where id 1 is the live Inter. The snapshot's
+        // system-font reference must remap to the live Noto, NOT overwrite Inter.
+        let mut stack = LayerStack::new();
+        // Live registry this session: Inter=0, Noto=1 (both bundled, with bytes).
+        let inter = stack.register_system_font("Inter", b"inter-bytes".to_vec(), false);
+        let noto = stack.register_system_font("Noto Sans KR", b"noto-bytes".to_vec(), true);
+        assert_eq!((inter, noto), (0, 1));
+
+        // A restored text layer references font id 0 — which, in the SAVED doc,
+        // was Noto (ids were assigned in the opposite order that session).
+        stack.add_text_layer(TextContent::new("안녕"), TextStyle::new(0, 32.0));
+
+        // The snapshot's stripped font map: id 0 = Noto (stripped), id 1 = Inter.
+        let mut snap: HashMap<FontId, FontEntry> = HashMap::new();
+        let mut noto_stripped = FontEntry::new("Noto Sans KR", Vec::new());
+        noto_stripped.system = true;
+        let mut inter_stripped = FontEntry::new("Inter", Vec::new());
+        inter_stripped.system = true;
+        snap.insert(0, noto_stripped);
+        snap.insert(1, inter_stripped);
+
+        stack.restore_fonts(&snap);
+
+        // Live Inter (id 0) and Noto (id 1) must be intact, with their own bytes.
+        assert_eq!(stack.fonts[&0].family, "Inter");
+        assert_eq!(stack.fonts[&1].family, "Noto Sans KR");
+        assert!(!stack.fonts[&0].blob.is_empty() && !stack.fonts[&1].blob.is_empty());
+        // The text layer (saved referencing Noto at id 0) must now point at the
+        // live Noto (id 1), not the live Inter (id 0).
+        let Layer::Text { style, .. } = &stack.layers[0].layer else {
+            panic!("expected a text layer");
+        };
+        assert_eq!(style.font_id, 1, "system-font ref was not remapped to live Noto");
     }
 
     #[test]

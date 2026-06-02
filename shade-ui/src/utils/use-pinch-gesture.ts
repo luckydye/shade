@@ -28,13 +28,8 @@ export function usePinchGesture(options: PinchGestureOptions) {
   const scaleToDelta = (scale: number) =>
     Math.trunc(Math.log(scale) / Math.log(stepScale));
 
-  const emitDelta = (
-    source: "touch" | "wheel" | "gesture",
-    delta: number,
-    detail: Record<string, unknown>,
-  ) => {
+  const emitDelta = (delta: number) => {
     if (delta === 0) return;
-    console.log(`[pinch-${source}-delta]`, { delta, ...detail });
     onDelta(delta);
   };
 
@@ -59,13 +54,7 @@ export function usePinchGesture(options: PinchGestureOptions) {
     const nextDelta = scaleToDelta(distance / touchStartDistance);
     const delta = nextDelta - touchAppliedDelta;
     if (delta !== 0) {
-      emitDelta("touch", delta, {
-        startDistance: touchStartDistance,
-        distance,
-        scale: distance / touchStartDistance,
-        nextDelta,
-        appliedDelta: touchAppliedDelta,
-      });
+      emitDelta(delta);
       touchAppliedDelta = nextDelta;
     }
   };
@@ -82,11 +71,6 @@ export function usePinchGesture(options: PinchGestureOptions) {
 
   const onWheel = (event: WheelEvent) => {
     if (!event.ctrlKey) return;
-    console.log("[pinch-wheel-event]", {
-      isBrowserPinchWheel: event.ctrlKey,
-      rawDeltaY: event.deltaY,
-      deltaMode: event.deltaMode,
-    });
     event.preventDefault();
     event.stopPropagation();
     const deltaModeScale =
@@ -99,34 +83,12 @@ export function usePinchGesture(options: PinchGestureOptions) {
     wheelDelta += delta;
     if (wheelDelta <= -wheelStepDelta) {
       const steps = Math.floor(Math.abs(wheelDelta) / wheelStepDelta);
-      emitDelta("wheel", steps, {
-        rawDeltaY: event.deltaY,
-        deltaMode: event.deltaMode,
-        delta,
-        wheelDelta,
-        wheelStepDelta,
-      });
+      emitDelta(steps);
       wheelDelta += steps * wheelStepDelta;
     } else if (wheelDelta >= wheelStepDelta) {
       const steps = Math.floor(wheelDelta / wheelStepDelta);
-      emitDelta("wheel", -steps, {
-        rawDeltaY: event.deltaY,
-        deltaMode: event.deltaMode,
-        delta,
-        wheelDelta,
-        wheelStepDelta,
-      });
+      emitDelta(-steps);
       wheelDelta -= steps * wheelStepDelta;
-    } else {
-      console.log("[pinch-wheel-pending]", {
-        rawDeltaY: event.deltaY,
-        deltaMode: event.deltaMode,
-        delta,
-        wheelDelta,
-        wheelStepDelta,
-        direction: "pending",
-        steps: 0,
-      });
     }
   };
 
@@ -146,11 +108,6 @@ export function usePinchGesture(options: PinchGestureOptions) {
       clearTimeout(gestureEndTimeout);
       gestureEndTimeout = null;
     }
-    console.log("[pinch-gesture-start]", {
-      scale,
-      continuing: gestureSessionStartScale !== null || gestureAppliedDelta !== 0,
-      baseDelta: gestureAppliedDelta,
-    });
     gestureSessionStartScale = scale;
     gestureSessionBaseDelta = gestureAppliedDelta;
   };
@@ -169,26 +126,7 @@ export function usePinchGesture(options: PinchGestureOptions) {
     const sessionDelta = scaleToDelta(sessionScale);
     const targetDelta = gestureSessionBaseDelta + sessionDelta;
     const delta = targetDelta - gestureAppliedDelta;
-    if (delta !== 0) {
-      emitDelta("gesture", delta, {
-        scale,
-        sessionStartScale: gestureSessionStartScale,
-        sessionScale,
-        sessionDelta,
-        baseDelta: gestureSessionBaseDelta,
-        previousAppliedDelta: gestureAppliedDelta,
-        targetDelta,
-      });
-    } else {
-      console.log("[pinch-gesture-progress]", {
-        scale,
-        sessionStartScale: gestureSessionStartScale,
-        sessionScale,
-        sessionDelta,
-        baseDelta: gestureSessionBaseDelta,
-        appliedDelta: gestureAppliedDelta,
-      });
-    }
+    emitDelta(delta);
     gestureAppliedDelta = targetDelta;
   };
 
@@ -201,7 +139,6 @@ export function usePinchGesture(options: PinchGestureOptions) {
   };
 
   const onGestureEnd = (event: Event) => {
-    console.log("[pinch-gesture-end]");
     event.preventDefault();
     event.stopPropagation();
     if (gestureEndTimeout) {

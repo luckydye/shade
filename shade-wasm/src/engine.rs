@@ -14,6 +14,13 @@ pub struct WasmEngine {
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub next_texture_id: u64,
+    /// The lazily-fetched default font (Noto Sans KR) bytes, kept so they can be
+    /// re-applied after any stack replacement. On wasm the default font is NOT
+    /// embedded, so once a `replace_stack`/`load_image` drops the live registry
+    /// entry, `rehydrate_system_fonts` has no source to refill it — text would
+    /// silently vanish. Holding the bytes here lets `reapply_default_font`
+    /// restore them. `None` until the web worker calls `set_default_font`.
+    default_font: Option<(String, Vec<u8>)>,
 }
 
 impl WasmEngine {
@@ -24,6 +31,7 @@ impl WasmEngine {
             canvas_width: 0,
             canvas_height: 0,
             next_texture_id: 1,
+            default_font: None,
         }
     }
 
@@ -36,6 +44,9 @@ impl WasmEngine {
         self.canvas_width = width;
         self.canvas_height = height;
         self.image_sources.clear();
+        // The stack (and its font registry) was just reset; restore the
+        // runtime-fetched default font so later text layers can use it on web.
+        self.reapply_default_font();
         self.image_sources.insert(id, image);
         self.stack.add_image_layer(id, width, height);
         self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
@@ -511,9 +522,12 @@ impl WasmEngine {
 
     /// Register every system font this build provides (Inter fallback; Noto is
     /// added at runtime on web) and designate the preferred default. Returns the
-    /// default FontId. Idempotent.
+    /// default FontId. Idempotent. Also re-applies the runtime-fetched default
+    /// font so it survives stack replacements (see [`Self::reapply_default_font`]).
     pub fn ensure_system_fonts(&mut self) -> FontId {
-        self.stack.ensure_system_fonts()
+        let id = self.stack.ensure_system_fonts();
+        self.reapply_default_font();
+        id
     }
 
     /// Register a runtime-fetched system font (the lazily-loaded Noto on web),
@@ -525,9 +539,59 @@ impl WasmEngine {
         blob: Vec<u8>,
         make_default: bool,
     ) -> FontId {
-        let id = self.stack.register_system_font(family, blob, make_default);
+        let id = self.stack.register_system_font(family, blob.clone(), make_default);
+        if make_default {
+            self.default_font = Some((family.to_string(), blob));
+        }
         self.stack.rehydrate_system_fonts();
         id
+    }
+
+    /// Re-register the runtime-fetched default font (web: Noto Sans KR) from the
+    /// retained bytes. A stack replacement (open image, load preset/snapshot)
+    /// drops the live registry entry, and on wasm the default font is not
+    /// embedded, so `rehydrate_system_fonts` cannot refill it — its blob would
+    /// stay empty and any text using it would render nothing (invisible, no
+    /// error). Re-applying the bytes refills the stripped entry in place via the
+    /// content-hash dedup, keeping existing `font_id` references valid. No-op
+    /// before the default font is fetched (and on native, where it is embedded).
+    pub fn reapply_default_font(&mut self) {
+        let Some((family, _)) = self.default_font.as_ref() else {
+            return;
+        };
+        // Cheap path: if a populated entry of this family is already registered
+        // and none of its entries are stripped, there's nothing to do — avoid
+        // cloning the (multi-MB) blob on every call.
+        let mut present_full = false;
+        let mut any_empty = false;
+        for e in self.stack.fonts.values() {
+            if &e.family == family {
+                if e.blob.is_empty() {
+                    any_empty = true;
+                } else {
+                    present_full = true;
+                }
+            }
+        }
+        if present_full && !any_empty {
+            return;
+        }
+        if let Some((family, blob)) = self.default_font.clone() {
+            // (Re)register the bytes, then re-hydrate so every stripped entry of
+            // this family (e.g. a duplicate from a restored snapshot) is refilled.
+            self.stack.register_system_font(&family, blob, true);
+            self.stack.rehydrate_system_fonts();
+        }
+    }
+
+    /// Refill the runtime-fetched default font's bytes into an *external* stack
+    /// (e.g. a one-off thumbnail render stack built from a stripped snapshot),
+    /// so its text renders rather than vanishing. No-op before the font is
+    /// fetched / on native.
+    pub fn apply_default_font_to(&self, stack: &mut LayerStack) {
+        if let Some((family, blob)) = self.default_font.clone() {
+            stack.register_system_font(&family, blob, false);
+        }
     }
 
     /// `(font_id, family, blob_hash, is_system)` for every registered font.
@@ -698,6 +762,45 @@ impl WasmEngine {
 mod tests {
     use super::WasmEngine;
     use shade_lib::MaskParams;
+
+    #[test]
+    fn runtime_default_font_survives_stack_reset_and_replace() {
+        // Mimics the web flow: the default font (Noto) is fetched and registered
+        // at runtime (not embedded), then the stack is replaced by opening an
+        // image / restoring a snapshot. Its bytes must be re-applied so text
+        // using it still renders instead of vanishing.
+        let mut engine = WasmEngine::new();
+        let bytes = shade_lib::DEFAULT_FONT_BYTES.to_vec();
+        let noto = engine.register_system_font("Noto Sans KR", bytes, true);
+        assert!(!engine.stack.fonts[&noto].blob.is_empty());
+
+        // Opening an image resets the stack entirely.
+        engine.load_rgba8_image_data(vec![0, 0, 0, 255], 1, 1);
+        // The default font must still be registered with real bytes.
+        let live = engine
+            .stack
+            .fonts
+            .values()
+            .find(|f| f.family == "Noto Sans KR")
+            .expect("default font dropped after stack reset");
+        assert!(
+            !live.blob.is_empty(),
+            "default font blob was lost on stack reset — text would be invisible"
+        );
+
+        // Simulate a snapshot restore that carries a stripped (blob-less) entry
+        // for the same font, as persisted documents do.
+        let mut stripped = shade_lib::FontEntry::new("Noto Sans KR", Vec::new());
+        stripped.system = true;
+        let mut map = std::collections::HashMap::new();
+        map.insert(noto, stripped);
+        engine.stack.restore_fonts(&map);
+        engine.reapply_default_font();
+        assert!(
+            !engine.stack.fonts[&noto].blob.is_empty(),
+            "default font blob was not re-applied after restore — text would be invisible"
+        );
+    }
 
     fn create_engine() -> WasmEngine {
         let mut engine = WasmEngine::new();

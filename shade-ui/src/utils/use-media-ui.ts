@@ -55,16 +55,7 @@ const mediaUiStore = createRoot(() => {
     zoomPictureGridOut: () =>
       setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index - 1)),
     zoomPictureGridBy: (delta) =>
-      setPictureGridZoomIndex((index) => {
-        const nextIndex = clampPictureGridZoomIndex(index + delta);
-        console.log("[picture-grid-zoom-delta]", {
-          delta,
-          fromIndex: index,
-          toIndex: nextIndex,
-          appliedDelta: nextIndex - index,
-        });
-        return nextIndex;
-      }),
+      setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index + delta)),
     collectionsMobileSidebarOpen,
     setCollectionsMobileSidebarOpen,
     showAddToCollectionMenu,

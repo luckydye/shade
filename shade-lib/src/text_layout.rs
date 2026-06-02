@@ -30,6 +30,13 @@ pub struct TextLayoutEngine {
     font_system: FontSystem,
     /// shade `FontId` → canonical family name to drive `Attrs::family`.
     font_families: HashMap<FontId, String>,
+    /// shade `FontId` → the face's own OpenType weight. Passed as `Attrs::weight`
+    /// so cosmic-text selects *this* face: its `default_font_match_key` only
+    /// considers faces with `weight_diff == 0`, so a variable font whose default
+    /// instance is e.g. Thin (Noto Sans KR = 100) would otherwise lose to another
+    /// family whose face weight happens to equal the requested weight. The real
+    /// visual weight is applied separately via the `wght` axis at outline time.
+    font_face_weight: HashMap<FontId, u16>,
     /// `fontdb::ID` → shade `FontId` for translating shaped glyphs.
     fontdb_to_shade: HashMap<fontdb::ID, FontId>,
 }
@@ -39,22 +46,33 @@ impl TextLayoutEngine {
     pub fn new(fonts: &HashMap<FontId, FontEntry>) -> Result<Self> {
         let mut db = fontdb::Database::new();
         let mut font_families = HashMap::new();
+        let mut font_face_weight = HashMap::new();
         let mut fontdb_to_shade = HashMap::new();
 
         for (&shade_id, entry) in fonts {
+            // Skip fonts with no usable bytes instead of failing the whole
+            // engine. A stripped system font (e.g. the web build's Noto Sans KR
+            // before its lazy fetch completes) arrives with an empty blob; if we
+            // errored here the renderer would skip *every* text layer — so even
+            // Inter text would vanish — rather than just the one using this font.
+            if entry.blob.is_empty() {
+                continue;
+            }
             let source = fontdb::Source::Binary(Arc::new(entry.blob.clone()));
             let ids = db.load_font_source(source);
             if ids.is_empty() {
-                return Err(anyhow!(
-                    "fontdb refused to parse FontEntry {shade_id} (family={:?})",
+                log::warn!(
+                    "skipping unparseable FontEntry {shade_id} (family={:?})",
                     entry.family
-                ));
+                );
+                continue;
             }
             // First face in a collection is the canonical lookup target.
             if let Some(face_info) = db.face(ids[0]) {
                 if let Some((name, _)) = face_info.families.first() {
                     font_families.insert(shade_id, name.clone());
                 }
+                font_face_weight.insert(shade_id, face_info.weight.0);
             }
             for id in ids.iter() {
                 fontdb_to_shade.insert(*id, shade_id);
@@ -79,6 +97,7 @@ impl TextLayoutEngine {
         Ok(Self {
             font_system,
             font_families,
+            font_face_weight,
             fontdb_to_shade,
         })
     }
@@ -116,11 +135,51 @@ impl TextLayoutEngine {
         let mut buffer = Buffer::new(&mut self.font_system, metrics);
         buffer.set_size(&mut self.font_system, style.max_width, None);
 
-        let weight = Weight(style.weight);
-        let cstyle = if style.italic {
+        // Select the face by ITS OWN weight, not the layer's requested weight.
+        // cosmic-text's `default_font_match_key` only considers faces with
+        // `weight_diff == 0`, so requesting weight 400 against Noto Sans KR
+        // (whose variable default instance is Thin = 100) excludes Noto and
+        // silently falls back to a different family (Inter) whose face weight is
+        // 400 — i.e. picking Noto in the inspector would render Inter. Using the
+        // face's own weight makes the requested font win the match. The actual
+        // visual weight is applied via the `wght` axis at outline extraction, so
+        // this only affects face selection, not the rendered stroke thickness.
+        let select_weight = self
+            .font_face_weight
+            .get(&style.font_id)
+            .copied()
+            .unwrap_or(style.weight);
+        let weight = Weight(select_weight);
+        // cosmic-text's `get_font_matches` keeps only faces whose `style` (and
+        // `stretch`) *exactly* equals the request (`Attrs::matches`), and its
+        // shaper then does `font_iter.next().expect("no default font found")` —
+        // which panics if that leaves zero faces. On wasm that panic is fatal
+        // (panic=abort traps as `unreachable` and kills the engine; `catch_unwind`
+        // below is a no-op there). Our bundled fonts (Inter, Noto Sans KR) are
+        // upright-only, so requesting italic matches nothing and crashes. Degrade
+        // to a style some loaded face actually has — these variable fonts have no
+        // real italic anyway, so upright is the honest result rather than a crash.
+        let requested_style = if style.italic {
             CtStyle::Italic
         } else {
             CtStyle::Normal
+        };
+        let cstyle = {
+            let has = |s: CtStyle| self.font_system.db().faces().any(|f| f.style == s);
+            if has(requested_style) {
+                requested_style
+            } else if has(CtStyle::Normal) {
+                CtStyle::Normal
+            } else {
+                // Last resort: match whatever the first loaded face is, so the
+                // match set is never empty.
+                self.font_system
+                    .db()
+                    .faces()
+                    .next()
+                    .map(|f| f.style)
+                    .unwrap_or(CtStyle::Normal)
+            }
         };
         let attrs = Attrs::new()
             .family(Family::Name(&family_name))
@@ -495,16 +554,22 @@ mod tests {
     }
 
     #[test]
-    fn engine_constructor_rejects_garbage_blob() {
+    fn engine_constructor_skips_garbage_blob_without_failing() {
+        // A garbage/unparseable (or empty) font must be skipped, not fail the
+        // whole engine — otherwise one bad font (e.g. a not-yet-loaded system
+        // font) would make *every* text layer vanish. The engine builds; only a
+        // layout that references the skipped font errors.
         let mut fonts = HashMap::new();
         fonts.insert(
             1u64,
             FontEntry::new("not-a-font", b"definitely not a font".to_vec()),
         );
-        match TextLayoutEngine::new(&fonts) {
-            Ok(_) => panic!("expected fontdb to reject the garbage blob"),
-            Err(e) => assert!(format!("{e}").contains("fontdb refused")),
-        }
+        let mut engine =
+            TextLayoutEngine::new(&fonts).expect("engine should build, skipping the bad font");
+        let err = engine
+            .layout(&TextContent::new("hi"), &TextStyle::new(1u64, 16.0))
+            .expect_err("layout with the skipped font must error");
+        assert!(format!("{err}").contains("not registered with the engine"));
     }
 
     // ── Live tests using a real system font ───────────────────────────────
@@ -587,6 +652,21 @@ mod tests {
         fonts.insert(1u64, FontEntry::new("Inter", FALLBACK_FONT_BYTES.to_vec()));
         let engine = TextLayoutEngine::new(&fonts).unwrap();
         (engine, 1u64, fonts)
+    }
+
+    #[test]
+    fn italic_request_on_upright_only_font_degrades_instead_of_panicking() {
+        // Inter (and Noto Sans KR) are upright-only. cosmic-text's font matching
+        // is style-exact, so requesting italic would leave zero matches and its
+        // shaper would `panic!("no default font found")` — fatal on wasm. The
+        // engine must degrade to the upright face and still lay out glyphs.
+        let (mut engine, font_id, _f) = engine_with_bundled_inter();
+        let mut italic = TextStyle::new(font_id, 32.0);
+        italic.italic = true;
+        let placed = engine
+            .layout(&TextContent::new("Italic"), &italic)
+            .expect("italic on an upright-only font must not error");
+        assert_eq!(placed.len(), "Italic".len());
     }
 
     fn line_width(glyphs: &[PlacedGlyph]) -> f32 {
@@ -789,3 +869,4 @@ mod tests {
         );
     }
 }
+
