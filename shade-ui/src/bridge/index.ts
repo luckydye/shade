@@ -732,22 +732,6 @@ export async function addLayer(kind: string): Promise<number> {
 
 // ── Text layers & fonts ────────────────────────────────────────────────
 
-/** FNV-1a 64-bit — mirrors `shade_lib::text::fnv1a_64`. Used to correlate the
- *  font_id returned by the AddFont mutation with the entry in the subsequent
- *  ListFonts read (which is keyed by content hash on the Rust side). */
-function fnv1a64Hex(bytes: Uint8Array): string {
-  // BigInt literals with the `n` suffix are blocked by the configured build
-  // target; use the `BigInt(...)` constructor instead.
-  let h = BigInt("0xcbf29ce484222325");
-  const mul = BigInt("0x00000100000001b3");
-  const mask = BigInt("0xffffffffffffffff");
-  for (let i = 0; i < bytes.length; i++) {
-    h = (h ^ BigInt(bytes[i])) & mask;
-    h = (h * mul) & mask;
-  }
-  return h.toString();
-}
-
 export async function addTextLayer(
   content: string,
   fontId: number,
@@ -829,19 +813,18 @@ export async function setFrame(frame: FrameValues): Promise<void> {
 }
 
 /** Register a font blob with the LayerStack and return its `font_id`.
- *  Idempotent on contents — the same bytes return the existing id.
- *  Rust dedups by content hash; the wrapper recovers the canonical id from
- *  the registry via `list_fonts` rather than threading the `AddFont` return
- *  value through the mutation dispatcher. */
+ *  Idempotent on family/name — uploaded families are derived from filenames,
+ *  and Rust derives the deterministic id from that name. The wrapper recovers
+ *  the canonical id from the registry via `list_fonts` rather than threading
+ *  the `AddFont` return value through the mutation dispatcher. */
 export async function addFont(family: string, bytes: Uint8Array): Promise<number> {
-  const blobHash = fnv1a64Hex(bytes);
   await sendMutation({
     type: "add_font",
     family,
     bytes: Array.from(bytes),
   });
   const fonts = await sendRead<FontInfo[]>({ type: "list_fonts" }, "fonts");
-  const match = fonts.find((f) => f.blob_hash === blobHash);
+  const match = fonts.find((f) => f.family === family);
   if (!match) {
     throw new Error("add_font: registered font not found in list_fonts");
   }

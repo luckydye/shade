@@ -1208,8 +1208,8 @@ export const Inspector: Component = () => {
 
   /** "Add text" entry: seeds from the preferred default (System) font — Noto
    * Sans KR, which covers Latin + Hangul + CJK — so weight is adjustable out of
-   * the box. Falls back to `font_id = 0`, which makes the engine seed that same
-   * default itself. */
+   * the box. Falls back to the placeholder `0`, which makes the engine seed
+   * that same default itself. */
   const handleAddTextLayer = async () => {
     const list = fonts();
     const fontId = list.find((f) => f.is_default)?.font_id ?? 0;

@@ -952,9 +952,8 @@ pub fn replace_stack_json(json: &str) -> Result<(), JsValue> {
         let mut eng = e.borrow_mut();
         eng.replace_non_image_layers(snap.layers, snap.mask_params);
         // Register the bundled system fonts (Inter + the runtime-fetched Noto)
-        // *before* restoring, so `restore_fonts` can remap the snapshot's stripped
-        // system-font references onto these live entries instead of overwriting
-        // ids — which previously clobbered Inter and made all text render Noto.
+        // before restoring, so stripped snapshot entries merge into live
+        // deterministic ids without dropping runtime-fetched bytes.
         eng.ensure_system_fonts();
         eng.stack.restore_fonts(&snap.fonts);
         eng.stack.backfill_missing_text_fonts();

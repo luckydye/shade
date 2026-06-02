@@ -254,7 +254,7 @@ pub enum MutationRequest {
     // Text layers & fonts. `AddTextLayer`/`AddFont` return values
     // (`layer_idx` / `font_id`) are discarded by the dispatcher: text layers
     // are always appended (caller derives idx from the next `LayerStackSnapshot`),
-    // and font ids are recovered via the `ListFonts` read by content hash.
+    // and font ids are recovered via the `ListFonts` read by family/name.
     AddTextLayer {
         content: String,
         font_id: u64,

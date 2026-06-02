@@ -671,6 +671,31 @@ pub struct LayerEntry {
     pub visible: bool,
 }
 
+/// Smallest deterministic [`FontId`]. Font ids are stored as JavaScript numbers
+/// on the web, so they must stay below 2^53; keeping a floor avoids legacy
+/// single-digit ids while leaving a wide deterministic hash range.
+pub const MIN_DETERMINISTIC_FONT_ID: FontId = 1024;
+const JS_SAFE_INTEGER_LIMIT: FontId = 1u64 << 53;
+
+fn normalized_font_id_name(family: &str) -> String {
+    let normalized = family.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        "font".to_string()
+    } else {
+        normalized.to_lowercase()
+    }
+}
+
+/// Deterministic, JavaScript-safe id for a font family/name. The UI derives
+/// uploaded font families from filenames, so this makes the id stable across
+/// reloads and independent of registration order for both bundled and uploaded
+/// fonts.
+pub fn font_id_for_family(family: &str) -> FontId {
+    let range = JS_SAFE_INTEGER_LIMIT - MIN_DETERMINISTIC_FONT_ID;
+    MIN_DETERMINISTIC_FONT_ID
+        + (text::fnv1a_64(normalized_font_id_name(family).as_bytes()) % range)
+}
+
 /// An ordered stack of layers with mask storage and a generation counter.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LayerStack {
@@ -686,13 +711,6 @@ pub struct LayerStack {
     /// compatibility with documents serialized before text layers existed.
     #[serde(default)]
     pub fonts: HashMap<FontId, FontEntry>,
-    #[serde(default)]
-    next_font_id: FontId,
-    /// Preferred default font for new text (the bundled Noto when available,
-    /// else the Inter fallback). Session-only — re-designated each load by
-    /// [`Self::ensure_system_fonts`], so it is never serialized.
-    #[serde(skip)]
-    preferred_default_font_id: Option<FontId>,
 }
 
 impl LayerStack {
@@ -782,35 +800,27 @@ impl LayerStack {
     /// renders. It is the preferred default only until a richer one (Noto) is
     /// registered.
     pub fn ensure_fallback_font(&mut self) -> FontId {
-        let id = self.add_font(
+        let mut entry = FontEntry::new(
             text::FALLBACK_FONT_FAMILY,
             text::FALLBACK_FONT_BYTES.to_vec(),
         );
-        if let Some(entry) = self.fonts.get_mut(&id) {
-            entry.system = true;
-        }
-        self.preferred_default_font_id.get_or_insert(id);
-        id
+        entry.system = true;
+        self.insert_font_entry(entry)
     }
 
     /// Register a bundled/platform system font (e.g. the embedded Noto on native
-    /// or the runtime-fetched Noto on web), mark it a system font, and return
-    /// its [`FontId`]. `make_default` designates it the preferred default that
-    /// new text layers seed from. Idempotent on content hash.
+    /// or the runtime-fetched Noto on web), mark it a system font, and return its
+    /// deterministic [`FontId`]. `make_default` is retained for the external API;
+    /// the built-in default is Noto when present, otherwise Inter.
     pub fn register_system_font(
         &mut self,
         family: impl Into<String>,
         blob: Vec<u8>,
-        make_default: bool,
+        _make_default: bool,
     ) -> FontId {
-        let id = self.add_font(family, blob);
-        if let Some(entry) = self.fonts.get_mut(&id) {
-            entry.system = true;
-        }
-        if make_default {
-            self.preferred_default_font_id = Some(id);
-        }
-        id
+        let mut entry = FontEntry::new(family, blob);
+        entry.system = true;
+        self.insert_font_entry(entry)
     }
 
     /// Ensure every system font this build provides is registered and the
@@ -818,8 +828,7 @@ impl LayerStack {
     /// native it also registers (and defaults to) the embedded Noto Sans KR. On
     /// wasm the default (Noto) is registered later from a runtime-fetched blob
     /// via [`Self::register_system_font`]. Re-hydrates any stripped system
-    /// blobs first so the content-hash dedup matches a populated entry. Returns
-    /// the preferred default id. Idempotent.
+    /// blobs first. Returns the preferred default id. Idempotent.
     pub fn ensure_system_fonts(&mut self) -> FontId {
         self.rehydrate_system_fonts();
         self.ensure_fallback_font();
@@ -834,13 +843,12 @@ impl LayerStack {
         self.default_font_id()
     }
 
-    /// The preferred default font id for new text: the designated default if it
-    /// is still registered, else the (re-registered) Inter fallback.
+    /// The preferred default font id for new text: Noto when it has been
+    /// registered, else the (re-registered) Inter fallback.
     pub fn default_font_id(&mut self) -> FontId {
-        if let Some(id) = self.preferred_default_font_id {
-            if self.fonts.contains_key(&id) {
-                return id;
-            }
+        let default_id = font_id_for_family(text::DEFAULT_FONT_FAMILY);
+        if self.fonts.contains_key(&default_id) {
+            return default_id;
         }
         self.ensure_fallback_font()
     }
@@ -884,84 +892,28 @@ impl LayerStack {
         }
     }
 
-    /// Register a font blob, returning a [`FontId`]. If a font with the same
-    /// content hash is already registered, returns the existing id without
-    /// duplicating the blob. A stripped system entry (loaded from a saved
-    /// document, blob emptied) keeps its content hash, so re-adding the real
-    /// bytes refills that entry in place rather than allocating a new id —
-    /// keeping the original text references valid.
+    /// Register a font blob, returning the deterministic [`FontId`] derived from
+    /// its family/name. The UI derives uploaded families from filenames, so a
+    /// re-upload of the same filename replaces/refills the same registry entry
+    /// instead of depending on registration order.
     pub fn add_font(&mut self, family: impl Into<String>, blob: Vec<u8>) -> FontId {
-        let entry = FontEntry::new(family, blob);
-        if let Some(existing) = self.find_font_by_hash(entry.blob_hash) {
-            if let Some(slot) = self.fonts.get_mut(&existing) {
-                if slot.blob.is_empty() && !entry.blob.is_empty() {
-                    slot.blob = entry.blob;
-                    self.generation += 1;
-                }
-            }
-            return existing;
-        }
-        // Defensive: never reuse an occupied id. The counter can lag behind the
-        // map after `restore_fonts` inserts persisted ids, and overwriting an
-        // existing font would silently repoint any text layer referencing it.
-        let id = self.alloc_font_id();
-        self.fonts.insert(id, entry);
-        self.generation += 1;
-        id
+        self.insert_font_entry(FontEntry::new(family, blob))
     }
 
-    /// Insert externally-persisted fonts at their original ids (so existing
-    /// `Layer::Text` references stay valid) and advance the id counter past
-    /// them. `next_font_id` is not part of [`PersistedLayerData`], so without
-    /// this a freshly-restored stack would start allocating at 0 and the next
-    /// [`Self::add_font`]/[`Self::ensure_fallback_font`] would overwrite a
-    /// restored font — repointing the text layer that referenced it.
-    ///
-    /// System fonts arrive here with their blob stripped (see [`FontEntry`]);
-    /// re-hydration refills them from embedded/registered sources so the
-    /// restored references render without the document carrying the bytes.
+    /// Insert externally-persisted fonts under their deterministic family/name
+    /// ids and rewrite text references from any legacy sequential ids. System
+    /// fonts arrive with their blobs stripped (see [`FontEntry`]); re-hydration
+    /// refills them from embedded/registered sources so the restored references
+    /// render without the document carrying the bytes.
     pub fn restore_fonts(
         &mut self,
         fonts: &std::collections::HashMap<FontId, FontEntry>,
     ) {
-        // Bundled/system fonts are session-managed: re-registered fresh each run
-        // (often at *different* ids) with their blobs stripped from the saved
-        // document. So a snapshot's system-font entry must NOT be re-inserted at
-        // its old id — that id may now belong to a *different* live system font,
-        // and overwriting it corrupts the registry (e.g. clobbering the live
-        // Inter with Noto, so every text layer ends up rendering Noto). Instead,
-        // remap references to the live bundled font of the same family.
-        let live_system: HashMap<String, FontId> = self
-            .fonts
-            .iter()
-            .filter(|(_, e)| e.system && !e.blob.is_empty())
-            .map(|(id, e)| (e.family.clone(), *id))
-            .collect();
-
         let mut remap: HashMap<FontId, FontId> = HashMap::new();
         for (old_id, entry) in fonts {
-            if entry.system {
-                if let Some(&live_id) = live_system.get(&entry.family) {
-                    if live_id != *old_id {
-                        remap.insert(*old_id, live_id);
-                    }
-                    continue;
-                }
-                // No live bundled font of this family yet (e.g. the web build's
-                // Noto before its lazy fetch finishes). Fall through to insert the
-                // stripped entry so the reference resolves once bytes arrive —
-                // but never on top of a live entry of a *different* family.
-            }
-            match self.fonts.get(old_id) {
-                Some(existing) if existing.family != entry.family => {
-                    let new_id = self.alloc_font_id();
-                    self.fonts.insert(new_id, entry.clone());
-                    remap.insert(*old_id, new_id);
-                }
-                _ => {
-                    self.fonts.insert(*old_id, entry.clone());
-                    self.next_font_id = self.next_font_id.max(*old_id + 1);
-                }
+            let new_id = self.insert_font_entry(entry.clone());
+            if new_id != *old_id {
+                remap.insert(*old_id, new_id);
             }
         }
 
@@ -985,63 +937,97 @@ impl LayerStack {
         self.rehydrate_system_fonts();
     }
 
-    /// Allocate an unused [`FontId`], advancing past any occupied slot.
-    fn alloc_font_id(&mut self) -> FontId {
-        while self.fonts.contains_key(&self.next_font_id) {
-            self.next_font_id += 1;
+    fn insert_font_entry(&mut self, entry: FontEntry) -> FontId {
+        let id = self.font_id_for_entry_family(&entry.family);
+        let changed = match self.fonts.get(&id) {
+            Some(existing)
+                if normalized_font_id_name(&existing.family)
+                    == normalized_font_id_name(&entry.family)
+                    && entry.blob.is_empty()
+                    && !existing.blob.is_empty() =>
+            {
+                false
+            }
+            Some(existing)
+                if existing.family == entry.family
+                    && existing.blob == entry.blob
+                    && existing.blob_hash == entry.blob_hash
+                    && existing.system == entry.system =>
+            {
+                false
+            }
+            _ => true,
+        };
+        if changed {
+            self.fonts.insert(id, entry);
+            self.generation += 1;
         }
-        let id = self.next_font_id;
-        self.next_font_id += 1;
         id
     }
 
-    /// Register the always-embedded fallback font for any text reference whose
-    /// `FontId` is not present in [`Self::fonts`].
+    fn font_id_for_entry_family(&self, family: &str) -> FontId {
+        let mut id = font_id_for_family(family);
+        let target = normalized_font_id_name(family);
+        while let Some(existing) = self.fonts.get(&id) {
+            if normalized_font_id_name(&existing.family) == target {
+                return id;
+            }
+            id += 1;
+            if id >= JS_SAFE_INTEGER_LIMIT {
+                id = MIN_DETERMINISTIC_FONT_ID;
+            }
+        }
+        id
+    }
+
+    /// Rewrite any text reference whose [`FontId`] is not present in
+    /// [`Self::fonts`] to the default/fallback font.
     ///
     /// System fonts are registered lazily (via [`Self::ensure_system_fonts`] /
     /// `list_fonts`), so a restored document or loaded snapshot can carry a text
     /// layer pointing at an id with no font behind it. The renderer skips such a
-    /// layer entirely ("font_id N is not registered with the engine"). Backfilling
-    /// the fallback (Inter) blob at the referenced id keeps the reference valid,
-    /// so the layer renders with a real face instead of vanishing. Idempotent.
+    /// layer entirely ("font_id N is not registered with the engine"). With
+    /// deterministic ids there is no meaningful font to create at that arbitrary
+    /// legacy id, so references are moved to a real default id instead.
     pub fn backfill_missing_text_fonts(&mut self) {
-        let mut missing: std::collections::HashSet<FontId> =
-            std::collections::HashSet::new();
+        let registered: std::collections::HashSet<FontId> =
+            self.fonts.keys().copied().collect();
+        let mut changed = false;
         for entry in &self.layers {
             if let Layer::Text { style, content, .. } = &entry.layer {
-                if !self.fonts.contains_key(&style.font_id) {
-                    missing.insert(style.font_id);
+                if !registered.contains(&style.font_id) {
+                    changed = true;
                 }
                 for span in &content.spans {
                     if let Some(id) = span.override_font {
-                        if !self.fonts.contains_key(&id) {
-                            missing.insert(id);
+                        if !registered.contains(&id) {
+                            changed = true;
                         }
                     }
                 }
             }
         }
-        if missing.is_empty() {
+        if !changed {
             return;
         }
-        for id in missing {
-            let mut entry = FontEntry::new(
-                text::FALLBACK_FONT_FAMILY,
-                text::FALLBACK_FONT_BYTES.to_vec(),
-            );
-            entry.system = true;
-            self.fonts.insert(id, entry);
-            self.next_font_id = self.next_font_id.max(id + 1);
+        let fallback_id = self.default_font_id();
+        let registered: std::collections::HashSet<FontId> =
+            self.fonts.keys().copied().collect();
+        for entry in &mut self.layers {
+            if let Layer::Text { style, content, .. } = &mut entry.layer {
+                if !registered.contains(&style.font_id) {
+                    style.font_id = fallback_id;
+                }
+                for span in &mut content.spans {
+                    if let Some(id) = span.override_font {
+                        if !registered.contains(&id) {
+                            span.override_font = Some(fallback_id);
+                        }
+                    }
+                }
+            }
         }
         self.generation += 1;
-    }
-
-    /// Look up a previously registered font by its content hash.
-    pub fn find_font_by_hash(&self, hash: FontBlobHash) -> Option<FontId> {
-        self.fonts
-            .iter()
-            .find(|(_, e)| e.blob_hash == hash)
-            .map(|(id, _)| *id)
     }
 
     /// Drop fonts not referenced by any [`Layer::Text`] entry. Returns the
@@ -1333,27 +1319,26 @@ mod tests {
     }
 
     #[test]
-    fn restore_fonts_advances_counter_so_add_font_never_overwrites() {
-        // Reproduces the save/reload font-aliasing bug: a restored project's
-        // fonts land at their original ids, but `next_font_id` isn't persisted.
-        // Without advancing it, the next add_font reuses id 0 and clobbers the
-        // restored font — silently repointing any text layer that referenced it
-        // (e.g. the variable font, breaking weight changes).
+    fn add_font_uses_deterministic_name_ids() {
         let restored = FontEntry::new("Restored", b"restored-font-bytes".to_vec());
         let mut persisted = std::collections::HashMap::new();
         persisted.insert(0u64, restored.clone());
 
         let mut stack = LayerStack::new();
         stack.restore_fonts(&persisted);
-        assert!(stack.fonts.contains_key(&0));
+        let restored_id = font_id_for_family("Restored");
+        assert!(restored_id >= MIN_DETERMINISTIC_FONT_ID);
+        assert!(stack.fonts.contains_key(&restored_id));
+        assert!(!stack.fonts.contains_key(&0));
 
-        // Registering a different font must not overwrite the restored id 0.
+        // Registering a different font must not overwrite the restored font's
+        // deterministic id.
         let new_id = stack.add_font("New", b"different-font-bytes".to_vec());
-        assert_ne!(new_id, 0, "add_font overwrote the restored font at id 0");
+        assert_ne!(new_id, restored_id);
         assert_eq!(
-            stack.fonts.get(&0).map(|e| e.blob_hash),
+            stack.fonts.get(&restored_id).map(|e| e.blob_hash),
             Some(restored.blob_hash),
-            "restored font at id 0 was clobbered",
+            "restored font was clobbered",
         );
     }
 
@@ -1583,26 +1568,35 @@ mod tests {
         let b = stack.add_font("B", b"beta".to_vec());
         assert_ne!(a, b);
         assert_eq!(stack.fonts.len(), 2);
+        assert!(a >= MIN_DETERMINISTIC_FONT_ID && b >= MIN_DETERMINISTIC_FONT_ID);
     }
 
     #[test]
-    fn add_font_dedups_identical_blobs() {
+    fn add_font_ids_are_name_based_not_content_based() {
         let mut stack = LayerStack::new();
         let a = stack.add_font("First", b"same".to_vec());
         let b = stack.add_font("Second-call-different-label", b"same".to_vec());
-        assert_eq!(a, b);
-        assert_eq!(stack.fonts.len(), 1);
+        assert_ne!(a, b);
+        assert_eq!(stack.fonts.len(), 2);
     }
 
     #[test]
-    fn add_font_bumps_generation_only_when_new() {
+    fn add_font_bumps_generation_only_when_entry_changes() {
         let mut stack = LayerStack::new();
         let g0 = stack.generation;
         stack.add_font("A", b"x".to_vec());
         let g1 = stack.generation;
         assert!(g1 > g0);
-        stack.add_font("A2", b"x".to_vec()); // dedup hit
-        assert_eq!(stack.generation, g1, "dedup hit should not bump generation");
+        stack.add_font("A", b"x".to_vec());
+        assert_eq!(
+            stack.generation, g1,
+            "unchanged same-name font should not bump generation"
+        );
+        stack.add_font("A", b"y".to_vec());
+        assert!(
+            stack.generation > g1,
+            "same-name replacement should bump generation"
+        );
     }
 
     #[test]
@@ -1632,7 +1626,7 @@ mod tests {
 
         // A same-family source (mirroring the web's runtime-fetched Noto) lets
         // re-hydration refill the stripped bytes without a document carrying them.
-        loaded.add_font("TestSystem", bytes.clone());
+        loaded.register_system_font("TestSystem", bytes.clone(), true);
         loaded.rehydrate_system_fonts();
         let entry = loaded.fonts.get(&id).expect("font entry");
         assert_eq!(
@@ -1642,21 +1636,24 @@ mod tests {
     }
 
     #[test]
-    fn restore_fonts_remaps_system_refs_instead_of_clobbering_live_fonts() {
-        // Reproduces the web corruption: a snapshot saved when Noto was id 1
-        // is restored into a session where id 1 is the live Inter. The snapshot's
-        // system-font reference must remap to the live Noto, NOT overwrite Inter.
+    fn restore_fonts_migrates_legacy_ids_to_deterministic_ids() {
+        // Reproduces the web corruption from order-dependent ids: a snapshot
+        // saved when Noto was id 0 is restored into a session where bundled
+        // fonts now use deterministic name ids. The old text reference must be
+        // rewritten to Noto's deterministic id without dropping live bytes.
         let mut stack = LayerStack::new();
-        // Live registry this session: Inter=0, Noto=1 (both bundled, with bytes).
         let inter = stack.register_system_font("Inter", b"inter-bytes".to_vec(), false);
-        let noto = stack.register_system_font("Noto Sans KR", b"noto-bytes".to_vec(), true);
-        assert_eq!((inter, noto), (0, 1));
+        let noto =
+            stack.register_system_font("Noto Sans KR", b"noto-bytes".to_vec(), true);
+        assert!(inter >= MIN_DETERMINISTIC_FONT_ID);
+        assert!(noto >= MIN_DETERMINISTIC_FONT_ID);
+        assert_ne!(inter, noto);
 
-        // A restored text layer references font id 0 — which, in the SAVED doc,
-        // was Noto (ids were assigned in the opposite order that session).
+        // A restored text layer references legacy font id 0, which was Noto in
+        // the saved document.
         stack.add_text_layer(TextContent::new("안녕"), TextStyle::new(0, 32.0));
 
-        // The snapshot's stripped font map: id 0 = Noto (stripped), id 1 = Inter.
+        // The snapshot's stripped font map: legacy id 0 = Noto, legacy id 1 = Inter.
         let mut snap: HashMap<FontId, FontEntry> = HashMap::new();
         let mut noto_stripped = FontEntry::new("Noto Sans KR", Vec::new());
         noto_stripped.system = true;
@@ -1667,16 +1664,20 @@ mod tests {
 
         stack.restore_fonts(&snap);
 
-        // Live Inter (id 0) and Noto (id 1) must be intact, with their own bytes.
-        assert_eq!(stack.fonts[&0].family, "Inter");
-        assert_eq!(stack.fonts[&1].family, "Noto Sans KR");
-        assert!(!stack.fonts[&0].blob.is_empty() && !stack.fonts[&1].blob.is_empty());
-        // The text layer (saved referencing Noto at id 0) must now point at the
-        // live Noto (id 1), not the live Inter (id 0).
+        assert_eq!(stack.fonts[&inter].family, "Inter");
+        assert_eq!(stack.fonts[&noto].family, "Noto Sans KR");
+        assert!(
+            !stack.fonts[&inter].blob.is_empty() && !stack.fonts[&noto].blob.is_empty()
+        );
+        assert!(!stack.fonts.contains_key(&0));
+        assert!(!stack.fonts.contains_key(&1));
         let Layer::Text { style, .. } = &stack.layers[0].layer else {
             panic!("expected a text layer");
         };
-        assert_eq!(style.font_id, 1, "system-font ref was not remapped to live Noto");
+        assert_eq!(
+            style.font_id, noto,
+            "legacy system-font ref was not migrated to deterministic Noto id"
+        );
     }
 
     #[test]
@@ -1701,7 +1702,7 @@ mod tests {
     }
 
     #[test]
-    fn backfill_missing_text_fonts_registers_default_for_dangling_reference() {
+    fn backfill_missing_text_fonts_rewrites_dangling_reference_to_default() {
         let mut stack = LayerStack::new();
         // Text layer references font id 7, which no font backs (mimics a
         // restored doc/snapshot whose default font wasn't serialized).
@@ -1710,14 +1711,13 @@ mod tests {
 
         stack.backfill_missing_text_fonts();
 
-        assert!(
-            stack.fonts.contains_key(&7),
-            "dangling font_id was not backfilled"
-        );
-        // The counter must advance past the backfilled id so a later add_font
-        // can't overwrite it.
-        let new_id = stack.add_font("Other", b"other-bytes".to_vec());
-        assert_ne!(new_id, 7);
+        let fallback_id = font_id_for_family(text::FALLBACK_FONT_FAMILY);
+        assert!(!stack.fonts.contains_key(&7));
+        assert!(stack.fonts.contains_key(&fallback_id));
+        let Layer::Text { style, .. } = &stack.layers[0].layer else {
+            panic!("expected a text layer");
+        };
+        assert_eq!(style.font_id, fallback_id);
     }
 
     #[test]
@@ -1808,8 +1808,8 @@ mod tests {
 
     #[test]
     fn layer_stack_deserializes_from_legacy_json_without_fonts() {
-        // Documents serialized before text layers had no `fonts`/`next_font_id`
-        // fields; the `#[serde(default)]` attributes must absorb their absence.
+        // Documents serialized before text layers had no `fonts` field; the
+        // `#[serde(default)]` attribute must absorb its absence.
         let legacy = r#"{
             "layers": [],
             "masks": {},

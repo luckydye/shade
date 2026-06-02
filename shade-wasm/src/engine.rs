@@ -539,7 +539,9 @@ impl WasmEngine {
         blob: Vec<u8>,
         make_default: bool,
     ) -> FontId {
-        let id = self.stack.register_system_font(family, blob.clone(), make_default);
+        let id = self
+            .stack
+            .register_system_font(family, blob.clone(), make_default);
         if make_default {
             self.default_font = Some((family.to_string(), blob));
         }
@@ -552,9 +554,9 @@ impl WasmEngine {
     /// drops the live registry entry, and on wasm the default font is not
     /// embedded, so `rehydrate_system_fonts` cannot refill it — its blob would
     /// stay empty and any text using it would render nothing (invisible, no
-    /// error). Re-applying the bytes refills the stripped entry in place via the
-    /// content-hash dedup, keeping existing `font_id` references valid. No-op
-    /// before the default font is fetched (and on native, where it is embedded).
+    /// error). Re-applying the bytes refills the deterministic name-derived id.
+    /// No-op before the default font is fetched (and on native, where it is
+    /// embedded).
     pub fn reapply_default_font(&mut self) {
         let Some((family, _)) = self.default_font.as_ref() else {
             return;
