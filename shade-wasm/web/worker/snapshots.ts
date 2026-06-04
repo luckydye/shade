@@ -126,6 +126,7 @@ export function browserSnapshotRecordToPresetFile(
     mask_params: record.mask_params ?? {},
     fonts: record.fonts ?? {},
     frame: record.frame ?? null,
+    background_color: record.background_color ?? null,
     image_transform: record.image_transform ?? null,
   };
 }
@@ -204,6 +205,7 @@ async function saveBrowserSnapshot(
           mask_params: file.mask_params ?? {},
           fonts: file.fonts ?? {},
           frame: file.frame ?? null,
+          background_color: file.background_color ?? null,
           image_transform: file.image_transform ?? null,
         },
         id,
@@ -264,6 +266,7 @@ async function persistCurrentBrowserSnapshot(
           mask_params: file.mask_params ?? {},
           fonts: file.fonts ?? {},
           frame: file.frame ?? null,
+          background_color: file.background_color ?? null,
           image_transform: file.image_transform ?? null,
         },
         id,

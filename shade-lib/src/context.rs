@@ -92,6 +92,15 @@ impl GpuContext {
     /// margins onto the base accumulator) would otherwise reveal stale pixels
     /// from a previous frame.
     pub fn clear_work_texture(&self, texture: &wgpu::Texture) {
+        self.clear_work_texture_with_color(texture, wgpu::Color::TRANSPARENT);
+    }
+
+    /// Clear a pooled work texture to a specific RGBA value.
+    pub fn clear_work_texture_with_color(
+        &self,
+        texture: &wgpu::Texture,
+        color: wgpu::Color,
+    ) {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder =
             self.device
@@ -104,7 +113,7 @@ impl GpuContext {
                 view: &view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: wgpu::LoadOp::Clear(color),
                     store: wgpu::StoreOp::Store,
                 },
             })],

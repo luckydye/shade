@@ -4,8 +4,8 @@ use half::f16;
 use shade_lib::{
     compute_text_aabb, outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3,
     ColorSpace, FloatImage, GlyphBufferLayout, HslParams, Layer, LayerStack, PlacedGlyph,
-    TextContent,
-    TextLayoutEngine, TextStyle, TextureId, ToneParams, DEFAULT_BANDS_PER_AXIS,
+    TextContent, TextLayoutEngine, TextStyle, TextureId, ToneParams,
+    DEFAULT_BANDS_PER_AXIS,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
@@ -16,6 +16,7 @@ use wgpu::{
 };
 
 use crate::{
+    color::{linear_to_acescct_channel, srgb_to_linear},
     color_transform::{ColorTransformPipeline, ColorTransformUniform},
     composite::{
         create_rw_mask_texture, upload_mask_texture, BrushStampPipeline,
@@ -515,7 +516,7 @@ impl Renderer {
             height: frame.height,
         };
 
-        // 1. Create accumulator texture and clear it to transparent. Work
+        // 1. Create accumulator texture and clear it to the artboard background. Work
         // textures are pooled and reused, so without this clear the first
         // layer's transparent regions (e.g. the margins left by a scaled or
         // rotated image transform) would composite over stale pixels from a
@@ -523,7 +524,10 @@ impl Renderer {
         let accum_tex =
             self.ctx
                 .acquire_work_texture(target_width, target_height, "accumulator");
-        self.ctx.clear_work_texture(&accum_tex);
+        self.ctx.clear_work_texture_with_color(
+            &accum_tex,
+            stack_background_clear_color(stack.background_color),
+        );
 
         // We accumulate results via a mutable "current accumulator" Texture reference.
         // Because wgpu textures aren't Clone, we keep a Vec and always work with the last.
@@ -1680,6 +1684,23 @@ fn encode_preview_pixels(pixels: &mut [f32], dst: &ColorSpace) {
         pixel[1] = encoded[1];
         pixel[2] = encoded[2];
         pixel[3] = pixel[3].clamp(0.0, 1.0);
+    }
+}
+
+fn stack_background_clear_color(color: Option<[f32; 4]>) -> wgpu::Color {
+    let Some([r, g, b, a]) = color else {
+        return wgpu::Color::TRANSPARENT;
+    };
+    let (ap1_r, ap1_g, ap1_b) = ColorMatrix3x3::LINEAR_SRGB_TO_AP1.apply(
+        srgb_to_linear(r.clamp(0.0, 1.0)),
+        srgb_to_linear(g.clamp(0.0, 1.0)),
+        srgb_to_linear(b.clamp(0.0, 1.0)),
+    );
+    wgpu::Color {
+        r: linear_to_acescct_channel(ap1_r) as f64,
+        g: linear_to_acescct_channel(ap1_g) as f64,
+        b: linear_to_acescct_channel(ap1_b) as f64,
+        a: a.clamp(0.0, 1.0) as f64,
     }
 }
 

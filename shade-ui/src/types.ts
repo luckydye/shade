@@ -202,6 +202,8 @@ export interface FrameValues {
   height: number;
 }
 
+export type ArtboardBackgroundColor = [number, number, number, number];
+
 export type TextAlignName = "left" | "center" | "right" | "justify";
 export type TextAnchorName =
   | "top-left"
@@ -368,6 +370,7 @@ export interface BrowserPresetFile {
   mask_params?: Record<string, unknown>;
   fonts?: Record<string, unknown>;
   frame?: unknown | null;
+  background_color?: ArtboardBackgroundColor | null;
   image_transform?: unknown | null;
 }
 
@@ -403,6 +406,7 @@ export interface BrowserSnapshotRecord {
   mask_params?: Record<string, unknown>;
   fonts?: Record<string, unknown>;
   frame?: unknown | null;
+  background_color?: ArtboardBackgroundColor | null;
   image_transform?: unknown | null;
 }
 
@@ -652,6 +656,7 @@ export type MutationRequest =
       rotation: number;
     }
   | { type: "set_frame"; x: number; y: number; width: number; height: number }
+  | { type: "set_artboard_background"; color: ArtboardBackgroundColor | null }
   | { type: "add_font"; family: string; bytes: number[] }
   | { type: "prune_unused_fonts" }
   | { type: "set_media_rating"; fingerprint: string; rating: number | null }

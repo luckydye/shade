@@ -173,6 +173,7 @@ function currentPresetFile(includeFrame = false): BrowserPresetFile {
   };
   if (includeFrame) {
     file.frame = snapshot.frame ?? null;
+    file.background_color = snapshot.background_color ?? null;
     file.image_transform = snapshot.image_transform ?? null;
   }
   return file;
@@ -181,12 +182,15 @@ function currentPresetFile(includeFrame = false): BrowserPresetFile {
 function replaceWithPresetFile(file: BrowserPresetFile) {
   const current = JSON.parse(wasm.get_stack_snapshot_json()) as Pick<
     BrowserPresetFile,
-    "frame"
+    "background_color" | "frame"
   >;
   wasm.replace_stack_json(
     JSON.stringify({
       ...file,
       frame: Object.hasOwn(file, "frame") ? file.frame : (current.frame ?? null),
+      background_color: Object.hasOwn(file, "background_color")
+        ? file.background_color
+        : (current.background_color ?? null),
     }),
   );
 }
@@ -326,6 +330,16 @@ async function handleMutation(request: MutationRequest): Promise<void> {
         height: number;
       };
       wasm.set_frame(p.x, p.y, p.width, p.height);
+      await finalizeLayerStackMutation();
+      return;
+    }
+    case "set_artboard_background": {
+      const p = request as unknown as { color: [number, number, number, number] | null };
+      if (p.color) {
+        wasm.set_background_color(p.color[0], p.color[1], p.color[2], p.color[3]);
+      } else {
+        wasm.clear_background_color();
+      }
       await finalizeLayerStackMutation();
       return;
     }

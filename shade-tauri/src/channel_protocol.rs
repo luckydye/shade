@@ -287,6 +287,9 @@ pub enum MutationRequest {
         width: f32,
         height: f32,
     },
+    SetArtboardBackground {
+        color: Option<[f32; 4]>,
+    },
     AddFont {
         family: String,
         bytes: Vec<u8>,

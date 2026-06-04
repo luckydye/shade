@@ -1010,6 +1010,7 @@ async function openImageFrom(
     width: pendingSize.width,
     height: pendingSize.height,
     frame: fullCanvasFrame(pendingSize.width, pendingSize.height),
+    backgroundColor: replacementArtboard?.backgroundColor ?? null,
     sourceBitDepth: "Loading",
     source,
     activeMediaLibraryId: activeMediaSelection?.libraryId ?? null,
@@ -1044,13 +1045,13 @@ async function openImageFrom(
     if (!isActiveLoadToken(loadToken)) return;
     resetPreviewLatencyEstimate();
     clearPreviewTiles();
-    // Omit `frame` here: the backend owns it (restored from the persisted edit)
-    // and syncs it onto the artboard via applyLayerStackInfo — on Tauri through
-    // the layer-stack broadcast that fires during `load()`, on web through the
-    // `refresh()` below. Setting it to fullCanvasFrame would clobber a restored
-    // crop on initial load (it would only reappear after the next mutation
-    // re-broadcast). `setState` merges, so leaving it out preserves the synced value.
-    const { frame: _restoredByBackend, ...artboardFields } = artboard;
+    // Omit backend-owned document fields here: they are restored from persisted
+    // edits and synced onto the artboard via applyLayerStackInfo.
+    const {
+      frame: _restoredFrameByBackend,
+      backgroundColor: _restoredBackgroundByBackend,
+      ...artboardFields
+    } = artboard;
     setState("artboards", (candidate) => candidate.id === artboard.id, {
       ...artboardFields,
       title: getArtboardTitle(source),

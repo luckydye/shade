@@ -440,6 +440,14 @@ impl WasmEngine {
         self.stack.set_frame(frame);
     }
 
+    pub fn set_background_color(&mut self, color: Option<[f32; 4]>) {
+        assert!(
+            self.canvas_width > 0 && self.canvas_height > 0,
+            "cannot set background without a loaded image"
+        );
+        self.stack.set_background_color(color);
+    }
+
     pub fn normalize_frame(&self, frame: Frame) -> Frame {
         assert!(
             self.canvas_width > 0 && self.canvas_height > 0,

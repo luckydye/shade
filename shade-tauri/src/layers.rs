@@ -85,6 +85,12 @@ pub struct SetFrameParams {
     pub width: f32,
     pub height: f32,
 }
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct SetArtboardBackgroundParams {
+    pub color: Option<[f32; 4]>,
+}
+
 pub async fn set_frame<R: tauri::Runtime>(
     params: SetFrameParams,
     state: tauri::State<'_, Mutex<EditorState>>,
@@ -107,6 +113,23 @@ pub async fn set_frame<R: tauri::Runtime>(
     finalize_layer_stack_mutation(&app, &state).await?;
     Ok(())
 }
+
+pub async fn set_artboard_background<R: tauri::Runtime>(
+    params: SetArtboardBackgroundParams,
+    state: tauri::State<'_, Mutex<EditorState>>,
+    app: tauri::AppHandle<R>,
+) -> Result<(), String> {
+    {
+        let mut st = lock_editor_state(&state)?;
+        if st.canvas_width == 0 || st.canvas_height == 0 {
+            return Err("cannot set background without a loaded image".into());
+        }
+        st.stack.set_background_color(params.color);
+    }
+    finalize_layer_stack_mutation(&app, &state).await?;
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LayerVisibility {
     pub layer_idx: usize,
@@ -244,6 +267,7 @@ pub struct LayerStackInfo {
     pub canvas_height: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<FrameValues>,
+    pub background_color: Option<[f32; 4]>,
     pub generation: u64,
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -414,6 +438,8 @@ pub(crate) struct StackSnapshot {
     pub(crate) mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
     #[serde(default)]
     pub(crate) frame: Option<shade_lib::Frame>,
+    #[serde(default)]
+    pub(crate) background_color: Option<[f32; 4]>,
     /// Transform of the (excluded) base image layer, persisted separately since
     /// the image layer itself is preserved/rebuilt from the source on load.
     #[serde(default)]
@@ -447,6 +473,7 @@ pub fn get_stack_snapshot(
         layers: non_image,
         mask_params: mp,
         frame: st.stack.frame,
+        background_color: st.stack.background_color,
         image_transform,
     })
     .map_err(|e| e.to_string())
@@ -480,6 +507,7 @@ pub async fn replace_stack<R: tauri::Runtime>(
         let h = st.canvas_height;
         restore_masks_from_params(&mut st.stack, base_idx, &snap.mask_params, w, h);
         st.stack.frame = snap.frame;
+        st.stack.background_color = snap.background_color;
         if let Some(transform) = snap.image_transform {
             for entry in st.stack.layers.iter_mut() {
                 if let shade_lib::Layer::Image {

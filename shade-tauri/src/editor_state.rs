@@ -98,6 +98,7 @@ pub(crate) fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
         mask_params,
         fonts,
         frame: stack.frame,
+        background_color: stack.background_color,
         image_transform,
     }
 }
@@ -123,6 +124,7 @@ pub(crate) fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String>
         mask_params: HashMap::new(),
         fonts: HashMap::new(),
         frame: None,
+        background_color: None,
         image_transform: None,
     })
 }
@@ -216,6 +218,7 @@ pub(crate) fn restore_persisted_layers(
     );
     restore_fonts_into_stack(&mut state.stack, &persisted.data.fonts);
     state.stack.frame = persisted.data.frame;
+    state.stack.background_color = persisted.data.background_color;
     if let Some(transform) = &persisted.data.image_transform {
         if let Some(shade_lib::Layer::Image {
             transform: image_transform,
@@ -248,6 +251,7 @@ pub(crate) fn build_persisted_layer_stack(
     );
     restore_fonts_into_stack(&mut stack, &persisted.data.fonts);
     stack.frame = persisted.data.frame;
+    stack.background_color = persisted.data.background_color;
     if let Some(transform) = &persisted.data.image_transform {
         if let shade_lib::Layer::Image {
             transform: image_transform,
@@ -274,6 +278,8 @@ pub(crate) struct PersistedLayerData {
     /// stored alongside and reapplied on load.
     #[serde(default)]
     pub(crate) frame: Option<shade_lib::Frame>,
+    #[serde(default)]
+    pub(crate) background_color: Option<[f32; 4]>,
     #[serde(default)]
     pub(crate) image_transform: Option<shade_lib::AffineTransform>,
 }
@@ -635,6 +641,7 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
             width: f.width,
             height: f.height,
         }),
+        background_color: st.stack.background_color,
         generation: st.stack.generation,
     }
 }

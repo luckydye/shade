@@ -605,6 +605,10 @@ pub struct Frame {
     pub height: f32,
 }
 
+/// Artboard background color as UI-space encoded sRGB RGBA in 0..=1.
+/// `None` means transparent, preserving legacy documents.
+pub type ArtboardBackgroundColor = [f32; 4];
+
 /// A layer in the edit stack.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Layer {
@@ -706,6 +710,9 @@ pub struct LayerStack {
     /// The output region (crop / canvas bounds) in source-image coordinates.
     /// `None` means the full source image.
     pub frame: Option<Frame>,
+    /// UI-space encoded sRGB RGBA fill behind all layers. `None` is transparent.
+    #[serde(default)]
+    pub background_color: Option<ArtboardBackgroundColor>,
     pub generation: u64,
     /// Fonts referenced by `Layer::Text` entries. Defaulted for backward
     /// compatibility with documents serialized before text layers existed.
@@ -769,6 +776,18 @@ impl LayerStack {
 
     pub fn set_frame(&mut self, frame: Frame) {
         self.frame = Some(frame);
+        self.generation += 1;
+    }
+
+    pub fn set_background_color(&mut self, color: Option<ArtboardBackgroundColor>) {
+        self.background_color = color.map(|rgba| {
+            [
+                clamp_finite_unit(rgba[0]),
+                clamp_finite_unit(rgba[1]),
+                clamp_finite_unit(rgba[2]),
+                clamp_finite_unit(rgba[3]),
+            ]
+        });
         self.generation += 1;
     }
 
@@ -1088,6 +1107,14 @@ impl LayerStack {
             self.mask_params.remove(&id);
         }
         self.generation += 1;
+    }
+}
+
+fn clamp_finite_unit(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 

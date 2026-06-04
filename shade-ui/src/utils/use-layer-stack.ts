@@ -2,6 +2,7 @@ import { createRoot } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import type {
+  ArtboardBackgroundColor,
   CurveControlPoint,
   GradientMaskParams,
   ImageTransformValues,
@@ -16,6 +17,7 @@ import {
   type LayerInfo,
   resolveSelectedLayerIdx,
   resolveSelectedLayerPart,
+  setSelectedArtboardBackground,
   setSelectedArtboardFrame,
   setState,
   state,
@@ -30,6 +32,7 @@ interface LayerStackInfoLike {
   canvas_width: number;
   canvas_height: number;
   frame?: FrameRect | null;
+  background_color?: ArtboardBackgroundColor | null;
   generation: number;
 }
 
@@ -56,6 +59,7 @@ function applyLayerStackInfo(info: LayerStackInfoLike) {
     setSelectedArtboardFrame(
       info.frame ?? fullCanvasFrame(info.canvas_width, info.canvas_height),
     );
+    setSelectedArtboardBackground(info.background_color ?? null);
   }
 }
 
@@ -519,6 +523,11 @@ async function setFrame(frame: FrameRect) {
   await runLayerMutation(() => bridge.setFrame(frame));
 }
 
+async function setArtboardBackground(color: ArtboardBackgroundColor | null) {
+  setSelectedArtboardBackground(color);
+  await runLayerMutation(() => bridge.setArtboardBackground(color));
+}
+
 // ── Composable surface ─────────────────────────────────────────────────────
 
 export function useLayerStack() {
@@ -543,6 +552,7 @@ export function useLayerStack() {
     setTextTransform,
     setImageTransform,
     setFrame,
+    setArtboardBackground,
     loadPreset,
     applyPresetSnapshot,
     loadSnapshot,

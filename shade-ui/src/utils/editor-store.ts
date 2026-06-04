@@ -3,6 +3,7 @@ import { createEffect, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
   AdjustmentValues,
+  ArtboardBackgroundColor,
   ImageTransformValues,
   MaskParamsInfo,
   SharedPicture,
@@ -54,6 +55,8 @@ export interface ArtboardState {
   source: ArtboardSource;
   /** Output frame in source-image coordinates. Defaults to the full image. */
   frame: FrameRect;
+  /** UI-space encoded sRGB RGBA fill behind all layers. Null means transparent. */
+  backgroundColor: ArtboardBackgroundColor | null;
   activeMediaLibraryId: string | null;
   activeMediaItemId: string | null;
   activeFingerprint: string | null;
@@ -271,6 +274,17 @@ export function setSelectedArtboardFrame(frame: FrameRect) {
   const artboard = getSelectedArtboard();
   if (!artboard) return;
   setState("artboards", (candidate) => candidate.id === artboard.id, "frame", frame);
+}
+
+export function setSelectedArtboardBackground(color: ArtboardBackgroundColor | null) {
+  const artboard = getSelectedArtboard();
+  if (!artboard) return;
+  setState(
+    "artboards",
+    (candidate) => candidate.id === artboard.id,
+    "backgroundColor",
+    color,
+  );
 }
 
 /** Index of the (single) image layer, or -1 if none. */

@@ -4,6 +4,7 @@
  */
 
 import type {
+  ArtboardBackgroundColor,
   AwarenessState,
   BatchExportItem,
   BatchExportProgress,
@@ -809,6 +810,15 @@ export async function setFrame(frame: FrameValues): Promise<void> {
     y: frame.y,
     width: frame.width,
     height: frame.height,
+  });
+}
+
+export async function setArtboardBackground(
+  color: ArtboardBackgroundColor | null,
+): Promise<void> {
+  await sendMutation({
+    type: "set_artboard_background",
+    color,
   });
 }
 

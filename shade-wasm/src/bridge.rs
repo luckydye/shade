@@ -588,6 +588,16 @@ pub fn set_frame(x: f32, y: f32, width: f32, height: f32) {
 }
 
 #[wasm_bindgen]
+pub fn set_background_color(r: f32, g: f32, b: f32, a: f32) {
+    ENGINE.with(|e| e.borrow_mut().set_background_color(Some([r, g, b, a])));
+}
+
+#[wasm_bindgen]
+pub fn clear_background_color() {
+    ENGINE.with(|e| e.borrow_mut().set_background_color(None));
+}
+
+#[wasm_bindgen]
 pub fn set_image_transform(
     layer_idx: usize,
     tx: f32,
@@ -858,6 +868,7 @@ pub fn get_stack_json() -> String {
             "canvas_width": eng.canvas_width,
             "canvas_height": eng.canvas_height,
             "frame": frame,
+            "background_color": eng.stack.background_color,
             "generation": eng.stack.generation,
         })
         .to_string()
@@ -870,7 +881,10 @@ struct StackSnapshot {
     mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
     #[serde(default)]
     fonts: HashMap<shade_lib::FontId, shade_lib::FontEntry>,
+    #[serde(default)]
     frame: Option<Frame>,
+    #[serde(default)]
+    background_color: Option<[f32; 4]>,
     /// Transform of the (excluded) base image layer, persisted separately since
     /// the image layer itself is rebuilt from the source on load.
     #[serde(default)]
@@ -938,6 +952,7 @@ pub fn get_stack_snapshot_json() -> String {
             mask_params: mp,
             fonts,
             frame: eng.stack.frame,
+            background_color: eng.stack.background_color,
             image_transform,
         })
         .expect("stack snapshot serialization failed")
@@ -958,6 +973,7 @@ pub fn replace_stack_json(json: &str) -> Result<(), JsValue> {
         eng.stack.restore_fonts(&snap.fonts);
         eng.stack.backfill_missing_text_fonts();
         eng.stack.frame = snap.frame;
+        eng.stack.background_color = snap.background_color;
         if let Some(transform) = snap.image_transform {
             for entry in eng.stack.layers.iter_mut() {
                 if let shade_lib::Layer::Image {
@@ -1056,6 +1072,7 @@ pub async fn render_snapshot_thumbnail(
     stack.add_image_layer(texture_id, canvas_width, canvas_height);
     stack.layers.extend(snap.layers.clone());
     stack.frame = snap.frame;
+    stack.background_color = snap.background_color;
     stack.restore_fonts(&snap.fonts);
     // Refill the runtime-fetched default font (web: Noto) into this one-off
     // render stack; the snapshot only carries a stripped entry for it.

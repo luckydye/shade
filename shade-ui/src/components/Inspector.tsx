@@ -10,7 +10,7 @@ import {
   Show,
   Switch,
 } from "solid-js";
-import type { ImageTransformValues } from "../types";
+import type { ArtboardBackgroundColor, ImageTransformValues } from "../types";
 import {
   CROP_ASPECT_RATIO_OPTIONS,
   type CropAspectRatioPreset,
@@ -1109,6 +1109,41 @@ export const Inspector: Component = () => {
       rating: formatRating(artboard.activeMediaRating),
     };
   };
+
+  const channelToHex = (value: number) =>
+    Math.round(Math.min(Math.max(value, 0), 1) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  const backgroundColorToHex = (color: ArtboardBackgroundColor | null) => {
+    const [red, green, blue] = color ?? [1, 1, 1, 1];
+    return `#${channelToHex(red)}${channelToHex(green)}${channelToHex(blue)}`;
+  };
+  const hexToBackgroundColor = (hex: string): ArtboardBackgroundColor | null => {
+    const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    if (!match) {
+      return null;
+    }
+    const value = match[1];
+    return [
+      Number.parseInt(value.slice(0, 2), 16) / 255,
+      Number.parseInt(value.slice(2, 4), 16) / 255,
+      Number.parseInt(value.slice(4, 6), 16) / 255,
+      1,
+    ];
+  };
+  const commitBackgroundColor = (hex: string) => {
+    const color = hexToBackgroundColor(hex);
+    if (!color) {
+      return;
+    }
+    void layers.setArtboardBackground(color);
+  };
+  const toggleTransparentBackground = (transparent: boolean) => {
+    void layers.setArtboardBackground(
+      transparent ? null : (selectedArtboard()?.backgroundColor ?? [1, 1, 1, 1]),
+    );
+  };
+
   const setFrameField = (field: "x" | "y" | "width" | "height", value: number) => {
     if (!Number.isFinite(value)) {
       throw new Error(`frame ${field} must be a finite number`);
@@ -1429,6 +1464,32 @@ export const Inspector: Component = () => {
             </For>
           </select>
         </label>
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+          <div class="min-w-0">
+            <div class="text-[10px] text-[var(--text)] opacity-70">Background</div>
+            <label class="mt-1 flex items-center gap-2 text-[11px] font-medium text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={
+                  selectedArtboard()?.backgroundColor === null ||
+                  selectedArtboard()?.backgroundColor === undefined
+                }
+                onChange={(event) =>
+                  toggleTransparentBackground(event.currentTarget.checked)
+                }
+                class="h-3.5 w-3.5 accent-[var(--border-active)]"
+              />
+              Transparent
+            </label>
+          </div>
+          <input
+            type="color"
+            value={backgroundColorToHex(selectedArtboard()?.backgroundColor ?? null)}
+            onInput={(event) => commitBackgroundColor(event.currentTarget.value)}
+            class="h-8 w-8 cursor-pointer rounded-sm border border-surface-backdrop bg-surface-input p-0 outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]"
+            aria-label="Artboard background color"
+          />
+        </div>
         <div class="grid grid-cols-2 gap-2">
           {(["x", "y", "width", "height"] as const).map((field) => (
             <label class="flex flex-col gap-1">
