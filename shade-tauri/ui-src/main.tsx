@@ -20,6 +20,10 @@ if (/\bMac\b/i.test(navigator.userAgent)) {
   document.documentElement.dataset.tauriMacos = "true";
 }
 
+if (/\bWindows\b/i.test(navigator.userAgent)) {
+  document.documentElement.dataset.tauriWindows = "true";
+}
+
 function formatError(error: unknown) {
   if (error instanceof Error) {
     return [error.message, error.stack].filter(Boolean).join("\n\n");

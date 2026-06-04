@@ -1,9 +1,11 @@
 {
+  "name": "shade-workspace",
+  "private": true,
   "workspaces": [
     "shade-tauri",
-    "shade-web",
     "shade-ui",
     "shade-wasm",
+    "shade-web",
     "shade-viewport"
   ],
   "dependencies": {

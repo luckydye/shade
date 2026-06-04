@@ -4,10 +4,112 @@ import { ToolbarOpen } from "../actions/toolbar-open";
 import backSvg from "../assets/icons/back.svg?raw";
 import saveSvg from "../assets/icons/save.svg?raw";
 import uploadSvg from "../assets/icons/upload.svg?raw";
+import { getHostHooks } from "../bridge/host";
 import { actions, buildActionContext } from "../utils/actions";
 import { showEditorView, showMediaView, state } from "../utils/editor-store";
 import { ActionButton } from "./ActionButton";
 import { Button } from "./Button";
+
+const isTauriWindows = () =>
+  document.documentElement.dataset.tauriWindows === "true";
+
+const WindowControls: Component = () => {
+  const controls = getHostHooks().windowControls;
+  if (!isTauriWindows() || !controls) return null;
+
+  const runWindowAction = (action: () => Promise<void>) => {
+    void action().catch((error) => {
+      console.error("[window-controls]", error);
+    });
+  };
+
+  const controlClass =
+    "flex h-8 w-10 items-center justify-center rounded-md text-[13px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]";
+
+  return (
+    <div class="ml-1 flex items-center gap-1">
+      <Button
+        type="button"
+        class={controlClass}
+        aria-label="Minimize window"
+        title="Minimize"
+        onClick={() => runWindowAction(() => controls.minimize())}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          class="h-3 w-3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        >
+          <path d="M2.5 6h7" />
+        </svg>
+      </Button>
+      <Button
+        type="button"
+        class={controlClass}
+        aria-label="Maximize window"
+        title="Maximize"
+        onClick={() => runWindowAction(() => controls.toggleMaximize())}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          class="h-3 w-3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="3" width="6" height="6" />
+        </svg>
+      </Button>
+      <Button
+        type="button"
+        class={`${controlClass} hover:bg-[#d93025] hover:text-white`}
+        aria-label="Close window"
+        title="Close"
+        onClick={() => runWindowAction(() => controls.close())}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          class="h-3 w-3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        >
+          <path d="M3 3l6 6" />
+          <path d="M9 3 3 9" />
+        </svg>
+      </Button>
+    </div>
+  );
+};
+
+const ToolbarActions: Component<{
+  canExport: boolean;
+  runAction: (id: string) => void;
+}> = (props) => (
+  <>
+    <ActionButton
+      label="Export"
+      icon={saveSvg}
+      onClick={() => props.runAction("toolbar.export")}
+      disabled={!props.canExport}
+      primary
+    />
+    <ActionButton
+      label="Open"
+      icon={uploadSvg}
+      disabled={!state.webgpuAvailable}
+      onClick={() => props.runAction("toolbar.open")}
+    />
+  </>
+);
 
 export const Toolbar: Component = () => {
   const canResumeEditor = () =>
@@ -51,11 +153,15 @@ export const Toolbar: Component = () => {
   return (
     <header
       data-tauri-drag-region
-      class={`mobile-slider-fade static z-40 grid w-full select-none grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3 border-b border-[var(--border)] bg-[var(--toolbar-bg)] px-4 pb-3 pt-3 backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3 border-b border-[var(--border)] bg-[var(--toolbar-bg)] px-4 pb-3 pt-3 backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+        isTauriWindows()
+          ? "grid-cols-[auto_minmax(0,1fr)_auto]"
+          : "grid-cols-[56px_minmax(0,1fr)_auto]"
+      } ${
         hasLoadedImage() ? "" : "touch-compact:hidden"
       }`}
     >
-      <div class="flex h-8 items-center">
+      <div class="flex h-8 items-center gap-2">
         <Show when={showMobileLibraryButton()}>
           <Button
             type="button"
@@ -67,6 +173,9 @@ export const Toolbar: Component = () => {
           >
             <span innerHTML={backSvg}></span>
           </Button>
+        </Show>
+        <Show when={isTauriWindows()}>
+          <ToolbarActions canExport={canExport()} runAction={runAction} />
         </Show>
       </div>
 
@@ -95,19 +204,10 @@ export const Toolbar: Component = () => {
 
       <div>
         <div class="flex items-center justify-end gap-2">
-          <ActionButton
-            label="Export"
-            icon={saveSvg}
-            onClick={() => runAction("toolbar.export")}
-            disabled={!canExport()}
-            primary
-          />
-          <ActionButton
-            label="Open"
-            icon={uploadSvg}
-            disabled={!state.webgpuAvailable}
-            onClick={() => runAction("toolbar.open")}
-          />
+          <Show when={!isTauriWindows()}>
+            <ToolbarActions canExport={canExport()} runAction={runAction} />
+          </Show>
+          <WindowControls />
         </div>
       </div>
     </header>

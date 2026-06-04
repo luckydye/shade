@@ -97,6 +97,10 @@ pub fn run() {
             shade_io::CameraThumbnailService::new(),
         ))
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_decorations(false)?;
+            }
             paths::init_app_paths(&app.handle().clone())?;
             let coordination_channel =
                 app.state::<CoordinationChannelService>().0.clone();

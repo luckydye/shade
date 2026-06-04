@@ -802,6 +802,11 @@ export interface HostHooks {
     items: { path: string; filename: string }[],
     onPosition: (event: DragPositionEvent) => void,
   ): Promise<void>;
+  windowControls?: {
+    minimize(): Promise<void>;
+    toggleMaximize(): Promise<void>;
+    close(): Promise<void>;
+  };
 
   // ── Library listing cache ───────────────────────────────────────────
   getCachedLocalLibraryItems(libraryId: string): Promise<LibraryImage[]>;

@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   DragPositionEvent,
@@ -20,6 +21,17 @@ function normalizeDialogPath(path: string | string[] | null): string | null {
 
 export const tauriHostHooks: HostHooks = {
   ...tauriLibraryCache,
+  windowControls: {
+    minimize() {
+      return getCurrentWindow().minimize();
+    },
+    toggleMaximize() {
+      return getCurrentWindow().toggleMaximize();
+    },
+    close() {
+      return getCurrentWindow().close();
+    },
+  },
   async pickDirectory() {
     return normalizeDialogPath(
       await open({

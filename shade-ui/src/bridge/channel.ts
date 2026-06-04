@@ -67,8 +67,11 @@ export async function installCoordinationChannel(
 
 /**
  * Build URLs for thumbnails served by the Rust-side `shade` custom protocol
- * handler. Android Tauri exposes registered custom schemes as
- * `http://<scheme>.localhost/...`; desktop platforms use `scheme://...`.
+ * handler. WebView-backed Tauri targets such as Windows and Android expose
+ * registered custom schemes as `http://<scheme>.localhost/...`; macOS accepts
+ * the raw `scheme://localhost/...` form. The explicit host keeps Windows
+ * drive-letter paths in the path segment instead of letting `thumb` become the
+ * URL authority.
  *
  * The `editFingerprint` is part of the cache key — passing a new fingerprint
  * forces the browser image pipeline to re-fetch.
@@ -76,10 +79,10 @@ export async function installCoordinationChannel(
 function shadeProtocolUrl(path: string) {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  if (isTauriRuntime() && /\bAndroid\b/i.test(userAgent)) {
+  if (isTauriRuntime() && /\b(?:Android|Windows)\b/i.test(userAgent)) {
     return `http://shade.localhost${normalized}`;
   }
-  return `shade://${normalized.slice(1)}`;
+  return `shade://localhost${normalized}`;
 }
 
 export function shadeThumbnailUrl(path: string, editFingerprint?: string | null): string {

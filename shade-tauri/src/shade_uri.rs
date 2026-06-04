@@ -41,17 +41,40 @@ pub(crate) fn shade_uri_ok(bytes: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
 }
 /// Dispatch a `shade://` request. Supported URIs:
 ///
-/// * `shade://thumb/<path>?edit=<fingerprint>` — local image / library thumb
-/// * `shade://thumb/peer/<peer_id>/<path>?edit=<fingerprint>` — peer thumb
-/// * `shade://thumb/camera/<host>/<path>` — camera thumb (no fingerprint)
+/// * `shade://localhost/thumb/<path>?edit=<fingerprint>` — local image / library thumb
+/// * `shade://localhost/thumb/peer/<peer_id>/<path>?edit=<fingerprint>` — peer thumb
+/// * `shade://localhost/thumb/camera/<host>/<path>` — camera thumb (no fingerprint)
 pub async fn serve_shade_uri<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     request: tauri::http::Request<Vec<u8>>,
 ) -> tauri::http::Response<Vec<u8>> {
     let uri = request.uri();
     // Tauri rewrites the URI; the original path is available via `.path()`.
-    // Strip leading `/` and the host portion if present.
-    let raw_path = uri.path().trim_start_matches('/');
+    // Strip leading `/`, and tolerate older `shade://thumb/...` URLs where
+    // `thumb` was parsed as the authority instead of part of the path.
+    let path = uri.path().trim_start_matches('/');
+    let legacy_authority = uri.authority().and_then(|authority| {
+        let authority = authority.as_str();
+        if authority.is_empty()
+            || authority.eq_ignore_ascii_case("localhost")
+            || authority.eq_ignore_ascii_case("shade.localhost")
+        {
+            None
+        } else {
+            Some(authority)
+        }
+    });
+    let raw_path_owned;
+    let raw_path = if let Some(authority) = legacy_authority {
+        raw_path_owned = if path.is_empty() {
+            authority.to_string()
+        } else {
+            format!("{authority}/{path}")
+        };
+        raw_path_owned.as_str()
+    } else {
+        path
+    };
     if let Some(encoded_request_id) = raw_path.strip_prefix("thumb-cancel/") {
         let request_id = match urlencoding_decode(encoded_request_id) {
             Ok(id) => id,

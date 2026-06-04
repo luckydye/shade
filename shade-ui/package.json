@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "files": [
+    "docs",
+    "locales",
+    "src",
+    "tsconfig.json"
+  ],
   "dependencies": {
     "@shade/viewport": "workspace:*",
     "@tailwindcss/vite": "^4.2.1",
