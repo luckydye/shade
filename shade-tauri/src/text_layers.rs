@@ -281,9 +281,9 @@ pub struct TextLayerValues {
     pub content: String,
     pub style: TextStyleValues,
     pub transform: TextTransformValues,
-    /// Layout-derived AABB in canvas pixels, with the layer's translation
-    /// already applied. `None` when the layer is empty or no font is
-    /// registered. Used by the viewport for hit-testing and selection chrome.
+    /// Layout-derived unrotated AABB in canvas pixels, with the layer's
+    /// translation already applied. `None` when the layer is empty or no font
+    /// is registered. Rotation is carried separately in `transform`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounds: Option<TextBoundsValues>,
 }

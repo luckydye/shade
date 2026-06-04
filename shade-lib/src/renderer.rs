@@ -2,8 +2,9 @@ use anyhow::Result;
 use futures_channel::oneshot;
 use half::f16;
 use shade_lib::{
-    outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3, ColorSpace, FloatImage,
-    GlyphBufferLayout, HslParams, Layer, LayerStack, PlacedGlyph, TextContent,
+    compute_text_aabb, outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3,
+    ColorSpace, FloatImage, GlyphBufferLayout, HslParams, Layer, LayerStack, PlacedGlyph,
+    TextContent,
     TextLayoutEngine, TextStyle, TextureId, ToneParams, DEFAULT_BANDS_PER_AXIS,
 };
 use std::collections::{HashMap, VecDeque};
@@ -1001,22 +1002,11 @@ impl Renderer {
             return Ok(None);
         }
 
-        // V1: apply only the translation component of the layer transform.
-        // Rotation and per-axis scale require feeding the matrix through the
-        // vertex shader; deferred to a follow-up.
-        //
-        // Coordinates here are in canvas (image-pixel) space — same as the
-        // bbox in `LayerStackSnapshot`. Mapping to target-pixel space is the
-        // job of the resample step below, mirroring how `Layer::Image`
-        // positions itself within the current view rect.
-        let placed: Vec<PlacedGlyph> = placed_raw
-            .into_iter()
-            .map(|p| PlacedGlyph {
-                x: p.x + transform.tx,
-                y: p.y + transform.ty,
-                ..p
-            })
-            .collect();
+        let text_bounds = match compute_text_aabb(&placed_raw) {
+            Some(bounds) => bounds,
+            None => return Ok(None),
+        };
+        let placed = placed_raw;
 
         // Extract outlines for each unique (font_id, glyph_id) and pack the
         // shared GPU storage buffers. Whitespace glyphs (no curves) are not
@@ -1090,6 +1080,18 @@ impl Renderer {
                 "/tmp/shade-text-canvas",
             );
         }
+        let scale_x = if transform.scale_x == 0.0 {
+            1.0
+        } else {
+            transform.scale_x
+        };
+        let scale_y = if transform.scale_y == 0.0 {
+            1.0
+        } else {
+            transform.scale_y
+        };
+        let text_center_x = text_bounds.x + text_bounds.width * 0.5;
+        let text_center_y = text_bounds.y + text_bounds.height * 0.5;
 
         // Resample/position the canvas-sized text texture onto the current
         // view rect — same call shape `Layer::Image` uses above, so text
@@ -1104,14 +1106,14 @@ impl Renderer {
                 out_y: current_view.y,
                 out_width: current_view.width,
                 out_height: current_view.height,
-                pivot_x: 0.0,
-                pivot_y: 0.0,
-                in_x: 0.0,
-                in_y: 0.0,
-                in_width: canvas_width as f32,
-                in_height: canvas_height as f32,
-                cos_r: 1.0,
-                sin_r: 0.0,
+                pivot_x: text_center_x + transform.tx,
+                pivot_y: text_center_y + transform.ty,
+                in_x: text_center_x * (1.0 - scale_x) + transform.tx,
+                in_y: text_center_y * (1.0 - scale_y) + transform.ty,
+                in_width: canvas_width as f32 * scale_x,
+                in_height: canvas_height as f32 * scale_y,
+                cos_r: transform.rotation.cos(),
+                sin_r: transform.rotation.sin(),
             },
         )?;
         self.ctx.release_work_texture(canvas_tex);

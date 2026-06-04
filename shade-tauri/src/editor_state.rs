@@ -483,9 +483,9 @@ pub(crate) fn build_layer_stack_info(st: &EditorState) -> LayerStackInfo {
                         .and_then(|e| e.layout(content, style).ok())
                         .and_then(|placed| shade_lib::compute_text_aabb(&placed))
                         .map(|b| TextBoundsValues {
-                            // Renderer applies only the translation component
-                            // of the transform today; mirror that here so the
-                            // bbox lines up with the rendered glyphs.
+                            // Keep this as the translated, unrotated layout
+                            // AABB. The viewport applies `transform.rotation`
+                            // to this rect for hit-testing and selection chrome.
                             x: b.x + transform.tx,
                             y: b.y + transform.ty,
                             width: b.width,

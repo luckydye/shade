@@ -1,0 +1,13 @@
+.shade-text-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.shade-text-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 0;
+}
+
+.shade-text-color-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 0;
+}

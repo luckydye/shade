@@ -20,7 +20,7 @@ import {
   Show,
 } from "solid-js";
 import { render } from "solid-js/web";
-import type { ImageTransformValues, MaskParamsInfo } from "../types";
+import type { ImageTransformValues, MaskParamsInfo, TextTransformValues } from "../types";
 import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
   constrainFrameToAspectRatio,
@@ -44,6 +44,7 @@ import {
   whiteBalancePickerLayerIdx,
 } from "../utils/editor-store";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
+import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
 import { useArtboardRating, useOpenImage } from "../utils/use-open-image";
 import { useToneSmoothing } from "../utils/use-tone-smoothing";
@@ -129,6 +130,15 @@ type Gesture =
       startImgY: number;
       originTx: number;
       originTy: number;
+    }
+  | {
+      kind: "text_rotate";
+      pointerId: number;
+      layerIdx: number;
+      centerX: number;
+      centerY: number;
+      startAngle: number;
+      origin: TextTransformValues;
     };
 
 export function getViewWorldOffset(): { x: number; y: number } {
@@ -173,6 +183,19 @@ const ARTBOARD_CHROME_FADE = 0;
 const ARTBOARD_DRAG_THRESHOLD = 6;
 const CROP_ROTATION_SNAP_STEP = Math.PI / 36;
 
+/** Linear → sRGB for CSS display. Mirrors the text inspector color conversion. */
+function linearToSrgb(c: number): number {
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1.0 / 2.4) - 0.055;
+}
+
+function textColorToCss(color: [number, number, number, number], opacity: number) {
+  const r = Math.round(Math.max(0, Math.min(1, linearToSrgb(color[0]))) * 255);
+  const g = Math.round(Math.max(0, Math.min(1, linearToSrgb(color[1]))) * 255);
+  const b = Math.round(Math.max(0, Math.min(1, linearToSrgb(color[2]))) * 255);
+  const a = Math.max(0, Math.min(1, color[3] * opacity));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
 function isMissingArtboardError(error: unknown) {
   return error instanceof Error && error.message === "artboard not found";
 }
@@ -183,6 +206,7 @@ export const Viewport: Component = () => {
   let stageRef: HTMLDivElement | undefined;
   const [containerRef, setContainerRef] = createSignal<HTMLDivElement | null>(null);
   const layers = useLayerStack();
+  const { fonts } = useFontList();
   const [pressedArtboardChrome, setPressedArtboardChrome] =
     createSignal<PressedArtboardChrome>(null);
   const [draftMask, setDraftMask] = createSignal<MaskParamsInfo | null>(null);
@@ -214,6 +238,12 @@ export const Viewport: Component = () => {
     dx: number;
     dy: number;
   } | null>(null);
+  const [draftTextTransform, setDraftTextTransform] = createSignal<{
+    layerIdx: number;
+    transform: TextTransformValues;
+  } | null>(null);
+  const [editingTextLayerIdx, setEditingTextLayerIdx] = createSignal<number | null>(null);
+  let textEditorRef: HTMLTextAreaElement | undefined;
 
   const TEXT_HANDLE_PADDING = 4;
 
@@ -937,15 +967,97 @@ export const Viewport: Component = () => {
   }
 
   /** Apply any in-flight drag offset to a text layer's snapshot bbox so the
-   *  selection rectangle tracks the pointer between commit and refresh. */
+   *  selection rectangle tracks the pointer between commit and refresh. Empty
+   *  text has no layout-derived bbox, so synthesize a small editable box at the
+   *  text origin; otherwise deleting all text would remove the viewport editor. */
   function effectiveTextBounds(layerIdx: number) {
     const layer = state.layers[layerIdx];
-    if (layer?.kind !== "text" || !layer.text?.bounds) return null;
-    const b = layer.text.bounds;
+    if (layer?.kind !== "text" || !layer.text) return null;
+    const b = layer.text.bounds ?? {
+      x: layer.text.transform.tx,
+      y: layer.text.transform.ty,
+      width: Math.max(48, layer.text.style.max_width ?? layer.text.style.size_px * 4),
+      height: Math.max(
+        24,
+        layer.text.style.size_px * Math.max(1, layer.text.style.line_height),
+      ),
+    };
     const draft = draftTextOffset();
     const dx = draft && draft.layerIdx === layerIdx ? draft.dx : 0;
     const dy = draft && draft.layerIdx === layerIdx ? draft.dy : 0;
     return { x: b.x + dx, y: b.y + dy, width: b.width, height: b.height };
+  }
+
+  function textLayerTransform(layerIdx: number): TextTransformValues | null {
+    const draft = draftTextTransform();
+    if (draft && draft.layerIdx === layerIdx) return draft.transform;
+    const layer = state.layers[layerIdx];
+    return layer?.kind === "text" ? (layer.text?.transform ?? null) : null;
+  }
+
+  function textLayerScreenBox(layerIdx: number, t: WorldTransform) {
+    const bounds = effectiveTextBounds(layerIdx);
+    const tr = textLayerTransform(layerIdx);
+    if (!bounds || !tr) return null;
+    const cx = bounds.x + bounds.width * 0.5;
+    const cy = bounds.y + bounds.height * 0.5;
+    const scaleX = tr.scale_x || 1;
+    const scaleY = tr.scale_y || 1;
+    const cos = Math.cos(tr.rotation);
+    const sin = Math.sin(tr.rotation);
+    const toScreen = (x: number, y: number) => {
+      const ux = (x - cx) * scaleX;
+      const uy = (y - cy) * scaleY;
+      const canvasX = cx + ux * cos - uy * sin;
+      const canvasY = cy + ux * sin + uy * cos;
+      return worldToScreen(toWorldX(canvasX), toWorldY(canvasY), t);
+    };
+    const corners = [
+      toScreen(bounds.x, bounds.y),
+      toScreen(bounds.x + bounds.width, bounds.y),
+      toScreen(bounds.x + bounds.width, bounds.y + bounds.height),
+      toScreen(bounds.x, bounds.y + bounds.height),
+    ];
+    const center = worldToScreen(toWorldX(cx), toWorldY(cy), t);
+    const topMidX = (corners[0].x + corners[1].x) * 0.5;
+    const topMidY = (corners[0].y + corners[1].y) * 0.5;
+    let nx = -(corners[1].y - corners[0].y);
+    let ny = corners[1].x - corners[0].x;
+    const nlen = Math.hypot(nx, ny) || 1;
+    nx /= nlen;
+    ny /= nlen;
+    if ((topMidX - center.x) * nx + (topMidY - center.y) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    return {
+      corners,
+      centerX: center.x,
+      centerY: center.y,
+      topMidX,
+      topMidY,
+      normalX: nx,
+      normalY: ny,
+    };
+  }
+
+  function textRotateHandlePoint(
+    box: NonNullable<ReturnType<typeof textLayerScreenBox>>,
+  ) {
+    return {
+      x: box.topMidX + box.normalX * IMAGE_ROTATE_HANDLE_OFFSET,
+      y: box.topMidY + box.normalY * IMAGE_ROTATE_HANDLE_OFFSET,
+    };
+  }
+
+  function textRotateHandleAtPoint(screenX: number, screenY: number, layerIdx: number) {
+    if (!stageRef) return false;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (t.scale <= 0) return false;
+    const box = textLayerScreenBox(layerIdx, t);
+    if (!box) return false;
+    const handle = textRotateHandlePoint(box);
+    return Math.hypot(screenX - handle.x, screenY - handle.y) <= HANDLE_SIZE + 4;
   }
 
   /** Topmost text layer (in render order) whose canvas-pixel bbox contains
@@ -955,19 +1067,120 @@ export const Viewport: Component = () => {
       const layer = state.layers[i];
       if (layer.kind !== "text" || !layer.visible) continue;
       const b = effectiveTextBounds(i);
-      if (!b) continue;
+      const tr = textLayerTransform(i);
+      if (!b || !tr) continue;
       const pad = TEXT_HANDLE_PADDING;
+      const cx = b.x + b.width * 0.5;
+      const cy = b.y + b.height * 0.5;
+      const cos = Math.cos(-tr.rotation);
+      const sin = Math.sin(-tr.rotation);
+      const scaleX = tr.scale_x || 1;
+      const scaleY = tr.scale_y || 1;
+      const dx = imgX - cx;
+      const dy = imgY - cy;
+      const localX = cx + (dx * cos - dy * sin) / scaleX;
+      const localY = cy + (dx * sin + dy * cos) / scaleY;
       if (
-        imgX >= b.x - pad &&
-        imgX <= b.x + b.width + pad &&
-        imgY >= b.y - pad &&
-        imgY <= b.y + b.height + pad
+        localX >= b.x - pad &&
+        localX <= b.x + b.width + pad &&
+        localY >= b.y - pad &&
+        localY <= b.y + b.height + pad
       ) {
         return i;
       }
     }
     return null;
   }
+
+  function textLayerAtScreenPoint(sx: number, sy: number) {
+    if (!stageRef) return null;
+    const transform = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (transform.scale <= 0) return null;
+    const world = screenToWorld(sx, sy, transform);
+    return textLayerAtImagePoint(
+      world.x - getViewWorldOffset().x,
+      world.y - getViewWorldOffset().y,
+    );
+  }
+
+  function startTextEditing(layerIdx: number) {
+    const layer = state.layers[layerIdx];
+    if (layer?.kind !== "text" || !layer.text) return;
+    if (state.selectedLayerIdx !== layerIdx) {
+      setState("selectedLayerIdx", layerIdx);
+      setState("selectedLayerPart", "layer");
+    }
+    setEditingTextLayerIdx(layerIdx);
+    queueMicrotask(() => {
+      textEditorRef?.focus();
+      textEditorRef?.setSelectionRange(
+        textEditorRef.value.length,
+        textEditorRef.value.length,
+      );
+    });
+  }
+
+  const textEditorStyle = createMemo(() => {
+    const container = containerRef();
+    const idx = editingTextLayerIdx();
+    if (!container || idx === null) return null;
+    const layer = state.layers[idx];
+    if (layer?.kind !== "text" || !layer.text) return null;
+    const bounds = effectiveTextBounds(idx);
+    const textTransform = textLayerTransform(idx);
+    if (!bounds || !textTransform) return null;
+    const transform = getViewTransform(container.clientWidth, container.clientHeight);
+    if (transform.scale <= 0) return null;
+    const topLeft = worldToScreen(toWorldX(bounds.x), toWorldY(bounds.y), transform);
+    const bottomRight = worldToScreen(
+      toWorldX(bounds.x + bounds.width),
+      toWorldY(bounds.y + bounds.height),
+      transform,
+    );
+    const style = layer.text.style;
+    const font = fonts().find((candidate) => candidate.font_id === style.font_id);
+    const width = Math.max(24, bottomRight.x - topLeft.x);
+    const height = Math.max(style.size_px * transform.scale, bottomRight.y - topLeft.y);
+    const scaleX = textTransform.scale_x || 1;
+    const scaleY = textTransform.scale_y || 1;
+    const css: Record<string, string> = {
+      left: `${topLeft.x}px`,
+      top: `${topLeft.y}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+      color: "transparent",
+      "caret-color": textColorToCss(style.color, Math.max(layer.opacity, 0.6)),
+      "font-family": font?.family
+        ? `"${font.family.replace(/"/g, '\\"')}", sans-serif`
+        : "sans-serif",
+      "font-size": `${Math.max(1, style.size_px * transform.scale)}px`,
+      "font-style": style.italic ? "italic" : "normal",
+      "font-weight": String(style.weight),
+      "letter-spacing": `${style.letter_spacing * transform.scale}px`,
+      "line-height": `${style.size_px * style.line_height * transform.scale}px`,
+      "text-align": style.align === "justify" ? "justify" : style.align,
+      transform: `rotate(${textTransform.rotation}rad) scale(${scaleX}, ${scaleY})`,
+      "transform-origin": "center center",
+    };
+    return css;
+  });
+
+  createEffect(() => {
+    const idx = editingTextLayerIdx();
+    if (idx === null) return;
+    if (state.layers[idx]?.kind !== "text") {
+      setEditingTextLayerIdx(null);
+    }
+  });
+
+  createEffect(() => {
+    editingTextLayerIdx();
+    textEditorStyle();
+    queueMicrotask(() => {
+      if (document.activeElement === textEditorRef) return;
+      if (editingTextLayerIdx() !== null) textEditorRef?.focus();
+    });
+  });
 
   /** Selection rectangle around the currently-selected text layer, drawn in
    *  stage-screen space using the same canvas→world transform as the artboard
@@ -981,33 +1194,34 @@ export const Viewport: Component = () => {
     if (idx < 0) return;
     const layer = state.layers[idx];
     if (layer?.kind !== "text") return;
-    const b = effectiveTextBounds(idx);
-    if (!b) return;
     const t = getViewTransform(cssWidth, cssHeight);
     if (t.scale <= 0) return;
-    const topLeft = worldToScreen(toWorldX(b.x), toWorldY(b.y), t);
-    const bottomRight = worldToScreen(
-      toWorldX(b.x + b.width),
-      toWorldY(b.y + b.height),
-      t,
-    );
-    const sx = topLeft.x;
-    const sy = topLeft.y;
-    const sw = bottomRight.x - topLeft.x;
-    const sh = bottomRight.y - topLeft.y;
+    const box = textLayerScreenBox(idx, t);
+    if (!box) return;
     ctx.save();
     ctx.strokeStyle = "rgba(96, 165, 250, 0.95)";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(sx, sy, sw, sh);
-    ctx.fillStyle = "#60a5fa";
-    for (const [hx, hy] of [
-      [sx, sy],
-      [sx + sw, sy],
-      [sx + sw, sy + sh],
-      [sx, sy + sh],
-    ]) {
-      ctx.fillRect(hx - 3, hy - 3, 6, 6);
+    ctx.beginPath();
+    ctx.moveTo(box.corners[0].x, box.corners[0].y);
+    for (let i = 1; i < box.corners.length; i += 1) {
+      ctx.lineTo(box.corners[i].x, box.corners[i].y);
     }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = "#60a5fa";
+    for (const corner of box.corners) {
+      ctx.fillRect(corner.x - 3, corner.y - 3, 6, 6);
+    }
+    const handle = textRotateHandlePoint(box);
+    ctx.strokeStyle = "rgba(96, 165, 250, 0.6)";
+    ctx.beginPath();
+    ctx.moveTo(box.topMidX, box.topMidY);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#60a5fa";
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1026,21 +1240,18 @@ export const Viewport: Component = () => {
       return;
     }
     const transform = getViewTransform(cssWidth, cssHeight);
-    const topCenter = worldToScreen(
-      toWorldX(bounds.x + bounds.width * 0.5),
-      toWorldY(bounds.y),
-      transform,
-    );
-    const bottomCenter = worldToScreen(
-      toWorldX(bounds.x + bounds.width * 0.5),
+    const topStart = worldToScreen(toWorldX(bounds.x), toWorldY(bounds.y), transform);
+    const bottomStart = worldToScreen(
+      toWorldX(bounds.x),
       toWorldY(bounds.y + bounds.height),
       transform,
     );
     const topGap = 48;
     const bottomGap = 40;
-    const placeBelow = topCenter.y < topGap && bottomCenter.y + bottomGap <= cssHeight;
+    const placeBelow = topStart.y < topGap && bottomStart.y + bottomGap <= cssHeight;
     anchor.setOptions({
-      placement: placeBelow ? "bottom" : "top",
+      anchor: { x: 0, y: placeBelow ? 1 : 0 },
+      origin: { x: 0, y: placeBelow ? 0 : 1 },
       offset: { x: 0, y: placeBelow ? 12 : -12 },
       hideWhenOffscreen: false,
     });
@@ -1202,6 +1413,7 @@ export const Viewport: Component = () => {
     image.previewTile();
     loadingArtboardImage();
     draftTextOffset();
+    draftTextTransform();
     draftImageTransform();
     state.frameDraft;
     whiteBalancePickerLayerIdx();
@@ -1390,6 +1602,12 @@ export const Viewport: Component = () => {
       throw new Error("viewport stage is required for pointer interaction");
     }
     const rect = stageRef.getBoundingClientRect();
+    if (editingTextLayerIdx() !== null) {
+      const hitIdx = textLayerAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top);
+      if (hitIdx !== editingTextLayerIdx()) {
+        setEditingTextLayerIdx(null);
+      }
+    }
     if (e.button === 0 && whiteBalancePickerLayerIdx() !== null) {
       e.preventDefault();
       lastStagePointer = { x: e.clientX, y: e.clientY };
@@ -1570,6 +1788,30 @@ export const Viewport: Component = () => {
       if (tView.scale > 0) {
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
+        const selectedTextIdx =
+          state.layers[state.selectedLayerIdx]?.kind === "text"
+            ? state.selectedLayerIdx
+            : -1;
+        if (selectedTextIdx >= 0 && textRotateHandleAtPoint(sx, sy, selectedTextIdx)) {
+          const box = textLayerScreenBox(selectedTextIdx, tView);
+          const origin = state.layers[selectedTextIdx]?.text?.transform;
+          if (box && origin) {
+            const startAngle = Math.atan2(sy - box.centerY, sx - box.centerX);
+            gesture = {
+              kind: "text_rotate",
+              pointerId: e.pointerId,
+              layerIdx: selectedTextIdx,
+              centerX: box.centerX,
+              centerY: box.centerY,
+              startAngle,
+              origin,
+            };
+            setDraftTextTransform({ layerIdx: selectedTextIdx, transform: origin });
+            stageRef.setPointerCapture(e.pointerId);
+            drawFrame();
+            return;
+          }
+        }
         const world = screenToWorld(sx, sy, tView);
         const imgX = world.x - getViewWorldOffset().x;
         const imgY = world.y - getViewWorldOffset().y;
@@ -1625,6 +1867,21 @@ export const Viewport: Component = () => {
       moved: false,
       tapArtboardId: null,
     };
+  };
+
+  const onDoubleClick = (e: MouseEvent) => {
+    if (!stageRef) return;
+    const rect = stageRef.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const hitIdx = textLayerAtScreenPoint(sx, sy);
+    if (hitIdx !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      startTextEditing(hitIdx);
+      return;
+    }
+    image.resetViewport();
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -1766,6 +2023,23 @@ export const Viewport: Component = () => {
         layerIdx: gesture.layerIdx,
         dx: imgX - gesture.startImgX,
         dy: imgY - gesture.startImgY,
+      });
+      drawFrame();
+      return;
+    }
+    if (gesture.kind === "text_rotate") {
+      const rect = stageRef.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const angle = Math.atan2(my - gesture.centerY, mx - gesture.centerX);
+      let rotation = gesture.origin.rotation + (angle - gesture.startAngle);
+      if (e.shiftKey) {
+        rotation =
+          Math.round(rotation / CROP_ROTATION_SNAP_STEP) * CROP_ROTATION_SNAP_STEP;
+      }
+      setDraftTextTransform({
+        layerIdx: gesture.layerIdx,
+        transform: { ...gesture.origin, rotation },
       });
       drawFrame();
       return;
@@ -1924,6 +2198,20 @@ export const Viewport: Component = () => {
       drawFrame();
       return;
     }
+    if (gesture?.kind === "text_rotate") {
+      const g = gesture;
+      const draft = draftTextTransform();
+      gesture = null;
+      if (stageRef && e && stageRef.hasPointerCapture(g.pointerId)) {
+        stageRef.releasePointerCapture(g.pointerId);
+      }
+      setDraftTextTransform(null);
+      if (draft && draft.layerIdx === g.layerIdx) {
+        void layers.setTextTransform(g.layerIdx, draft.transform);
+      }
+      drawFrame();
+      return;
+    }
     if (gesture?.kind === "brush_paint") {
       if (stageRef && e && stageRef.hasPointerCapture(e.pointerId)) {
         stageRef.releasePointerCapture(e.pointerId);
@@ -2046,6 +2334,7 @@ export const Viewport: Component = () => {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onDblClick={onDoubleClick}
         onPointerLeave={(e) => {
           lastStagePointer = null;
           setToneTarget(null);
@@ -2065,7 +2354,6 @@ export const Viewport: Component = () => {
             ref={canvasRef}
             width="800"
             height="600"
-            onDblClick={() => image.resetViewport()}
             style={{
               width: "100%",
               height: "100%",
@@ -2076,6 +2364,40 @@ export const Viewport: Component = () => {
                 : "opacity-100"
             }`}
           />
+
+          <Show when={editingTextLayerIdx() !== null && textEditorStyle()}>
+            <textarea
+              ref={textEditorRef}
+              class="absolute z-30 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 outline outline-1 outline-offset-2 outline-sky-400/80"
+              style={textEditorStyle() ?? undefined}
+              value={state.layers[editingTextLayerIdx() ?? -1]?.text?.content ?? ""}
+              spellcheck={false}
+              wrap={
+                state.layers[editingTextLayerIdx() ?? -1]?.text?.style.max_width === null
+                  ? "off"
+                  : "soft"
+              }
+              onInput={(event) => {
+                const idx = editingTextLayerIdx();
+                if (idx === null) return;
+                void layers.updateTextContent(idx, event.currentTarget.value);
+              }}
+              onBlur={() => setEditingTextLayerIdx(null)}
+              onPointerDown={(event) => event.stopPropagation()}
+              onPointerMove={(event) => event.stopPropagation()}
+              onPointerUp={(event) => event.stopPropagation()}
+              onDblClick={(event) => event.stopPropagation()}
+              onWheel={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setEditingTextLayerIdx(null);
+                  stageRef?.focus();
+                }
+              }}
+            />
+          </Show>
 
           <Show when={previewDebugMap()} keyed>
             {(debug) => (

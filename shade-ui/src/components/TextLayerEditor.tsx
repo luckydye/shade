@@ -67,11 +67,6 @@ export const TextLayerEditor: Component<{
   const systemFonts = createMemo(() => fonts().filter((f) => f.is_system));
   const uploadedFonts = createMemo(() => fonts().filter((f) => !f.is_system));
 
-  const onContentInput = (event: InputEvent) => {
-    const target = event.currentTarget as HTMLTextAreaElement;
-    void layers.updateTextContent(props.layerIdx, target.value);
-  };
-
   const onFontPick = (event: Event) => {
     const target = event.currentTarget as HTMLSelectElement;
     const value = Number(target.value);
@@ -132,17 +127,6 @@ export const TextLayerEditor: Component<{
       <Show when={text()}>
         {(t) => (
           <>
-            <div class="flex flex-col gap-1">
-              <span class={FIELD_LABEL_CLASS}>Content</span>
-              <textarea
-                class={`${FIELD_INPUT_CLASS} min-h-16 resize-y font-mono text-[13px]`}
-                value={t().content}
-                onInput={onContentInput}
-                spellcheck={false}
-                placeholder="Type something…"
-              />
-            </div>
-
             <div class="flex flex-col gap-1">
               <div class="flex items-baseline justify-between gap-2">
                 <span class={FIELD_LABEL_CLASS}>Font</span>
