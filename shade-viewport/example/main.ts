@@ -3,8 +3,12 @@ import {
   buildTransform,
   compositeArtboard,
   computeFitScale,
+  createFreehandStrokeBuilder,
   createAnchorLayer,
+  drawFreehandStroke,
   type FitReference,
+  type FreehandStroke,
+  type FreehandStrokeBuilder,
   makeBrushCursor,
   type RenderedTile,
   type ScreenSize,
@@ -123,6 +127,33 @@ const ctx = canvas.getContext("2d")!;
 const stat = document.getElementById("stat")!;
 
 // ---------------------------------------------------------------------------
+// Freehand drawing: strokes live directly in world space, not inside an
+// artboard. Pointer samples are converted with screenToWorld, then simplified
+// and smoothed into cubic Bezier segments by the library.
+// ---------------------------------------------------------------------------
+
+const freehandOptions = {
+  minDistance: 1,
+  simplifyTolerance: 1.25,
+  smoothing: 1,
+  velocityWidth: {
+    minWidth: 6,
+    maxWidth: 22,
+    scale: 18,
+    smoothing: 0.7,
+  },
+  style: {
+    color: "#f8d66d",
+    width: 12,
+    opacity: 0.95,
+  },
+};
+
+const strokes: FreehandStroke[] = [];
+let activeStrokeBuilder: FreehandStrokeBuilder | null = null;
+let draftStroke: FreehandStroke | null = null;
+
+// ---------------------------------------------------------------------------
 // Overlay anchor: a floating size control glued to the text's bounding box.
 // It keeps a constant screen size while you pan/zoom, and re-targets whenever
 // the bounds change. This is the new @shade/viewport primitive in action.
@@ -185,6 +216,8 @@ function draw() {
 
   const t = buildTransform(camera, screen, fit);
   compositeArtboard(ctx, artboard, tile, null, t);
+  for (const stroke of strokes) drawFreehandStroke(ctx, stroke, t);
+  if (draftStroke) drawFreehandStroke(ctx, draftStroke, t);
   drawText(t);
   // Reposition the floating control for the new transform.
   anchors.sync(t);
@@ -200,14 +233,31 @@ function draw() {
 }
 
 // ---------------------------------------------------------------------------
-// Pan: drag with the pointer.
+// Pan and freehand drawing: drag pans by default; the brush tool captures world-space
+// points for vector strokes instead.
 // ---------------------------------------------------------------------------
 
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
 
+function pointerWorld(e: PointerEvent) {
+  return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fit));
+}
+
 canvas.addEventListener("pointerdown", (e) => {
+  if (brushOn) {
+    activeStrokeBuilder = createFreehandStrokeBuilder(freehandOptions);
+    draftStroke = activeStrokeBuilder.addPoint({
+      ...pointerWorld(e),
+      pressure: e.pressure || 1,
+      time: e.timeStamp,
+    });
+    canvas.setPointerCapture(e.pointerId);
+    draw();
+    return;
+  }
+
   dragging = true;
   lastX = e.clientX;
   lastY = e.clientY;
@@ -216,6 +266,16 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  if (activeStrokeBuilder) {
+    draftStroke = activeStrokeBuilder.addPoint({
+      ...pointerWorld(e),
+      pressure: e.pressure || 1,
+      time: e.timeStamp,
+    });
+    draw();
+    return;
+  }
+
   if (!dragging) return;
   const t = buildTransform(camera, screen, fit);
   // Convert the pixel delta into a world-space delta and move the camera the
@@ -233,6 +293,16 @@ canvas.addEventListener("pointermove", (e) => {
 });
 
 function endDrag(e: PointerEvent) {
+  if (activeStrokeBuilder) {
+    const stroke = activeStrokeBuilder.finish();
+    if (stroke.points.length > 0) strokes.push(stroke);
+    activeStrokeBuilder = null;
+    draftStroke = null;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    draw();
+    return;
+  }
+
   dragging = false;
   canvas.classList.remove("panning");
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -280,6 +350,14 @@ function updateBrushCursor(screenScale: number) {
   canvas.style.cursor = makeBrushCursor(BRUSH_RADIUS, screenScale);
 }
 
+function refreshCanvasCursor() {
+  if (brushOn) {
+    updateBrushCursor(buildTransform(camera, screen, fit).scale);
+  } else {
+    canvas.style.cursor = "";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Controls.
 // ---------------------------------------------------------------------------
@@ -304,11 +382,7 @@ const brushBtn = document.getElementById("brush") as HTMLButtonElement;
 brushBtn.addEventListener("click", () => {
   brushOn = !brushOn;
   brushBtn.setAttribute("aria-pressed", String(brushOn));
-  if (brushOn) {
-    updateBrushCursor(buildTransform(camera, screen, fit).scale);
-  } else {
-    canvas.style.cursor = "";
-  }
+  refreshCanvasCursor();
 });
 
 window.addEventListener("resize", resize);

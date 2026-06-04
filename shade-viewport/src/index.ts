@@ -1,6 +1,25 @@
 export { makeBrushCursor } from "./brush-cursor";
 export { compositeArtboard, releaseTileSurface } from "./compositor";
 export type {
+  FreehandBezierSegment,
+  FreehandPath,
+  FreehandPoint,
+  FreehandStroke,
+  FreehandStrokeBuilder,
+  FreehandStrokeOptions,
+  FreehandStrokeStyle,
+  FreehandVelocityWidthOptions,
+} from "./freehand";
+export {
+  buildFreehandPath,
+  buildFreehandStroke,
+  createFreehandStrokeBuilder,
+  drawFreehandPath,
+  drawFreehandStroke,
+  filterFreehandPoints,
+  simplifyFreehandPoints,
+} from "./freehand";
+export type {
   Anchor,
   AnchorLayer,
   AnchorOptions,
