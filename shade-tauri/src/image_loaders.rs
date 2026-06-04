@@ -14,6 +14,13 @@ use shade_lib::FloatImage;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use tauri::Manager;
 
+fn object_key_file_name(key: &str) -> String {
+    key.rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(key)
+        .to_string()
+}
+
 #[cfg(target_os = "ios")]
 extern "C" {
     fn ios_list_photos() -> *mut std::os::raw::c_char;
@@ -93,10 +100,7 @@ pub(crate) async fn load_s3_thumbnail_from_tauri(
     let (config, key) = resolve_s3_library_for_media_path(picture_id)?;
     let library_id = s3_library_id(&config.id);
     let sync_dir = library_sync_dir(&library_id)?;
-    let file_name = std::path::Path::new(&key)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| key.clone());
+    let file_name = object_key_file_name(&key);
     let local_path = sync_dir.join(&file_name);
     let bytes = if local_path.is_file() {
         std::fs::read(&local_path).map_err(|e| e.to_string())?
@@ -218,10 +222,7 @@ pub(crate) async fn load_s3_image_from_tauri(path: &str) -> Result<Vec<u8>, Stri
         shade_io::parse_s3_media_path(path).map_err(|e| e.to_string())?;
     let library_id = s3_library_id(source_id);
     let sync_dir = library_sync_dir(&library_id)?;
-    let file_name = std::path::Path::new(key)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| key.to_string());
+    let file_name = object_key_file_name(key);
     let local_path = sync_dir.join(&file_name);
     if local_path.is_file() {
         return std::fs::read(&local_path).map_err(|e| e.to_string());

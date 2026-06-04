@@ -123,12 +123,17 @@ pub fn peer_library_id(peer_id: &str) -> String {
 }
 
 pub fn s3_library_id(source_id: &str) -> String {
-    format!("s3:{source_id}")
+    format!("s3-{source_id}")
+}
+
+pub fn is_s3_library_id(library_id: &str) -> bool {
+    library_id.starts_with("s3-") || library_id.starts_with("s3:")
 }
 
 pub fn resolve_s3_source_id_from_library_id(library_id: &str) -> Result<&str, String> {
     let source_id = library_id
-        .strip_prefix("s3:")
+        .strip_prefix("s3-")
+        .or_else(|| library_id.strip_prefix("s3:"))
         .ok_or_else(|| format!("unknown S3 media library: {library_id}"))?;
     if source_id.is_empty() {
         return Err(format!("unknown S3 media library: {library_id}"));
@@ -1053,6 +1058,11 @@ mod tests {
         assert_eq!(config.prefix.as_deref(), Some("raw/2025"));
         assert_eq!(
             resolve_s3_source_id_from_library_id(&s3_library_id(&config.id)).unwrap(),
+            config.id
+        );
+        assert_eq!(s3_library_id(&config.id), format!("s3-{}", config.id));
+        assert_eq!(
+            resolve_s3_source_id_from_library_id(&format!("s3:{}", config.id)).unwrap(),
             config.id
         );
     }

@@ -793,7 +793,7 @@ pub(crate) async fn build_library_listing<R: tauri::Runtime>(
             return list_ccapi_library_images(&resolve_ccapi_library_host(&library_id)?)
                 .await;
         }
-        if library_id.starts_with("s3:") {
+        if shade_io::is_s3_library_id(&library_id) {
             return list_s3_library_images(
                 _app,
                 &resolve_s3_library_config(&library_id)?,
@@ -837,7 +837,7 @@ pub async fn refresh_library_index<R: tauri::Runtime>(
                 "library indexing is not supported for camera libraries: {library_id}"
             ));
         }
-        if library_id.starts_with("s3:") {
+        if shade_io::is_s3_library_id(&library_id) {
             _app.state::<crate::S3LibraryScanService>()
                 .0
                 .refresh_library(&resolve_s3_library_config(&library_id)?)
@@ -1000,7 +1000,7 @@ pub async fn upload_media_library_file<R: tauri::Runtime>(
     }
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if library_id.starts_with("s3:") {
+    if shade_io::is_s3_library_id(&library_id) {
         let config = resolve_s3_library_config(&library_id)?;
         return shade_io::put_s3_object_bytes_with_atime(
             &config,
@@ -1057,7 +1057,7 @@ pub async fn upload_media_library_url<R: tauri::Runtime>(
     }
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if library_id.starts_with("s3:") {
+    if shade_io::is_s3_library_id(&library_id) {
         let config = resolve_s3_library_config(&library_id)?;
         return shade_io::put_s3_object_bytes(
             &config,
@@ -1118,7 +1118,7 @@ pub async fn upload_media_library_path<R: tauri::Runtime>(
     }
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    if library_id.starts_with("s3:") {
+    if shade_io::is_s3_library_id(&library_id) {
         let config = resolve_s3_library_config(&library_id)?;
         let modified_at = file_path
             .metadata()

@@ -170,6 +170,9 @@ fn current_millis() -> Result<i64, String> {
 /// the cache is invalidated when the file changes. For all other paths
 /// (S3, ccapi, etc.) returns the id unchanged.
 pub fn thumbnail_cache_key(picture_id: &str) -> String {
+    if picture_id.contains("://") {
+        return picture_id.to_string();
+    }
     if let Ok(meta) = std::fs::metadata(picture_id) {
         if let Ok(modified) = meta.modified() {
             if let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH) {

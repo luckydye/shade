@@ -96,7 +96,7 @@ pub use library_source::{
     begin_s3_scan, camera_library_id, delete_s3_object, display_s3_library_name,
     fetch_url_bytes, format_s3_library_detail, get_s3_object_bytes,
     head_s3_object_modified_at, library_config_id, list_s3_objects, list_s3_objects_page,
-    local_library_id, media_path_for_s3_object, normalize_s3_library_input,
+    is_s3_library_id, local_library_id, media_path_for_s3_object, normalize_s3_library_input,
     parse_peer_media_path, parse_s3_media_path, peer_library_id, peer_media_path,
     put_s3_object_bytes, put_s3_object_bytes_with_atime,
     resolve_s3_source_id_from_library_id, s3_library_id, wait_for_s3_scans_idle,

@@ -116,7 +116,10 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
         .await
         {
             Ok(bytes) => shade_uri_ok(bytes),
-            Err(error) => shade_uri_error(error),
+            Err(error) => {
+                eprintln!("peer thumbnail failed uri={uri} error={error}");
+                shade_uri_error(error)
+            }
         };
     }
     if let Some(rest) = raw_path
@@ -137,7 +140,12 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
         .await
         {
             Ok(bytes) => shade_uri_ok(bytes),
-            Err(error) => shade_uri_error(error),
+            Err(error) => {
+                eprintln!(
+                    "camera thumbnail failed uri={uri} decoded={decoded} error={error}"
+                );
+                shade_uri_error(error)
+            }
         };
     }
     if let Some(rest) = raw_path
@@ -154,7 +162,10 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
         .await
         {
             Ok(bytes) => shade_uri_ok(bytes),
-            Err(error) => shade_uri_error(error),
+            Err(error) => {
+                eprintln!("thumbnail failed uri={uri} decoded={decoded} error={error}");
+                shade_uri_error(error)
+            }
         };
     }
     shade_uri_not_found()

@@ -85,7 +85,7 @@ fn configured_sync_library_ids() -> Result<Vec<String>, String> {
             config.library_modes.get(library_id) == Some(&shade_io::LibraryMode::Sync)
         })
         .filter(|library_id| {
-            library_id.starts_with("s3:")
+            shade_io::is_s3_library_id(library_id)
                 || library_id.starts_with("peer:")
                 || config.sync_targets.contains_key(library_id)
         })
@@ -97,7 +97,7 @@ pub async fn sync_library<R: tauri::Runtime>(
     library_id: String,
     p2p: tauri::State<'_, crate::P2pState>,
 ) -> Result<(), String> {
-    if library_id.starts_with("s3:") {
+    if shade_io::is_s3_library_id(&library_id) {
         sync_download_s3(&app, &library_id).await
     } else if library_id.starts_with("peer:") {
         sync_download_peer(&app, &library_id, &p2p).await
@@ -118,10 +118,12 @@ pub(crate) async fn sync_download_s3<R: tauri::Runtime>(
         .collect();
     let total = entries.len();
     for (i, entry) in entries.iter().enumerate() {
-        let file_name = Path::new(&entry.key)
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| entry.key.clone());
+        let file_name = entry
+            .key
+            .rsplit('/')
+            .find(|part| !part.is_empty())
+            .unwrap_or(&entry.key)
+            .to_string();
         let dest = sync_dir.join(&file_name);
         if dest.exists() {
             continue;

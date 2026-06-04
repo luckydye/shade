@@ -1,6 +1,6 @@
 use crate::{
-    library_config_id, peer_library_id, LibraryConfig, LibraryMode, LocalLibraryConfig,
-    PeerLibraryConfig, S3LibraryConfig,
+    library_config_id, peer_library_id, s3_library_id, LibraryConfig, LibraryMode,
+    LocalLibraryConfig, PeerLibraryConfig, S3LibraryConfig,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -162,10 +162,21 @@ fn migrate_app_config(config: PersistedAppConfig) -> AppConfig {
             }),
         );
     }
+    let s3_id_migrations = libraries
+        .iter()
+        .filter_map(|library| {
+            let LibraryConfig::S3(config) = library else {
+                return None;
+            };
+            let old_id = format!("s3:{}", config.id);
+            let new_id = s3_library_id(&config.id);
+            (old_id != new_id).then_some((old_id, new_id))
+        })
+        .collect::<Vec<_>>();
     let mut library_order = if config.library_order.is_empty() {
         libraries.iter().map(library_config_id).collect::<Vec<_>>()
     } else {
-        config.library_order
+        migrate_library_ids(config.library_order, &s3_id_migrations)
     };
     normalize_library_order(&mut library_order, &libraries);
     if library_order.first().map(String::as_str) != Some(PINNED_LIBRARY_ID) {
@@ -174,8 +185,49 @@ fn migrate_app_config(config: PersistedAppConfig) -> AppConfig {
     AppConfig {
         libraries,
         library_order,
-        library_modes: config.library_modes,
-        sync_targets: config.sync_targets,
+        library_modes: migrate_library_id_map(config.library_modes, &s3_id_migrations),
+        sync_targets: migrate_sync_targets(config.sync_targets, &s3_id_migrations),
         p2p_secret_key: config.p2p_secret_key,
     }
+}
+
+fn migrate_library_id(id: String, migrations: &[(String, String)]) -> String {
+    migrations
+        .iter()
+        .find_map(|(old_id, new_id)| (id == *old_id).then(|| new_id.clone()))
+        .unwrap_or(id)
+}
+
+fn migrate_library_ids(
+    ids: Vec<String>,
+    migrations: &[(String, String)],
+) -> Vec<String> {
+    ids.into_iter()
+        .map(|id| migrate_library_id(id, migrations))
+        .collect()
+}
+
+fn migrate_library_id_map<T>(
+    values: HashMap<String, T>,
+    migrations: &[(String, String)],
+) -> HashMap<String, T> {
+    values
+        .into_iter()
+        .map(|(key, value)| (migrate_library_id(key, migrations), value))
+        .collect()
+}
+
+fn migrate_sync_targets(
+    values: HashMap<String, String>,
+    migrations: &[(String, String)],
+) -> HashMap<String, String> {
+    values
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                migrate_library_id(key, migrations),
+                migrate_library_id(value, migrations),
+            )
+        })
+        .collect()
 }

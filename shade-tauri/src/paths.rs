@@ -55,8 +55,22 @@ pub(crate) fn library_index_db_path() -> Result<PathBuf, String> {
 pub(crate) fn thumbnail_cache_db_path() -> Result<PathBuf, String> {
     Ok(app_config_dir()?.join("thumbnails.db"))
 }
+
+fn filesystem_safe_segment(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| match ch {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            ch if ch.is_control() => '_',
+            ch => ch,
+        })
+        .collect()
+}
+
 pub(crate) fn library_sync_dir(library_id: &str) -> Result<PathBuf, String> {
-    let dir = app_config_dir()?.join("sync").join(library_id);
+    let dir = app_config_dir()?
+        .join("sync")
+        .join(filesystem_safe_segment(library_id));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
