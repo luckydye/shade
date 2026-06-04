@@ -55,6 +55,7 @@ import { TextQuickControls } from "./TextQuickControls";
 
 type MaskHandle = "start" | "end" | "center" | "edge";
 type ImageResizeHandle = "top-left" | "top-right" | "bottom-right" | "bottom-left";
+type ViewportTool = "select" | "text";
 
 type PressedArtboardChrome =
   | { kind: "title"; artboardId: string }
@@ -214,7 +215,8 @@ export const Viewport: Component = () => {
   let stageRef: HTMLDivElement | undefined;
   const [containerRef, setContainerRef] = createSignal<HTMLDivElement | null>(null);
   const layers = useLayerStack();
-  const { fonts } = useFontList();
+  const { fonts, refetch: refetchFonts } = useFontList();
+  const [viewportTool, setViewportTool] = createSignal<ViewportTool>("select");
   const [pressedArtboardChrome, setPressedArtboardChrome] =
     createSignal<PressedArtboardChrome>(null);
   const [draftMask, setDraftMask] = createSignal<MaskParamsInfo | null>(null);
@@ -336,9 +338,19 @@ export const Viewport: Component = () => {
     const fitScale = Math.min(sw / cw, sh / ch) * state.viewportZoom;
     return makeBrushCursor(brushSize(), fitScale);
   });
-  const viewportCursorStyle = createMemo(() =>
-    whiteBalancePickerLayerIdx() !== null ? "crosshair" : brushCursorStyle(),
-  );
+  const viewportCursorStyle = createMemo(() => {
+    if (whiteBalancePickerLayerIdx() !== null) return "crosshair";
+    const brushCursor = brushCursorStyle();
+    if (brushCursor) return brushCursor;
+    return viewportTool() === "text" ? "text" : undefined;
+  });
+
+  const viewportToolButtonClass = (tool: ViewportTool) =>
+    `flex h-9 w-9 items-center justify-center rounded-md border text-white transition ${
+      viewportTool() === tool
+        ? "border-sky-300/60 bg-white/20"
+        : "border-transparent bg-transparent text-white/65 hover:border-white/15 hover:bg-white/10 hover:text-white"
+    }`;
 
   const previewDebugMap = createMemo(() => {
     if (!import.meta.env.DEV) return null;
@@ -1216,7 +1228,7 @@ export const Viewport: Component = () => {
     );
   }
 
-  function startTextEditing(layerIdx: number) {
+  function startTextEditing(layerIdx: number, options: { selectAll?: boolean } = {}) {
     const layer = state.layers[layerIdx];
     if (layer?.kind !== "text" || !layer.text) return;
     if (state.selectedLayerIdx !== layerIdx) {
@@ -1226,10 +1238,14 @@ export const Viewport: Component = () => {
     setEditingTextLayerIdx(layerIdx);
     queueMicrotask(() => {
       textEditorRef?.focus();
-      textEditorRef?.setSelectionRange(
-        textEditorRef.value.length,
-        textEditorRef.value.length,
-      );
+      if (options.selectAll) {
+        textEditorRef?.select();
+      } else {
+        textEditorRef?.setSelectionRange(
+          textEditorRef.value.length,
+          textEditorRef.value.length,
+        );
+      }
     });
   }
 
@@ -1262,6 +1278,38 @@ export const Viewport: Component = () => {
     stageRef.setPointerCapture(pointerId);
     drawFrame();
     return true;
+  }
+
+  async function createTextLayerAtScreenPoint(
+    sx: number,
+    sy: number,
+    artboardId: string,
+  ) {
+    if (!stageRef) return;
+    if (artboardId !== state.selectedArtboardId) {
+      await image.selectArtboard(artboardId);
+    }
+    const tView = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (tView.scale <= 0) return;
+    const point = screenToCanvasPoint(sx, sy, tView);
+    const list = fonts();
+    const fontId = list.find((f) => f.is_default)?.font_id ?? 0;
+    const layerIdx = await layers.addTextLayer(
+      "Text",
+      fontId,
+      120,
+      state.layers.length,
+    );
+    await layers.setTextTransform(layerIdx, {
+      tx: point.x,
+      ty: point.y,
+      scale_x: 1,
+      scale_y: 1,
+      rotation: 0,
+    });
+    await refetchFonts();
+    startTextEditing(layerIdx, { selectAll: true });
+    setViewportTool("select");
   }
 
   const textEditorStyle = createMemo(() => {
@@ -1778,6 +1826,15 @@ export const Viewport: Component = () => {
     const clickedArtboard = artboardAtPoint(e.clientX - rect.left, e.clientY - rect.top);
     lastStagePointer = { x: e.clientX, y: e.clientY };
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.button === 0 && viewportTool() === "text" && clickedArtboard) {
+      e.preventDefault();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      void createTextLayerAtScreenPoint(sx, sy, clickedArtboard.id).catch(
+        handleViewportArtboardActionError,
+      );
+      return;
+    }
     // Precedence: (1) image transform handles, (2) frame resize handle,
     // (3) image move (interior of artboard, image layer selected). All are
     // left-button.
@@ -2726,12 +2783,65 @@ export const Viewport: Component = () => {
               <span class="text-white/35">{viewportZoomPercent()}%</span>
             </Button>
           )}
+          <div
+            class="absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1 rounded-lg border border-white/10 bg-black/55 p-1 shadow-lg backdrop-blur md:flex touch-compact:hidden"
+            onPointerDown={(event) => event.stopPropagation()}
+            onPointerMove={(event) => event.stopPropagation()}
+            onPointerUp={(event) => event.stopPropagation()}
+            onDblClick={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+          >
+            <Button
+              type="button"
+              class={viewportToolButtonClass("select")}
+              aria-label="Select tool"
+              aria-pressed={viewportTool() === "select"}
+              title="Select"
+              onClick={() => setViewportTool("select")}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4.5 w-4.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M5 3l8.5 17 1.7-6.2L21 11.5 5 3z" />
+              </svg>
+            </Button>
+            <Button
+              type="button"
+              class={viewportToolButtonClass("text")}
+              aria-label="Text tool"
+              aria-pressed={viewportTool() === "text"}
+              title="Text"
+              onClick={() => setViewportTool("text")}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4.5 w-4.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M5 6h14" />
+                <path d="M12 6v12" />
+                <path d="M9 18h6" />
+              </svg>
+            </Button>
+          </div>
           <Show when={rating.ratingId() !== null}>
             <MediaRating
               rating={rating.rating()}
               pending={rating.saving()}
               onChange={(next) => void rating.setRating(next)}
-              class="absolute bottom-4 left-1/2 -translate-x-1/2"
+              class="absolute left-1/2 top-4 -translate-x-1/2"
             />
           </Show>
         </div>

@@ -34,7 +34,6 @@ import {
   state,
   whiteBalancePickerLayerIdx,
 } from "../utils/editor-store";
-import { useFontList } from "../utils/use-font-list";
 import { useLayerStack } from "../utils/use-layer-stack";
 import { useOpenImage } from "../utils/use-open-image";
 import { usePresets } from "../utils/use-presets";
@@ -318,7 +317,6 @@ export const Inspector: Component = () => {
     renamePreset,
   } = usePresets();
   const { snapshots, refetch: refetchSnapshots, saveSnapshot } = useSnapshotList();
-  const { fonts, refetch: refetchFonts } = useFontList();
   const [presetStatus, setPresetStatus] = createSignal<string | null>(null);
   const [isPresetBusy, setIsPresetBusy] = createSignal(false);
   const [editingPresetName, setEditingPresetName] = createSignal<string | null>(null);
@@ -1241,19 +1239,6 @@ export const Inspector: Component = () => {
 
   const topLayerInsertPosition = () => state.layers.length;
 
-  /** "Add text" entry: seeds from the preferred default (System) font — Noto
-   * Sans KR, which covers Latin + Hangul + CJK — so weight is adjustable out of
-   * the box. Falls back to the placeholder `0`, which makes the engine seed
-   * that same default itself. */
-  const handleAddTextLayer = async () => {
-    const list = fonts();
-    const fontId = list.find((f) => f.is_default)?.font_id ?? 0;
-    await layers.addTextLayer("Text", fontId, 120, topLayerInsertPosition());
-    // The engine seeds the preferred default font when the placeholder `0`
-    // isn't a real font, so refresh the list to surface it in the picker.
-    await refetchFonts();
-  };
-
   const withPresetBusy = async (fn: () => Promise<void>) => {
     setIsPresetBusy(true);
     try {
@@ -1804,22 +1789,6 @@ export const Inspector: Component = () => {
             innerHTML={sparkSvg}
           />
           <span>Add Adjustment</span>
-          <span />
-          <span />
-        </Button>
-        <Button
-          type="button"
-          onClick={() => void handleAddTextLayer()}
-          class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-[4px] px-2 text-left text-[12px] font-medium text-[var(--text-faint)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]"
-        >
-          <span />
-          <span class="inline-flex h-4 w-4 items-center justify-center text-[12px] leading-none text-[var(--text-dim)]">
-            +
-          </span>
-          <span class="inline-flex h-4 w-4 items-center justify-center font-serif text-[13px] font-bold leading-none text-[var(--text-dim)]">
-            T
-          </span>
-          <span>Add Text Layer</span>
           <span />
           <span />
         </Button>
