@@ -54,6 +54,7 @@ import { Slider } from "./Slider";
 import { TextQuickControls } from "./TextQuickControls";
 
 type MaskHandle = "start" | "end" | "center" | "edge";
+type ImageResizeHandle = "top-left" | "top-right" | "bottom-right" | "bottom-left";
 
 type PressedArtboardChrome =
   | { kind: "title"; artboardId: string }
@@ -85,6 +86,13 @@ type Gesture =
       layerIdx: number;
       startX: number;
       startY: number;
+      origin: ImageTransformValues;
+    }
+  | {
+      kind: "image_resize";
+      pointerId: number;
+      layerIdx: number;
+      handle: ImageResizeHandle;
       origin: ImageTransformValues;
     }
   | {
@@ -806,7 +814,7 @@ export const Viewport: Component = () => {
   }
 
   /** Screen-space geometry of the selected image layer's bounding box AFTER its
-   *  (draft-aware) affine transform — four corners, center, and the top-edge
+   *  (draft-aware) affine transform — four corners, center, and the bottom-edge
    *  midpoint + outward normal used to place the rotation handle. The forward
    *  transform mirrors the renderer: canvas = center + R(θ)·S·(p − center) + t. */
   function imageLayerScreenBox(layerIdx: number, t: WorldTransform) {
@@ -828,17 +836,16 @@ export const Viewport: Component = () => {
     };
     const corners = [toScreen(0, 0), toScreen(w, 0), toScreen(w, h), toScreen(0, h)];
     const center = worldToScreen(toWorldX(cx + tr.tx), toWorldY(cy + tr.ty), t);
-    const topMidX = (corners[0].x + corners[1].x) * 0.5;
-    const topMidY = (corners[0].y + corners[1].y) * 0.5;
-    // Outward normal of the top edge (perpendicular to corner0→corner1),
-    // pointing away from the center, so the rotation handle sits above the box
-    // regardless of rotation.
-    let nx = -(corners[1].y - corners[0].y);
-    let ny = corners[1].x - corners[0].x;
+    const rotateAnchorX = (corners[2].x + corners[3].x) * 0.5;
+    const rotateAnchorY = (corners[2].y + corners[3].y) * 0.5;
+    // Outward normal of the bottom edge, pointing away from the center so the
+    // rotation handle stays below the box regardless of rotation.
+    let nx = -(corners[3].y - corners[2].y);
+    let ny = corners[3].x - corners[2].x;
     const nlen = Math.hypot(nx, ny) || 1;
     nx /= nlen;
     ny /= nlen;
-    if ((topMidX - center.x) * nx + (topMidY - center.y) * ny < 0) {
+    if ((rotateAnchorX - center.x) * nx + (rotateAnchorY - center.y) * ny < 0) {
       nx = -nx;
       ny = -ny;
     }
@@ -846,10 +853,10 @@ export const Viewport: Component = () => {
       corners,
       centerX: center.x,
       centerY: center.y,
-      topMidX,
-      topMidY,
-      normalX: nx,
-      normalY: ny,
+      rotateAnchorX,
+      rotateAnchorY,
+      rotateNormalX: nx,
+      rotateNormalY: ny,
     };
   }
 
@@ -858,15 +865,121 @@ export const Viewport: Component = () => {
     box: NonNullable<ReturnType<typeof imageLayerScreenBox>>,
   ) {
     return {
-      x: box.topMidX + box.normalX * IMAGE_ROTATE_HANDLE_OFFSET,
-      y: box.topMidY + box.normalY * IMAGE_ROTATE_HANDLE_OFFSET,
+      x: box.rotateAnchorX + box.rotateNormalX * IMAGE_ROTATE_HANDLE_OFFSET,
+      y: box.rotateAnchorY + box.rotateNormalY * IMAGE_ROTATE_HANDLE_OFFSET,
     };
   }
 
   const IMAGE_ROTATE_HANDLE_OFFSET = 30;
+  const IMAGE_MIN_SCALE = 0.02;
+
+  const IMAGE_RESIZE_HANDLES: readonly ImageResizeHandle[] = [
+    "top-left",
+    "top-right",
+    "bottom-right",
+    "bottom-left",
+  ];
+
+  const IMAGE_RESIZE_HANDLE_INDEX: Record<ImageResizeHandle, number> = {
+    "top-left": 0,
+    "top-right": 1,
+    "bottom-right": 2,
+    "bottom-left": 3,
+  };
+
+  function screenToCanvasPoint(screenX: number, screenY: number, t: WorldTransform) {
+    const world = screenToWorld(screenX, screenY, t);
+    const offset = getViewWorldOffset();
+    return { x: world.x - offset.x, y: world.y - offset.y };
+  }
+
+  function imageResizeHandleAtPoint(
+    screenX: number,
+    screenY: number,
+    layerIdx: number,
+  ): ImageResizeHandle | null {
+    if (!stageRef) return null;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (t.scale <= 0) return null;
+    const box = imageLayerScreenBox(layerIdx, t);
+    if (!box) return null;
+    for (const handle of IMAGE_RESIZE_HANDLES) {
+      const corner = box.corners[IMAGE_RESIZE_HANDLE_INDEX[handle]];
+      if (Math.hypot(screenX - corner.x, screenY - corner.y) <= HANDLE_SIZE + 4) {
+        return handle;
+      }
+    }
+    return null;
+  }
+
+  function pointInConvexQuad(
+    x: number,
+    y: number,
+    corners: readonly { x: number; y: number }[],
+  ) {
+    let sign = 0;
+    for (let i = 0; i < corners.length; i += 1) {
+      const a = corners[i];
+      const b = corners[(i + 1) % corners.length];
+      const cross = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+      if (Math.abs(cross) < 0.001) continue;
+      const nextSign = Math.sign(cross);
+      if (sign !== 0 && nextSign !== sign) return false;
+      sign = nextSign;
+    }
+    return true;
+  }
+
+  function imageLayerContainsPoint(screenX: number, screenY: number, layerIdx: number) {
+    if (!stageRef) return false;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (t.scale <= 0) return false;
+    const box = imageLayerScreenBox(layerIdx, t);
+    return box ? pointInConvexQuad(screenX, screenY, box.corners) : false;
+  }
+
+  function imageResizeTransformFromPointer(
+    handle: ImageResizeHandle,
+    origin: ImageTransformValues,
+    screenX: number,
+    screenY: number,
+    preserveAspect: boolean,
+  ): ImageTransformValues | null {
+    if (!stageRef) return null;
+    const artboard = getSelectedArtboard();
+    if (!artboard) return null;
+    const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (t.scale <= 0) return null;
+    const point = screenToCanvasPoint(screenX, screenY, t);
+    const centerX = artboard.width * 0.5 + origin.tx;
+    const centerY = artboard.height * 0.5 + origin.ty;
+    const dx = point.x - centerX;
+    const dy = point.y - centerY;
+    const cos = Math.cos(origin.rotation);
+    const sin = Math.sin(origin.rotation);
+    const localX = dx * cos + dy * sin;
+    const localY = -dx * sin + dy * cos;
+    const baseX = handle.includes("left") ? -artboard.width * 0.5 : artboard.width * 0.5;
+    const baseY = handle.includes("top")
+      ? -artboard.height * 0.5
+      : artboard.height * 0.5;
+    if (baseX === 0 || baseY === 0) return null;
+    let scaleX = Math.max(IMAGE_MIN_SCALE, localX / baseX);
+    let scaleY = Math.max(IMAGE_MIN_SCALE, localY / baseY);
+    if (preserveAspect) {
+      const uniformScale = Math.max(scaleX, scaleY);
+      scaleX = uniformScale;
+      scaleY = uniformScale;
+    }
+    return {
+      ...origin,
+      scale_x: scaleX,
+      scale_y: scaleY,
+    };
+  }
 
   /** Returns true when the pointer is over the selected image layer's rotation
-   *  handle (a small circle above its top-center). */
+   *  handle (a small circle below its bottom-center). */
   function imageRotateHandleAtPoint(
     screenX: number,
     screenY: number,
@@ -882,7 +995,7 @@ export const Viewport: Component = () => {
   }
 
   /** Draw move/rotate chrome for the selected image layer (committed transform):
-   *  bounding box, corner markers, and a rotation handle above top-center. */
+   *  bounding box, corner markers, and a rotation handle below bottom-center. */
   function drawImageLayerOverlay(
     ctx: CanvasRenderingContext2D,
     cssWidth: number,
@@ -909,11 +1022,11 @@ export const Viewport: Component = () => {
     for (const c of box.corners) {
       ctx.fillRect(c.x - 3, c.y - 3, 6, 6);
     }
-    // Rotation handle along the top edge's outward normal.
+    // Rotation handle along the bottom edge's outward normal.
     const handle = imageRotateHandlePoint(box);
     ctx.strokeStyle = "rgba(96, 165, 250, 0.6)";
     ctx.beginPath();
-    ctx.moveTo(box.topMidX, box.topMidY);
+    ctx.moveTo(box.rotateAnchorX, box.rotateAnchorY);
     ctx.lineTo(handle.x, handle.y);
     ctx.stroke();
     ctx.beginPath();
@@ -1019,14 +1132,14 @@ export const Viewport: Component = () => {
       toScreen(bounds.x, bounds.y + bounds.height),
     ];
     const center = worldToScreen(toWorldX(cx), toWorldY(cy), t);
-    const topMidX = (corners[0].x + corners[1].x) * 0.5;
-    const topMidY = (corners[0].y + corners[1].y) * 0.5;
-    let nx = -(corners[1].y - corners[0].y);
-    let ny = corners[1].x - corners[0].x;
+    const rotateAnchorX = (corners[2].x + corners[3].x) * 0.5;
+    const rotateAnchorY = (corners[2].y + corners[3].y) * 0.5;
+    let nx = -(corners[3].y - corners[2].y);
+    let ny = corners[3].x - corners[2].x;
     const nlen = Math.hypot(nx, ny) || 1;
     nx /= nlen;
     ny /= nlen;
-    if ((topMidX - center.x) * nx + (topMidY - center.y) * ny < 0) {
+    if ((rotateAnchorX - center.x) * nx + (rotateAnchorY - center.y) * ny < 0) {
       nx = -nx;
       ny = -ny;
     }
@@ -1034,10 +1147,10 @@ export const Viewport: Component = () => {
       corners,
       centerX: center.x,
       centerY: center.y,
-      topMidX,
-      topMidY,
-      normalX: nx,
-      normalY: ny,
+      rotateAnchorX,
+      rotateAnchorY,
+      rotateNormalX: nx,
+      rotateNormalY: ny,
     };
   }
 
@@ -1045,8 +1158,8 @@ export const Viewport: Component = () => {
     box: NonNullable<ReturnType<typeof textLayerScreenBox>>,
   ) {
     return {
-      x: box.topMidX + box.normalX * IMAGE_ROTATE_HANDLE_OFFSET,
-      y: box.topMidY + box.normalY * IMAGE_ROTATE_HANDLE_OFFSET,
+      x: box.rotateAnchorX + box.rotateNormalX * IMAGE_ROTATE_HANDLE_OFFSET,
+      y: box.rotateAnchorY + box.rotateNormalY * IMAGE_ROTATE_HANDLE_OFFSET,
     };
   }
 
@@ -1118,6 +1231,37 @@ export const Viewport: Component = () => {
         textEditorRef.value.length,
       );
     });
+  }
+
+  function startTextMoveAtPoint(pointerId: number, sx: number, sy: number) {
+    if (!stageRef) return false;
+    const tView = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+    if (tView.scale <= 0) return false;
+    const world = screenToWorld(sx, sy, tView);
+    const imgX = world.x - getViewWorldOffset().x;
+    const imgY = world.y - getViewWorldOffset().y;
+    const hitIdx = textLayerAtImagePoint(imgX, imgY);
+    if (hitIdx === null) return false;
+    const layer = state.layers[hitIdx];
+    const tx = layer.text?.transform.tx ?? 0;
+    const ty = layer.text?.transform.ty ?? 0;
+    if (state.selectedLayerIdx !== hitIdx) {
+      setState("selectedLayerIdx", hitIdx);
+      setState("selectedLayerPart", "layer");
+    }
+    gesture = {
+      kind: "text_move",
+      pointerId,
+      layerIdx: hitIdx,
+      startImgX: imgX,
+      startImgY: imgY,
+      originTx: tx,
+      originTy: ty,
+    };
+    setDraftTextOffset({ layerIdx: hitIdx, dx: 0, dy: 0 });
+    stageRef.setPointerCapture(pointerId);
+    drawFrame();
+    return true;
   }
 
   const textEditorStyle = createMemo(() => {
@@ -1215,7 +1359,7 @@ export const Viewport: Component = () => {
     const handle = textRotateHandlePoint(box);
     ctx.strokeStyle = "rgba(96, 165, 250, 0.6)";
     ctx.beginPath();
-    ctx.moveTo(box.topMidX, box.topMidY);
+    ctx.moveTo(box.rotateAnchorX, box.rotateAnchorY);
     ctx.lineTo(handle.x, handle.y);
     ctx.stroke();
     ctx.beginPath();
@@ -1634,29 +1778,32 @@ export const Viewport: Component = () => {
     const clickedArtboard = artboardAtPoint(e.clientX - rect.left, e.clientY - rect.top);
     lastStagePointer = { x: e.clientX, y: e.clientY };
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    // Precedence: (1) frame resize handle, (2) image rotate handle, (3) image
-    // move (interior of artboard, image layer selected). All are left-button.
+    // Precedence: (1) image transform handles, (2) frame resize handle,
+    // (3) image move (interior of artboard, image layer selected). All are
+    // left-button.
     if (e.button === 0) {
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      // Frame resize handles are only active when the image layer is selected.
-      const frameHit = selectedImageLayerIdx() >= 0 ? frameHandleAtPoint(sx, sy) : null;
-      if (frameHit && frameHit !== "move") {
-        useFrame().startDraft();
-        gesture = {
-          kind: "frame_resize",
-          pointerId: e.pointerId,
-          handle: frameHit,
-          startX: sx,
-          startY: sy,
-          startFrame: { ...getSelectedFrame() },
-        };
-        stageRef.setPointerCapture(e.pointerId);
-        drawFrame();
-        return;
-      }
       const imageIdx = selectedImageLayerIdx();
       if (imageIdx >= 0) {
+        const resizeHandle = imageResizeHandleAtPoint(sx, sy, imageIdx);
+        if (resizeHandle) {
+          const origin = imageLayerTransform(imageIdx);
+          gesture = {
+            kind: "image_resize",
+            pointerId: e.pointerId,
+            layerIdx: imageIdx,
+            handle: resizeHandle,
+            origin,
+          };
+          setDraftImageTransform({
+            layerIdx: imageIdx,
+            transform: origin,
+          });
+          stageRef.setPointerCapture(e.pointerId);
+          drawFrame();
+          return;
+        }
         if (imageRotateHandleAtPoint(sx, sy, imageIdx)) {
           const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
           const box = imageLayerScreenBox(imageIdx, t);
@@ -1680,7 +1827,28 @@ export const Viewport: Component = () => {
             return;
           }
         }
-        if (clickedArtboard) {
+      }
+      if (clickedArtboard && startTextMoveAtPoint(e.pointerId, sx, sy)) {
+        return;
+      }
+      // Frame resize handles are only active when the image layer is selected.
+      const frameHit = selectedImageLayerIdx() >= 0 ? frameHandleAtPoint(sx, sy) : null;
+      if (frameHit && frameHit !== "move") {
+        useFrame().startDraft();
+        gesture = {
+          kind: "frame_resize",
+          pointerId: e.pointerId,
+          handle: frameHit,
+          startX: sx,
+          startY: sy,
+          startFrame: { ...getSelectedFrame() },
+        };
+        stageRef.setPointerCapture(e.pointerId);
+        drawFrame();
+        return;
+      }
+      if (imageIdx >= 0) {
+        if (imageLayerContainsPoint(sx, sy, imageIdx)) {
           gesture = {
             kind: "image_move",
             pointerId: e.pointerId,
@@ -2118,6 +2286,21 @@ export const Viewport: Component = () => {
       drawFrame();
       return;
     }
+    if (gesture.kind === "image_resize") {
+      const rect = stageRef.getBoundingClientRect();
+      const transform = imageResizeTransformFromPointer(
+        gesture.handle,
+        gesture.origin,
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        e.shiftKey,
+      );
+      if (!transform) return;
+      setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
+      scheduleImageTransformPreview(gesture.layerIdx, transform);
+      drawFrame();
+      return;
+    }
     if (gesture.kind === "image_rotate") {
       const rect = stageRef.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -2224,6 +2407,7 @@ export const Viewport: Component = () => {
     if (
       (gesture?.kind === "frame_resize" ||
         gesture?.kind === "image_move" ||
+        gesture?.kind === "image_resize" ||
         gesture?.kind === "image_rotate" ||
         gesture?.kind === "mask") &&
       stageRef &&
@@ -2239,7 +2423,11 @@ export const Viewport: Component = () => {
       drawFrame();
       return;
     }
-    if (gesture?.kind === "image_move" || gesture?.kind === "image_rotate") {
+    if (
+      gesture?.kind === "image_move" ||
+      gesture?.kind === "image_resize" ||
+      gesture?.kind === "image_rotate"
+    ) {
       const g = gesture;
       const draft = draftImageTransform();
       gesture = null;
