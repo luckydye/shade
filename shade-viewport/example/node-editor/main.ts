@@ -61,6 +61,7 @@ let activeDrag: DragState | null = null;
 let pendingConnection: PendingConnection | null = null;
 let nextNodeNumber = 4;
 let dpr = window.devicePixelRatio || 1;
+const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
 const nodes = new Map<string, GraphNode>([
   [
@@ -108,6 +109,10 @@ function portPosition(node: GraphNode, port: PortKind) {
 function edgePath(from: { x: number; y: number }, to: { x: number; y: number }) {
   const tension = Math.max(90, Math.abs(to.x - from.x) * 0.5);
   return `M ${from.x} ${from.y} C ${from.x + tension} ${from.y}, ${to.x - tension} ${to.y}, ${to.x} ${to.y}`;
+}
+
+function cssVar(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 function setMode(nextMode: typeof mode) {
@@ -309,13 +314,13 @@ function render() {
     levels: [
       {
         size: 40,
-        color: "rgba(255,255,255,0.04)",
+        color: cssVar("--grid-minor"),
         lineWidth: 1,
         minScreenSpacing: 8,
       },
       {
         size: 200,
-        color: "rgba(255,255,255,0.08)",
+        color: cssVar("--grid-major"),
         lineWidth: 1,
         minScreenSpacing: 24,
       },
@@ -384,6 +389,7 @@ function resize() {
 }
 
 window.addEventListener("resize", resize);
+colorSchemeQuery.addEventListener("change", render);
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Delete" || e.key === "Backspace") {
