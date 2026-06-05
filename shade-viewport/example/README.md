@@ -7,10 +7,12 @@ the library primitives:
 
 - **`buildTransform`** — turns camera + screen + fit reference into a
   world→screen transform every frame.
+- **`createViewportControls`** — wires wheel pan/zoom and two-touch viewport
+  gestures to the example's camera state.
 - **`compositeArtboard`** — draws the tile onto the 2D canvas at the right
   screen position and scale.
-- **`clampCamera`** — keeps panning inside the artboard bounds.
-- **`screenToWorld`** — anchors wheel-zoom on the point under the cursor.
+- **`screenToWorld`** — converts pointer samples into world coordinates for
+  drawing and text-layer dragging.
 - **`computeFitScale`** — drives the "Fit" and "1:1" buttons.
 - **`computeSnapGuides`** / **`drawSnapGuides`** — collect visible artboard and
   layer edge/center guides around the current camera and draw them over the

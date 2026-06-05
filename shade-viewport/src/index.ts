@@ -55,6 +55,18 @@ export {
   worldToScreen,
 } from "./transform";
 export type {
+  PanCameraByScreenDeltaOptions,
+  ViewportControls,
+  ViewportControlsOptions,
+  ViewportZoomLimits,
+  ZoomCameraAtPointOptions,
+} from "./viewport-controls";
+export {
+  createViewportControls,
+  panCameraByScreenDelta,
+  zoomCameraAtPoint,
+} from "./viewport-controls";
+export type {
   Artboard,
   ArtboardClip,
   FitReference,

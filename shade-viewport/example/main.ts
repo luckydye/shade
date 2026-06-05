@@ -4,6 +4,7 @@ import {
   compositeArtboard,
   computeFitScale,
   computeSnapGuides,
+  createViewportControls,
   createFreehandStrokeBuilder,
   createAnchorLayer,
   drawSnapGuides,
@@ -15,6 +16,7 @@ import {
   type RenderedTile,
   type ScreenSize,
   type SnapGuide,
+  snapRectToGuides,
   screenToWorld,
   type ViewportCamera,
   type WorldTransform,
@@ -149,38 +151,12 @@ function snapTextPosition(nextText: TextLayerState) {
     artboards: [artboard],
     radiusPx: 96,
   });
-  const movingX = [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width];
-  const movingY = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
-  let snappedText = { ...nextText };
-  const activeGuides: SnapGuide[] = [];
+  const snapped = snapRectToGuides({ bounds, guides, threshold });
 
-  let bestX: { delta: number; guide: SnapGuide; distance: number } | null = null;
-  let bestY: { delta: number; guide: SnapGuide; distance: number } | null = null;
-
-  for (const guide of guides) {
-    const values = guide.axis === "x" ? movingX : movingY;
-    for (const value of values) {
-      const delta = guide.value - value;
-      const distance = Math.abs(delta);
-      if (distance > threshold) continue;
-      if (guide.axis === "x" && (!bestX || distance < bestX.distance)) {
-        bestX = { delta, guide, distance };
-      } else if (guide.axis === "y" && (!bestY || distance < bestY.distance)) {
-        bestY = { delta, guide, distance };
-      }
-    }
-  }
-
-  if (bestX) {
-    snappedText = { ...snappedText, x: snappedText.x + bestX.delta };
-    activeGuides.push(bestX.guide);
-  }
-  if (bestY) {
-    snappedText = { ...snappedText, y: snappedText.y + bestY.delta };
-    activeGuides.push(bestY.guide);
-  }
-
-  return { text: snappedText, guides: activeGuides };
+  return {
+    text: { ...nextText, x: nextText.x + snapped.dx, y: nextText.y + snapped.dy },
+    guides: snapped.guides,
+  };
 }
 
 // Draw the text onto the canvas at the current transform (screen space).
@@ -378,60 +354,15 @@ function draw() {
   if (brushOn) updateBrushCursor(t.scale);
 }
 
-const MIN_ZOOM = 0.2;
-const MAX_ZOOM = 20;
-
-function panCameraByScreenDelta(dxPx: number, dyPx: number) {
-  const t = buildTransform(camera, screen, fitReference());
-  camera = {
-    zoom: camera.zoom,
-    centerX: camera.centerX + dxPx / t.scale,
-    centerY: camera.centerY + dyPx / t.scale,
-  };
-  draw();
-}
-
-function zoomCameraAt(clientX: number, clientY: number, zoom: number) {
-  const fit = fitReference();
-  const before = buildTransform(camera, screen, fit);
-  const anchor = screenToWorld(clientX, clientY, before);
-  const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
-  const fitScale = computeFitScale(screen, fit);
-  const newScale = fitScale * nextZoom;
-
-  camera = {
-    zoom: nextZoom,
-    centerX: anchor.x - (clientX - screen.width / 2) / newScale,
-    centerY: anchor.y - (clientY - screen.height / 2) / newScale,
-  };
-  draw();
-}
-
 // ---------------------------------------------------------------------------
 // Pointer interactions: brush/text use direct pointer drags; viewport navigation
 // uses two-finger trackpad gestures or two touch pointers.
 // ---------------------------------------------------------------------------
 
-const touchPointers = new Map<number, PointerEvent>();
-let lastTouchGesture:
-  | { centerX: number; centerY: number; distance: number; zoom: number }
-  | null = null;
-let touchGestureActive = false;
 let activeCanvasPointerId: number | null = null;
 
 function pointerWorld(e: PointerEvent) {
   return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fitReference()));
-}
-
-function touchGestureState() {
-  const pointers = Array.from(touchPointers.values());
-  if (pointers.length < 2) return null;
-
-  const [a, b] = pointers;
-  const centerX = (a.clientX + b.clientX) / 2;
-  const centerY = (a.clientY + b.clientY) / 2;
-  const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-  return { centerX, centerY, distance };
 }
 
 function captureCanvasPointer(e: PointerEvent) {
@@ -458,66 +389,21 @@ function cancelCanvasDragForCameraGesture() {
   if (hadDraft) draw();
 }
 
-function beginTouchPointer(e: PointerEvent) {
-  if (e.pointerType !== "touch") return;
+const viewportControls = createViewportControls({
+  target: window,
+  getCamera: () => camera,
+  setCamera: (nextCamera) => {
+    camera = nextCamera;
+    draw();
+  },
+  getScreen: () => screen,
+  getFit: fitReference,
+  onTouchGestureStart: cancelCanvasDragForCameraGesture,
+});
 
-  touchPointers.set(e.pointerId, e);
-  if (touchPointers.size < 2) return;
-
-  const gesture = touchGestureState();
-  if (gesture) {
-    touchGestureActive = true;
-    lastTouchGesture = { ...gesture, zoom: camera.zoom };
-    cancelCanvasDragForCameraGesture();
-  }
-  e.preventDefault();
-  e.stopPropagation();
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => viewportControls.dispose());
 }
-
-function moveTouchPointer(e: PointerEvent) {
-  if (e.pointerType !== "touch" || !touchPointers.has(e.pointerId)) return;
-
-  touchPointers.set(e.pointerId, e);
-  const gesture = touchGestureState();
-  if (!gesture || !touchGestureActive || !lastTouchGesture) return;
-
-  e.preventDefault();
-  e.stopPropagation();
-  panCameraByScreenDelta(
-    lastTouchGesture.centerX - gesture.centerX,
-    lastTouchGesture.centerY - gesture.centerY,
-  );
-  zoomCameraAt(
-    gesture.centerX,
-    gesture.centerY,
-    lastTouchGesture.zoom * (gesture.distance / lastTouchGesture.distance),
-  );
-  lastTouchGesture = { ...gesture, zoom: camera.zoom };
-}
-
-function endTouchPointer(e: PointerEvent) {
-  if (e.pointerType !== "touch" || !touchPointers.has(e.pointerId)) return;
-
-  const wasGestureActive = touchGestureActive;
-  touchPointers.delete(e.pointerId);
-  if (touchPointers.size >= 2) {
-    const gesture = touchGestureState();
-    lastTouchGesture = gesture ? { ...gesture, zoom: camera.zoom } : null;
-  } else {
-    touchGestureActive = false;
-    lastTouchGesture = null;
-  }
-
-  if (wasGestureActive) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-}
-
-window.addEventListener("pointerdown", beginTouchPointer, { capture: true, passive: false });
-window.addEventListener("pointermove", moveTouchPointer, { capture: true, passive: false });
-window.addEventListener("pointerup", endTouchPointer, { capture: true, passive: false });
-window.addEventListener("pointercancel", endTouchPointer, { capture: true, passive: false });
 
 canvas.addEventListener("pointerdown", (e) => {
   if (brushOn) {
@@ -599,33 +485,6 @@ function endDrag(e: PointerEvent) {
 }
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
-
-// ---------------------------------------------------------------------------
-// Trackpad gestures: two-finger wheel pans; browser pinch wheel zooms around
-// the cursor.
-// ---------------------------------------------------------------------------
-
-function handleViewportWheel(e: WheelEvent) {
-  e.preventDefault();
-  if (e.ctrlKey || e.metaKey) {
-    zoomCameraAt(e.clientX, e.clientY, camera.zoom * Math.exp(-e.deltaY * 0.01));
-  } else {
-    panCameraByScreenDelta(e.deltaX, e.deltaY);
-  }
-}
-
-function preventNativeViewportGesture(e: Event) {
-  e.preventDefault();
-}
-
-window.addEventListener(
-  "wheel",
-  handleViewportWheel,
-  { capture: true, passive: false },
-);
-window.addEventListener("gesturestart", preventNativeViewportGesture, { passive: false });
-window.addEventListener("gesturechange", preventNativeViewportGesture, { passive: false });
-window.addEventListener("gestureend", preventNativeViewportGesture, { passive: false });
 
 // ---------------------------------------------------------------------------
 // Brush cursor toggle — demonstrates makeBrushCursor scaling with zoom.
