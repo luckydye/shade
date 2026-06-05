@@ -2,12 +2,14 @@
 
 **Figma file:** https://www.figma.com/design/DAvdPrw1B2KhAUQWEVNCJJ/lkydy.dev
 
-> This document describes the style-based token system used in the Shade UI
-> codebase. Colours are organised into **styles** (Base, Primary, Secondary,
-> Danger, etc.) rather than flat semantic categories. Each style defines a
-> coherent set of Surface, Text and Border colours.
+> This document describes the two-layer token system used in the Shade UI
+> codebase.
 >
-> In code, style tokens are consumed via Tailwind v4 `@utility` wildcard
+> **Layer 1 — Primitives (`--color-*`)**: Raw color values (hex, rgba,
+> gradients) that change between dark and light mode.
+>
+> **Layer 2 — Styles (`--style-*`)**: Semantic tokens that reference primitives
+> via `var()`.  Components consume these via Tailwind v4 `@utility` wildcard
 > classes: `style-surface-hover`, `style-text-muted`, `style-border-active`,
 > etc.
 
@@ -62,73 +64,64 @@ dark/light modes, both values are shown.
 
 ---
 
-## 4. Surface primitives
+## 4. Color primitives — Base surfaces (solid)
 
-Solid surface colours used as backdrops and backgrounds. These are distinct
-from the alpha-blended semantic surfaces defined under each style.
+Solid surface colours used as backdrops and backgrounds.
 
 | CSS custom property | Figma variable | Dark | Light |
 |---|---|---|---|
-| `--style-base-surface-backdrop` | `Surface/Backdrop` | `#252527` | `#ffffff` |
-| `--style-base-surface-background` | `Surface/Background` | `#000000` | `#e6e6e6` |
-| `--style-base-surface-header` | `Surface/Header` | `#1b1b1b` | `#e6e6e6` |
-| `--style-base-surface-solid-active` | `Surface/Active` | `#2f2f32` | `#ffffff` |
-| `--style-base-surface-inactive` | `Surface/Inactive` | `#808080` | `#505050` |
-| `--style-base-surface-input` | `Surface/Input` | `#1b1b1b` | `#e6e6e6` |
-| `--style-base-surface-handle` | `Surface/Handle` | `#ffffff` | `#333333` |
-| `--style-base-surface-item` | `Surface/Item` | `#262626` | `#fbfbfb` |
+| `--color-surface-backdrop` | `Surface/Backdrop` | `#252527` | `#ffffff` |
+| `--color-surface-background` | `Surface/Background` | `#000000` | `#e6e6e6` |
+| `--color-surface-header` | `Surface/Header` | `#1b1b1b` | `#e6e6e6` |
+| `--color-surface-solid-active` | `Surface/Active` | `#2f2f32` | `#ffffff` |
+| `--color-surface-inactive` | `Surface/Inactive` | `#808080` | `#505050` |
+| `--color-surface-input` | `Surface/Input` | `#1b1b1b` | `#e6e6e6` |
+| `--color-surface-handle` | `Surface/Handle` | `#ffffff` | `#333333` |
+| `--color-surface-item` | `Surface/Item` | `#262626` | `#fbfbfb` |
 
 ---
 
-## 5. Base style
-
-The default style used for most UI surfaces, text and borders.
-
-### 5.1 Base — Surfaces (alpha-blended)
+## 5. Color primitives — Base surfaces (alpha-blended)
 
 | CSS custom property | Dark | Light |
 |---|---|---|
-| `--style-base-surface-subtle` | `rgba(255,255,255,0.02)` | `rgba(0,0,0,0.02)` |
-| `--style-base-surface` | `rgba(255,255,255,0.04)` | `rgba(0,0,0,0.04)` |
-| `--style-base-surface-hover` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.06)` |
-| `--style-base-surface-active` | `rgba(255,255,255,0.12)` | `rgba(0,0,0,0.11)` |
+| `--color-surface-subtle` | `rgba(255,255,255,0.02)` | `rgba(0,0,0,0.02)` |
+| `--color-surface` | `rgba(255,255,255,0.04)` | `rgba(0,0,0,0.04)` |
+| `--color-surface-hover` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.06)` |
+| `--color-surface-active` | `rgba(255,255,255,0.12)` | `rgba(0,0,0,0.11)` |
 
-> **Note:** The `active` surface doubles as `selected` state.
+---
 
-### 5.2 Base — Text
+## 6. Color primitives — Base text
 
 | CSS custom property | Dark | Light | Usage |
 |---|---|---|---|
-| `--style-base-text` | `#f5f5f4` | `#1c1917` | Primary text |
-| `--style-base-text-strong` | `rgba(255,255,255,0.82)` | `rgba(0,0,0,0.82)` | Emphasis, headings |
-| `--style-base-text-muted` | `rgba(255,255,255,0.62)` | `rgba(0,0,0,0.60)` | Secondary text, labels, values, icons |
-| `--style-base-text-faint` | `rgba(255,255,255,0.40)` | `rgba(0,0,0,0.45)` | Placeholders, disabled, dim, subtle |
-
-> **Note:** `muted` covers secondary, values, icons and unit text.
-> `faint` covers placeholders, disabled states, dim icons and subtle labels.
-
-### 5.3 Base — Borders
-
-| CSS custom property | Dark | Light |
-|---|---|---|
-| `--style-base-border-subtle` | `rgba(255,255,255,0.05)` | `rgba(0,0,0,0.06)` |
-| `--style-base-border` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.07)` |
-| `--style-base-border-active` | `rgba(255,255,255,0.18)` | `rgba(0,0,0,0.22)` |
-
-> **Note:** The default `border` covers medium weight and dashed borders.
-> `subtle` covers soft borders.
+| `--color-text` | `#f5f5f4` | `#1c1917` | Primary text |
+| `--color-text-strong` | `rgba(255,255,255,0.82)` | `rgba(0,0,0,0.82)` | Emphasis, headings |
+| `--color-text-muted` | `rgba(255,255,255,0.62)` | `rgba(0,0,0,0.60)` | Secondary text, labels, values, icons |
+| `--color-text-faint` | `rgba(255,255,255,0.40)` | `rgba(0,0,0,0.45)` | Placeholders, disabled, dim |
 
 ---
 
-## 6. App chrome
+## 7. Color primitives — Base borders
 
 | CSS custom property | Dark | Light |
 |---|---|---|
-| `--style-app-bg` | `linear-gradient(180deg, #050505 0%, #0c0c0c 100%)` | `linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%)` |
-| `--style-app-bg-highlight` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.03)` |
-| `--style-toolbar` | `rgba(4,4,4,0.94)` | `rgba(240,240,238,0.94)` |
-| `--style-panel` | `rgba(17,17,17,0.92)` | `rgba(228,228,226,0.92)` |
-| `--style-input` | `rgba(0,0,0,0.30)` | `rgba(255,255,255,0.65)` |
+| `--color-border-subtle` | `rgba(255,255,255,0.05)` | `rgba(0,0,0,0.06)` |
+| `--color-border` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.07)` |
+| `--color-border-active` | `rgba(255,255,255,0.18)` | `rgba(0,0,0,0.22)` |
+
+---
+
+## 8. Color primitives — App chrome
+
+| CSS custom property | Dark | Light |
+|---|---|---|
+| `--color-app-bg` | `linear-gradient(180deg, #050505 0%, #0c0c0c 100%)` | `linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%)` |
+| `--color-app-bg-highlight` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.03)` |
+| `--color-toolbar` | `rgba(4,4,4,0.94)` | `rgba(240,240,238,0.94)` |
+| `--color-panel` | `rgba(17,17,17,0.92)` | `rgba(228,228,226,0.92)` |
+| `--color-input` | `rgba(0,0,0,0.30)` | `rgba(255,255,255,0.65)` |
 
 > **Note:** The background token is used as the start color of a gradient.
 > Figma cannot store CSS gradients in color variables; store the start color
@@ -136,56 +129,83 @@ The default style used for most UI surfaces, text and borders.
 
 ---
 
-## 7. Primary style
+## 9. Color primitives — Primary
 
-Derived from the Figma **Primary** style (purple accent).
-
-| CSS custom property | Value |
-|---|---|
-| `--style-surface-primary` | `#A25EBB` |
-| `--style-surface-primary-subtle` | `#D6BFDE` |
-| `--style-text-primary` | `#FFFFFF` |
-| `--style-text-primary-muted` | `#D6BFDE` |
-| `--style-border-primary` | `#9949B6` |
-
----
-
-## 8. Secondary style
-
-Derived from the Figma **Secondary** style (light purple accent).
+Derived from the Figma **Primary** style (purple accent). Constant across modes.
 
 | CSS custom property | Value |
 |---|---|
-| `--style-surface-secondary` | `#F0F2F5` |
-| `--style-surface-secondary-subtle` | `#E0D1E6` |
-| `--style-text-secondary` | `#78378F` |
-| `--style-text-secondary-muted` | `#9949B6` |
-| `--style-border-secondary` | `#D6BFDE` |
+| `--color-primary-50` | `#D6BFDE` |
+| `--color-primary-100` | `#9949B6` |
+| `--color-primary-500` | `#A25EBB` |
+| `--color-primary-700` | `#78378F` |
 
 ---
 
-## 9. Button (Base)
+## 10. Color primitives — Secondary
+
+Derived from the Figma **Secondary** style (light purple accent). Constant across modes.
+
+| CSS custom property | Value |
+|---|---|
+| `--color-secondary-50` | `#E0D1E6` |
+| `--color-secondary-500` | `#F0F2F5` |
+| `--color-secondary-700` | `#78378F` |
+
+---
+
+## 11. Color primitives — Danger
 
 | CSS custom property | Dark | Light |
 |---|---|---|
-| `--style-button-fill-base` | `#f5f5f4` | `#1c1917` |
-| `--style-button-text-base` | `#0c0a09` | `#fafaf9` |
-| `--style-button-hover-base` | `#ffffff` | `#0c0a09` |
+| `--color-danger-300` | `#fca5a5` | `#fca5a5` |
+| `--color-danger-400` | `#f87171` | `#dc2626` |
+| `--color-danger-500` | `#dc2626` | `#dc2626` |
+| `--color-danger-600` | `#b91c1c` | `#b91c1c` |
 
 ---
 
-## 10. Danger
+## 12. Color primitives — Button
 
 | CSS custom property | Dark | Light |
 |---|---|---|
-| `--style-text-danger` | `#f87171` | `#dc2626` |
-| `--style-border-danger` | `rgba(239,68,68,0.30)` | `rgba(220,38,38,0.35)` |
-| `--style-text-danger-hover` | `#fca5a5` | `#b91c1c` |
-| `--style-border-danger-hover` | `rgba(239,68,68,0.50)` | `rgba(220,38,38,0.55)` |
+| `--color-button-fill` | `#f5f5f4` | `#1c1917` |
+| `--color-button-text` | `#0c0a09` | `#fafaf9` |
+| `--color-button-hover` | `#ffffff` | `#0c0a09` |
 
 ---
 
-## 11. Shadow
+## 13. Style tokens
+
+All `--style-*` tokens reference `--color-*` primitives via `var()`.  They are
+what components actually consume.
+
+| Style token | References primitive |
+|---|---|
+| `--style-surface-backdrop` | `var(--color-surface-backdrop)` |
+| `--style-surface` | `var(--color-surface)` |
+| `--style-surface-hover` | `var(--color-surface-hover)` |
+| `--style-surface-active` | `var(--color-surface-active)` |
+| `--style-text` | `var(--color-text)` |
+| `--style-text-strong` | `var(--color-text-strong)` |
+| `--style-text-muted` | `var(--color-text-muted)` |
+| `--style-text-faint` | `var(--color-text-faint)` |
+| `--style-border` | `var(--color-border)` |
+| `--style-border-active` | `var(--color-border-active)` |
+| `--style-panel` | `var(--color-panel)` |
+| `--style-toolbar` | `var(--color-toolbar)` |
+| `--style-input` | `var(--color-input)` |
+| `--style-surface-primary` | `var(--color-primary-500)` |
+| `--style-text-primary` | `var(--color-primary-50)` |
+| `--style-border-primary` | `var(--color-primary-100)` |
+| `--style-text-danger` | `var(--color-danger-400)` |
+| `--style-button-fill-base` | `var(--color-button-fill)` |
+
+> **Full list**: see `theme.css` for all style-to-color mappings.
+
+---
+
+## 14. Shadow
 
 | CSS custom property | Value |
 |---|---|
@@ -193,13 +213,13 @@ Derived from the Figma **Secondary** style (light purple accent).
 | `--shadow-floating-md` | `0 12px 32px rgba(0,0,0,0.18)` |
 | `--shadow-floating-lg` | `0 12px 32px rgba(0,0,0,0.22)` |
 | `--shadow-floating-heavy` | `0 8px 24px rgba(0,0,0,0.28)` |
-| `--shadow-toast` | `0 8px 24px rgba(0,0,0,0.20), inset 0 0 0 1px var(--style-base-border-medium)` |
+| `--shadow-toast` | `0 8px 24px rgba(0,0,0,0.20), inset 0 0 0 1px var(--style-border)` |
 | `--shadow-drag-cursor` | `0 0 0 3px rgba(96,165,250,0.18)` |
 | `--drop-shadow-label` | `0 1px 2px rgba(0,0,0,0.80)` |
 
 ---
 
-## 12. Component-local tokens **[LOCAL — do NOT add to Figma]**
+## 15. Component-local tokens **[LOCAL — do NOT add to Figma]**
 
 These are private to individual components and live only in code.
 
@@ -258,7 +278,7 @@ These are private to individual components and live only in code.
 
 ## Usage in code
 
-Components consume style tokens via Tailwind v4 `@utility` wildcard classes:
+Components consume **style tokens** via Tailwind v4 `@utility` wildcard classes:
 
 ```tsx
 <div class="style-surface style-text style-border">
@@ -303,4 +323,4 @@ Use this checklist to verify the Figma file is in sync with the codebase:
 - [ ] **Button** — 3 color variables with dark/light modes
 - [ ] **Danger** — 4 color variables with dark/light modes
 - [ ] **Shadow** — 7 effect/string variables
-- [ ] **Component-local** — intentionally skipped (see section 12)
+- [ ] **Component-local** — intentionally skipped (see section 15)

@@ -5,21 +5,27 @@
     Shade Design Tokens
     Figma source: https://www.figma.com/design/DAvdPrw1B2KhAUQWEVNCJJ/lkydy.dev
 
-    This file defines three token layers:
-    1. `@theme shade` — registers ALL design tokens (spacing, radius,
-       numbers, shadows, colours) so Tailwind v4 can auto-generate
-       utilities and so that `@utility` wildcards can resolve via
-       `--value()`.
-    2. `:root` — overrides for component-local tokens only.
+    Token layers:
+    1. `@theme shade` — registers ALL tokens so Tailwind v4 can
+       auto-generate utilities and `@utility` wildcards can resolve
+       via `--value()`.
+    2. `:root` — defines color primitives (constant palette) and
+       style tokens (semantic mapping). Dark mode is the default.
     3. `@media (prefers-color-scheme: light)` — light-mode overrides
-       for style tokens registered in `@theme`.
+       for STYLE TOKENS only.  Color primitives never change.
+
+    Naming convention:
+    - `--color-*`  = primitive color values (literal colors / rgba).
+      These form the constant palette and NEVER change per mode.
+    - `--style-*`  = semantic tokens that reference `--color-*` via
+      var().  These ARE overridden per mode.
+    - `--spacing-*`, `--radius-*`, `--shadow-*` = structural tokens.
 
     Tokens marked "[FIGMA]" should be kept in sync with the Figma
     variables panel. Tokens marked "[LOCAL]" are component-specific
     and live only in code.
     ================================================================ */
 @theme shade {
-  /* --- Spacing [FIGMA] --- */
   --spacing-5xs: 0.25rem; /* 4px */
   --spacing-4xs: 0.5rem;  /* 8px */
   --spacing-3xs: 0.75rem; /* 12px */
@@ -30,7 +36,6 @@
   --spacing-l: 2.5rem;     /* 40px */
   --spacing-xl: 3rem;      /* 48px */
 
-  /* --- Radius [FIGMA] --- */
   --radius-5xs: 0.125rem; /* 2px */
   --radius-4xs: 0.25rem;  /* 4px */
   --radius-xs: 0.1875rem; /* 3px */
@@ -41,90 +46,161 @@
   --radius-2xl: 1.375rem;  /* 22px */
   --radius-full: 6.25rem;  /* 100px */
 
-  /* --- Numbers [FIGMA] --- */
   --number-viewport-width: 128rem;
   --number-site-width: 100rem;
 
-  /* --- Surface primitives [FIGMA] ---
-       Solid surface colours (backdrop, background, header, etc.).
-       These are NOT the alpha-blended semantic surfaces; those live
-       under `--style-surface-*`.  */
-  --color-surface-backdrop:   var(--style-surface-backdrop);
-  --color-surface-background: var(--style-surface-background);
-  --color-surface-header:     var(--style-surface-header);
-  --color-surface-solid-active: var(--style-surface-solid-active);
-  --color-surface-inactive:   var(--style-surface-inactive);
-  --color-surface-input:      var(--style-surface-input);
-  --color-surface-handle:     var(--style-surface-handle);
-  --color-surface-item:       var(--style-surface-item);
+  /* ================================================================
+     Color primitives — Neutral scale (CONSTANT, never changes per mode)
+     ================================================================ */
+  --color-white: #ffffff;
+  --color-black: #000000;
 
-  /* --- App chrome [FIGMA] --- */
-  --color-panel-bg:   var(--style-panel);
-  --color-toolbar-bg: var(--style-toolbar);
-  --color-input-bg:   var(--style-input);
+  --color-gray-50:  #f5f5f4;
+  --color-gray-100: #cccccc;
+  --color-gray-200: #a3a3a3;
+  --color-gray-300: #808080;
+  --color-gray-400: #525252;
+  --color-gray-500: #2f2f32;
+  --color-gray-600: #262626;
+  --color-gray-700: #252527;
+  --color-gray-800: #1b1b1b;
+  --color-gray-900: #111111;
+  --color-gray-950: #000000;
 
-  /* --- Opacity mixes --- */
+  /* ================================================================
+     Color primitives — White alphas (CONSTANT palette values)
+     ================================================================ */
+  --color-white-02: rgba(255, 255, 255, 0.02);
+  --color-white-04: rgba(255, 255, 255, 0.04);
+  --color-white-05: rgba(255, 255, 255, 0.05);
+  --color-white-06: rgba(255, 255, 255, 0.06);
+  --color-white-12: rgba(255, 255, 255, 0.12);
+  --color-white-18: rgba(255, 255, 255, 0.18);
+  --color-white-40: rgba(255, 255, 255, 0.40);
+  --color-white-62: rgba(255, 255, 255, 0.62);
+  --color-white-82: rgba(255, 255, 255, 0.82);
+
+  /* ================================================================
+     Color primitives — Black alphas (CONSTANT palette values)
+     ================================================================ */
+  --color-black-02: rgba(0, 0, 0, 0.02);
+  --color-black-03: rgba(0, 0, 0, 0.03);
+  --color-black-04: rgba(0, 0, 0, 0.04);
+  --color-black-06: rgba(0, 0, 0, 0.06);
+  --color-black-07: rgba(0, 0, 0, 0.07);
+  --color-black-11: rgba(0, 0, 0, 0.11);
+  --color-black-22: rgba(0, 0, 0, 0.22);
+  --color-black-45: rgba(0, 0, 0, 0.45);
+  --color-black-60: rgba(0, 0, 0, 0.60);
+  --color-black-82: rgba(0, 0, 0, 0.82);
+
+  /* ================================================================
+     Color primitives — Neutral alphas (CONSTANT)
+     ================================================================ */
+  --color-neutral-30: rgba(0, 0, 0, 0.30);
+  --color-neutral-92: rgba(17, 17, 17, 0.92);
+  --color-neutral-94: rgba(4, 4, 4, 0.94);
+
+  /* ================================================================
+     Color primitives — Primary [FIGMA] (CONSTANT)
+     ================================================================ */
+  --color-primary-50:  #D6BFDE;
+  --color-primary-100: #9949B6;
+  --color-primary-500: #A25EBB;
+  --color-primary-700: #78378F;
+
+  /* ================================================================
+     Color primitives — Secondary [FIGMA] (CONSTANT)
+     ================================================================ */
+  --color-secondary-50:  #E0D1E6;
+  --color-secondary-500: #F0F2F5;
+
+  /* ================================================================
+     Color primitives — Danger [FIGMA] (CONSTANT)
+     ================================================================ */
+  --color-danger-300: #fca5a5;
+  --color-danger-400: #f87171;
+  --color-danger-500: #dc2626;
+  --color-danger-600: #b91c1c;
+
+  /* ================================================================
+     Style tokens — Base surfaces (DARK mode default)
+     ================================================================ */
+  --style-surface-backdrop:   var(--color-gray-700);
+  --style-surface-background: var(--color-gray-950);
+  --style-surface-header:     var(--color-gray-800);
+  --style-surface-solid-active: var(--color-gray-500);
+  --style-surface-inactive:   var(--color-gray-300);
+  --style-surface-input:      var(--color-gray-800);
+  --style-surface-handle:     var(--color-white);
+  --style-surface-item:       var(--color-gray-600);
+
+  --style-surface-subtle: var(--color-white-02);
+  --style-surface:        var(--color-white-04);
+  --style-surface-hover:  var(--color-white-06);
+  --style-surface-active: var(--color-white-12);
+
+  /* ================================================================
+     Style tokens — Base text (DARK mode default)
+     ================================================================ */
+  --style-text:           var(--color-gray-50);
+  --style-text-strong:    var(--color-white-82);
+  --style-text-muted:     var(--color-white-62);
+  --style-text-faint:     var(--color-white-40);
+
+  /* ================================================================
+     Style tokens — Base borders (DARK mode default)
+     ================================================================ */
+  --style-border-subtle:  var(--color-white-05);
+  --style-border:         var(--color-white-06);
+  --style-border-active:  var(--color-white-18);
+
+  /* ================================================================
+     Style tokens — App chrome (DARK mode default)
+     ================================================================ */
+  --style-app-bg:           linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
+  --style-app-bg-highlight: var(--color-white-06);
+  --style-toolbar:          var(--color-neutral-94);
+  --style-panel:            var(--color-neutral-92);
+  --style-input:            var(--color-neutral-30);
+
+  /* ================================================================
+     Style tokens — Primary (DARK mode default)
+     ================================================================ */
+  --style-surface-primary:       var(--color-primary-500);
+  --style-surface-primary-subtle: var(--color-primary-50);
+  --style-text-primary:          var(--color-white);
+  --style-text-primary-muted:    var(--color-primary-50);
+  --style-border-primary:        var(--color-primary-100);
+
+  /* ================================================================
+     Style tokens — Secondary (DARK mode default)
+     ================================================================ */
+  --style-surface-secondary:       var(--color-secondary-500);
+  --style-surface-secondary-subtle: var(--color-secondary-50);
+  --style-text-secondary:          var(--color-primary-700);
+  --style-text-secondary-muted:    var(--color-primary-100);
+  --style-border-secondary:        var(--color-primary-50);
+
+  /* ================================================================
+     Style tokens — Danger (DARK mode default)
+     ================================================================ */
+  --style-text-danger:        var(--color-danger-400);
+  --style-border-danger:      rgba(239, 68, 68, 0.30);
+  --style-text-danger-hover:  var(--color-danger-300);
+  --style-border-danger-hover: rgba(239, 68, 68, 0.50);
+
+  /* ================================================================
+     Style tokens — Button (DARK mode default)
+     ================================================================ */
+  --style-button-fill-base:  var(--color-gray-50);
+  --style-button-text-base:  var(--color-black);
+  --style-button-hover-base: var(--color-white);
+
   --color-panel-bg-92:         color-mix(in srgb, var(--style-panel) 92%, transparent);
   --color-panel-bg-94:         color-mix(in srgb, var(--style-panel) 94%, transparent);
   --color-surface-active-68:  color-mix(in srgb, var(--style-surface-active) 68%, transparent);
 
-  /* --- Style tokens — Base [FIGMA] --- */
-  --style-surface-backdrop:   #252527;
-  --style-surface-background: #000000;
-  --style-surface-header:     #1b1b1b;
-  --style-surface-solid-active: #2f2f32;
-  --style-surface-inactive:   #808080;
-  --style-surface-input:      #1b1b1b;
-  --style-surface-handle:     #ffffff;
-  --style-surface-item:       #262626;
-
-  --style-surface-subtle: rgba(255, 255, 255, 0.02);
-  --style-surface:        rgba(255, 255, 255, 0.04);
-  --style-surface-hover:  rgba(255, 255, 255, 0.06);
-  --style-surface-active: rgba(255, 255, 255, 0.12);
-
-  --style-text:           #f5f5f4;
-  --style-text-strong:    rgba(255, 255, 255, 0.82);
-  --style-text-muted:     rgba(255, 255, 255, 0.62);
-  --style-text-faint:     rgba(255, 255, 255, 0.40);
-
-  --style-border-subtle:  rgba(255, 255, 255, 0.05);
-  --style-border:         rgba(255, 255, 255, 0.06);
-  --style-border-active:  rgba(255, 255, 255, 0.18);
-
-  /* --- Style tokens — App chrome [FIGMA] --- */
-  --style-app-bg:           linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
-  --style-app-bg-highlight: rgba(255, 255, 255, 0.06);
-  --style-toolbar:          rgba(4, 4, 4, 0.94);
-  --style-panel:            rgba(17, 17, 17, 0.92);
-  --style-input:            rgba(0, 0, 0, 0.30);
-
-  /* --- Style tokens — Primary [FIGMA] --- */
-  --style-surface-primary:       #A25EBB;
-  --style-surface-primary-subtle: #D6BFDE;
-  --style-text-primary:          #FFFFFF;
-  --style-text-primary-muted:    #D6BFDE;
-  --style-border-primary:        #9949B6;
-
-  /* --- Style tokens — Secondary [FIGMA] --- */
-  --style-surface-secondary:       #F0F2F5;
-  --style-surface-secondary-subtle: #E0D1E6;
-  --style-text-secondary:          #78378F;
-  --style-text-secondary-muted:    #9949B6;
-  --style-border-secondary:        #D6BFDE;
-
-  /* --- Style tokens — Danger [FIGMA] --- */
-  --style-text-danger:        #f87171;
-  --style-border-danger:      rgba(239, 68, 68, 0.30);
-  --style-text-danger-hover:  #fca5a5;
-  --style-border-danger-hover: rgba(239, 68, 68, 0.50);
-
-  /* --- Style tokens — Button (Base) [FIGMA] --- */
-  --style-button-fill-base:    #f5f5f4;
-  --style-button-text-base:    #0c0a09;
-  --style-button-hover-base:   #ffffff;
-
-  /* --- Shadows [FIGMA] --- */
   --shadow-inset-border-subtle: inset 0 0 0 1px var(--style-border-subtle);
   --shadow-inset-border-active:  inset 0 0 0 1px var(--style-border-active);
   --shadow-inset-border-medium: inset 0 0 0 1px var(--style-border);
@@ -137,13 +213,53 @@
   --shadow-drag-cursor:    0 0 0 3px rgba(96, 165, 250, 0.18);
   --drop-shadow-label:     0 1px 2px rgba(0, 0, 0, 0.8);
 
-  /* --- Other [FIGMA] --- */
   --line-height-interactive: 2rem;
 }
 
-/* ------------------------------------------------------------------
-   Text-style utilities
-   ------------------------------------------------------------------ */
+@theme components {
+    /* ================================================================
+        Component-local tokens [LOCAL — NOT in Figma]
+        These are private to individual components and are NOT part of
+        the shared design system. They live here so Tailwind can expose
+        them as utilities (e.g. fill-curve-stroke), but they should NOT
+        be edited in the Figma variables panel.
+        ================================================================ */
+
+    /* Curve editor (inspector/CurveEditorBase) */
+    --color-curve-bg:           var(--curve-bg);
+    --color-curve-mid-line:     var(--curve-mid-line);
+    --color-curve-guide:        var(--curve-guide);
+    --color-curve-guide-mid:    var(--curve-guide-mid);
+    --color-curve-stroke:       var(--curve-stroke);
+    --color-curve-histogram:    var(--curve-histogram);
+    --color-curve-point-stroke: var(--curve-point-stroke);
+    --color-curve-label:        var(--curve-label);
+
+    /* Vectorscope (ColorWheel) */
+    --color-vectorscope-bg:           var(--vectorscope-bg);
+    --color-vectorscope-guide:        var(--vectorscope-guide);
+    --color-vectorscope-guide-soft:   var(--vectorscope-guide-soft);
+    --color-vectorscope-graph:        var(--vectorscope-graph);
+    --color-vectorscope-center:       var(--vectorscope-center);
+    --color-vectorscope-point-stroke: var(--vectorscope-point-stroke);
+    --color-vectorscope-point-shadow: var(--vectorscope-point-shadow);
+    --color-vectorscope-srgb-fill:   var(--vectorscope-srgb-fill);
+    --color-vectorscope-srgb-stroke: var(--vectorscope-srgb-stroke);
+
+    /* Slider (Slider) */
+    --color-slider-track:       var(--slider-track);
+    --color-slider-notch:       var(--slider-notch);
+    --color-slider-thumb-border: var(--slider-thumb-border);
+
+    /* Scrollbar (media-scroll) */
+    --color-scrollbar-thumb:       var(--scrollbar-thumb);
+    --color-scrollbar-track:       var(--scrollbar-track);
+    --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
+
+    /* Canvas (Viewport) */
+    --color-canvas-bg:        var(--canvas-bg);
+    --color-canvas-highlight: var(--canvas-highlight);
+}
 @utility type-micro {
   font-size: 9px;
   font-weight: 600;
@@ -264,10 +380,6 @@
   font-weight: 700;
   font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
 }
-
-/* ------------------------------------------------------------------
-   Style utilities — apply multiple properties at once
-   ------------------------------------------------------------------ */
 @utility style-base {
   background-color: var(--style-surface);
   color: var(--style-text);
@@ -308,11 +420,6 @@
 @utility style-border-* {
   border-color: --value(--style-border-\*);
 }
-
-/* ------------------------------------------------------------------
-   :root — Component-local token definitions.
-   Dark mode is the default (style tokens are registered in `@theme`).
-   ------------------------------------------------------------------ */
 :root {
   /* ================================================================
      Component-local tokens [LOCAL — NOT in Figma]
@@ -354,98 +461,63 @@
   --canvas-bg:        #0b0b0b;
   --canvas-highlight: rgba(255, 255, 255, 0.05);
 }
-
-@theme components {
-    /* ================================================================
-        Component-local tokens [LOCAL — NOT in Figma]
-        These are private to individual components and are NOT part of
-        the shared design system. They live here so Tailwind can expose
-        them as utilities (e.g. fill-curve-stroke), but they should NOT
-        be edited in the Figma variables panel.
-        ================================================================ */
-
-    /* Curve editor (inspector/CurveEditorBase) */
-    --color-curve-bg:           var(--curve-bg);
-    --color-curve-mid-line:     var(--curve-mid-line);
-    --color-curve-guide:        var(--curve-guide);
-    --color-curve-guide-mid:    var(--curve-guide-mid);
-    --color-curve-stroke:       var(--curve-stroke);
-    --color-curve-histogram:    var(--curve-histogram);
-    --color-curve-point-stroke: var(--curve-point-stroke);
-    --color-curve-label:        var(--curve-label);
-
-    /* Vectorscope (ColorWheel) */
-    --color-vectorscope-bg:           var(--vectorscope-bg);
-    --color-vectorscope-guide:        var(--vectorscope-guide);
-    --color-vectorscope-guide-soft:   var(--vectorscope-guide-soft);
-    --color-vectorscope-graph:        var(--vectorscope-graph);
-    --color-vectorscope-center:       var(--vectorscope-center);
-    --color-vectorscope-point-stroke: var(--vectorscope-point-stroke);
-    --color-vectorscope-point-shadow: var(--vectorscope-point-shadow);
-    --color-vectorscope-srgb-fill:   var(--vectorscope-srgb-fill);
-    --color-vectorscope-srgb-stroke: var(--vectorscope-srgb-stroke);
-
-    /* Slider (Slider) */
-    --color-slider-track:       var(--slider-track);
-    --color-slider-notch:       var(--slider-notch);
-    --color-slider-thumb-border: var(--slider-thumb-border);
-
-    /* Scrollbar (media-scroll) */
-    --color-scrollbar-thumb:       var(--scrollbar-thumb);
-    --color-scrollbar-track:       var(--scrollbar-track);
-    --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
-
-    /* Canvas (Viewport) */
-    --color-canvas-bg:        var(--canvas-bg);
-    --color-canvas-highlight: var(--canvas-highlight);
-}
-
-/* ------------------------------------------------------------------
-   Light mode overrides for style tokens
-   ------------------------------------------------------------------ */
 @media (prefers-color-scheme: light) {
   :root {
-    /* Base — light */
-    --style-surface-backdrop:   #ffffff;
-    --style-surface-background: #e6e6e6;
-    --style-surface-header:     #e6e6e6;
-    --style-surface-solid-active: #ffffff;
-    --style-surface-inactive:   #505050;
-    --style-surface-input:      #e6e6e6;
-    --style-surface-handle:     #333333;
-    --style-surface-item:       #fbfbfb;
+    /* ================================================================
+       Style tokens — Base surfaces (LIGHT)
+       ================================================================ */
+    --style-surface-backdrop:   var(--color-white);
+    --style-surface-background: var(--color-gray-400);
+    --style-surface-header:     var(--color-gray-400);
+    --style-surface-solid-active: var(--color-white);
+    --style-surface-inactive:   var(--color-gray-800);
+    --style-surface-input:      var(--color-gray-400);
+    --style-surface-handle:     var(--color-gray-900);
+    --style-surface-item:       var(--color-gray-50);
 
-    --style-surface-subtle: rgba(0, 0, 0, 0.02);
-    --style-surface:        rgba(0, 0, 0, 0.04);
-    --style-surface-hover:  rgba(0, 0, 0, 0.06);
-    --style-surface-active: rgba(0, 0, 0, 0.11);
+    --style-surface-subtle: var(--color-black-02);
+    --style-surface:        var(--color-black-04);
+    --style-surface-hover:  var(--color-black-06);
+    --style-surface-active: var(--color-black-11);
 
-    --style-text:           #1c1917;
-    --style-text-strong:    rgba(0, 0, 0, 0.82);
-    --style-text-muted:     rgba(0, 0, 0, 0.60);
-    --style-text-faint:     rgba(0, 0, 0, 0.45);
+    /* ================================================================
+       Style tokens — Base text (LIGHT)
+       ================================================================ */
+    --style-text:           var(--color-gray-950);
+    --style-text-strong:    var(--color-black-82);
+    --style-text-muted:     var(--color-black-60);
+    --style-text-faint:     var(--color-black-45);
 
-    --style-border-subtle:  rgba(0, 0, 0, 0.06);
-    --style-border:         rgba(0, 0, 0, 0.07);
-    --style-border-active:  rgba(0, 0, 0, 0.22);
+    /* ================================================================
+       Style tokens — Base borders (LIGHT)
+       ================================================================ */
+    --style-border-subtle:  var(--color-black-06);
+    --style-border:         var(--color-black-07);
+    --style-border-active:  var(--color-black-22);
 
-    /* App chrome — light */
+    /* ================================================================
+       Style tokens — App chrome (LIGHT)
+       ================================================================ */
     --style-app-bg:           linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%);
-    --style-app-bg-highlight: rgba(0, 0, 0, 0.03);
+    --style-app-bg-highlight: var(--color-black-03);
     --style-toolbar:          rgba(240, 240, 238, 0.94);
     --style-panel:            rgba(228, 228, 226, 0.92);
-    --style-input:            rgba(255, 255, 255, 0.65);
+    --style-input:            var(--color-neutral-30);
 
-    /* Danger — light */
-    --style-text-danger:        #dc2626;
+    /* ================================================================
+       Style tokens — Danger (LIGHT)
+       ================================================================ */
+    --style-text-danger:        var(--color-danger-500);
     --style-border-danger:      rgba(220, 38, 38, 0.35);
-    --style-text-danger-hover:  #b91c1c;
+    --style-text-danger-hover:  var(--color-danger-600);
     --style-border-danger-hover: rgba(220, 38, 38, 0.55);
 
-    /* Button (Base) — light */
-    --style-button-fill-base:    #1c1917;
-    --style-button-text-base:    #fafaf9;
-    --style-button-hover-base:   #0c0a09;
+    /* ================================================================
+       Style tokens — Button (LIGHT)
+       ================================================================ */
+    --style-button-fill-base:  var(--color-gray-950);
+    --style-button-text-base:  var(--color-white);
+    --style-button-hover-base: var(--color-black);
 
     /* Component-local overrides (light) */
     --curve-bg:           #e8e8e6;
@@ -470,10 +542,6 @@
     --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   }
 }
-
-/* ------------------------------------------------------------------
-   Component behaviour
-   ------------------------------------------------------------------ */
 .mobile-slider-fade,
 .mobile-slider-fade-row {
   opacity: var(--surface-opacity, 1);
