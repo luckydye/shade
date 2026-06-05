@@ -1,30 +1,6 @@
 @custom-variant touch-mobile (@media (max-width: 767px) and (hover: none) and (pointer: coarse));
 @custom-variant touch-compact (@media (max-width: 1023px) and (hover: none) and (pointer: coarse));
 
-/* ================================================================
-    Shade Design Tokens
-    Figma source: https://www.figma.com/design/DAvdPrw1B2KhAUQWEVNCJJ/lkydy.dev
-
-    Token layers:
-    1. `@theme shade` — registers ALL tokens so Tailwind v4 can
-       auto-generate utilities and `@utility` wildcards can resolve
-       via `--value()`.
-    2. `:root` — defines color primitives (constant palette) and
-       style tokens (semantic mapping). Dark mode is the default.
-    3. `@media (prefers-color-scheme: light)` — light-mode overrides
-       for STYLE TOKENS only.  Color primitives never change.
-
-    Naming convention:
-    - `--color-*`  = primitive color values (literal colors / rgba).
-      These form the constant palette and NEVER change per mode.
-    - `--style-*`  = semantic tokens that reference `--color-*` via
-      var().  These ARE overridden per mode.
-    - `--spacing-*`, `--radius-*`, `--shadow-*` = structural tokens.
-
-    Tokens marked "[FIGMA]" should be kept in sync with the Figma
-    variables panel. Tokens marked "[LOCAL]" are component-specific
-    and live only in code.
-    ================================================================ */
 @theme shade {
   --spacing-5xs: 0.25rem; /* 4px */
   --spacing-4xs: 0.5rem;  /* 8px */
@@ -49,9 +25,6 @@
   --number-viewport-width: 128rem;
   --number-site-width: 100rem;
 
-  /* ================================================================
-     Color primitives — Neutral scale (CONSTANT, never changes per mode)
-     ================================================================ */
   --color-white: #ffffff;
   --color-black: #000000;
 
@@ -67,9 +40,6 @@
   --color-gray-900: #111111;
   --color-gray-950: #000000;
 
-  /* ================================================================
-     Color primitives — White alphas (CONSTANT palette values)
-     ================================================================ */
   --color-white-02: rgba(255, 255, 255, 0.02);
   --color-white-04: rgba(255, 255, 255, 0.04);
   --color-white-05: rgba(255, 255, 255, 0.05);
@@ -80,9 +50,6 @@
   --color-white-62: rgba(255, 255, 255, 0.62);
   --color-white-82: rgba(255, 255, 255, 0.82);
 
-  /* ================================================================
-     Color primitives — Black alphas (CONSTANT palette values)
-     ================================================================ */
   --color-black-02: rgba(0, 0, 0, 0.02);
   --color-black-03: rgba(0, 0, 0, 0.03);
   --color-black-04: rgba(0, 0, 0, 0.04);
@@ -94,38 +61,23 @@
   --color-black-60: rgba(0, 0, 0, 0.60);
   --color-black-82: rgba(0, 0, 0, 0.82);
 
-  /* ================================================================
-     Color primitives — Neutral alphas (CONSTANT)
-     ================================================================ */
   --color-neutral-30: rgba(0, 0, 0, 0.30);
   --color-neutral-92: rgba(17, 17, 17, 0.92);
   --color-neutral-94: rgba(4, 4, 4, 0.94);
 
-  /* ================================================================
-     Color primitives — Primary [FIGMA] (CONSTANT)
-     ================================================================ */
   --color-primary-50:  #D6BFDE;
   --color-primary-100: #9949B6;
   --color-primary-500: #A25EBB;
   --color-primary-700: #78378F;
 
-  /* ================================================================
-     Color primitives — Secondary [FIGMA] (CONSTANT)
-     ================================================================ */
   --color-secondary-50:  #E0D1E6;
   --color-secondary-500: #F0F2F5;
 
-  /* ================================================================
-     Color primitives — Danger [FIGMA] (CONSTANT)
-     ================================================================ */
   --color-danger-300: #fca5a5;
   --color-danger-400: #f87171;
   --color-danger-500: #dc2626;
   --color-danger-600: #b91c1c;
 
-  /* ================================================================
-     Style tokens — Base surfaces (DARK mode default)
-     ================================================================ */
   --style-surface-backdrop:   var(--color-gray-700);
   --style-surface-background: var(--color-gray-950);
   --style-surface-header:     var(--color-gray-800);
@@ -140,59 +92,38 @@
   --style-surface-hover:  var(--color-white-06);
   --style-surface-active: var(--color-white-12);
 
-  /* ================================================================
-     Style tokens — Base text (DARK mode default)
-     ================================================================ */
   --style-text:           var(--color-gray-50);
   --style-text-strong:    var(--color-white-82);
   --style-text-muted:     var(--color-white-62);
   --style-text-faint:     var(--color-white-40);
 
-  /* ================================================================
-     Style tokens — Base borders (DARK mode default)
-     ================================================================ */
   --style-border-subtle:  var(--color-white-05);
   --style-border:         var(--color-white-06);
   --style-border-active:  var(--color-white-18);
 
-  /* ================================================================
-     Style tokens — App chrome (DARK mode default)
-     ================================================================ */
   --style-app-bg:           linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
   --style-app-bg-highlight: var(--color-white-06);
   --style-toolbar:          var(--color-neutral-94);
   --style-panel:            var(--color-neutral-92);
   --style-input:            var(--color-neutral-30);
 
-  /* ================================================================
-     Style tokens — Primary (DARK mode default)
-     ================================================================ */
   --style-surface-primary:       var(--color-primary-500);
   --style-surface-primary-subtle: var(--color-primary-50);
   --style-text-primary:          var(--color-white);
   --style-text-primary-muted:    var(--color-primary-50);
   --style-border-primary:        var(--color-primary-100);
 
-  /* ================================================================
-     Style tokens — Secondary (DARK mode default)
-     ================================================================ */
   --style-surface-secondary:       var(--color-secondary-500);
   --style-surface-secondary-subtle: var(--color-secondary-50);
   --style-text-secondary:          var(--color-primary-700);
   --style-text-secondary-muted:    var(--color-primary-100);
   --style-border-secondary:        var(--color-primary-50);
 
-  /* ================================================================
-     Style tokens — Danger (DARK mode default)
-     ================================================================ */
   --style-text-danger:        var(--color-danger-400);
   --style-border-danger:      rgba(239, 68, 68, 0.30);
   --style-text-danger-hover:  var(--color-danger-300);
   --style-border-danger-hover: rgba(239, 68, 68, 0.50);
 
-  /* ================================================================
-     Style tokens — Button (DARK mode default)
-     ================================================================ */
   --style-button-fill-base:  var(--color-gray-50);
   --style-button-text-base:  var(--color-black);
   --style-button-hover-base: var(--color-white);
@@ -217,13 +148,6 @@
 }
 
 @theme components {
-    /* ================================================================
-        Component-local tokens [LOCAL — NOT in Figma]
-        These are private to individual components and are NOT part of
-        the shared design system. They live here so Tailwind can expose
-        them as utilities (e.g. fill-curve-stroke), but they should NOT
-        be edited in the Figma variables panel.
-        ================================================================ */
 
     /* Curve editor (inspector/CurveEditorBase) */
     --color-curve-bg:           var(--curve-bg);
@@ -421,9 +345,6 @@
   border-color: --value(--style-border-\*);
 }
 :root {
-  /* ================================================================
-     Component-local tokens [LOCAL — NOT in Figma]
-     ================================================================ */
 
   /* Curve editor */
   --curve-bg:           #080808;
@@ -463,9 +384,6 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
-    /* ================================================================
-       Style tokens — Base surfaces (LIGHT)
-       ================================================================ */
     --style-surface-backdrop:   var(--color-white);
     --style-surface-background: var(--color-gray-400);
     --style-surface-header:     var(--color-gray-400);
@@ -480,41 +398,26 @@
     --style-surface-hover:  var(--color-black-06);
     --style-surface-active: var(--color-black-11);
 
-    /* ================================================================
-       Style tokens — Base text (LIGHT)
-       ================================================================ */
     --style-text:           var(--color-gray-950);
     --style-text-strong:    var(--color-black-82);
     --style-text-muted:     var(--color-black-60);
     --style-text-faint:     var(--color-black-45);
 
-    /* ================================================================
-       Style tokens — Base borders (LIGHT)
-       ================================================================ */
     --style-border-subtle:  var(--color-black-06);
     --style-border:         var(--color-black-07);
     --style-border-active:  var(--color-black-22);
 
-    /* ================================================================
-       Style tokens — App chrome (LIGHT)
-       ================================================================ */
     --style-app-bg:           linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%);
     --style-app-bg-highlight: var(--color-black-03);
     --style-toolbar:          rgba(240, 240, 238, 0.94);
     --style-panel:            rgba(228, 228, 226, 0.92);
     --style-input:            var(--color-neutral-30);
 
-    /* ================================================================
-       Style tokens — Danger (LIGHT)
-       ================================================================ */
     --style-text-danger:        var(--color-danger-500);
     --style-border-danger:      rgba(220, 38, 38, 0.35);
     --style-text-danger-hover:  var(--color-danger-600);
     --style-border-danger-hover: rgba(220, 38, 38, 0.55);
 
-    /* ================================================================
-       Style tokens — Button (LIGHT)
-       ================================================================ */
     --style-button-fill-base:  var(--color-gray-950);
     --style-button-text-base:  var(--color-white);
     --style-button-hover-base: var(--color-black);
