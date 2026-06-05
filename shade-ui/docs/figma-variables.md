@@ -7,8 +7,9 @@
 > Danger, etc.) rather than flat semantic categories. Each style defines a
 > coherent set of Surface, Text and Border colours.
 >
-> In code, style tokens are consumed via Tailwind v4's arbitrary CSS variable
-> syntax: `bg-(--style-base-surface)`, `text-(--style-primary-text)`, etc.
+> In code, style tokens are consumed via Tailwind v4 `@utility` wildcard
+> classes: `style-surface-hover`, `style-text-muted`, `style-border-active`,
+> etc.
 
 ---
 
@@ -141,11 +142,11 @@ Derived from the Figma **Primary** style (purple accent).
 
 | CSS custom property | Value |
 |---|---|
-| `--style-primary-surface` | `#A25EBB` |
-| `--style-primary-surface-subtle` | `#D6BFDE` |
-| `--style-primary-text` | `#FFFFFF` |
-| `--style-primary-text-muted` | `#D6BFDE` |
-| `--style-primary-border` | `#9949B6` |
+| `--style-surface-primary` | `#A25EBB` |
+| `--style-surface-primary-subtle` | `#D6BFDE` |
+| `--style-text-primary` | `#FFFFFF` |
+| `--style-text-primary-muted` | `#D6BFDE` |
+| `--style-border-primary` | `#9949B6` |
 
 ---
 
@@ -155,11 +156,11 @@ Derived from the Figma **Secondary** style (light purple accent).
 
 | CSS custom property | Value |
 |---|---|
-| `--style-secondary-surface` | `#F0F2F5` |
-| `--style-secondary-surface-subtle` | `#E0D1E6` |
-| `--style-secondary-text` | `#78378F` |
-| `--style-secondary-text-muted` | `#9949B6` |
-| `--style-secondary-border` | `#D6BFDE` |
+| `--style-surface-secondary` | `#F0F2F5` |
+| `--style-surface-secondary-subtle` | `#E0D1E6` |
+| `--style-text-secondary` | `#78378F` |
+| `--style-text-secondary-muted` | `#9949B6` |
+| `--style-border-secondary` | `#D6BFDE` |
 
 ---
 
@@ -177,10 +178,10 @@ Derived from the Figma **Secondary** style (light purple accent).
 
 | CSS custom property | Dark | Light |
 |---|---|---|
-| `--style-danger-text` | `#f87171` | `#dc2626` |
-| `--style-danger-border` | `rgba(239,68,68,0.30)` | `rgba(220,38,38,0.35)` |
-| `--style-danger-hover-text` | `#fca5a5` | `#b91c1c` |
-| `--style-danger-hover-border` | `rgba(239,68,68,0.50)` | `rgba(220,38,38,0.55)` |
+| `--style-text-danger` | `#f87171` | `#dc2626` |
+| `--style-border-danger` | `rgba(239,68,68,0.30)` | `rgba(220,38,38,0.35)` |
+| `--style-text-danger-hover` | `#fca5a5` | `#b91c1c` |
+| `--style-border-danger-hover` | `rgba(239,68,68,0.50)` | `rgba(220,38,38,0.55)` |
 
 ---
 
@@ -257,25 +258,32 @@ These are private to individual components and live only in code.
 
 ## Usage in code
 
-Components consume style tokens via Tailwind v4's arbitrary CSS variable syntax:
+Components consume style tokens via Tailwind v4 `@utility` wildcard classes:
 
 ```tsx
-<div class="bg-(--style-base-surface) text-(--style-base-text) border-(--style-base-border)">
+<div class="style-surface style-text style-border">
 ```
 
 State modifiers work as expected:
 
 ```tsx
-<button class="bg-(--style-base-surface) hover:bg-(--style-base-surface-hover)">
+<button class="style-surface hover:style-surface-hover style-text-muted hover:style-text">
 ```
 
-Convenience `@utility` classes are also available for common combinations:
+The wildcard generates utilities for every token suffix:
 
 ```tsx
-<div class="style-base">       <!-- sets bg, text, border -->
+<div class="style-surface-active">   <!-- bg = var(--style-surface-active) -->
+<div class="style-text-strong">        <!-- color = var(--style-text-strong) -->
+<div class="style-border-subtle">      <!-- border-color = var(--style-border-subtle) -->
+```
+
+Convenience `@utility` classes are also available for multi-property combinations:
+
+```tsx
+<div class="style-base">       <!-- sets bg, text, border to Base -->
 <div class="style-primary">    <!-- sets bg, text, border to Primary -->
-<div class="style-muted">      <!-- sets color to muted text -->
-<div class="style-danger">     <!-- sets color and border to danger -->
+<div class="style-danger">     <!-- sets color and border to Danger -->
 ```
 
 ---

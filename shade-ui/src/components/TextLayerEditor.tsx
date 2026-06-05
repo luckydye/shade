@@ -12,9 +12,9 @@ const ALIGN_OPTIONS: { value: TextAlignName; label: string }[] = [
 ];
 
 const FIELD_LABEL_CLASS =
-  "type-label uppercase tracking-wider text-(--style-base-text-faint)";
+  "type-label uppercase tracking-wider style-text-faint";
 const FIELD_INPUT_CLASS =
-  "w-full rounded-sm border border-(--style-base-border) bg-(--style-input) px-4xs py-5xs text-sm text-(--style-base-text) focus:outline-none focus:ring-1 focus:ring-accent";
+  "w-full rounded-sm border style-border bg-(--style-input) px-4xs py-5xs text-sm style-text focus:outline-none focus:ring-1 focus:ring-accent";
 
 /** sRGB → linear (used when reading from a color input). Per IEC 61966-2-1. */
 function srgbToLinear(c: number): number {
@@ -172,7 +172,7 @@ export const TextLayerEditor: Component<{
               <Show when={fonts().length > 0}>
                 <button
                   type="button"
-                  class="self-start type-label text-(--style-base-text-faint) hover:text-(--style-base-text)"
+                  class="self-start type-label style-text-faint hover:style-text"
                   onClick={() => void pruneUnusedFonts()}
                 >
                   Prune unused fonts
@@ -233,7 +233,7 @@ export const TextLayerEditor: Component<{
               <span class={FIELD_LABEL_CLASS}>Color</span>
               <input
                 type="color"
-                class="h-8 w-full cursor-pointer rounded-sm border border-(--style-base-border) bg-transparent"
+                class="h-8 w-full cursor-pointer rounded-sm border style-border bg-transparent"
                 value={colorArrayToHex(t().style.color)}
                 onInput={onColorInput}
               />
@@ -271,7 +271,7 @@ export const TextLayerEditor: Component<{
                       class={`rounded-sm border px-4xs py-5xs type-label capitalize transition-colors ${
                         t().style.align === opt.value
                           ? "border-accent bg-accent text-white"
-                          : "border-(--style-base-border) text-(--style-base-text) hover:border-accent"
+                          : "style-border style-text hover:border-accent"
                       }`}
                       onClick={() => onAlignPick(opt.value)}
                     >
@@ -298,7 +298,7 @@ export const TextLayerEditor: Component<{
             <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Position (canvas px)</span>
               <div class="grid grid-cols-2 gap-4xs">
-                <label class="flex flex-col gap-0.5 type-label text-(--style-base-text-faint)">
+                <label class="flex flex-col gap-0.5 type-label style-text-faint">
                   X
                   <input
                     type="number"
@@ -315,7 +315,7 @@ export const TextLayerEditor: Component<{
                     }}
                   />
                 </label>
-                <label class="flex flex-col gap-0.5 type-label text-(--style-base-text-faint)">
+                <label class="flex flex-col gap-0.5 type-label style-text-faint">
                   Y
                   <input
                     type="number"

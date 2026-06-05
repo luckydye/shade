@@ -24,7 +24,7 @@ const WindowControls: Component = () => {
   };
 
   const controlClass =
-    "flex h-8 w-10 items-center justify-center rounded-md type-input leading-none text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)";
+    "flex h-8 w-10 items-center justify-center rounded-md type-input leading-none style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)";
 
   return (
     <div class="ml-5xs flex items-center gap-5xs">
@@ -153,7 +153,7 @@ export const Toolbar: Component = () => {
   return (
     <header
       data-tauri-drag-region
-      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3xs border-b border-(--style-base-border) bg-(--style-toolbar) px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3xs border-b style-border bg-(--style-toolbar) px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
         isTauriWindows()
           ? "grid-cols-[auto_minmax(0,1fr)_auto]"
           : "grid-cols-[56px_minmax(0,1fr)_auto]"
@@ -165,7 +165,7 @@ export const Toolbar: Component = () => {
         <Show when={showMobileLibraryButton()}>
           <Button
             type="button"
-            class="hidden h-8 w-8 items-center justify-center rounded-md border border-(--style-base-border) bg-(--style-base-surface) text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) touch-compact:flex"
+            class="hidden h-8 w-8 items-center justify-center rounded-md border style-border style-surface style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text touch-compact:flex"
             aria-label="Back to library"
             onClick={() => {
               showMediaView();
@@ -182,9 +182,9 @@ export const Toolbar: Component = () => {
       <div class="min-w-0 flex justify-center text-center pointer-events-none">
         <Button
           type="button"
-          class={`pointer-events-auto min-w-0 max-w-full min-w-0 rounded-md px-4xs py-5xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+          class={`pointer-events-auto min-w-0 max-w-full min-w-0 rounded-md px-4xs py-5xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
             canResumeEditor()
-              ? "cursor-pointer hover:bg-(--style-base-surface-subtle)"
+              ? "cursor-pointer hover:style-surface-subtle"
               : "cursor-default"
           }`}
           onClick={() => {
@@ -193,7 +193,7 @@ export const Toolbar: Component = () => {
           }}
           disabled={!canResumeEditor()}
         >
-          <span class="block max-w-full truncate type-label text-(--style-base-text-muted)">
+          <span class="block max-w-full truncate type-label style-text-muted">
             {(state.isLoading && (
               <span>{state.isDownloading ? "Downloading" : "Processing"}</span>
             )) ||

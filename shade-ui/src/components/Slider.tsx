@@ -158,15 +158,15 @@ export const Slider: Component<{
     >
       <Show when={props.icon !== undefined}>
         <span
-          class="flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
+          class="flex h-4 w-4 items-center justify-center style-text-faint [&>svg]:h-4 [&>svg]:w-4"
           innerHTML={props.icon}
         />
       </Show>
-      <span class="self-center type-body text-(--style-base-text-strong)">
+      <span class="self-center type-body style-text-strong">
         {props.label}
       </span>
       <Show when={!props.tooltip}>
-        <span class="self-center text-right type-value text-(--style-base-text-muted)">
+        <span class="self-center text-right type-value style-text-muted">
           {props.valueLabel ?? currentValue().toFixed(2)}
         </span>
       </Show>

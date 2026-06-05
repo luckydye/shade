@@ -12,10 +12,10 @@ function formatCount(n: number): string {
 }
 
 const SIDEBAR_ITEM_BASE =
-  "flex w-full items-center justify-between gap-5xs rounded-md px-4xs py-5xs text-left type-body transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)";
-const SIDEBAR_ITEM_ACTIVE = "bg-(--style-base-surface-active) text-(--style-base-text)";
+  "flex w-full items-center justify-between gap-5xs rounded-md px-4xs py-5xs text-left type-body transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)";
+const SIDEBAR_ITEM_ACTIVE = "style-surface-active style-text";
 const SIDEBAR_ITEM_INACTIVE =
-  "text-(--style-base-text-muted) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text)";
+  "style-text-muted hover:style-surface-hover hover:style-text";
 
 export const CollectionSidebar: Component = () => {
   const collections = useCollections();
@@ -62,7 +62,7 @@ export const CollectionSidebar: Component = () => {
         />
       </Show>
       <div
-        class={`flex w-[180px] shrink-0 flex-col border-r border-(--style-base-border) py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-(--style-panel) touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
+        class={`flex w-[180px] shrink-0 flex-col border-r style-border py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-(--style-panel) touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
           mediaUi.collectionsMobileSidebarOpen()
             ? "touch-mobile:translate-x-0"
             : "touch-mobile:-translate-x-full"
@@ -82,7 +82,7 @@ export const CollectionSidebar: Component = () => {
             }}
           >
             All Photos
-            <span class="shrink-0 type-caption text-(--style-base-text-faint)">
+            <span class="shrink-0 type-caption style-text-faint">
               {formatCount(mediaItems.availableItemCount())}
             </span>
           </Button>
@@ -95,7 +95,7 @@ export const CollectionSidebar: Component = () => {
                   <input
                     ref={renameInputRef}
                     type="text"
-                    class="my-0.5 h-7 w-full rounded-md border border-(--style-base-border-active) bg-(--style-input) px-4xs type-body text-(--style-base-text) outline-none"
+                    class="my-0.5 h-7 w-full rounded-md border style-border-active bg-(--style-input) px-4xs type-body style-text outline-none"
                     value={collection.name}
                     onBlur={(e) => commitRename(collection.id, e.currentTarget.value)}
                     onKeyDown={(e) => {
@@ -118,7 +118,7 @@ export const CollectionSidebar: Component = () => {
                   } ${
                     collectionDrag.active() &&
                     collectionDrag.hoveredCollectionId() === collection.id
-                      ? "ring-1 ring-(--style-base-border-active) bg-(--style-base-surface-active)"
+                      ? "ring-1 ring-(--style-border-active) style-surface-active"
                       : ""
                   }`}
                   onClick={() => {
@@ -154,7 +154,7 @@ export const CollectionSidebar: Component = () => {
                     </svg>
                     {collection.name}
                   </span>
-                  <span class="shrink-0 type-caption text-(--style-base-text-faint)">
+                  <span class="shrink-0 type-caption style-text-faint">
                     {collection.item_count}
                   </span>
                 </Button>
@@ -185,7 +185,7 @@ export const CollectionSidebar: Component = () => {
             return (
               <div
                 data-collection-menu
-                class="fixed z-50 min-w-[120px] rounded-lg border border-(--style-base-border) bg-(--style-panel) py-5xs shadow-floating"
+                class="fixed z-50 min-w-[120px] rounded-lg border style-border bg-(--style-panel) py-5xs shadow-floating"
                 style={{
                   left: `${contextMenuPos().x}px`,
                   top: `${contextMenuPos().y}px`,
@@ -193,14 +193,14 @@ export const CollectionSidebar: Component = () => {
               >
                 <button
                   type="button"
-                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-base-text-muted) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text)"
+                  class="flex h-7 w-full items-center px-3xs text-left type-control style-text-muted hover:style-surface-hover hover:style-text"
                   onClick={() => startRename(menuId())}
                 >
                   Rename
                 </button>
                 <button
                   type="button"
-                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-danger-text) hover:bg-(--style-base-surface-hover) hover:text-(--style-danger-hover-text)"
+                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-text-danger) hover:style-surface-hover hover:text-(--style-text-danger-hover)"
                   onClick={() => {
                     const id = menuId();
                     closeContextMenu();

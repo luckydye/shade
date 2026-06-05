@@ -20,10 +20,10 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
     props.total > 0 ? Math.round((props.completed / props.total) * 100) : 0;
 
   return (
-    <div class="rounded-xl border border-(--style-base-border) bg-(--style-panel-bg-92) px-3xs py-4xs shadow-floating-lg backdrop-blur-md">
-      <div class="flex items-center justify-between gap-3xs type-control text-(--style-base-text)">
+    <div class="rounded-xl border style-border bg-panel-bg-92 px-3xs py-4xs shadow-floating-lg backdrop-blur-md">
+      <div class="flex items-center justify-between gap-3xs type-control style-text">
         <span>{props.title}</span>
-        <span class="text-(--style-base-text-faint)">
+        <span class="style-text-faint">
           <Show
             when={hasKnownTotal()}
             fallback={`${props.completed.toLocaleString()} indexed`}
@@ -33,13 +33,13 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
         </span>
       </div>
       <Show when={props.currentName}>
-        <p class="mt-5xs overflow-hidden whitespace-nowrap text-ellipsis type-body text-(--style-base-text-faint)">
+        <p class="mt-5xs overflow-hidden whitespace-nowrap text-ellipsis type-body style-text-faint">
           {props.currentName}
         </p>
       </Show>
-      <div class="mt-4xs h-1.5 overflow-hidden rounded-full bg-(--style-base-surface-subtle)">
+      <div class="mt-4xs h-1.5 overflow-hidden rounded-full style-surface-subtle">
         <div
-          class="h-full rounded-full bg-(--style-base-border-active) transition-[width] duration-150"
+          class="h-full rounded-full bg-(--style-border-active) transition-[width] duration-150"
           classList={{
             "w-1/3 animate-[status-panel-indeterminate_1.2s_ease-in-out_infinite]":
               !hasKnownTotal(),
@@ -52,13 +52,13 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
 };
 
 const ErrorPanel: Component<{ message: string }> = (props) => (
-  <div class="rounded-xl border border-(--style-danger-border) bg-(--style-panel-bg-94) px-3xs py-4xs type-body text-(--style-danger-text) shadow-floating-lg backdrop-blur-md">
+  <div class="rounded-xl border border-(--style-border-danger) bg-panel-bg-94 px-3xs py-4xs type-body text-(--style-text-danger) shadow-floating-lg backdrop-blur-md">
     {props.message}
   </div>
 );
 
 const MessagePanel: Component<{ message: string }> = (props) => (
-  <div class="rounded-xl border border-(--style-base-border) bg-(--style-panel-bg-94) px-3xs py-4xs type-body text-(--style-base-text-muted) shadow-floating-lg backdrop-blur-md">
+  <div class="rounded-xl border style-border bg-panel-bg-94 px-3xs py-4xs type-body style-text-muted shadow-floating-lg backdrop-blur-md">
     {props.message}
   </div>
 );

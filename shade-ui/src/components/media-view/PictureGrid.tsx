@@ -478,7 +478,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
           {(row) =>
             row.kind === "date" ? (
               <h2
-                class="px-5xs col-span-full flex items-center type-detail text-(--style-base-text-faint) @max-[140px]:type-caption"
+                class="px-5xs col-span-full flex items-center type-detail style-text-faint @max-[140px]:type-caption"
                 style={{ height: `${HEADER_ROW_HEIGHT}px` }}
               >
                 {formatModificationMonth(row.modifiedAt)}
@@ -542,7 +542,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
       </div>
       <Show when={isScrolling() && scrollLabel()}>
         <div
-          class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-(--style-panel) px-2.5 py-5xs type-badge text-(--style-base-text) shadow-md ring-1 ring-(--style-base-border) @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
+          class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-(--style-panel) px-2.5 py-5xs type-badge style-text shadow-md ring-1 ring-(--style-border) @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
           style={{ top: `${tooltipTop()}px` }}
         >
           {scrollLabel()}

@@ -143,20 +143,20 @@ const LayerTypeIcon: Component<{ layer: LayerInfo }> = (props) => {
   if (props.layer.kind === "adjustment") {
     return (
       <span
-        class="flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
+        class="flex h-4 w-4 items-center justify-center style-text-faint [&>svg]:h-4 [&>svg]:w-4"
         innerHTML={sparkSvg}
       />
     );
   }
   if (props.layer.kind === "text") {
     return (
-      <span class="flex h-4 w-4 items-center justify-center type-serif-heading text-(--style-base-text-faint)">
+      <span class="flex h-4 w-4 items-center justify-center type-serif-heading style-text-faint">
         T
       </span>
     );
   }
   return (
-    <span class="inline-block h-4 w-4 rounded-sm border border-(--style-base-border)" />
+    <span class="inline-block h-4 w-4 rounded-sm border style-border" />
   );
 };
 
@@ -164,7 +164,7 @@ const SectionHeader: Component<{ title: string; detail?: string | (() => string)
   props,
 ) => (
   <div class="mobile-slider-fade mb-4xs flex items-center justify-between gap-3xs py-1.5 transition-opacity duration-150 uppercase">
-    <div class="type-heading text-(--style-base-text) opacity-50">{props.title}</div>
+    <div class="type-heading style-text opacity-50">{props.title}</div>
     <Show when={props.detail}>
       {(detail) => {
         const value = () => {
@@ -172,7 +172,7 @@ const SectionHeader: Component<{ title: string; detail?: string | (() => string)
           return typeof d === "function" ? d() : d;
         };
         return (
-          <div class="type-value text-(--style-base-text-muted)">
+          <div class="type-value style-text-muted">
             {value()}
           </div>
         );
@@ -182,12 +182,12 @@ const SectionHeader: Component<{ title: string; detail?: string | (() => string)
 );
 
 const EmptyState: Component<{ children: JSX.Element }> = (props) => (
-  <div class="rounded-sm border border-dashed border-(--style-base-border) bg-(--style-base-surface-subtle) px-3xs py-2xs text-sm text-(--style-base-text-faint)">
+  <div class="rounded-sm border border-dashed style-border style-surface-subtle px-3xs py-2xs text-sm style-text-faint">
     {props.children}
   </div>
 );
 
-const Separator: Component = () => <div class="h-px bg-(--style-base-border-subtle)" />;
+const Separator: Component = () => <div class="h-px bg-(--style-border-subtle)" />;
 
 const Toggle: Component<{ checked: boolean; onChange: () => void }> = (props) => (
   <button
@@ -197,15 +197,15 @@ const Toggle: Component<{ checked: boolean; onChange: () => void }> = (props) =>
     onClick={props.onChange}
     class={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
       props.checked
-        ? "bg-(--style-base-text-strong)"
-        : "border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input)"
+        ? "bg-(--style-text-strong)"
+        : "border border-(--style-surface-backdrop) style-surface-input"
     }`}
   >
     <span
       class={`inline-block h-3 w-3 rounded-full transition-transform ${
         props.checked
-          ? "translate-x-3.5 bg-(--style-base-surface-input)"
-          : "translate-x-0.5 bg-(--style-base-surface-inactive)"
+          ? "translate-x-3.5 style-surface-input"
+          : "translate-x-0.5 style-surface-inactive"
       }`}
     />
   </button>
@@ -680,10 +680,10 @@ export const Inspector: Component = () => {
               title={
                 hslControlMode() === "scope" ? "Show HSL sliders" : "Show vectorscope"
               }
-              class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+              class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
                 hslControlMode() === "scope"
-                  ? "bg-(--style-base-surface-active) text-(--style-base-text-strong)"
-                  : "bg-(--style-base-surface) text-(--style-base-text-muted) hover:text-(--style-base-text-strong)"
+                  ? "style-surface-active style-text-strong"
+                  : "style-surface style-text-muted hover:style-text-strong"
               }`}
             >
               <span
@@ -692,15 +692,15 @@ export const Inspector: Component = () => {
               />
             </Button>
           </div>
-          <div class="grid h-8 rounded-lg bg-(--style-base-surface) p-0.5 grid-cols-3 transition-opacity duration-150 flex-1">
+          <div class="grid h-8 rounded-lg style-surface p-0.5 grid-cols-3 transition-opacity duration-150 flex-1">
             {(["red", "green", "blue"] as const).map((c) => (
               <Button
                 type="button"
                 onClick={() => setHslTab(c)}
-                class={`rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+                class={`rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
                   hslTab() === c
-                    ? `bg-(--style-base-surface-active) ${HSL_TAB_STYLES[c].tabClass}`
-                    : "text-(--style-base-text-muted) hover:text-(--style-base-text-strong)"
+                    ? `style-surface-active ${HSL_TAB_STYLES[c].tabClass}`
+                    : "style-text-muted hover:style-text-strong"
                 }`}
               >
                 {c}
@@ -892,10 +892,10 @@ export const Inspector: Component = () => {
               ? "Cancel white balance picker"
               : "Pick neutral white balance"
           }
-          class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+          class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
             whiteBalancePickerLayerIdx() === state.selectedLayerIdx
-              ? "bg-(--style-base-surface-active) text-(--style-base-text-strong)"
-              : "bg-(--style-base-surface) text-(--style-base-text-muted) hover:text-(--style-base-text-strong)"
+              ? "style-surface-active style-text-strong"
+              : "style-surface style-text-muted hover:style-text-strong"
           }`}
         >
           <span
@@ -1426,15 +1426,15 @@ export const Inspector: Component = () => {
     return (
       <div class="flex flex-col gap-3xs px-4xs">
         <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4xs gap-y-0.5 py-0">
-          <span class="self-center type-body text-(--style-base-text-strong)">
+          <span class="self-center type-body style-text-strong">
             Artboard
           </span>
-          <span class="self-center text-right type-value text-(--style-base-text-muted)">
+          <span class="self-center text-right type-value style-text-muted">
             {frame().width} × {frame().height}
           </span>
         </div>
         <label class="flex flex-col gap-5xs">
-          <span class="type-caption text-(--style-base-text) opacity-70">Aspect Ratio</span>
+          <span class="type-caption style-text opacity-70">Aspect Ratio</span>
           <select
             value={cropAspectRatioPreset()}
             onChange={(event) =>
@@ -1442,7 +1442,7 @@ export const Inspector: Component = () => {
                 event.currentTarget.value as CropAspectRatioPreset,
               )
             }
-            class="h-8 w-full rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) px-4xs type-label text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45"
+            class="h-8 w-full rounded-sm border border-(--style-surface-backdrop) style-surface-input px-4xs type-label style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45"
           >
             <For each={CROP_ASPECT_RATIO_OPTIONS}>
               {(option) => <option value={option.value}>{option.label}</option>}
@@ -1451,8 +1451,8 @@ export const Inspector: Component = () => {
         </label>
         <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4xs">
           <div class="min-w-0">
-            <div class="type-caption text-(--style-base-text) opacity-70">Background</div>
-            <label class="mt-5xs flex items-center gap-4xs type-label text-(--style-base-text-muted)">
+            <div class="type-caption style-text opacity-70">Background</div>
+            <label class="mt-5xs flex items-center gap-4xs type-label style-text-muted">
               <input
                 type="checkbox"
                 checked={
@@ -1471,14 +1471,14 @@ export const Inspector: Component = () => {
             type="color"
             value={backgroundColorToHex(selectedArtboard()?.backgroundColor ?? null)}
             onInput={(event) => commitBackgroundColor(event.currentTarget.value)}
-            class="h-8 w-8 cursor-pointer rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) p-0 outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)"
+            class="h-8 w-8 cursor-pointer rounded-sm border border-(--style-surface-backdrop) style-surface-input p-0 outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
             aria-label="Artboard background color"
           />
         </div>
         <div class="grid grid-cols-2 gap-4xs">
           {(["x", "y", "width", "height"] as const).map((field) => (
             <label class="flex flex-col gap-5xs">
-              <span class="type-caption text-(--style-base-text) opacity-70">{field}</span>
+              <span class="type-caption style-text opacity-70">{field}</span>
               <input
                 type="number"
                 value={frame()[field]}
@@ -1486,7 +1486,7 @@ export const Inspector: Component = () => {
                 onInput={(event) =>
                   setFrameField(field, event.currentTarget.valueAsNumber)
                 }
-                class="h-8 w-full rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) px-4xs type-label text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45"
+                class="h-8 w-full rounded-sm border border-(--style-surface-backdrop) style-surface-input px-4xs type-label style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45"
               />
             </label>
           ))}
@@ -1502,7 +1502,7 @@ export const Inspector: Component = () => {
                 height: state.canvasHeight,
               })
             }
-            class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+            class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
           >
             Reset to image
           </Button>
@@ -1545,7 +1545,7 @@ export const Inspector: Component = () => {
           <For each={numericFields}>
             {(spec) => (
               <label class="flex flex-col gap-5xs">
-                <span class="type-caption text-(--style-base-text) opacity-70">
+                <span class="type-caption style-text opacity-70">
                   {spec.label}
                 </span>
                 <input
@@ -1555,13 +1555,13 @@ export const Inspector: Component = () => {
                   onInput={(event) =>
                     commit(spec.field, event.currentTarget.valueAsNumber)
                   }
-                  class="h-8 w-full rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) px-4xs type-label text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45"
+                  class="h-8 w-full rounded-sm border border-(--style-surface-backdrop) style-surface-input px-4xs type-label style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45"
                 />
               </label>
             )}
           </For>
           <label class="col-span-2 flex flex-col gap-5xs">
-            <span class="type-caption text-(--style-base-text) opacity-70">Rotation</span>
+            <span class="type-caption style-text opacity-70">Rotation</span>
             <input
               type="number"
               value={Math.round(((transform().rotation * 180) / Math.PI) * 10) / 10}
@@ -1569,7 +1569,7 @@ export const Inspector: Component = () => {
               onInput={(event) =>
                 commit("rotation", (event.currentTarget.valueAsNumber * Math.PI) / 180)
               }
-              class="h-8 w-full rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) px-4xs type-label text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45"
+              class="h-8 w-full rounded-sm border border-(--style-surface-backdrop) style-surface-input px-4xs type-label style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45"
             />
           </label>
         </div>
@@ -1601,8 +1601,8 @@ export const Inspector: Component = () => {
             .filter((item) => item.value !== null && item.value !== "")
             .map((item) => (
               <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-3xs py-5xs">
-                <div class="type-caption text-(--style-base-text) opacity-70">{item.label}</div>
-                <div class="min-w-0 break-words type-label text-(--style-base-text-strong)">
+                <div class="type-caption style-text opacity-70">{item.label}</div>
+                <div class="min-w-0 break-words type-label style-text-strong">
                   {item.value}
                 </div>
               </div>
@@ -1615,11 +1615,11 @@ export const Inspector: Component = () => {
   const PresetsPanel: Component = () => (
     <div class="flex flex-col gap-2xs px-3xs pt-1.5">
       <section class="flex flex-col gap-4xs">
-        <div class="flex items-center justify-between gap-4xs bg-(--style-base-surface-input) px-3xs py-1.5">
+        <div class="flex items-center justify-between gap-4xs style-surface-input px-3xs py-1.5">
           <div class="flex min-w-0 items-center gap-4xs">
-            <div class="type-body text-(--style-base-text)">Presets</div>
+            <div class="type-body style-text">Presets</div>
             <Show when={presets().length > 0}>
-              <div class="type-value text-(--style-base-text-muted)">
+              <div class="type-value style-text-muted">
                 {presets().length}
               </div>
             </Show>
@@ -1628,14 +1628,14 @@ export const Inspector: Component = () => {
             type="button"
             disabled={isPresetBusy() || state.canvasWidth <= 0}
             onClick={() => void handleSavePreset()}
-            class="h-6 shrink-0 rounded-xs border border-(--style-base-border) bg-(--style-base-surface) px-4xs type-control-xs text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+            class="h-6 shrink-0 rounded-xs border style-border style-surface px-4xs type-control-xs style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
           >
             Save
           </Button>
         </div>
         <Show when={presetStatus()}>
           {(status) => (
-            <div class="rounded-4xs bg-(--style-base-surface-subtle) px-4xs py-4xs type-label text-(--style-base-text-muted) shadow-inset-border-subtle">
+            <div class="rounded-4xs style-surface-subtle px-4xs py-4xs type-label style-text-muted shadow-inset-border-subtle">
               {status()}
             </div>
           )}
@@ -1646,13 +1646,13 @@ export const Inspector: Component = () => {
         >
           <div class="flex flex-col gap-5xs">
             {presets().map((preset) => (
-              <div class="flex min-h-8 items-center gap-4xs rounded-xs bg-(--style-base-surface-item) px-4xs py-1.5">
+              <div class="flex min-h-8 items-center gap-4xs rounded-xs style-surface-item px-4xs py-1.5">
                 <div class="min-w-0 flex-1">
                   <Show
                     when={editingPresetName() === preset.name}
                     fallback={
                       <div
-                        class="truncate type-label text-(--style-base-text-strong) cursor-default opacity-80"
+                        class="truncate type-label style-text-strong cursor-default opacity-80"
                         onDblClick={() => {
                           if (preset.read_only) return;
                           setEditingPresetName(preset.name);
@@ -1683,7 +1683,7 @@ export const Inspector: Component = () => {
                           setEditingPresetName(null);
                         }
                       }}
-                      class="min-w-0 h-8 w-full rounded-sm border border-(--style-base-surface-backdrop) bg-(--style-base-surface-input) px-4xs type-label text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45"
+                      class="min-w-0 h-8 w-full rounded-sm border border-(--style-surface-backdrop) style-surface-input px-4xs type-label style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45"
                     />
                   </Show>
                 </div>
@@ -1691,7 +1691,7 @@ export const Inspector: Component = () => {
                   type="button"
                   disabled={isPresetBusy() || state.canvasWidth <= 0}
                   onClick={() => void handleLoadPreset(preset.name)}
-                  class="shrink-0 h-6 rounded-xs border border-(--style-base-border) bg-(--style-base-surface) px-4xs type-control-xs text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                  class="shrink-0 h-6 rounded-xs border style-border style-surface px-4xs type-control-xs style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 >
                   Load
                 </Button>
@@ -1699,7 +1699,7 @@ export const Inspector: Component = () => {
                   type="button"
                   onClick={() => void handleDeletePreset(preset.name)}
                   disabled={isPresetBusy() || preset.read_only}
-                  class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-(--style-base-border) bg-(--style-base-surface) text-(--style-base-text-faint) transition-colors hover:border-(--style-danger-border) hover:text-(--style-danger-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                  class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border style-border style-surface style-text-faint transition-colors hover:border-(--style-border-danger) hover:text-(--style-text-danger) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                   title="Delete preset"
                 >
                   <span
@@ -1722,7 +1722,7 @@ export const Inspector: Component = () => {
             type="button"
             disabled={isPresetBusy() || state.canvasWidth <= 0}
             onClick={() => void handleSaveSnapshot()}
-            class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+            class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
           >
             Save
           </Button>
@@ -1733,17 +1733,17 @@ export const Inspector: Component = () => {
         >
           <div class="flex flex-col gap-5xs">
             {snapshots().map((snapshot) => (
-              <div class="flex min-h-8 items-center gap-4xs rounded-xs bg-(--style-base-surface-item) px-4xs py-1.5">
+              <div class="flex min-h-8 items-center gap-4xs rounded-xs style-surface-item px-4xs py-1.5">
                 <div class="min-w-0 flex-1">
-                  <div class="truncate type-label text-(--style-base-text-strong) opacity-80">
+                  <div class="truncate type-label style-text-strong opacity-80">
                     {`Version ${snapshot.display_index}`}
                   </div>
-                  <div class="type-label text-(--style-base-text-faint)">
+                  <div class="type-label style-text-faint">
                     {formatSnapshotDate(snapshot.created_at)}
                   </div>
                 </div>
                 <Show when={snapshot.is_current}>
-                  <div class="type-control text-(--style-base-text-muted)">
+                  <div class="type-control style-text-muted">
                     Current
                   </div>
                 </Show>
@@ -1753,7 +1753,7 @@ export const Inspector: Component = () => {
                     isPresetBusy() || state.canvasWidth <= 0 || snapshot.is_current
                   }
                   onClick={() => void handleLoadSnapshot(snapshot.id)}
-                  class="shrink-0 h-6 rounded-xs border border-(--style-base-border) bg-(--style-base-surface) px-4xs type-control-xs text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                  class="shrink-0 h-6 rounded-xs border style-border style-surface px-4xs type-control-xs style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 >
                   Load
                 </Button>
@@ -1772,20 +1772,20 @@ export const Inspector: Component = () => {
         class="relative flex flex-col gap-5xs rounded-sm px-4xs pt-4xs"
       >
         <div
-          class="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 -translate-y-1/2 rounded-full bg-(--style-base-text)"
+          class="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 -translate-y-1/2 rounded-full bg-(--style-text)"
           style={getDesktopDropCursorStyle()}
         />
         <Button
           type="button"
           onClick={() => void layers.addLayer("adjustment", topLayerInsertPosition())}
-          class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs text-left type-body text-(--style-base-text-faint) transition-colors hover:bg-(--style-base-surface-subtle) hover:text-(--style-base-text-muted) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)"
+          class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs text-left type-body style-text-faint transition-colors hover:style-surface-subtle hover:style-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
         >
           <span />
-          <span class="inline-flex h-4 w-4 items-center justify-center type-body leading-none text-(--style-base-text-faint)">
+          <span class="inline-flex h-4 w-4 items-center justify-center type-body leading-none style-text-faint">
             +
           </span>
           <span
-            class="inline-flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
+            class="inline-flex h-4 w-4 items-center justify-center style-text-faint [&>svg]:h-4 [&>svg]:w-4"
             innerHTML={sparkSvg}
           />
           <span>Add Adjustment</span>
@@ -1801,15 +1801,15 @@ export const Inspector: Component = () => {
                 class={`grid h-8 grid-cols-[16px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs ${
                   state.selectedLayerIdx === realIdx &&
                   state.selectedLayerPart === "layer"
-                    ? "bg-(--style-base-surface-item) text-(--style-base-text) shadow-inset-border-active"
-                    : "bg-transparent text-(--style-base-text-muted) hover:bg-(--style-base-surface-subtle)"
+                    ? "style-surface-item style-text shadow-inset-border-active"
+                    : "bg-transparent style-text-muted hover:style-surface-subtle"
                 } ${draggedLayerIdx() === realIdx ? "opacity-45" : ""}`}
               >
                 <Show when={layer.kind !== "image"} fallback={<span />}>
                   <Button
                     type="button"
                     onPointerDown={(event) => startDesktopLayerDrag(event, realIdx)}
-                    class="inline-flex h-4 w-4 cursor-grab items-center justify-center text-(--style-base-text-faint) transition-colors hover:text-(--style-base-text-muted) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) active:cursor-grabbing"
+                    class="inline-flex h-4 w-4 cursor-grab items-center justify-center style-text-faint transition-colors hover:style-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) active:cursor-grabbing"
                     title="Reorder layer"
                   >
                     <span class="grid grid-cols-2 gap-[2px]">
@@ -1826,7 +1826,7 @@ export const Inspector: Component = () => {
                   <button
                     type="button"
                     class={`inline-flex h-4 w-4 items-center justify-center text-xs leading-none transition-colors ${
-                      layer.visible ? "text-(--style-base-text)" : "text-(--style-base-text-faint)"
+                      layer.visible ? "style-text" : "style-text-faint"
                     }`}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -1868,7 +1868,7 @@ export const Inspector: Component = () => {
                     type="text"
                     value={editingLayerName()}
                     placeholder={getLayerDefaultName(layer.kind)}
-                    class="h-6 w-full rounded-sm border border-(--style-base-border-active) bg-(--style-base-surface-input) px-1.5 type-label text-(--style-base-text) outline-none"
+                    class="h-6 w-full rounded-sm border style-border-active style-surface-input px-1.5 type-label style-text outline-none"
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
                     onDblClick={(event) => event.stopPropagation()}
@@ -1898,7 +1898,7 @@ export const Inspector: Component = () => {
                       event.stopPropagation();
                       setMaskPickerLayer(maskPickerLayer() === realIdx ? null : realIdx);
                     }}
-                    class="ml-5xs border-l border-(--style-base-border-subtle) pl-4xs type-control text-(--style-base-text-faint) transition-colors hover:text-(--style-base-text) focus-visible:outline-none"
+                    class="ml-5xs border-l style-border-subtle pl-4xs type-control style-text-faint transition-colors hover:style-text focus-visible:outline-none"
                     title="Add gradient mask"
                   >
                     +M
@@ -1912,7 +1912,7 @@ export const Inspector: Component = () => {
                       event.stopPropagation();
                       void layers.deleteLayer(realIdx);
                     }}
-                    class="inline-flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) transition-colors hover:text-(--style-base-text) focus-visible:outline-none"
+                    class="inline-flex h-4 w-4 items-center justify-center style-text-faint transition-colors hover:style-text focus-visible:outline-none"
                     title="Delete layer"
                   >
                     <span
@@ -1924,10 +1924,10 @@ export const Inspector: Component = () => {
               </div>
               <Show when={layer.has_mask}>
                 <div
-                  class={`ml-6.5 grid h-7 grid-cols-[16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs border border-(--style-base-border-subtle) bg-(--style-base-surface) px-4xs type-body text-(--style-base-text-muted) ${
+                  class={`ml-6.5 grid h-7 grid-cols-[16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs border style-border-subtle style-surface px-4xs type-body style-text-muted ${
                     state.selectedLayerIdx === realIdx &&
                     state.selectedLayerPart === "mask"
-                      ? "border-(--style-base-border-active) bg-(--style-base-surface-active) text-(--style-base-text)"
+                      ? "style-border-active style-surface-active style-text"
                       : ""
                   }`}
                   onClick={() => layers.selectMask(realIdx)}
@@ -1935,7 +1935,7 @@ export const Inspector: Component = () => {
                   <span class="relative h-full w-4">
                     <svg
                       viewBox="0 0 16 32"
-                      class="absolute -top-3 left-0 h-8 w-4 overflow-visible text-(--style-base-border-active)"
+                      class="absolute -top-3 left-0 h-8 w-4 overflow-visible text-(--style-border-active)"
                       fill="none"
                       stroke="currentColor"
                       stroke-width="1.5"
@@ -1947,13 +1947,13 @@ export const Inspector: Component = () => {
                       <path d="M17 21l3 3-3 3" />
                     </svg>
                   </span>
-                  <span class="inline-flex h-4 w-4 items-center justify-center rounded-5xs border border-(--style-base-border) bg-[linear-gradient(135deg,var(--surface-selected),var(--surface-subtle))] type-micro uppercase text-(--style-base-text-faint)">
+                  <span class="inline-flex h-4 w-4 items-center justify-center rounded-5xs border style-border bg-[linear-gradient(135deg,var(--surface-selected),var(--surface-subtle))] type-micro uppercase style-text-faint">
                     M
                   </span>
                   <Button
                     type="button"
                     onClick={() => layers.selectMask(realIdx)}
-                    class="min-w-0 truncate py-5xs text-left font-medium transition-colors hover:text-(--style-base-text) focus-visible:outline-none"
+                    class="min-w-0 truncate py-5xs text-left font-medium transition-colors hover:style-text focus-visible:outline-none"
                   >
                     {getLayerMaskDisplayName(layer)}
                   </Button>
@@ -1965,7 +1965,7 @@ export const Inspector: Component = () => {
                       event.stopPropagation();
                       void handleRemoveMask(realIdx);
                     }}
-                    class="inline-flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) transition-colors hover:text-(--style-danger-text) focus-visible:outline-none"
+                    class="inline-flex h-4 w-4 items-center justify-center style-text-faint transition-colors hover:text-(--style-text-danger) focus-visible:outline-none"
                     title="Remove mask"
                   >
                     x
@@ -1977,21 +1977,21 @@ export const Inspector: Component = () => {
                   <Button
                     type="button"
                     onClick={() => void handleApplyLinearMask(realIdx)}
-                    class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                   >
                     Linear
                   </Button>
                   <Button
                     type="button"
                     onClick={() => void handleApplyRadialMask(realIdx)}
-                    class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                   >
                     Radial
                   </Button>
                   <Button
                     type="button"
                     onClick={() => void handleApplyBrushMask(realIdx)}
-                    class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                   >
                     Brush
                   </Button>
@@ -2101,14 +2101,14 @@ export const Inspector: Component = () => {
       </div>
 
       <Show when={selectedAdjustmentLayer()}>
-        <div class="mobile-slider-fade mt-3xs flex flex-col gap-3xs border-t border-(--style-base-border) pt-3xs transition-opacity duration-150">
+        <div class="mobile-slider-fade mt-3xs flex flex-col gap-3xs border-t style-border pt-3xs transition-opacity duration-150">
           <Show when={isPickerOpen()}>
             <div class="flex gap-4xs overflow-x-auto">
               {ADD_LAYER_FOCI.map((focus) => (
                 <Button
                   type="button"
                   onClick={() => void handleAddLayer(focus)}
-                  class="flex min-w-[5.5rem] flex-shrink-0 flex-col items-center gap-5xs rounded-lg border border-(--style-base-border) bg-(--style-base-surface) px-3xs py-4xs type-control-xs text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)"
+                  class="flex min-w-[5.5rem] flex-shrink-0 flex-col items-center gap-5xs rounded-lg border style-border style-surface px-3xs py-4xs type-control-xs style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
                 >
                   <span class="[&>svg]:h-5 [&>svg]:w-5" innerHTML={focusGlyphs[focus]} />
                   <span>{focusLabels[focus]}</span>
@@ -2131,8 +2131,8 @@ export const Inspector: Component = () => {
                         setIsDrawerOpen(true);
                         setIsPickerOpen(false);
                       }}
-                      class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
-                        isActive() ? "text-(--style-base-text)" : "text-(--style-base-text-muted)"
+                      class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
+                        isActive() ? "style-text" : "style-text-muted"
                       }`}
                     >
                       <span
@@ -2150,8 +2150,8 @@ export const Inspector: Component = () => {
               <Button
                 type="button"
                 onClick={() => setIsPickerOpen((v) => !v)}
-                class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) min-w-[2.75rem] ${
-                  isPickerOpen() ? "text-(--style-base-text)" : "text-(--style-base-text-muted)"
+                class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) min-w-[2.75rem] ${
+                  isPickerOpen() ? "style-text" : "style-text-muted"
                 }`}
               >
                 <span class="flex h-5 w-5 items-center justify-center text-lg leading-none">
@@ -2169,7 +2169,7 @@ export const Inspector: Component = () => {
                 <Button
                   type="button"
                   onClick={() => void handleDeleteSelectedLayer()}
-                  class="flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) min-w-[2.75rem] [&>svg]:h-5 [&>svg]:w-5"
+                  class="flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) min-w-[2.75rem] [&>svg]:h-5 [&>svg]:w-5"
                 >
                   <span
                     class="flex h-5 w-5 items-center justify-center [&>svg]:h-5 [&>svg]:w-5"
@@ -2195,16 +2195,16 @@ export const Inspector: Component = () => {
           </div>
         </div>
         <div
-          class="flex min-h-[180px] flex-none flex-col border-t border-(--style-base-border)"
+          class="flex min-h-[180px] flex-none flex-col border-t style-border"
           style={{ height: `${presetsPanelHeight()}px` }}
         >
           <button
             type="button"
-            class="group flex h-3 flex-none cursor-ns-resize items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)"
+            class="group flex h-3 flex-none cursor-ns-resize items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
             title="Resize presets"
             onPointerDown={startPresetsPanelResize}
           >
-            <span class="h-0.5 w-10 rounded-full bg-(--style-base-border-active) opacity-60 transition-opacity group-hover:opacity-100" />
+            <span class="h-0.5 w-10 rounded-full bg-(--style-border-active) opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
           <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
             <PresetsPanel />
@@ -2215,7 +2215,7 @@ export const Inspector: Component = () => {
       {/* Touch compact: drawer overlay */}
       <div
         data-mobile-slider-active={isAdjustmentSliderActive() ? "true" : undefined}
-        class={`mobile-slider-drawer fixed bottom-0 left-0 right-0 z-30 hidden border-t border-(--style-base-border) bg-(--style-panel) transition-transform duration-300 ease-out touch-compact:block ${
+        class={`mobile-slider-drawer fixed bottom-0 left-0 right-0 z-30 hidden border-t style-border bg-(--style-panel) transition-transform duration-300 ease-out touch-compact:block ${
           isDrawerOpen() ? "translate-y-0" : "translate-y-[calc(100%-4.5rem)]"
         }`}
       >
@@ -2223,7 +2223,7 @@ export const Inspector: Component = () => {
           class="mobile-slider-fade flex cursor-pointer flex-col items-center px-2xs pt-3xs pb-5xs transition-opacity duration-150"
           onClick={() => setIsDrawerOpen((v) => !v)}
         >
-          <div class="mb-4xs h-1.5 w-14 rounded-full bg-(--style-base-surface-active)" />
+          <div class="mb-4xs h-1.5 w-14 rounded-full style-surface-active" />
         </div>
 
         <div class="px-2xs pt-3xs pb-4xs">

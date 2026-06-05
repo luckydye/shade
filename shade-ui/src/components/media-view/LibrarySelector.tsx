@@ -518,16 +518,16 @@ export const LibrarySelector: Component<{
                 onPointerMove={pinned ? undefined : handleLibraryPointerMove}
                 onPointerUp={pinned ? undefined : handleLibraryPointerUp}
                 onPointerCancel={pinned ? undefined : handleLibraryPointerCancel}
-                class={`inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+                class={`inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
                   isDropHovered()
-                    ? "border-blue-400 bg-blue-400/15 text-(--style-base-text) ring-2 ring-blue-400/40"
+                    ? "border-blue-400 bg-blue-400/15 style-text ring-2 ring-blue-400/40"
                     : mediaLibrary.selectedLibraryId() === library.id
                       ? offline()
-                        ? "border-dashed border-amber-400/45 bg-(--style-base-surface-active) text-(--style-base-text)"
-                        : "border-(--style-base-border-active) bg-(--style-base-surface-active) text-(--style-base-text)"
+                        ? "border-dashed border-amber-400/45 style-surface-active style-text"
+                        : "style-border-active style-surface-active style-text"
                       : offline()
-                        ? "border-dashed border-amber-500/25 bg-(--style-base-surface-subtle) text-(--style-base-text-muted) hover:border-amber-400/40 hover:text-(--style-base-text)"
-                        : "border-(--style-base-border-subtle) bg-(--style-base-surface-subtle) text-(--style-base-text-muted) hover:border-(--style-base-border) hover:text-(--style-base-text)"
+                        ? "border-dashed border-amber-500/25 style-surface-subtle style-text-muted hover:border-amber-400/40 hover:style-text"
+                        : "style-border-subtle style-surface-subtle style-text-muted hover:style-border hover:style-text"
                 }`}
               >
                 <span class="flex items-center gap-4xs">
@@ -558,7 +558,7 @@ export const LibrarySelector: Component<{
           {(peer) => (
             <Button
               type="button"
-              class="inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) w-auto border-dashed border-(--style-base-border) bg-(--style-base-surface-subtle) text-(--style-base-text-muted) hover:border-(--style-base-border-active) hover:text-(--style-base-text) touch-mobile:w-full"
+              class="inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) w-auto border-dashed style-border style-surface-subtle style-text-muted hover:style-border-active hover:style-text touch-mobile:w-full"
               disabled={mediaUi.isSubmitting()}
               onClick={() => void handleAddPeerLibrary(peer.endpoint_id)}
             >
@@ -574,7 +574,7 @@ export const LibrarySelector: Component<{
         >
           <Button
             type="button"
-            class="inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) w-auto border-dashed border-(--style-base-border) bg-(--style-base-surface-subtle) px-3xs type-icon leading-none text-(--style-base-text-muted) hover:border-(--style-base-border-active) hover:text-(--style-base-text) touch-mobile:w-full"
+            class="inline-flex h-7 shrink-0 items-center rounded-full border px-2xs type-tab transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) w-auto border-dashed style-border style-surface-subtle px-3xs type-icon leading-none style-text-muted hover:style-border-active hover:style-text touch-mobile:w-full"
             disabled={mediaUi.isSubmitting()}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -594,7 +594,7 @@ export const LibrarySelector: Component<{
           <div
             ref={addDropdownMenuRef}
             role="menu"
-            class="fixed z-50 min-w-36 rounded-lg border border-(--style-base-border) bg-(--style-panel) p-5xs shadow-floating-md"
+            class="fixed z-50 min-w-36 rounded-lg border style-border bg-(--style-panel) p-5xs shadow-floating-md"
             style={{
               left: `${addDropdownPosition()?.left}px`,
               top: `${(addDropdownPosition()?.top ?? 0) + 8}px`,
@@ -603,7 +603,7 @@ export const LibrarySelector: Component<{
             <Button
               type="button"
               role="menuitem"
-              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
               disabled={mediaUi.isSubmitting()}
               onClick={() => {
                 setShowAddDropdown(false);
@@ -616,7 +616,7 @@ export const LibrarySelector: Component<{
               <Button
                 type="button"
                 role="menuitem"
-                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 disabled={mediaUi.isSubmitting()}
                 onClick={() => {
                   setShowAddDropdown(false);
@@ -636,7 +636,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={props.filenameFilter}
               onInput={(event) => props.setFilenameFilter(event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="Search names or tags"
               aria-label="Search names or tags"
             />
@@ -644,7 +644,7 @@ export const LibrarySelector: Component<{
           <div class="flex items-center gap-0.5 touch-mobile:hidden">
             <Button
               type="button"
-              class="h-8 rounded-md px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40 min-w-7 px-1.5 type-input leading-none"
+              class="h-8 rounded-md px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40 min-w-7 px-1.5 type-input leading-none"
               disabled={!props.canZoomOut}
               onClick={props.onZoomOut}
               aria-label="Decrease thumbnail size"
@@ -653,7 +653,7 @@ export const LibrarySelector: Component<{
             </Button>
             <Button
               type="button"
-              class="h-8 rounded-md px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40 min-w-7 px-1.5 type-input leading-none"
+              class="h-8 rounded-md px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40 min-w-7 px-1.5 type-input leading-none"
               disabled={!props.canZoomIn}
               onClick={props.onZoomIn}
               aria-label="Increase thumbnail size"
@@ -665,7 +665,7 @@ export const LibrarySelector: Component<{
 
         <Button
           type="button"
-          class="h-8 rounded-md px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40 min-w-8 px-4xs type-icon leading-none"
+          class="h-8 rounded-md px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40 min-w-8 px-4xs type-icon leading-none"
           disabled={mediaUi.isSubmitting() || !selectedLibrary()}
           aria-label="Library actions"
           aria-haspopup="menu"
@@ -677,12 +677,12 @@ export const LibrarySelector: Component<{
         <Show when={showLibraryActions()}>
           <div
             role="menu"
-            class="absolute right-0 top-full z-10 mt-4xs min-w-36 rounded-lg border border-(--style-base-border) bg-(--style-panel) p-5xs shadow-floating-md"
+            class="absolute right-0 top-full z-10 mt-4xs min-w-36 rounded-lg border style-border bg-(--style-panel) p-5xs shadow-floating-md"
           >
             <Button
               type="button"
               role="menuitem"
-              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
               disabled={!canRefreshSelectedLibrary() || mediaUi.isSubmitting()}
               onClick={() => {
                 setShowLibraryActions(false);
@@ -695,7 +695,7 @@ export const LibrarySelector: Component<{
               <Button
                 type="button"
                 role="menuitem"
-                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 disabled={mediaUi.isSubmitting()}
                 onClick={() => {
                   const library = selectedLibrary();
@@ -718,7 +718,7 @@ export const LibrarySelector: Component<{
               <Button
                 type="button"
                 role="menuitem"
-                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 disabled={mediaUi.isSubmitting()}
                 onClick={() => {
                   const library = selectedLibrary();
@@ -737,7 +737,7 @@ export const LibrarySelector: Component<{
                 syncTargets().length > 0
               }
             >
-              <div class="px-3xs pb-5xs pt-4xs type-control-xs-wider text-(--style-base-text-faint)">
+              <div class="px-3xs pb-5xs pt-4xs type-control-xs-wider style-text-faint">
                 Sync to
               </div>
               <For each={syncTargets()}>
@@ -745,7 +745,7 @@ export const LibrarySelector: Component<{
                   <Button
                     type="button"
                     role="menuitem"
-                    class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                    class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                     disabled={mediaUi.isSubmitting()}
                     onClick={() => {
                       const library = selectedLibrary();
@@ -765,7 +765,7 @@ export const LibrarySelector: Component<{
               <Button
                 type="button"
                 role="menuitem"
-                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+                class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control style-text-muted transition-colors hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
                 disabled={mediaUi.isSubmitting()}
                 onClick={() => {
                   setShowLibraryActions(false);
@@ -778,7 +778,7 @@ export const LibrarySelector: Component<{
             <Button
               type="button"
               role="menuitem"
-              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-danger-text) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-danger-hover-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-danger-hover-border) disabled:opacity-40"
+              class="flex h-8 w-full items-center rounded-md px-3xs text-left type-control text-(--style-text-danger) transition-colors hover:style-surface-hover hover:text-(--style-text-danger-hover) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-danger-hover) disabled:opacity-40"
               disabled={!selectedLibrary()?.removable || mediaUi.isSubmitting()}
               onClick={() => {
                 setShowLibraryActions(false);
@@ -792,71 +792,71 @@ export const LibrarySelector: Component<{
       </div>
 
       <Show when={showS3Form()}>
-        <div class="absolute left-1/4 top-full z-10 mt-4xs grid grid-cols-3 gap-3xs rounded-lg border border-(--style-base-border-subtle) bg-(--style-panel) p-3xs touch-mobile:grid-cols-1">
+        <div class="absolute left-1/4 top-full z-10 mt-4xs grid grid-cols-3 gap-3xs rounded-lg border style-border-subtle bg-(--style-panel) p-3xs touch-mobile:grid-cols-1">
           <div class="col-span-3 touch-mobile:col-span-1">
-            <div class="type-control text-(--style-base-text-faint)">
+            <div class="type-control style-text-faint">
               {editingS3LibraryId() ? "Edit S3 Library" : "S3 Library"}
             </div>
           </div>
           <label class="flex flex-col gap-5xs">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Name
             </span>
             <input
               type="text"
               value={(s3Draft().name as string | undefined) ?? ""}
               onInput={(event) => updateS3Draft("name", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="col-span-2 flex flex-col gap-5xs touch-mobile:col-span-1">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Endpoint
             </span>
             <input
               type="text"
               value={s3Draft().endpoint}
               onInput={(event) => updateS3Draft("endpoint", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="https://s3.example.com"
             />
           </label>
           <label class="flex flex-col gap-5xs">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Bucket
             </span>
             <input
               type="text"
               value={s3Draft().bucket}
               onInput={(event) => updateS3Draft("bucket", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="flex flex-col gap-5xs">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Region
             </span>
             <input
               type="text"
               value={s3Draft().region}
               onInput={(event) => updateS3Draft("region", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="flex flex-col gap-5xs">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Prefix
             </span>
             <input
               type="text"
               value={(s3Draft().prefix as string | undefined) ?? ""}
               onInput={(event) => updateS3Draft("prefix", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="optional/path"
             />
           </label>
           <label class="flex flex-col gap-5xs">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Access Key ID
             </span>
             <input
@@ -865,11 +865,11 @@ export const LibrarySelector: Component<{
               onInput={(event) =>
                 updateS3Draft("access_key_id", event.currentTarget.value)
               }
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="col-span-2 flex flex-col gap-5xs touch-mobile:col-span-1">
-            <span class="type-control text-(--style-base-text-faint)">
+            <span class="type-control style-text-faint">
               Secret Access Key
             </span>
             <input
@@ -878,13 +878,13 @@ export const LibrarySelector: Component<{
               onInput={(event) =>
                 updateS3Draft("secret_access_key", event.currentTarget.value)
               }
-              class="h-8 w-full rounded-md border border-(--style-base-border) bg-(--style-input) px-4xs type-input text-(--style-base-text) outline-none transition-colors placeholder:text-(--style-base-text-faint) focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <div class="col-span-3 flex items-end gap-4xs touch-mobile:col-span-1">
             <Button
               type="button"
-              class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+              class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
               disabled={mediaUi.isSubmitting()}
               onClick={() => void handleSubmitS3Library()}
             >
@@ -892,7 +892,7 @@ export const LibrarySelector: Component<{
             </Button>
             <Button
               type="button"
-              class="h-8 px-3xs type-control text-(--style-base-text-faint) transition-colors hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
+              class="h-8 px-3xs type-control style-text-faint transition-colors hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
               disabled={mediaUi.isSubmitting()}
               onClick={closeS3Form}
             >

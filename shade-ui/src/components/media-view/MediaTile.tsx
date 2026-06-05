@@ -142,15 +142,15 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
   const isHighlighted = () => props.active || props.selected;
   const keyboardFocusClass = () =>
     props.focused
-      ? "ring-2 ring-(--style-base-border-active) ring-offset-2 ring-offset-surface"
+      ? "ring-2 ring-(--style-border-active) ring-offset-2 ring-offset-surface"
       : "";
   const buttonClass = () =>
-    `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) @max-[140px]:border-(--style-base-border-subtle) @max-[140px]:bg-(--style-base-surface-subtle) ${
+    `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) @max-[140px]:style-border-subtle @max-[140px]:style-surface-subtle ${
       isHighlighted()
-        ? "border border-(--style-base-border-active) bg-(--style-base-surface-active)"
+        ? "border style-border-active style-surface-active"
         : loadError()
-          ? "border-red-500/50 bg-(--style-base-surface-subtle)"
-          : "border-transparent hover:border-(--style-base-border) hover:bg-(--style-base-surface-hover) data-[pressed=true]:bg-(--style-base-surface-active)"
+          ? "border-red-500/50 style-surface-subtle"
+          : "border-transparent hover:style-border hover:style-surface-hover data-[pressed=true]:style-surface-active"
     } ${keyboardFocusClass()}`;
 
   return (
@@ -169,9 +169,9 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
         draggable={false}
         onPointerDown={(event: PointerEvent) => props.onDragHandlePointerDown?.(event)}
       >
-        <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-(--style-base-surface)">
+        <div class="relative aspect-square w-full overflow-hidden rounded-lg style-surface">
           {!src() && !loadError() && (
-            <div class="h-full w-full animate-pulse bg-(--style-base-surface-hover)" />
+            <div class="h-full w-full animate-pulse style-surface-hover" />
           )}
           {src() && (
             <img
@@ -200,7 +200,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
         </div>
         <div class="w-full min-w-0 items-center gap-5xs touch-mobile:hidden my-5xs px-5xs flex @max-[140px]:hidden">
           <span
-            class={`block min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis type-caption ${isHighlighted() ? "text-(--style-base-text)" : "text-(--style-base-text-faint)"}`}
+            class={`block min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis type-caption ${isHighlighted() ? "style-text" : "style-text-faint"}`}
           >
             {props.item.name}
           </span>
@@ -212,9 +212,9 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
       <Show when={props.showSelectionControls}>
         <button
           type="button"
-          class={`absolute left-2.5 top-2.5 z-10 flex h-4 w-4 items-center justify-center rounded-sm border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
+          class={`absolute left-2.5 top-2.5 z-10 flex h-4 w-4 items-center justify-center rounded-sm border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
             props.selected
-              ? "border-(--style-base-border-active) bg-(--style-base-surface-active) text-(--style-base-text)"
+              ? "style-border-active style-surface-active style-text"
               : "border-white/45 bg-black/35 text-transparent hover:border-white/70"
           }`}
           aria-label={

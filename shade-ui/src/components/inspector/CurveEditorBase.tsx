@@ -308,13 +308,13 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
       class={`${props.parameterRowClass} mobile-slider-fade gap-y-1.5 transition-opacity duration-150`}
     >
       <span
-        class="flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
+        class="flex h-4 w-4 items-center justify-center style-text-faint [&>svg]:h-4 [&>svg]:w-4"
         innerHTML={curveSvg}
       />
-      <span class="self-center type-body text-(--style-base-text-strong)">
+      <span class="self-center type-body style-text-strong">
         {props.label}
       </span>
-      <span class="self-center text-right type-value text-(--style-base-text-muted)">
+      <span class="self-center text-right type-value style-text-muted">
         {props.valueLabel}
       </span>
       <div class="col-start-2 col-end-4 overflow-hidden">
@@ -511,8 +511,8 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
         <Show when={props.bottomLabels}>
           {(labels) => (
             <div class="mt-5xs flex justify-between px-5xs">
-              <span class="type-caption text-(--style-base-text-faint)">{labels()[0]}</span>
-              <span class="type-caption text-(--style-base-text-faint)">{labels()[1]}</span>
+              <span class="type-caption style-text-faint">{labels()[0]}</span>
+              <span class="type-caption style-text-faint">{labels()[1]}</span>
             </div>
           )}
         </Show>

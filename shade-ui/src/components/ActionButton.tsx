@@ -2,11 +2,11 @@ import type { Component, JSX } from "solid-js";
 import { Button } from "./Button";
 
 const TOOLBAR_BUTTON_BASE_CLASS =
-  "inline-flex h-7 items-center gap-4xs rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-45";
+  "inline-flex h-7 items-center gap-4xs rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-45";
 const TOOLBAR_BUTTON_PRIMARY_CLASS =
   "border-(--style-button-fill-base) bg-(--style-button-fill-base) text-(--style-button-text-base) enabled:hover:bg-(--style-button-hover-base)";
 const TOOLBAR_BUTTON_SECONDARY_CLASS =
-  "text-(--style-base-text-muted) enabled:hover:border-(--style-base-border-active) enabled:hover:bg-(--style-base-surface-hover) enabled:hover:text-(--style-base-text)";
+  "style-text-muted enabled:hover:style-border-active enabled:hover:style-surface-hover enabled:hover:style-text";
 
 export const ActionButton: Component<{
   label: string;
