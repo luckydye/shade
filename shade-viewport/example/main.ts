@@ -17,6 +17,7 @@ import {
   type WorldTransform,
   worldToScreen,
 } from "@shade/viewport";
+import * as Y from "yjs";
 
 // ---------------------------------------------------------------------------
 // Scene: a single artboard at the world origin with one full-cover image tile.
@@ -25,10 +26,17 @@ import {
 const ART_W = 1200;
 const ART_H = 800;
 
-const artboard: Artboard = { worldX: 0, worldY: 0, width: ART_W, height: ART_H };
+const initialArtboard: Artboard = { worldX: 0, worldY: 0, width: ART_W, height: ART_H };
+let artboard: Artboard = { ...initialArtboard };
 
-// "zoom = 1" means this rect exactly fits the screen. We use the whole artboard.
-const fit: FitReference = { x: 0, y: 0, width: ART_W, height: ART_H };
+function fitReference(): FitReference {
+  return {
+    x: artboard.worldX,
+    y: artboard.worldY,
+    width: artboard.width,
+    height: artboard.height,
+  };
+}
 
 // Procedurally paint an ImageData so the example needs no asset files. The
 // compositor caches a canvas surface per ImageData identity, so we build it once.
@@ -69,7 +77,14 @@ const tile = makeTile();
 // content. Its bounding box is what the floating size-control anchors to.
 // ---------------------------------------------------------------------------
 
-const textLayer = {
+interface TextLayerState {
+  content: string;
+  x: number;
+  y: number;
+  fontSize: number;
+}
+
+const initialTextLayer: TextLayerState = {
   content: "Edit me",
   // Top-left of the text in artboard-local pixels.
   x: 260,
@@ -117,8 +132,8 @@ function drawText(t: WorldTransform) {
 // keeps the view inside the fit reference (the photo-editor behavior, where you
 // can't scroll past the image); we deliberately don't use it here.
 let camera: ViewportCamera = {
-  centerX: fit.x + fit.width / 2,
-  centerY: fit.y + fit.height / 2,
+  centerX: initialArtboard.worldX + initialArtboard.width / 2,
+  centerY: initialArtboard.worldY + initialArtboard.height / 2,
   zoom: 1,
 };
 
@@ -150,9 +165,57 @@ const freehandOptions = {
   },
 };
 
-const strokes: FreehandStroke[] = [];
+const ydoc = new Y.Doc();
+const yStrokes = ydoc.getArray<FreehandStroke>("strokes");
+const yText = ydoc.getMap<TextLayerState[keyof TextLayerState]>("text");
+const yArtboard = ydoc.getMap<number>("artboard");
+yArtboard.set("worldX", initialArtboard.worldX);
+yArtboard.set("worldY", initialArtboard.worldY);
+yArtboard.set("width", initialArtboard.width);
+yArtboard.set("height", initialArtboard.height);
+yText.set("content", initialTextLayer.content);
+yText.set("x", initialTextLayer.x);
+yText.set("y", initialTextLayer.y);
+yText.set("fontSize", initialTextLayer.fontSize);
+
+const undoManager = new Y.UndoManager([yStrokes, yText, yArtboard], { captureTimeout: 0 });
+
+let strokes: FreehandStroke[] = yStrokes.toArray();
+artboard = readArtboard();
+let textLayer = readTextLayer();
 let activeStrokeBuilder: FreehandStrokeBuilder | null = null;
 let draftStroke: FreehandStroke | null = null;
+
+function readArtboard(): Artboard {
+  return {
+    worldX: Number(yArtboard.get("worldX") ?? initialArtboard.worldX),
+    worldY: Number(yArtboard.get("worldY") ?? initialArtboard.worldY),
+    width: Number(yArtboard.get("width") ?? initialArtboard.width),
+    height: Number(yArtboard.get("height") ?? initialArtboard.height),
+  };
+}
+
+function readTextLayer(): TextLayerState {
+  return {
+    content: String(yText.get("content") ?? initialTextLayer.content),
+    x: Number(yText.get("x") ?? initialTextLayer.x),
+    y: Number(yText.get("y") ?? initialTextLayer.y),
+    fontSize: Number(yText.get("fontSize") ?? initialTextLayer.fontSize),
+  };
+}
+
+function syncCanvasState() {
+  strokes = yStrokes.toArray();
+  artboard = readArtboard();
+  textLayer = readTextLayer();
+  refreshAnchor();
+  queueMicrotask(updateUndoRedoControls);
+  draw();
+}
+
+yStrokes.observe(syncCanvasState);
+yText.observe(syncCanvasState);
+yArtboard.observe(syncCanvasState);
 
 // ---------------------------------------------------------------------------
 // Overlay anchor: a floating size control glued to the text's bounding box.
@@ -174,9 +237,9 @@ const sizeControl = anchors.add(
 );
 
 function bumpFontSize(delta: number) {
-  textLayer.fontSize = Math.max(24, Math.min(400, textLayer.fontSize + delta));
-  refreshAnchor();
-  draw();
+  ydoc.transact(() => {
+    yText.set("fontSize", Math.max(24, Math.min(400, textLayer.fontSize + delta)));
+  });
 }
 
 // Build the control's contents once.
@@ -215,6 +278,7 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, screen.width, screen.height);
 
+  const fit = fitReference();
   const t = buildTransform(camera, screen, fit);
   compositeArtboard(ctx, artboard, tile, null, t);
   for (const stroke of strokes) drawFreehandStroke(ctx, stroke, t);
@@ -243,7 +307,7 @@ let lastX = 0;
 let lastY = 0;
 
 function pointerWorld(e: PointerEvent) {
-  return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fit));
+  return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fitReference()));
 }
 
 canvas.addEventListener("pointerdown", (e) => {
@@ -278,7 +342,7 @@ canvas.addEventListener("pointermove", (e) => {
   }
 
   if (!dragging) return;
-  const t = buildTransform(camera, screen, fit);
+  const t = buildTransform(camera, screen, fitReference());
   // Convert the pixel delta into a world-space delta and move the camera the
   // opposite way so the grabbed point stays under the cursor.
   const dxWorld = (e.clientX - lastX) / t.scale;
@@ -296,9 +360,13 @@ canvas.addEventListener("pointermove", (e) => {
 function endDrag(e: PointerEvent) {
   if (activeStrokeBuilder) {
     const stroke = activeStrokeBuilder.finish();
-    if (stroke.points.length > 0) strokes.push(stroke);
     activeStrokeBuilder = null;
     draftStroke = null;
+    if (stroke.points.length > 0) {
+      ydoc.transact(() => {
+        yStrokes.push([stroke]);
+      });
+    }
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     draw();
     return;
@@ -322,6 +390,7 @@ canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
+    const fit = fitReference();
     const before = buildTransform(camera, screen, fit);
     const anchor = screenToWorld(e.clientX, e.clientY, before);
 
@@ -353,7 +422,7 @@ function updateBrushCursor(screenScale: number) {
 
 function refreshCanvasCursor() {
   if (brushOn) {
-    updateBrushCursor(buildTransform(camera, screen, fit).scale);
+    updateBrushCursor(buildTransform(camera, screen, fitReference()).scale);
   } else {
     canvas.style.cursor = "";
   }
@@ -363,13 +432,48 @@ function refreshCanvasCursor() {
 // Controls.
 // ---------------------------------------------------------------------------
 
+const undoBtn = document.getElementById("undo") as HTMLButtonElement;
+const redoBtn = document.getElementById("redo") as HTMLButtonElement;
+
+function updateUndoRedoControls() {
+  undoBtn.disabled = undoManager.undoStack.length === 0;
+  redoBtn.disabled = undoManager.redoStack.length === 0;
+}
+
+undoBtn.addEventListener("click", () => {
+  undoManager.undo();
+});
+
+redoBtn.addEventListener("click", () => {
+  undoManager.redo();
+});
+
+document.addEventListener("keydown", (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return;
+
+  const key = e.key.toLowerCase();
+  if (key === "z" && e.shiftKey) {
+    e.preventDefault();
+    undoManager.redo();
+  } else if (key === "z") {
+    e.preventDefault();
+    undoManager.undo();
+  } else if (key === "y") {
+    e.preventDefault();
+    undoManager.redo();
+  }
+});
+
 document.getElementById("fit")!.addEventListener("click", () => {
+  const fit = fitReference();
   camera = { zoom: 1, centerX: fit.x + fit.width / 2, centerY: fit.y + fit.height / 2 };
   draw();
 });
 
 document.getElementById("reset")!.addEventListener("click", () => {
   // 1:1 — one image pixel per screen pixel (zoom = 1 / fitScale).
+  const fit = fitReference();
   const fitScale = computeFitScale(screen, fit);
   camera = {
     zoom: 1 / fitScale,
@@ -387,4 +491,5 @@ brushBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("resize", resize);
+updateUndoRedoControls();
 resize();
