@@ -15,7 +15,7 @@
     "types": ["vite/client"],
     "paths": {
       "@shade/viewport": [
-        "../src/index.ts"
+        "../../src/index.ts"
       ]
     }
   },

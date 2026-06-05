@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@shade/viewport — node editor example</title>
+    <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #101115;
+      color: #f4f4f5;
+    }
+    #viewport {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      touch-action: none;
+      background: #101115;
+    }
+    #grid {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      display: block;
+      pointer-events: none;
+    }
+    #toolbar {
+      position: fixed;
+      z-index: 10;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      max-width: min(560px, calc(100vw - 24px));
+      padding: 10px;
+      background: rgba(24, 24, 27, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(10px);
+      user-select: none;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    button[aria-pressed="true"] {
+      background: #2563eb;
+      border-color: #3b82f6;
+    }
+    #status {
+      min-width: 180px;
+      color: #c4c7d0;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .world-layer {
+      z-index: 1;
+    }
+    .edge-layer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1px;
+      height: 1px;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .edge-path {
+      fill: none;
+      stroke: #64748b;
+      stroke-width: 3;
+      vector-effect: non-scaling-stroke;
+    }
+    .edge-path.preview {
+      stroke: #60a5fa;
+      stroke-dasharray: 6 6;
+    }
+    .node {
+      position: absolute;
+      width: 220px;
+      min-height: 120px;
+      background: #20232b;
+      border: 1px solid #3a4050;
+      border-radius: 8px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+      color: #f8fafc;
+      pointer-events: auto;
+      user-select: none;
+    }
+    .node.selected {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18), 0 14px 32px rgba(0, 0, 0, 0.35);
+    }
+    .node-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: grab;
+    }
+    .node-title {
+      overflow: hidden;
+      font-size: 15px;
+      font-weight: 650;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .node-kind {
+      color: #9ca3af;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .node-body {
+      display: grid;
+      gap: 8px;
+      padding: 12px 14px 14px;
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    .node-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .port {
+      position: absolute;
+      top: 74px;
+      width: 14px;
+      height: 14px;
+      background: #101115;
+      border: 2px solid #94a3b8;
+      border-radius: 999px;
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+    .port[data-port="input"] {
+      left: -7px;
+    }
+    .port[data-port="output"] {
+      right: -7px;
+      border-color: #60a5fa;
+    }
+    .port.active,
+    .port:hover {
+      background: #60a5fa;
+      border-color: #bfdbfe;
+    }
+    </style>
+  </head>
+  <body>
+    <main id="viewport" aria-label="Node editor workspace">
+      <canvas id="grid"></canvas>
+    </main>
+    <div id="toolbar">
+      <button id="add">Add Node</button>
+      <button id="connect" aria-pressed="false">Connect</button>
+      <button id="fit">Fit</button>
+      <button id="delete">Delete</button>
+      <div id="status"></div>
+    </div>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

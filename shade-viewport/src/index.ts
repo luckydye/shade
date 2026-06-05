@@ -1,5 +1,7 @@
 export { makeBrushCursor } from "./brush-cursor";
 export { compositeArtboard, releaseTileSurface } from "./compositor";
+export type { DrawWorldGridOptions, WorldGridLevel } from "./grid";
+export { drawWorldGrid } from "./grid";
 export type {
   FreehandBezierSegment,
   FreehandPath,
@@ -66,6 +68,8 @@ export {
   panCameraByScreenDelta,
   zoomCameraAtPoint,
 } from "./viewport-controls";
+export type { WorldOverlayLayer, WorldOverlayOptions } from "./world-overlay";
+export { createWorldOverlayLayer } from "./world-overlay";
 export type {
   Artboard,
   ArtboardClip,

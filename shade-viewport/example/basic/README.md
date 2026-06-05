@@ -29,7 +29,7 @@ the library primitives:
 ## Run
 
 ```bash
-cd example
+cd example/basic
 bun install
 bun run dev
 ```
@@ -37,5 +37,5 @@ bun run dev
 Then open the printed URL. Use two-finger pan, pinch to zoom, drag the text
 layer to test snapping, or toggle Brush to add freehand strokes in world space.
 
-The Vite config aliases `@shade/viewport` to `../src`, so the example always
+The Vite config aliases `@shade/viewport` to `../../src`, so the example always
 runs against the live library source — no build step required.
