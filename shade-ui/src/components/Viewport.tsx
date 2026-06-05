@@ -2470,10 +2470,13 @@ export const Viewport: Component = () => {
       const imgY = world.y - getViewWorldOffset().y;
       const rawDx = imgX - gesture.startImgX;
       const rawDy = imgY - gesture.startImgY;
-      const bounds = textLayerCanvasBounds(gesture.layerIdx, { dx: rawDx, dy: rawDy });
-      const snap = bounds
-        ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
-        : { dx: 0, dy: 0, guides: [] };
+      const bounds = e.metaKey
+        ? null
+        : textLayerCanvasBounds(gesture.layerIdx, { dx: rawDx, dy: rawDy });
+      const snap =
+        !e.metaKey && bounds
+          ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
+          : { dx: 0, dy: 0, guides: [] };
       activeSnapGuides = snap.guides;
       setDraftTextOffset({
         layerIdx: gesture.layerIdx,
@@ -2569,10 +2572,11 @@ export const Viewport: Component = () => {
         tx: gesture.origin.tx + dx,
         ty: gesture.origin.ty + dy,
       };
-      const bounds = imageLayerCanvasBounds(gesture.layerIdx, transform);
-      const snap = bounds
-        ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
-        : { dx: 0, dy: 0, guides: [] };
+      const bounds = e.metaKey ? null : imageLayerCanvasBounds(gesture.layerIdx, transform);
+      const snap =
+        !e.metaKey && bounds
+          ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
+          : { dx: 0, dy: 0, guides: [] };
       const snappedTransform = {
         ...transform,
         tx: transform.tx + snap.dx,
