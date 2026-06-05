@@ -66,7 +66,7 @@ mod macos {
         NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession,
         NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType,
         NSFilePromiseProvider, NSFilePromiseProviderDelegate, NSImage,
-        NSPasteboardWriting, NSView, NSWindow,
+        NSPasteboardWriting, NSView,
     };
     use objc2_foundation::{
         NSError, NSMutableArray, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
@@ -369,12 +369,10 @@ mod macos {
         const MAX: f64 = 128.0;
         let local = items.iter().find(|i| !is_remote(&i.path));
         if let Some(item) = local {
-            let image = unsafe {
-                NSImage::initByReferencingFile(
-                    NSImage::alloc(),
-                    &NSString::from_str(&item.path),
-                )
-            };
+            let image = NSImage::initByReferencingFile(
+                NSImage::alloc(),
+                &NSString::from_str(&item.path),
+            );
             if let Some(image) = image {
                 let size = image.size();
                 if size.width > 0.0 && size.height > 0.0 {

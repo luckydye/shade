@@ -134,13 +134,14 @@ const stat = document.getElementById("stat")!;
 
 const freehandOptions = {
   minDistance: 1,
-  simplifyTolerance: 1.25,
+  simplifyTolerance: 0.45,
+  simplifyWidthTolerance: 0.6,
   smoothing: 1,
   velocityWidth: {
     minWidth: 6,
     maxWidth: 22,
     scale: 18,
-    smoothing: 0.7,
+    smoothing: 0.82,
   },
   style: {
     color: "#f8d66d",
@@ -248,7 +249,7 @@ function pointerWorld(e: PointerEvent) {
 canvas.addEventListener("pointerdown", (e) => {
   if (brushOn) {
     activeStrokeBuilder = createFreehandStrokeBuilder(freehandOptions);
-    draftStroke = activeStrokeBuilder.addPoint({
+    draftStroke = activeStrokeBuilder.startAt({
       ...pointerWorld(e),
       pressure: e.pressure || 1,
       time: e.timeStamp,

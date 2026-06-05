@@ -281,7 +281,7 @@ pub fn try_acquire_thumbnail_tagging_lock() -> Result<Option<std::fs::File>, Str
         .truncate(false)
         .open(lock_path)
         .map_err(|e| e.to_string())?;
-    let status = unsafe { flock_nonblocking_exclusive(lock_file.as_raw_fd()) };
+    let status = flock_nonblocking_exclusive(lock_file.as_raw_fd());
     if status == 0 {
         return Ok(Some(lock_file));
     }
@@ -297,7 +297,7 @@ pub fn try_acquire_thumbnail_tagging_lock() -> Result<Option<std::fs::File>, Str
 use std::os::fd::AsRawFd;
 
 #[cfg(not(any(target_os = "ios", target_os = "android", target_os = "windows")))]
-unsafe fn flock_nonblocking_exclusive(fd: std::os::raw::c_int) -> std::os::raw::c_int {
+fn flock_nonblocking_exclusive(fd: std::os::raw::c_int) -> std::os::raw::c_int {
     unsafe extern "C" {
         fn flock(
             fd: std::os::raw::c_int,
