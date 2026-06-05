@@ -8,6 +8,7 @@ import {
 import {
   computeSnapGuides,
   drawSnapGuides,
+  snapRectToGuides,
   type SnapGuide,
   type SnapTarget,
   type WorldRect,
@@ -1299,42 +1300,11 @@ export const Viewport: Component = () => {
       targets: layerSnapTargets(excludedLayerIdx),
       radiusPx: 96,
     });
-    const worldBounds = rectToWorld(canvasBounds);
-    const movingX = [
-      worldBounds.x,
-      worldBounds.x + worldBounds.width * 0.5,
-      worldBounds.x + worldBounds.width,
-    ];
-    const movingY = [
-      worldBounds.y,
-      worldBounds.y + worldBounds.height * 0.5,
-      worldBounds.y + worldBounds.height,
-    ];
-    const threshold = SNAP_GUIDE_THRESHOLD_PX / transform.scale;
-    let bestX: { delta: number; guide: SnapGuide; distance: number } | null = null;
-    let bestY: { delta: number; guide: SnapGuide; distance: number } | null = null;
-
-    for (const guide of guides) {
-      const values = guide.axis === "x" ? movingX : movingY;
-      for (const value of values) {
-        const delta = guide.value - value;
-        const distance = Math.abs(delta);
-        if (distance > threshold) continue;
-        if (guide.axis === "x" && (!bestX || distance < bestX.distance)) {
-          bestX = { delta, guide, distance };
-        } else if (guide.axis === "y" && (!bestY || distance < bestY.distance)) {
-          bestY = { delta, guide, distance };
-        }
-      }
-    }
-
-    return {
-      dx: bestX?.delta ?? 0,
-      dy: bestY?.delta ?? 0,
-      guides: [bestX?.guide, bestY?.guide].filter((guide): guide is SnapGuide =>
-        Boolean(guide),
-      ),
-    };
+    return snapRectToGuides({
+      bounds: rectToWorld(canvasBounds),
+      guides,
+      threshold: SNAP_GUIDE_THRESHOLD_PX / transform.scale,
+    });
   }
 
   function textLayerScreenBox(layerIdx: number, t: WorldTransform) {

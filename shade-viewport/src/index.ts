@@ -26,10 +26,17 @@ export type {
   SnapGuideKind,
   SnapGuideQuery,
   SnapGuideSource,
+  SnapRectOptions,
+  SnapRectResult,
   SnapTarget,
   WorldRect,
 } from "./snap-guides";
-export { computeSnapGuides, drawSnapGuides, worldViewportBounds } from "./snap-guides";
+export {
+  computeSnapGuides,
+  drawSnapGuides,
+  snapRectToGuides,
+  worldViewportBounds,
+} from "./snap-guides";
 export type {
   Anchor,
   AnchorLayer,

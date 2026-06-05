@@ -44,6 +44,26 @@ export interface DrawSnapGuideOptions {
   dash?: number[];
 }
 
+export interface SnapRectOptions {
+  guides: readonly SnapGuide[];
+  bounds: WorldRect;
+  threshold: number;
+}
+
+export interface SnapRectResult {
+  dx: number;
+  dy: number;
+  guides: SnapGuide[];
+}
+
+interface SnapCandidate {
+  delta: number;
+  guide: SnapGuide;
+  distance: number;
+}
+
+const SNAP_GUIDE_DISTANCE_EPSILON = 1e-6;
+
 function pushRectGuides(
   guides: SnapGuide[],
   rect: WorldRect,
@@ -149,6 +169,71 @@ export function computeSnapGuides(query: SnapGuideQuery): SnapGuide[] {
       ? guide.value >= minX && guide.value <= maxX
       : guide.value >= minY && guide.value <= maxY,
   );
+}
+
+function snapCandidateKey(candidate: SnapCandidate): string {
+  return `${candidate.guide.source}:${candidate.guide.sourceId}:${
+    candidate.guide.kind
+  }:${candidate.guide.label ?? ""}`;
+}
+
+function isBetterSnapCandidate(
+  candidate: SnapCandidate,
+  current: SnapCandidate | null,
+): boolean {
+  if (!current) return true;
+  if (candidate.distance < current.distance - SNAP_GUIDE_DISTANCE_EPSILON) {
+    return true;
+  }
+  if (candidate.distance > current.distance + SNAP_GUIDE_DISTANCE_EPSILON) {
+    return false;
+  }
+
+  const candidatePriority = candidate.guide.priority ?? 0;
+  const currentPriority = current.guide.priority ?? 0;
+  if (candidatePriority !== currentPriority) {
+    return candidatePriority > currentPriority;
+  }
+
+  if (
+    Math.abs(candidate.guide.value - current.guide.value) >
+    SNAP_GUIDE_DISTANCE_EPSILON
+  ) {
+    return candidate.guide.value < current.guide.value;
+  }
+
+  return snapCandidateKey(candidate) < snapCandidateKey(current);
+}
+
+export function snapRectToGuides(options: SnapRectOptions): SnapRectResult {
+  const { bounds, guides, threshold } = options;
+  const movingX = [bounds.x, bounds.x + bounds.width * 0.5, bounds.x + bounds.width];
+  const movingY = [bounds.y, bounds.y + bounds.height * 0.5, bounds.y + bounds.height];
+  let bestX: SnapCandidate | null = null;
+  let bestY: SnapCandidate | null = null;
+
+  for (const guide of guides) {
+    const values = guide.axis === "x" ? movingX : movingY;
+    for (const value of values) {
+      const delta = guide.value - value;
+      const distance = Math.abs(delta);
+      if (distance > threshold) continue;
+      const candidate = { delta, guide, distance };
+      if (guide.axis === "x" && isBetterSnapCandidate(candidate, bestX)) {
+        bestX = candidate;
+      } else if (guide.axis === "y" && isBetterSnapCandidate(candidate, bestY)) {
+        bestY = candidate;
+      }
+    }
+  }
+
+  return {
+    dx: bestX?.delta ?? 0,
+    dy: bestY?.delta ?? 0,
+    guides: [bestX?.guide, bestY?.guide].filter((guide): guide is SnapGuide =>
+      Boolean(guide),
+    ),
+  };
 }
 
 export function drawSnapGuides(
