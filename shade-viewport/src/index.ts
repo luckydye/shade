@@ -20,6 +20,17 @@ export {
   simplifyFreehandPoints,
 } from "./freehand";
 export type {
+  DrawSnapGuideOptions,
+  SnapGuide,
+  SnapGuideAxis,
+  SnapGuideKind,
+  SnapGuideQuery,
+  SnapGuideSource,
+  SnapTarget,
+  WorldRect,
+} from "./snap-guides";
+export { computeSnapGuides, drawSnapGuides, worldViewportBounds } from "./snap-guides";
+export type {
   Anchor,
   AnchorLayer,
   AnchorOptions,

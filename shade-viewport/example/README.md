@@ -12,6 +12,9 @@ the library primitives:
 - **`clampCamera`** — keeps panning inside the artboard bounds.
 - **`screenToWorld`** — anchors wheel-zoom on the point under the cursor.
 - **`computeFitScale`** — drives the "Fit" and "1:1" buttons.
+- **`computeSnapGuides`** / **`drawSnapGuides`** — collect visible artboard and
+  layer edge/center guides around the current camera and draw them over the
+  viewport.
 - **`createFreehandStrokeBuilder`** / **`drawFreehandStroke`** — record
   viewport-level world-space freehand paths and render their smoothed Bezier
   curves outside any artboard clipping. The demo scales stroke width from

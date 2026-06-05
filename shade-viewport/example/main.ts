@@ -3,8 +3,10 @@ import {
   buildTransform,
   compositeArtboard,
   computeFitScale,
+  computeSnapGuides,
   createFreehandStrokeBuilder,
   createAnchorLayer,
+  drawSnapGuides,
   drawFreehandStroke,
   type FitReference,
   type FreehandStroke,
@@ -12,6 +14,7 @@ import {
   makeBrushCursor,
   type RenderedTile,
   type ScreenSize,
+  type SnapGuide,
   screenToWorld,
   type ViewportCamera,
   type WorldTransform,
@@ -84,6 +87,11 @@ interface TextLayerState {
   fontSize: number;
 }
 
+interface TextDragState {
+  startPointer: { x: number; y: number };
+  startText: TextLayerState;
+}
+
 const initialTextLayer: TextLayerState = {
   content: "Edit me",
   // Top-left of the text in artboard-local pixels.
@@ -105,6 +113,74 @@ function textBounds() {
   const width = measureCtx.measureText(textLayer.content).width;
   const height = textLayer.fontSize * 1.0; // rough cap height for the demo
   return { x: textLayer.x, y: textLayer.y, width, height };
+}
+
+function textWorldBounds(text: TextLayerState = textLayer) {
+  measureCtx.font = textFont(text.fontSize);
+  const width = measureCtx.measureText(text.content).width;
+  const height = text.fontSize * 1.0;
+  return {
+    x: artboard.worldX + text.x,
+    y: artboard.worldY + text.y,
+    width,
+    height,
+  };
+}
+
+function isPointInText(worldPoint: { x: number; y: number }) {
+  const b = textWorldBounds();
+  return (
+    worldPoint.x >= b.x &&
+    worldPoint.x <= b.x + b.width &&
+    worldPoint.y >= b.y &&
+    worldPoint.y <= b.y + b.height
+  );
+}
+
+function snapTextPosition(nextText: TextLayerState) {
+  const fit = fitReference();
+  const transform = buildTransform(camera, screen, fit);
+  const threshold = 8 / transform.scale;
+  const bounds = textWorldBounds(nextText);
+  const guides = computeSnapGuides({
+    camera,
+    screen,
+    fit,
+    artboards: [artboard],
+    radiusPx: 96,
+  });
+  const movingX = [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width];
+  const movingY = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
+  let snappedText = { ...nextText };
+  const activeGuides: SnapGuide[] = [];
+
+  let bestX: { delta: number; guide: SnapGuide; distance: number } | null = null;
+  let bestY: { delta: number; guide: SnapGuide; distance: number } | null = null;
+
+  for (const guide of guides) {
+    const values = guide.axis === "x" ? movingX : movingY;
+    for (const value of values) {
+      const delta = guide.value - value;
+      const distance = Math.abs(delta);
+      if (distance > threshold) continue;
+      if (guide.axis === "x" && (!bestX || distance < bestX.distance)) {
+        bestX = { delta, guide, distance };
+      } else if (guide.axis === "y" && (!bestY || distance < bestY.distance)) {
+        bestY = { delta, guide, distance };
+      }
+    }
+  }
+
+  if (bestX) {
+    snappedText = { ...snappedText, x: snappedText.x + bestX.delta };
+    activeGuides.push(bestX.guide);
+  }
+  if (bestY) {
+    snappedText = { ...snappedText, y: snappedText.y + bestY.delta };
+    activeGuides.push(bestY.guide);
+  }
+
+  return { text: snappedText, guides: activeGuides };
 }
 
 // Draw the text onto the canvas at the current transform (screen space).
@@ -178,13 +254,15 @@ yText.set("x", initialTextLayer.x);
 yText.set("y", initialTextLayer.y);
 yText.set("fontSize", initialTextLayer.fontSize);
 
-const undoManager = new Y.UndoManager([yStrokes, yText, yArtboard], { captureTimeout: 0 });
+const undoManager = new Y.UndoManager([yStrokes, yText, yArtboard], { captureTimeout: 30_000 });
 
 let strokes: FreehandStroke[] = yStrokes.toArray();
 artboard = readArtboard();
 let textLayer = readTextLayer();
 let activeStrokeBuilder: FreehandStrokeBuilder | null = null;
 let draftStroke: FreehandStroke | null = null;
+let activeTextDrag: TextDragState | null = null;
+let activeSnapGuides: SnapGuide[] = [];
 
 function readArtboard(): Artboard {
   return {
@@ -237,9 +315,11 @@ const sizeControl = anchors.add(
 );
 
 function bumpFontSize(delta: number) {
+  undoManager.stopCapturing();
   ydoc.transact(() => {
     yText.set("fontSize", Math.max(24, Math.min(400, textLayer.fontSize + delta)));
   });
+  undoManager.stopCapturing();
 }
 
 // Build the control's contents once.
@@ -284,6 +364,7 @@ function draw() {
   for (const stroke of strokes) drawFreehandStroke(ctx, stroke, t);
   if (draftStroke) drawFreehandStroke(ctx, draftStroke, t);
   drawText(t);
+  drawSnapGuides(ctx, activeSnapGuides, t, screen);
   // Reposition the floating control for the new transform.
   anchors.sync(t);
 
@@ -323,6 +404,19 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  const world = pointerWorld(e);
+  if (isPointInText(world)) {
+    undoManager.stopCapturing();
+    activeTextDrag = {
+      startPointer: world,
+      startText: { ...textLayer },
+    };
+    activeSnapGuides = [];
+    canvas.setPointerCapture(e.pointerId);
+    draw();
+    return;
+  }
+
   dragging = true;
   lastX = e.clientX;
   lastY = e.clientY;
@@ -338,6 +432,22 @@ canvas.addEventListener("pointermove", (e) => {
       time: e.timeStamp,
     });
     draw();
+    return;
+  }
+
+  if (activeTextDrag) {
+    const world = pointerWorld(e);
+    const nextText = {
+      ...activeTextDrag.startText,
+      x: activeTextDrag.startText.x + world.x - activeTextDrag.startPointer.x,
+      y: activeTextDrag.startText.y + world.y - activeTextDrag.startPointer.y,
+    };
+    const snapped = snapTextPosition(nextText);
+    activeSnapGuides = snapped.guides;
+    ydoc.transact(() => {
+      yText.set("x", snapped.text.x);
+      yText.set("y", snapped.text.y);
+    });
     return;
   }
 
@@ -366,7 +476,17 @@ function endDrag(e: PointerEvent) {
       ydoc.transact(() => {
         yStrokes.push([stroke]);
       });
+      undoManager.stopCapturing();
     }
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    draw();
+    return;
+  }
+
+  if (activeTextDrag) {
+    activeTextDrag = null;
+    activeSnapGuides = [];
+    undoManager.stopCapturing();
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     draw();
     return;
