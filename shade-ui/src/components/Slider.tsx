@@ -10,7 +10,7 @@ import { useLayerStack } from "../utils/use-layer-stack";
 import { useOpenImage } from "../utils/use-open-image";
 
 const PARAMETER_ROW_CLASS =
-  "grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-2 gap-y-0.5 py-0.5";
+  "grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-4xs gap-y-0.5 py-0.5";
 
 export const Slider: Component<{
   label: string;
@@ -154,19 +154,19 @@ export const Slider: Component<{
       data-mobile-slider-current={
         activeAdjustmentSliderId() === sliderId ? "true" : undefined
       }
-      class={`${props.containerClass ?? PARAMETER_ROW_CLASS} ${props.class ?? ""} mobile-slider-fade-row transition-opacity duration-150 pr-2`}
+      class={`${props.containerClass ?? PARAMETER_ROW_CLASS} ${props.class ?? ""} mobile-slider-fade-row transition-opacity duration-150 pr-4xs`}
     >
       <Show when={props.icon !== undefined}>
         <span
-          class="flex h-4 w-4 items-center justify-center text-[var(--text-subtle)] [&>svg]:h-4 [&>svg]:w-4"
+          class="flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
           innerHTML={props.icon}
         />
       </Show>
-      <span class="self-center text-[12px] font-medium text-[var(--text-strong)]">
+      <span class="self-center type-body text-(--style-base-text-strong)">
         {props.label}
       </span>
       <Show when={!props.tooltip}>
-        <span class="self-center text-right text-[11px] font-medium tabular-nums text-[var(--text-value)]">
+        <span class="self-center text-right type-value text-(--style-base-text-muted)">
           {props.valueLabel ?? currentValue().toFixed(2)}
         </span>
       </Show>
@@ -215,7 +215,7 @@ export const Slider: Component<{
             finishPointerDrag();
           }}
         />
-        <div class="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[var(--slider-track)]" />
+        <div class="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-slider-track" />
         <div
           class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full"
           style={{
@@ -228,7 +228,7 @@ export const Slider: Component<{
         />
         <Show when={isBipolar()}>
           <div
-            class="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--slider-notch)]"
+            class="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-slider-notch"
             style={{ left: `${defaultFrac() * 100}%` }}
           />
         </Show>
@@ -243,12 +243,12 @@ export const Slider: Component<{
           }}
         >
           <Show when={props.tooltip && dragging()}>
-            <div class="absolute bottom-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white shadow-sm">
+            <div class="absolute bottom-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/80 px-1.5 py-0.5 type-value text-white shadow-sm">
               {props.valueLabel ?? currentValue().toFixed(2)}
             </div>
           </Show>
           <div
-            class="h-[14px] w-[14px] rounded-full border-2 border-[var(--slider-thumb-border)]"
+            class="h-[14px] w-[14px] rounded-full border-2 border-slider-thumb-border"
             style={{
               background: accent(),
               "box-shadow": "var(--slider-thumb-shadow)",

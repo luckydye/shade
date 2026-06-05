@@ -31,12 +31,12 @@ export const UploadDropOverlay: Component = () => {
 
   return (
     <Show when={uploads.isUploadDragActive()}>
-      <div class="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border border-dashed border-[var(--border-active)] bg-[color-mix(in_srgb,var(--surface-active)_68%,transparent)]">
-        <div class="flex flex-col items-center gap-2 rounded-2xl border border-[var(--border-active)] bg-[var(--panel-bg)] px-5 py-4 text-center shadow-[0_12px_32px_rgba(0,0,0,0.18)]">
-          <div class="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text)]">
+      <div class="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border border-dashed border-(--style-base-border-active) bg-(--style-base-surface-active-68)">
+        <div class="flex flex-col items-center gap-4xs rounded-2xl border border-(--style-base-border-active) bg-(--style-panel) px-xs py-2xs text-center shadow-floating-md">
+          <div class="type-control-wide text-(--style-base-text)">
             {uploads.uploadDragLabel()}
           </div>
-          <p class="text-[12px] font-medium text-[var(--text-dim)]">
+          <p class="type-body text-(--style-base-text-faint)">
             {mediaLibrary.selectedLibrary()?.name ?? "Selected library"}
           </p>
         </div>

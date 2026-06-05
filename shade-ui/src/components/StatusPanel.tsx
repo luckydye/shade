@@ -20,10 +20,10 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
     props.total > 0 ? Math.round((props.completed / props.total) * 100) : 0;
 
   return (
-    <div class="rounded-xl border border-[var(--border-medium)] bg-[color-mix(in_srgb,var(--panel-bg)_92%,transparent)] px-3 py-2 shadow-[0_12px_32px_rgba(0,0,0,0.22)] backdrop-blur-md">
-      <div class="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text)]">
+    <div class="rounded-xl border border-(--style-base-border) bg-(--style-panel-bg-92) px-3xs py-4xs shadow-floating-lg backdrop-blur-md">
+      <div class="flex items-center justify-between gap-3xs type-control text-(--style-base-text)">
         <span>{props.title}</span>
-        <span class="text-[var(--text-dim)]">
+        <span class="text-(--style-base-text-faint)">
           <Show
             when={hasKnownTotal()}
             fallback={`${props.completed.toLocaleString()} indexed`}
@@ -33,13 +33,13 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
         </span>
       </div>
       <Show when={props.currentName}>
-        <p class="mt-1 overflow-hidden whitespace-nowrap text-ellipsis text-[12px] font-medium text-[var(--text-dim)]">
+        <p class="mt-5xs overflow-hidden whitespace-nowrap text-ellipsis type-body text-(--style-base-text-faint)">
           {props.currentName}
         </p>
       </Show>
-      <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+      <div class="mt-4xs h-1.5 overflow-hidden rounded-full bg-(--style-base-surface-subtle)">
         <div
-          class="h-full rounded-full bg-[var(--border-active)] transition-[width] duration-150"
+          class="h-full rounded-full bg-(--style-base-border-active) transition-[width] duration-150"
           classList={{
             "w-1/3 animate-[status-panel-indeterminate_1.2s_ease-in-out_infinite]":
               !hasKnownTotal(),
@@ -52,13 +52,13 @@ const ProgressPanel: Component<ProgressPanelProps> = (props) => {
 };
 
 const ErrorPanel: Component<{ message: string }> = (props) => (
-  <div class="rounded-xl border border-[var(--danger-border)] bg-[color-mix(in_srgb,var(--panel-bg)_94%,transparent)] px-3 py-2 text-[12px] font-medium text-[var(--danger-text)] shadow-[0_12px_32px_rgba(0,0,0,0.22)] backdrop-blur-md">
+  <div class="rounded-xl border border-(--style-danger-border) bg-(--style-panel-bg-94) px-3xs py-4xs type-body text-(--style-danger-text) shadow-floating-lg backdrop-blur-md">
     {props.message}
   </div>
 );
 
 const MessagePanel: Component<{ message: string }> = (props) => (
-  <div class="rounded-xl border border-[var(--border-medium)] bg-[color-mix(in_srgb,var(--panel-bg)_94%,transparent)] px-3 py-2 text-[12px] font-medium text-[var(--text-value)] shadow-[0_12px_32px_rgba(0,0,0,0.22)] backdrop-blur-md">
+  <div class="rounded-xl border border-(--style-base-border) bg-(--style-panel-bg-94) px-3xs py-4xs type-body text-(--style-base-text-muted) shadow-floating-lg backdrop-blur-md">
     {props.message}
   </div>
 );
@@ -81,7 +81,7 @@ export const StatusPanel: Component<{
 
   return (
     <Show when={hasStatus()}>
-      <div class="pointer-events-none absolute bottom-4 right-4 z-30 flex w-[min(20rem,calc(100%-2rem))] flex-col gap-2">
+      <div class="pointer-events-none absolute bottom-4 right-4 z-30 flex w-[min(20rem,calc(100%-2rem))] flex-col gap-4xs">
         <Show when={props.mediaViewActionStatus()}>
           {(message) => <MessagePanel message={message()} />}
         </Show>

@@ -1,231 +1,498 @@
 @custom-variant touch-mobile (@media (max-width: 767px) and (hover: none) and (pointer: coarse));
 @custom-variant touch-compact (@media (max-width: 1023px) and (hover: none) and (pointer: coarse));
 
-@theme {
-  /* text */
-  --text-label: #1c1c1c; /* NaNpx */
-  --text-unit: #000000; /* NaNpx */
-  --text-: var(--unknown-reference); /* NaNpx */
+/* ================================================================
+    Shade Design Tokens
+    Figma source: https://www.figma.com/design/DAvdPrw1B2KhAUQWEVNCJJ/lkydy.dev
 
-  /* spacing */
+    This file defines two token layers:
+    1. `@theme` — registers structural tokens (spacing, radius, numbers,
+       shadows, primitives, component-local colors) so Tailwind v4 can
+       auto-generate utilities.
+    2. `:root` — defines style tokens (`--style-*`) that form the
+       colour system.  Components consume these via arbitrary CSS
+       variable syntax: `bg-(--style-base-surface)`,
+       `text-(--style-primary-text)`, etc.
+
+    Tokens marked "[FIGMA]" should be kept in sync with the Figma
+    variables panel. Tokens marked "[LOCAL]" are component-specific
+    and live only in code.
+    ================================================================ */
+@theme shde {
+  /* --- Spacing [FIGMA] --- */
   --spacing-5xs: 0.25rem; /* 4px */
-  --spacing-4xs: 0.5rem; /* 8px */
+  --spacing-4xs: 0.5rem;  /* 8px */
   --spacing-3xs: 0.75rem; /* 12px */
-  --spacing-2xs: 1rem; /* 16px */
-  --spacing-xs: 1.25rem; /* 20px */
-  --spacing-s: 1.5rem; /* 24px */
-  --spacing-m: 2rem; /* 32px */
-  --spacing-l: 2.5rem; /* 40px */
-  --spacing-xl: 3rem; /* 48px */
+  --spacing-2xs: 1rem;    /* 16px */
+  --spacing-xs: 1.25rem;   /* 20px */
+  --spacing-s: 1.5rem;     /* 24px */
+  --spacing-m: 2rem;       /* 32px */
+  --spacing-l: 2.5rem;     /* 40px */
+  --spacing-xl: 3rem;      /* 48px */
 
-  /* radius */
-  --radius-xs: 0.1875rem;
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
-  --radius-2xl: 1.375rem;
-  --radius-full: 6.25rem;
+  /* --- Radius [FIGMA] --- */
+  --radius-5xs: 0.125rem; /* 2px */
+  --radius-4xs: 0.25rem;  /* 4px */
+  --radius-xs: 0.1875rem; /* 3px */
+  --radius-sm: 0.375rem;  /* 6px */
+  --radius-md: 0.5rem;    /* 8px */
+  --radius-lg: 0.75rem;   /* 12px */
+  --radius-xl: 1rem;      /* 16px */
+  --radius-2xl: 1.375rem;  /* 22px */
+  --radius-full: 6.25rem;  /* 100px */
 
-  /* numbers */
+  /* --- Numbers [FIGMA] --- */
   --number-viewport-width: 128rem;
   --number-site-width: 100rem;
 
-  /* colors */
-  --color-surface-backdrop: #ffffff;
-  --color-surface-background: #e6e6e6;
-  --color-surface-header: #e6e6e6;
-  --color-surface-active: #ffffff;
-  --color-surface-inactive: #505050;
-  --color-surface-input: #e6e6e6;
-  --color-surface-handle: #333333;
-  --color-surface-item: #fbfbfb;
-  --color-fill: var(--unknown-reference);
-  --color-: var(--unknown-reference);
-  --color-subtle: var(--unknown-reference);
+  /* --- Surface primitives [FIGMA] ---
+       Solid surface colours (backdrop, background, header, etc.).
+       These are NOT the alpha-blended semantic surfaces; those live
+       under `--style-base-surface-*`.  */
+  --color-surface-backdrop:   var(--style-base-surface-backdrop);
+  --color-surface-background: var(--style-base-surface-background);
+  --color-surface-header:     var(--style-base-surface-header);
+  --color-surface-solid-active: var(--style-base-surface-solid-active);
+  --color-surface-inactive:   var(--style-base-surface-inactive);
+  --color-surface-input:      var(--style-base-surface-input);
+  --color-surface-handle:     var(--style-base-surface-handle);
+  --color-surface-item:       var(--style-base-surface-item);
 
-  /* other */
+  /* --- App chrome [FIGMA] --- */
+  --color-panel-bg:   var(--style-panel);
+  --color-toolbar-bg: var(--style-toolbar);
+  --color-input-bg:   var(--style-input);
+
+  /* --- Opacity mixes --- */
+  --color-panel-bg-92:         color-mix(in srgb, var(--style-panel) 92%, transparent);
+  --color-panel-bg-94:         color-mix(in srgb, var(--style-panel) 94%, transparent);
+  --color-surface-active-68:  color-mix(in srgb, var(--style-base-surface-active) 68%, transparent);
+
+  /* --- Shadows [FIGMA] --- */
+  --shadow-inset-border-subtle: inset 0 0 0 1px var(--style-base-border-subtle);
+  --shadow-inset-border-active:  inset 0 0 0 1px var(--style-base-border-active);
+  --shadow-inset-border-medium: inset 0 0 0 1px var(--style-base-border);
+  --shadow-floating:     0 8px 24px rgba(0, 0, 0, 0.2);
+  --shadow-floating-md:    0 12px 32px rgba(0, 0, 0, 0.18);
+  --shadow-floating-lg:    0 12px 32px rgba(0, 0, 0, 0.22);
+  --shadow-floating-heavy: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-toast:          0 8px 24px rgba(0, 0, 0, 0.2), inset 0 0 0 1px var(--style-base-border);
+  --shadow-drag-indicator: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-drag-cursor:    0 0 0 3px rgba(96, 165, 250, 0.18);
+  --drop-shadow-label:     0 1px 2px rgba(0, 0, 0, 0.8);
+
+  /* --- Other [FIGMA] --- */
   --line-height-interactive: 2rem;
 }
 
+@theme components {
+    /* ================================================================
+        Component-local tokens [LOCAL — NOT in Figma]
+        These are private to individual components and are NOT part of
+        the shared design system. They live here so Tailwind can expose
+        them as utilities (e.g. fill-curve-stroke), but they should NOT
+        be edited in the Figma variables panel.
+        ================================================================ */
+
+    /* Curve editor (inspector/CurveEditorBase) */
+    --color-curve-bg:           var(--curve-bg);
+    --color-curve-mid-line:     var(--curve-mid-line);
+    --color-curve-guide:        var(--curve-guide);
+    --color-curve-guide-mid:    var(--curve-guide-mid);
+    --color-curve-stroke:       var(--curve-stroke);
+    --color-curve-histogram:    var(--curve-histogram);
+    --color-curve-point-stroke: var(--curve-point-stroke);
+    --color-curve-label:        var(--curve-label);
+
+    /* Vectorscope (ColorWheel) */
+    --color-vectorscope-bg:           var(--vectorscope-bg);
+    --color-vectorscope-guide:        var(--vectorscope-guide);
+    --color-vectorscope-guide-soft:   var(--vectorscope-guide-soft);
+    --color-vectorscope-graph:        var(--vectorscope-graph);
+    --color-vectorscope-center:       var(--vectorscope-center);
+    --color-vectorscope-point-stroke: var(--vectorscope-point-stroke);
+    --color-vectorscope-point-shadow: var(--vectorscope-point-shadow);
+    --color-vectorscope-srgb-fill:   var(--vectorscope-srgb-fill);
+    --color-vectorscope-srgb-stroke: var(--vectorscope-srgb-stroke);
+
+    /* Slider (Slider) */
+    --color-slider-track:       var(--slider-track);
+    --color-slider-notch:       var(--slider-notch);
+    --color-slider-thumb-border: var(--slider-thumb-border);
+
+    /* Scrollbar (media-scroll) */
+    --color-scrollbar-thumb:       var(--scrollbar-thumb);
+    --color-scrollbar-track:       var(--scrollbar-track);
+    --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
+
+    /* Canvas (Viewport) */
+    --color-canvas-bg:        var(--canvas-bg);
+    --color-canvas-highlight: var(--canvas-highlight);
+}
+
+/* ------------------------------------------------------------------
+   Text-style utilities
+   ------------------------------------------------------------------ */
+@utility type-micro {
+  font-size: 9px;
+  font-weight: 600;
+}
+
+@utility type-caption {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+@utility type-control-xs {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+@utility type-control {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+@utility type-control-loose {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+@utility type-control-wide {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+@utility type-control-wider {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+@utility type-control-super-wide {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+@utility type-control-xs-wider {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+@utility type-control-xs-super-wide {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+@utility type-label {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+@utility type-value {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@utility type-body {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+@utility type-tab {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+@utility type-detail {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+@utility type-heading {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@utility type-input {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+@utility type-badge {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@utility type-icon {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@utility type-serif-heading {
+  font-size: 13px;
+  font-weight: 700;
+  font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+/* ------------------------------------------------------------------
+   Style utilities — apply multiple properties at once
+   ------------------------------------------------------------------ */
+@utility style-base {
+  background-color: var(--style-base-surface);
+  color: var(--style-base-text);
+  border-color: var(--style-base-border);
+}
+
+@utility style-base-subtle {
+  background-color: var(--style-base-surface-subtle);
+  color: var(--style-base-text-muted);
+  border-color: var(--style-base-border-subtle);
+}
+
+@utility style-primary {
+  background-color: var(--style-primary-surface);
+  color: var(--style-primary-text);
+  border-color: var(--style-primary-border);
+}
+
+@utility style-secondary {
+  background-color: var(--style-secondary-surface);
+  color: var(--style-secondary-text);
+  border-color: var(--style-secondary-border);
+}
+
+@utility style-muted {
+  color: var(--style-muted-text);
+}
+
+@utility style-danger {
+  color: var(--style-danger-text);
+  border-color: var(--style-danger-border);
+}
+
+@utility style-surface-* {
+  background-color: --value(--style-surface-\*);
+}
+
+@utility style-text-* {
+  color: --value(--style-text-\*);
+}
+
+@utility style-border-* {
+  border-color: --value(--style-border-\*);
+}
+
+/* ------------------------------------------------------------------
+   :root — CSS custom property definitions.
+   Dark mode is the default; light mode is the override.
+   ------------------------------------------------------------------ */
 :root {
-  /* App backgrounds */
-  --app-bg: linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
-  --app-bg-highlight: rgba(255, 255, 255, 0.06);
-  --toolbar-bg: rgba(4, 4, 4, 0.94);
-  --panel-bg: rgba(17, 17, 17, 0.92);
-  --input-bg: rgba(0, 0, 0, 0.3);
+  /* ================================================================
+     Style tokens — Base
+     ================================================================ */
+  --style-base-surface-backdrop:   #252527;
+  --style-base-surface-background: #000000;
+  --style-base-surface-header:     #1b1b1b;
+  --style-base-surface-solid-active: #2f2f32;
+  --style-base-surface-inactive:   #808080;
+  --style-base-surface-input:      #1b1b1b;
+  --style-base-surface-handle:     #ffffff;
+  --style-base-surface-item:       #262626;
 
-  /* Surfaces */
-  --surface-subtle: rgba(255, 255, 255, 0.02);
-  --surface-faint: rgba(255, 255, 255, 0.03);
-  --surface: rgba(255, 255, 255, 0.04);
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-selected: rgba(255, 255, 255, 0.1);
-  --surface-active: rgba(255, 255, 255, 0.12);
+  --style-base-surface-subtle: rgba(255, 255, 255, 0.02);
+  --style-base-surface:        rgba(255, 255, 255, 0.04);
+  --style-base-surface-hover:  rgba(255, 255, 255, 0.06);
+  --style-base-surface-active: rgba(255, 255, 255, 0.12);
 
-  /* Borders */
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border: rgba(255, 255, 255, 0.06);
-  --border-soft: rgba(255, 255, 255, 0.08);
-  --border-medium: rgba(255, 255, 255, 0.1);
-  --border-dashed: rgba(255, 255, 255, 0.14);
-  --border-active: rgba(255, 255, 255, 0.18);
+  --style-base-text:           #f5f5f4;
+  --style-base-text-strong:    rgba(255, 255, 255, 0.82);
+  --style-base-text-muted:     rgba(255, 255, 255, 0.62);
+  --style-base-text-faint:     rgba(255, 255, 255, 0.40);
 
-  /* Text */
-  --text: #f5f5f4;
-  --text-strong: rgba(255, 255, 255, 0.82);
-  --text-secondary: rgba(255, 255, 255, 0.8);
-  --text-muted: rgba(255, 255, 255, 0.62);
-  --text-value: rgba(255, 255, 255, 0.62);
-  --text-icon: rgba(255, 255, 255, 0.42);
-  --text-faint: rgba(255, 255, 255, 0.4);
-  --text-subtle: rgba(255, 255, 255, 0.3);
-  --text-dim: rgba(255, 255, 255, 0.24);
-  --text-placeholder: rgba(255, 255, 255, 0.2);
+  --style-base-border-subtle:  rgba(255, 255, 255, 0.05);
+  --style-base-border:         rgba(255, 255, 255, 0.06);
+  --style-base-border-active:  rgba(255, 255, 255, 0.18);
 
-  /* Primary button */
-  --btn-primary-bg: #f5f5f4;
-  --btn-primary-text: #0c0a09;
-  --btn-primary-hover: #ffffff;
+  /* ================================================================
+     Style tokens — App chrome
+     ================================================================ */
+  --style-app-bg:           linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
+  --style-app-bg-highlight: rgba(255, 255, 255, 0.06);
+  --style-toolbar:          rgba(4, 4, 4, 0.94);
+  --style-panel:            rgba(17, 17, 17, 0.92);
+  --style-input:            rgba(0, 0, 0, 0.30);
 
-  /* Curves SVG */
-  --curve-bg: #080808;
-  --curve-mid-line: #525252;
-  --curve-guide: #737373;
-  --curve-guide-mid: #f5f5f4;
-  --curve-stroke: #f5f5f4;
-  --curve-histogram: #f5f5f4;
+  /* ================================================================
+     Style tokens — Primary
+     ================================================================ */
+  --style-primary-surface:       #A25EBB;
+  --style-primary-surface-subtle: #D6BFDE;
+  --style-primary-text:          #FFFFFF;
+  --style-primary-text-muted:    #D6BFDE;
+  --style-primary-border:        #9949B6;
+
+  /* ================================================================
+     Style tokens — Secondary
+     ================================================================ */
+  --style-secondary-surface:       #F0F2F5;
+  --style-secondary-surface-subtle: #E0D1E6;
+  --style-secondary-text:          #78378F;
+  --style-secondary-text-muted:    #9949B6;
+  --style-secondary-border:        #D6BFDE;
+
+  /* ================================================================
+     Style tokens — Danger
+     ================================================================ */
+  --style-danger-text:        #f87171;
+  --style-danger-border:      rgba(239, 68, 68, 0.30);
+  --style-danger-hover-text:  #fca5a5;
+  --style-danger-hover-border: rgba(239, 68, 68, 0.50);
+
+  /* ================================================================
+     Style tokens — Button (Base)
+     ================================================================ */
+  --style-button-fill-base:    #f5f5f4;
+  --style-button-text-base:    #0c0a09;
+  --style-button-hover-base:   #ffffff;
+
+  /* ================================================================
+     Component-local tokens [LOCAL — NOT in Figma]
+     ================================================================ */
+
+  /* Curve editor */
+  --curve-bg:           #080808;
+  --curve-mid-line:     #525252;
+  --curve-guide:        #737373;
+  --curve-guide-mid:    #f5f5f4;
+  --curve-stroke:       #f5f5f4;
+  --curve-histogram:    #f5f5f4;
   --curve-point-stroke: #111111;
-  --curve-label: #a3a3a3;
+  --curve-label:        #a3a3a3;
 
   /* Vectorscope */
-  --vectorscope-bg: #050505;
-  --vectorscope-guide: rgba(255, 255, 255, 0.18);
-  --vectorscope-guide-soft: rgba(255, 255, 255, 0.12);
-  --vectorscope-graph: rgba(255, 255, 255, 0.82);
-  --vectorscope-center: rgba(255, 255, 255, 0.7);
+  --vectorscope-bg:           #050505;
+  --vectorscope-guide:        rgba(255, 255, 255, 0.18);
+  --vectorscope-guide-soft:   rgba(255, 255, 255, 0.12);
+  --vectorscope-graph:        rgba(255, 255, 255, 0.82);
+  --vectorscope-center:       rgba(255, 255, 255, 0.7);
   --vectorscope-point-stroke: rgba(255, 255, 255, 0.96);
   --vectorscope-point-shadow: rgba(0, 0, 0, 0.72);
-  --vectorscope-srgb-fill: rgba(255, 255, 255, 0.045);
+  --vectorscope-srgb-fill:    rgba(255, 255, 255, 0.045);
   --vectorscope-srgb-stroke: rgba(255, 255, 255, 0.36);
 
   /* Slider */
-  --slider-track: rgba(255, 255, 255, 0.08);
-  --slider-notch: rgba(255, 255, 255, 0.2);
+  --slider-track:       rgba(255, 255, 255, 0.08);
+  --slider-notch:       rgba(255, 255, 255, 0.2);
   --slider-thumb-border: #111111;
   --slider-thumb-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(255, 255, 255, 0.28);
-  --scrollbar-track: rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb:       rgba(255, 255, 255, 0.28);
+  --scrollbar-track:       rgba(255, 255, 255, 0.05);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.4);
 
   /* Canvas */
-  --canvas-bg: #0b0b0b;
+  --canvas-bg:        #0b0b0b;
   --canvas-highlight: rgba(255, 255, 255, 0.05);
-
-  /* Semantic danger */
-  --danger-text: #f87171;
-  --danger-border: rgba(239, 68, 68, 0.3);
-  --danger-hover-text: #fca5a5;
-  --danger-hover-border: rgba(239, 68, 68, 0.5);
 }
 
+/* ------------------------------------------------------------------
+   Light mode overrides for style tokens
+   ------------------------------------------------------------------ */
 @media (prefers-color-scheme: light) {
   :root {
-    --app-bg: linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%);
-    --app-bg-highlight: rgba(0, 0, 0, 0.03);
-    --toolbar-bg: rgba(240, 240, 238, 0.94);
-    --panel-bg: rgba(228, 228, 226, 0.92);
-    --input-bg: rgba(255, 255, 255, 0.65);
+    /* Base — light */
+    --style-base-surface-backdrop:   #ffffff;
+    --style-base-surface-background: #e6e6e6;
+    --style-base-surface-header:     #e6e6e6;
+    --style-base-surface-solid-active: #ffffff;
+    --style-base-surface-inactive:   #505050;
+    --style-base-surface-input:      #e6e6e6;
+    --style-base-surface-handle:     #333333;
+    --style-base-surface-item:       #fbfbfb;
 
-    --surface-subtle: rgba(0, 0, 0, 0.02);
-    --surface-faint: rgba(0, 0, 0, 0.03);
-    --surface: rgba(0, 0, 0, 0.04);
-    --surface-hover: rgba(0, 0, 0, 0.06);
-    --surface-selected: rgba(0, 0, 0, 0.09);
-    --surface-active: rgba(0, 0, 0, 0.11);
+    --style-base-surface-subtle: rgba(0, 0, 0, 0.02);
+    --style-base-surface:        rgba(0, 0, 0, 0.04);
+    --style-base-surface-hover:  rgba(0, 0, 0, 0.06);
+    --style-base-surface-active: rgba(0, 0, 0, 0.11);
 
-    --border-subtle: rgba(0, 0, 0, 0.06);
-    --border: rgba(0, 0, 0, 0.07);
-    --border-soft: rgba(0, 0, 0, 0.09);
-    --border-medium: rgba(0, 0, 0, 0.12);
-    --border-dashed: rgba(0, 0, 0, 0.15);
-    --border-active: rgba(0, 0, 0, 0.22);
+    --style-base-text:           #1c1917;
+    --style-base-text-strong:    rgba(0, 0, 0, 0.82);
+    --style-base-text-muted:     rgba(0, 0, 0, 0.60);
+    --style-base-text-faint:     rgba(0, 0, 0, 0.45);
 
-    --text: #1c1917;
-    --text-strong: rgba(0, 0, 0, 0.82);
-    --text-secondary: rgba(0, 0, 0, 0.78);
-    --text-muted: rgba(0, 0, 0, 0.6);
-    --text-value: rgba(0, 0, 0, 0.6);
-    --text-icon: rgba(0, 0, 0, 0.45);
-    --text-faint: rgba(0, 0, 0, 0.45);
-    --text-subtle: rgba(0, 0, 0, 0.35);
-    --text-dim: rgba(0, 0, 0, 0.3);
-    --text-placeholder: rgba(0, 0, 0, 0.25);
+    --style-base-border-subtle:  rgba(0, 0, 0, 0.06);
+    --style-base-border:         rgba(0, 0, 0, 0.07);
+    --style-base-border-active:  rgba(0, 0, 0, 0.22);
 
-    --btn-primary-bg: #1c1917;
-    --btn-primary-text: #fafaf9;
-    --btn-primary-hover: #0c0a09;
+    /* App chrome — light */
+    --style-app-bg:           linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%);
+    --style-app-bg-highlight: rgba(0, 0, 0, 0.03);
+    --style-toolbar:          rgba(240, 240, 238, 0.94);
+    --style-panel:            rgba(228, 228, 226, 0.92);
+    --style-input:            rgba(255, 255, 255, 0.65);
 
-    --curve-bg: #e8e8e6;
-    --curve-mid-line: #a3a3a3;
-    --curve-guide: #a3a3a3;
-    --curve-guide-mid: #292524;
-    --curve-stroke: #292524;
-    --curve-histogram: #292524;
+    /* Danger — light */
+    --style-danger-text:        #dc2626;
+    --style-danger-border:      rgba(220, 38, 38, 0.35);
+    --style-danger-hover-text:  #b91c1c;
+    --style-danger-hover-border: rgba(220, 38, 38, 0.55);
+
+    /* Button (Base) — light */
+    --style-button-fill-base:    #1c1917;
+    --style-button-text-base:    #fafaf9;
+    --style-button-hover-base:   #0c0a09;
+
+    /* Component-local overrides (light) */
+    --curve-bg:           #e8e8e6;
+    --curve-mid-line:     #a3a3a3;
+    --curve-guide:        #a3a3a3;
+    --curve-guide-mid:    #292524;
+    --curve-stroke:       #292524;
+    --curve-histogram:    #292524;
     --curve-point-stroke: #e8e8e6;
-    --curve-label: #737373;
+    --curve-label:        #737373;
 
-    --vectorscope-bg: #050505;
-    --vectorscope-guide: rgba(255, 255, 255, 0.2);
-    --vectorscope-guide-soft: rgba(255, 255, 255, 0.13);
-    --vectorscope-graph: rgba(255, 255, 255, 0.82);
-    --vectorscope-center: rgba(255, 255, 255, 0.68);
-    --vectorscope-point-stroke: rgba(255, 255, 255, 0.98);
-    --vectorscope-point-shadow: rgba(0, 0, 0, 0.62);
-    --vectorscope-srgb-fill: rgba(255, 255, 255, 0.055);
-    --vectorscope-srgb-stroke: rgba(255, 255, 255, 0.42);
-
-    --slider-track: rgba(0, 0, 0, 0.08);
-    --slider-notch: rgba(0, 0, 0, 0.2);
+    --slider-track:       rgba(0, 0, 0, 0.08);
+    --slider-notch:       rgba(0, 0, 0, 0.2);
     --slider-thumb-border: #e0e0de;
     --slider-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.2);
 
-    --canvas-bg: #ebebeb;
+    --canvas-bg:        #ebebeb;
     --canvas-highlight: rgba(0, 0, 0, 0.03);
 
-    --scrollbar-thumb: rgba(0, 0, 0, 0.22);
-    --scrollbar-track: rgba(0, 0, 0, 0.06);
+    --scrollbar-thumb:       rgba(0, 0, 0, 0.22);
+    --scrollbar-track:       rgba(0, 0, 0, 0.06);
     --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
-
-    --danger-text: #dc2626;
-    --danger-border: rgba(220, 38, 38, 0.35);
-    --danger-hover-text: #b91c1c;
-    --danger-hover-border: rgba(220, 38, 38, 0.55);
   }
 }
 
+/* ------------------------------------------------------------------
+   Component behaviour
+   ------------------------------------------------------------------ */
 .mobile-slider-fade,
 .mobile-slider-fade-row {
   opacity: var(--surface-opacity, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  /* Dark mode overrides */
-  :root {
-    --text-label: #ffffff;
-    --text-unit: #cccccc;
-    --color-surface-backdrop: #252527;
-    --color-surface-background: #000000;
-    --color-surface-header: #1b1b1b;
-    --color-surface-active: #2f2f32;
-    --color-surface-inactive: #808080;
-    --color-surface-input: #1b1b1b;
-    --color-surface-handle: #ffffff;
-    --color-surface-item: #262626;
-  }
 }
 
 .media-scroll {

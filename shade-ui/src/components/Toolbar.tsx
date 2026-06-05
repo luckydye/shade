@@ -24,10 +24,10 @@ const WindowControls: Component = () => {
   };
 
   const controlClass =
-    "flex h-8 w-10 items-center justify-center rounded-md text-[13px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]";
+    "flex h-8 w-10 items-center justify-center rounded-md type-input leading-none text-(--style-base-text-muted) transition-colors hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)";
 
   return (
-    <div class="ml-1 flex items-center gap-1">
+    <div class="ml-5xs flex items-center gap-5xs">
       <Button
         type="button"
         class={controlClass}
@@ -153,7 +153,7 @@ export const Toolbar: Component = () => {
   return (
     <header
       data-tauri-drag-region
-      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3 border-b border-[var(--border)] bg-[var(--toolbar-bg)] px-4 pb-3 pt-3 backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3xs border-b border-(--style-base-border) bg-(--style-toolbar) px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
         isTauriWindows()
           ? "grid-cols-[auto_minmax(0,1fr)_auto]"
           : "grid-cols-[56px_minmax(0,1fr)_auto]"
@@ -161,11 +161,11 @@ export const Toolbar: Component = () => {
         hasLoadedImage() ? "" : "touch-compact:hidden"
       }`}
     >
-      <div class="flex h-8 items-center gap-2">
+      <div class="flex h-8 items-center gap-4xs">
         <Show when={showMobileLibraryButton()}>
           <Button
             type="button"
-            class="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-medium)] bg-[var(--surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] touch-compact:flex"
+            class="hidden h-8 w-8 items-center justify-center rounded-md border border-(--style-base-border) bg-(--style-base-surface) text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) touch-compact:flex"
             aria-label="Back to library"
             onClick={() => {
               showMediaView();
@@ -182,9 +182,9 @@ export const Toolbar: Component = () => {
       <div class="min-w-0 flex justify-center text-center pointer-events-none">
         <Button
           type="button"
-          class={`pointer-events-auto min-w-0 max-w-full min-w-0 rounded-md px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] ${
+          class={`pointer-events-auto min-w-0 max-w-full min-w-0 rounded-md px-4xs py-5xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) ${
             canResumeEditor()
-              ? "cursor-pointer hover:bg-[var(--surface-subtle)]"
+              ? "cursor-pointer hover:bg-(--style-base-surface-subtle)"
               : "cursor-default"
           }`}
           onClick={() => {
@@ -193,7 +193,7 @@ export const Toolbar: Component = () => {
           }}
           disabled={!canResumeEditor()}
         >
-          <span class="block max-w-full truncate text-[11px] font-medium text-[var(--text-value)]">
+          <span class="block max-w-full truncate type-label text-(--style-base-text-muted)">
             {(state.isLoading && (
               <span>{state.isDownloading ? "Downloading" : "Processing"}</span>
             )) ||
@@ -203,7 +203,7 @@ export const Toolbar: Component = () => {
       </div>
 
       <div>
-        <div class="flex items-center justify-end gap-2">
+        <div class="flex items-center justify-end gap-4xs">
           <Show when={!isTauriWindows()}>
             <ToolbarActions canExport={canExport()} runAction={runAction} />
           </Show>

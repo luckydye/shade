@@ -775,8 +775,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
       >
         <path
           d={srgbGamutPath()}
-          fill="var(--vectorscope-srgb-fill)"
-          stroke="var(--vectorscope-srgb-stroke)"
+          class="fill-vectorscope-srgb-fill stroke-vectorscope-srgb-stroke"
           stroke-width="1"
           pointer-events="none"
         />
@@ -785,7 +784,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           cy={center()}
           r={scopeRadius()}
           fill="none"
-          stroke="var(--vectorscope-guide-soft)"
+          class="stroke-vectorscope-guide-soft"
           stroke-width="1.1"
           pointer-events="none"
         />
@@ -794,7 +793,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           y1={center()}
           x2={center() + scopeRadius()}
           y2={center()}
-          stroke="var(--vectorscope-guide-soft)"
+          class="stroke-vectorscope-guide-soft"
           stroke-width="1"
           pointer-events="none"
         />
@@ -803,7 +802,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           y1={center() - scopeRadius()}
           x2={center()}
           y2={center() + scopeRadius()}
-          stroke="var(--vectorscope-guide-soft)"
+          class="stroke-vectorscope-guide-soft"
           stroke-width="1"
           pointer-events="none"
         />
@@ -821,7 +820,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           cy={center()}
           r={zeroRing()}
           fill="none"
-          stroke="var(--vectorscope-guide)"
+          class="stroke-vectorscope-guide"
           stroke-width="1"
           pointer-events="none"
         />
@@ -829,7 +828,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           <path
             d={graphPath()}
             fill="none"
-            stroke="var(--vectorscope-graph)"
+            class="stroke-vectorscope-graph"
             stroke-width="1.5"
             pointer-events="none"
           />
@@ -838,7 +837,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
           cx={center()}
           cy={center()}
           r="2.5"
-          fill="var(--vectorscope-center)"
+          class="fill-vectorscope-center"
           pointer-events="none"
         />
         {(props.showTargets ?? true) &&
@@ -885,7 +884,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
               y1={center() + zeroRing() * vector.y}
               x2={center() + scopeRadius() * vector.x}
               y2={center() + scopeRadius() * vector.y}
-              stroke="var(--vectorscope-graph)"
+              class="stroke-vectorscope-graph"
               stroke-width="1"
               stroke-dasharray="3 3"
               pointer-events="none"
@@ -927,7 +926,7 @@ export const VectorScope: Component<VectorScopeProps> = (props) => {
                 cy={y}
                 r="5.5"
                 fill={pointColor}
-                stroke="var(--vectorscope-point-stroke)"
+                class="stroke-vectorscope-point-stroke"
                 stroke-width={isActive ? "2.25" : "1.75"}
                 style={{
                   filter: "drop-shadow(0 1px 2px var(--vectorscope-point-shadow))",

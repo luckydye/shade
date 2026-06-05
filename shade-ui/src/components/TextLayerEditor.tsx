@@ -12,9 +12,9 @@ const ALIGN_OPTIONS: { value: TextAlignName; label: string }[] = [
 ];
 
 const FIELD_LABEL_CLASS =
-  "text-[11px] font-medium uppercase tracking-wider text-[var(--text-dim)]";
+  "type-label uppercase tracking-wider text-(--style-base-text-faint)";
 const FIELD_INPUT_CLASS =
-  "w-full rounded-sm border border-[var(--border-medium)] bg-[var(--bg-input,transparent)] px-2 py-1 text-sm text-[var(--text)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]";
+  "w-full rounded-sm border border-(--style-base-border) bg-(--style-input) px-4xs py-5xs text-sm text-(--style-base-text) focus:outline-none focus:ring-1 focus:ring-accent";
 
 /** sRGB → linear (used when reading from a color input). Per IEC 61966-2-1. */
 function srgbToLinear(c: number): number {
@@ -123,14 +123,14 @@ export const TextLayerEditor: Component<{
   };
 
   return (
-    <div class="flex flex-col gap-3 px-3 py-2">
+    <div class="flex flex-col gap-3xs px-3xs py-4xs">
       <Show when={text()}>
         {(t) => (
           <>
-            <div class="flex flex-col gap-1">
-              <div class="flex items-baseline justify-between gap-2">
+            <div class="flex flex-col gap-5xs">
+              <div class="flex items-baseline justify-between gap-4xs">
                 <span class={FIELD_LABEL_CLASS}>Font</span>
-                <label class="cursor-pointer text-[11px] text-[var(--accent)] hover:underline">
+                <label class="cursor-pointer type-label text-accent hover:underline">
                   + Upload
                   <input
                     type="file"
@@ -172,7 +172,7 @@ export const TextLayerEditor: Component<{
               <Show when={fonts().length > 0}>
                 <button
                   type="button"
-                  class="self-start text-[11px] text-[var(--text-dim)] hover:text-[var(--text)]"
+                  class="self-start type-label text-(--style-base-text-faint) hover:text-(--style-base-text)"
                   onClick={() => void pruneUnusedFonts()}
                 >
                   Prune unused fonts
@@ -180,8 +180,8 @@ export const TextLayerEditor: Component<{
               </Show>
             </div>
 
-            <div class="grid grid-cols-3 gap-2">
-              <label class="flex flex-col gap-1">
+            <div class="grid grid-cols-3 gap-4xs">
+              <label class="flex flex-col gap-5xs">
                 <span class={FIELD_LABEL_CLASS}>Size (px)</span>
                 <input
                   type="number"
@@ -196,7 +196,7 @@ export const TextLayerEditor: Component<{
                 />
               </label>
 
-              <label class="flex flex-col gap-1">
+              <label class="flex flex-col gap-5xs">
                 <span class={FIELD_LABEL_CLASS}>Line height</span>
                 <input
                   type="number"
@@ -211,7 +211,7 @@ export const TextLayerEditor: Component<{
                 />
               </label>
 
-              <label class="flex flex-col gap-1">
+              <label class="flex flex-col gap-5xs">
                 <span class={FIELD_LABEL_CLASS}>Letter spacing</span>
                 <input
                   type="number"
@@ -229,17 +229,17 @@ export const TextLayerEditor: Component<{
               </label>
             </div>
 
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Color</span>
               <input
                 type="color"
-                class="h-8 w-full cursor-pointer rounded-sm border border-[var(--border-medium)] bg-transparent"
+                class="h-8 w-full cursor-pointer rounded-sm border border-(--style-base-border) bg-transparent"
                 value={colorArrayToHex(t().style.color)}
                 onInput={onColorInput}
               />
             </div>
 
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Weight</span>
               <select
                 class={FIELD_INPUT_CLASS}
@@ -252,7 +252,7 @@ export const TextLayerEditor: Component<{
               </select>
             </div>
 
-            <label class="flex items-center gap-2 text-sm">
+            <label class="flex items-center gap-4xs text-sm">
               <input
                 type="checkbox"
                 checked={t().style.italic}
@@ -261,17 +261,17 @@ export const TextLayerEditor: Component<{
               <span>Italic</span>
             </label>
 
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Align</span>
-              <div class="grid grid-cols-4 gap-1">
+              <div class="grid grid-cols-4 gap-5xs">
                 <For each={ALIGN_OPTIONS}>
                   {(opt) => (
                     <button
                       type="button"
-                      class={`rounded-sm border px-2 py-1 text-[11px] capitalize transition-colors ${
+                      class={`rounded-sm border px-4xs py-5xs type-label capitalize transition-colors ${
                         t().style.align === opt.value
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border-medium)] text-[var(--text)] hover:border-[var(--accent)]"
+                          ? "border-accent bg-accent text-white"
+                          : "border-(--style-base-border) text-(--style-base-text) hover:border-accent"
                       }`}
                       onClick={() => onAlignPick(opt.value)}
                     >
@@ -282,7 +282,7 @@ export const TextLayerEditor: Component<{
               </div>
             </div>
 
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Max width (px)</span>
               <input
                 type="number"
@@ -295,10 +295,10 @@ export const TextLayerEditor: Component<{
               />
             </div>
 
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col gap-5xs">
               <span class={FIELD_LABEL_CLASS}>Position (canvas px)</span>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-0.5 text-[11px] text-[var(--text-dim)]">
+              <div class="grid grid-cols-2 gap-4xs">
+                <label class="flex flex-col gap-0.5 type-label text-(--style-base-text-faint)">
                   X
                   <input
                     type="number"
@@ -315,7 +315,7 @@ export const TextLayerEditor: Component<{
                     }}
                   />
                 </label>
-                <label class="flex flex-col gap-0.5 text-[11px] text-[var(--text-dim)]">
+                <label class="flex flex-col gap-0.5 type-label text-(--style-base-text-faint)">
                   Y
                   <input
                     type="number"

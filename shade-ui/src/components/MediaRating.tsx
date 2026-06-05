@@ -45,7 +45,7 @@ export const MediaRating: Component<MediaRatingProps> = (props) => {
         }}
       </For>
       <Show when={props.pending}>
-        <span class="ml-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/45">
+        <span class="ml-5xs type-control-xs-super-wide text-white/45">
           Saving
         </span>
       </Show>

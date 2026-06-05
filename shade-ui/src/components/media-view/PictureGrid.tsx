@@ -478,7 +478,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
           {(row) =>
             row.kind === "date" ? (
               <h2
-                class="px-1 col-span-full flex items-center text-xs font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)] @max-[140px]:text-[10px]"
+                class="px-5xs col-span-full flex items-center type-detail text-(--style-base-text-faint) @max-[140px]:type-caption"
                 style={{ height: `${HEADER_ROW_HEIGHT}px` }}
               >
                 {formatModificationMonth(row.modifiedAt)}
@@ -532,7 +532,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     <div class="@container relative flex-1 min-h-0">
       <div
         ref={setScrollRef}
-        class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3 outline-none"
+        class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs outline-none"
         style={{ "overflow-anchor": "none" }}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
@@ -542,7 +542,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
       </div>
       <Show when={isScrolling() && scrollLabel()}>
         <div
-          class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-[var(--panel-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] shadow-md ring-1 ring-[var(--border-medium)] @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
+          class="pointer-events-none absolute right-4 z-20 -translate-y-1/2 rounded-md bg-(--style-panel) px-2.5 py-5xs type-badge text-(--style-base-text) shadow-md ring-1 ring-(--style-base-border) @max-[140px]:right-0 @max-[140px]:translate-x-[calc(100%+0.5rem)] @max-[140px]:text-left"
           style={{ top: `${tooltipTop()}px` }}
         >
           {scrollLabel()}

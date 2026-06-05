@@ -2865,12 +2865,12 @@ export const Viewport: Component = () => {
 
           <Show when={previewDebugMap()} keyed>
             {(debug) => (
-              <div class="pointer-events-none absolute right-4 top-4 w-[220px] rounded-md border border-white/15 bg-black/70 p-2 font-mono text-[10px] leading-4 text-white/75 shadow-lg backdrop-blur">
+              <div class="pointer-events-none absolute right-4 top-4 w-[220px] rounded-md border border-white/15 bg-black/70 p-4xs type-caption font-mono leading-4 text-white/75 shadow-lg backdrop-blur">
                 <svg
                   width={debug.mapWidth}
                   height={debug.mapHeight}
                   viewBox={`0 0 ${debug.mapWidth} ${debug.mapHeight}`}
-                  class="block rounded bg-black/45"
+                  class="block rounded-4xs bg-black/45"
                 >
                   <rect
                     x={debug.canvas.x}
@@ -2922,7 +2922,7 @@ export const Viewport: Component = () => {
                     )}
                   </Show>
                 </svg>
-                <div class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+                <div class="mt-4xs grid grid-cols-[auto_minmax(0,1fr)] gap-x-4xs">
                   <span class="text-yellow-300">view</span>
                   <span class="truncate">{debug.visibleLabel}</span>
                   <span class="text-green-300">prev</span>
@@ -2937,13 +2937,13 @@ export const Viewport: Component = () => {
           </Show>
 
           {whiteBalancePickerLayerIdx() !== null && (
-            <div class="pointer-events-none absolute left-4 top-4 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur">
+            <div class="pointer-events-none absolute left-4 top-4 rounded-full border border-white/10 bg-black/50 px-3xs py-1.5 type-control-super-wide text-white/75 backdrop-blur">
               Pick neutral
             </div>
           )}
           {activeMask() && (
             <div
-              class="absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur"
+              class="absolute left-4 top-4 flex items-center gap-4xs rounded-full border border-white/10 bg-black/50 px-3xs py-5xs type-control-super-wide text-white/75 backdrop-blur"
               style={{
                 "pointer-events": activeMask()?.kind === "brush" ? "auto" : "none",
               }}
@@ -2956,7 +2956,7 @@ export const Viewport: Component = () => {
                     ? "Radial"
                     : "Brush"}
               </span>
-              <div class="flex items-center gap-4">
+              <div class="flex items-center gap-2xs">
                 {activeMask()?.kind === "brush" && (
                   <>
                     <div class="h-3.5 w-px bg-white/20" />
@@ -2995,7 +2995,7 @@ export const Viewport: Component = () => {
           {shouldShowZoomIndicator() && viewportZoomPercent() !== null && (
             <Button
               type="button"
-              class={`absolute ${zoomIndicatorPositionClass()} flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75 backdrop-blur transition hover:border-white/20 hover:bg-black/60`}
+              class={`absolute ${zoomIndicatorPositionClass()} flex items-center gap-4xs rounded-full border border-white/10 bg-black/50 px-3xs py-4xs type-control-super-wide text-white/75 backdrop-blur transition hover:border-white/20 hover:bg-black/60`}
               onClick={() => image.resetViewport()}
             >
               <span>Zoom</span>
@@ -3003,7 +3003,7 @@ export const Viewport: Component = () => {
             </Button>
           )}
           <div
-            class="absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1 rounded-lg border border-white/10 bg-black/55 p-1 shadow-lg backdrop-blur md:flex touch-compact:hidden"
+            class="absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-5xs rounded-lg border border-white/10 bg-black/55 p-5xs shadow-lg backdrop-blur md:flex touch-compact:hidden"
             onPointerDown={(event) => event.stopPropagation()}
             onPointerMove={(event) => event.stopPropagation()}
             onPointerUp={(event) => event.stopPropagation()}

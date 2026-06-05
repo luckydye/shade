@@ -308,13 +308,13 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
       class={`${props.parameterRowClass} mobile-slider-fade gap-y-1.5 transition-opacity duration-150`}
     >
       <span
-        class="flex h-4 w-4 items-center justify-center text-[var(--text-subtle)] [&>svg]:h-4 [&>svg]:w-4"
+        class="flex h-4 w-4 items-center justify-center text-(--style-base-text-faint) [&>svg]:h-4 [&>svg]:w-4"
         innerHTML={curveSvg}
       />
-      <span class="self-center text-[12px] font-medium text-[var(--text-strong)]">
+      <span class="self-center type-body text-(--style-base-text-strong)">
         {props.label}
       </span>
-      <span class="self-center text-right text-[11px] font-medium tabular-nums text-[var(--text-value)]">
+      <span class="self-center text-right type-value text-(--style-base-text-muted)">
         {props.valueLabel}
       </span>
       <div class="col-start-2 col-end-4 overflow-hidden">
@@ -360,7 +360,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
             y={graphPadding}
             width={innerWidth()}
             height={innerHeight()}
-            fill="var(--curve-bg)"
+            class="fill-curve-bg"
             pointer-events="none"
           />
           {TONE_THRESHOLD_BOUNDARIES.map((boundary) => (
@@ -369,7 +369,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
               y1={graphPadding}
               x2={chartThresholdX(boundary.value)}
               y2={graphPadding + innerHeight()}
-              stroke="var(--curve-guide)"
+              class="stroke-curve-guide"
               stroke-width="0.7"
               stroke-dasharray="4 6"
               opacity="0.5"
@@ -380,7 +380,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
             {(path) => (
               <path
                 d={path()}
-                fill="var(--curve-stroke)"
+                class="fill-curve-stroke"
                 fill-opacity="0.12"
                 stroke="none"
                 pointer-events="none"
@@ -413,14 +413,14 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
           </Show>
           <path
             d={midLinePath()}
-            stroke="var(--curve-mid-line)"
+            class="stroke-curve-mid-line"
             stroke-width="0.8"
             fill="none"
             pointer-events="none"
           />
           <path
             d={curveSvgPath()}
-            stroke="var(--curve-stroke)"
+            class="stroke-curve-stroke"
             stroke-width="1.5"
             fill="none"
             pointer-events="none"
@@ -433,7 +433,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                   y1={graphPadding}
                   x2={chartX(guide().x)}
                   y2={graphPadding + innerHeight()}
-                  stroke="var(--curve-guide-mid)"
+                  class="stroke-curve-guide-mid"
                   stroke-width="1"
                   stroke-dasharray="4 4"
                   opacity="0.9"
@@ -443,8 +443,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                   cx={chartX(guide().x)}
                   cy={chartY(guide().y)}
                   r="4"
-                  fill="var(--curve-guide-mid)"
-                  stroke="var(--curve-point-stroke)"
+                  class="fill-curve-guide-mid stroke-curve-point-stroke"
                   stroke-width="1.5"
                   pointer-events="none"
                 />
@@ -458,7 +457,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                 cy={chartY(point.y)}
                 r="7"
                 fill="none"
-                stroke="var(--curve-stroke)"
+                class="stroke-curve-stroke"
                 stroke-width="1.5"
                 opacity={hoveredId() === point.id ? "0.75" : "0"}
                 pointer-events="none"
@@ -502,8 +501,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                 cx={chartX(point.x)}
                 cy={chartY(point.y)}
                 r="4.5"
-                fill="var(--curve-stroke)"
-                stroke="var(--curve-point-stroke)"
+                class="fill-curve-stroke stroke-curve-point-stroke"
                 stroke-width="1.5"
                 pointer-events="none"
               />
@@ -512,9 +510,9 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
         </svg>
         <Show when={props.bottomLabels}>
           {(labels) => (
-            <div class="mt-1 flex justify-between px-1">
-              <span class="text-[10px] text-[var(--text-faint)]">{labels()[0]}</span>
-              <span class="text-[10px] text-[var(--text-faint)]">{labels()[1]}</span>
+            <div class="mt-5xs flex justify-between px-5xs">
+              <span class="type-caption text-(--style-base-text-faint)">{labels()[0]}</span>
+              <span class="type-caption text-(--style-base-text-faint)">{labels()[1]}</span>
             </div>
           )}
         </Show>

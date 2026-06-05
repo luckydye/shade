@@ -55,27 +55,27 @@ const AddLibraryEmptyState: Component<{
   isSubmitting: boolean;
   onAddLibrary: () => void;
 }> = (props) => (
-  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-4 touch-mobile:p-1">
-    <div class="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-8 text-center">
-      <div class="space-y-1">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-subtle)]">
+  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-2xs touch-mobile:p-5xs">
+    <div class="mx-auto flex max-w-md flex-col items-center gap-3xs px-s py-m text-center">
+      <div class="space-y-5xs">
+        <p class="type-control text-(--style-base-text-faint)">
           Media Library
         </p>
-        <h2 class="text-lg font-semibold text-[var(--text)]">Add your first library</h2>
+        <h2 class="text-lg font-semibold text-(--style-base-text)">Add your first library</h2>
       </div>
-      <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
+      <p class="max-w-sm text-sm leading-6 text-(--style-base-text-faint)">
         Pick a folder with your images. Shade will index it and show it here in the media
         view.
       </p>
       <Button
         type="button"
-        class="h-8 rounded-md border border-[var(--border-medium)] bg-[var(--surface)] px-3 text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] transition-colors hover:border-[var(--border-active)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)] disabled:opacity-40"
+        class="h-8 rounded-md border border-(--style-base-border) bg-(--style-base-surface) px-3xs type-control text-(--style-base-text-muted) transition-colors hover:border-(--style-base-border-active) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active) disabled:opacity-40"
         disabled={props.isSubmitting}
         onClick={props.onAddLibrary}
       >
         Add Library
       </Button>
-      <p class="text-xs text-[var(--text-faint)]">
+      <p class="text-xs text-(--style-base-text-faint)">
         You can also use the + button in the library bar.
       </p>
     </div>
@@ -84,9 +84,9 @@ const AddLibraryEmptyState: Component<{
 
 const OfflineLibraryState: Component = () => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3">
-      <div class="mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl px-6 py-8 text-center text-sm @max-[140px]:mx-1 @max-[140px]:text-xs">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-medium)] bg-[var(--surface)] text-[var(--text-muted)]">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+      <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-(--style-base-border) bg-(--style-base-surface) text-(--style-base-text-muted)">
           <svg
             viewBox="0 0 24 24"
             aria-hidden="true"
@@ -103,11 +103,11 @@ const OfflineLibraryState: Component = () => (
             <path d="M5 19 19 5" />
           </svg>
         </div>
-        <div class="space-y-1">
-          <h2 class="text-sm font-semibold text-[var(--text)]">
+        <div class="space-y-5xs">
+          <h2 class="text-sm font-semibold text-(--style-base-text)">
             This library is currently offline
           </h2>
-          <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
+          <p class="max-w-sm text-sm leading-6 text-(--style-base-text-faint)">
             Reconnect it to browse the images that are already cached.
           </p>
         </div>
@@ -121,18 +121,18 @@ const LibraryScanState: Component<{
   itemsLoading: boolean;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3">
-      <div class="mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl px-6 py-8 text-center text-sm @max-[140px]:mx-1 @max-[140px]:text-xs">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl text-[var(--text-muted)]">
-          <div class="relative h-8 w-8 animate-spin rounded-full border-2 border-[var(--border-medium)] border-t-[var(--text-muted)]" />
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+      <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl text-(--style-base-text-muted)">
+          <div class="relative h-8 w-8 animate-spin rounded-full border-2 border-(--style-base-border) border-t-text-muted" />
         </div>
-        <div class="space-y-1">
-          <h2 class="text-sm font-semibold text-[var(--text)]">
+        <div class="space-y-5xs">
+          <h2 class="text-sm font-semibold text-(--style-base-text)">
             {props.availableItemCount > 0
               ? `Found ${props.availableItemCount.toLocaleString()} images...`
               : "Scanning library..."}
           </h2>
-          <p class="max-w-sm text-sm leading-6 text-[var(--text-dim)]">
+          <p class="max-w-sm text-sm leading-6 text-(--style-base-text-faint)">
             {props.itemsLoading
               ? "Loading your library."
               : "Indexing images in this library. This may take a while for large or remote libraries."}
@@ -148,8 +148,8 @@ const EmptyLibraryState: Component<{
   selectedLibrary: LibraryEntry | null;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-4 touch-mobile:p-1 @max-[140px]:px-2 @max-[140px]:py-3">
-      <div class="px-3 py-4 text-sm text-[var(--text-faint)] @max-[140px]:mx-1 @max-[140px]:text-xs">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+      <div class="px-3xs py-2xs text-sm text-(--style-base-text-faint) @max-[140px]:mx-5xs @max-[140px]:text-xs">
         {(props.filenameFilter ?? "").trim().length > 0
           ? `No media match "${(props.filenameFilter ?? "").trim()}".`
           : `No images found in ${props.selectedLibrary?.name ?? "this library"}.`}
@@ -213,7 +213,7 @@ const MediaLibraryView: Component<{
           : "touch-compact:pt-[env(safe-area-inset-top)]"
       }`}
     >
-      <div class="flex border-b border-[var(--border)] px-4 py-4 touch-mobile:px-4">
+      <div class="flex border-b border-(--style-base-border) px-2xs py-2xs touch-mobile:px-2xs">
         <LibrarySelector
           filenameFilter={filenameFilter()}
           setFilenameFilter={setFilenameFilter}
@@ -309,8 +309,8 @@ const EditorMediaStrip: Component = () => {
   );
 
   return (
-    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--panel-bg)] touch-compact:hidden">
-      <div class="px-2 pt-2 pb-1 w-full flex">
+    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r border-(--style-base-border) bg-(--style-panel) touch-compact:hidden">
+      <div class="px-4xs pt-4xs pb-5xs w-full flex">
         <ActionButton
           class="w-full"
           label="Back"
@@ -324,8 +324,8 @@ const EditorMediaStrip: Component = () => {
           <Show
             when={mediaLibrary.hasLibraries()}
             fallback={
-              <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto px-2 py-3">
-                <div class="px-3 py-4 text-sm text-[var(--text-faint)] mx-1 text-xs">
+              <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto px-4xs py-3xs">
+                <div class="px-3xs py-2xs text-sm text-(--style-base-text-faint) mx-5xs text-xs">
                   Open the media view to add your first library.
                 </div>
               </div>
@@ -459,7 +459,7 @@ const App: Component = () => {
   // });
 
   return (
-    <div class="bg-surface-background relative flex h-screen w-screen select-none flex-col overflow-hidden text-[var(--text)]">
+    <div class="bg-(--style-base-surface-background) relative flex h-screen w-screen select-none flex-col overflow-hidden text-(--style-base-text)">
       <Toolbar />
       <div class="flex min-h-0 flex-1">
         <Show

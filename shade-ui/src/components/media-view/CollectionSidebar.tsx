@@ -12,10 +12,10 @@ function formatCount(n: number): string {
 }
 
 const SIDEBAR_ITEM_BASE =
-  "flex w-full items-center justify-between gap-1 rounded-md px-2 py-1 text-left text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-active)]";
-const SIDEBAR_ITEM_ACTIVE = "bg-[var(--surface-active)] text-[var(--text)]";
+  "flex w-full items-center justify-between gap-5xs rounded-md px-4xs py-5xs text-left type-body transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-base-border-active)";
+const SIDEBAR_ITEM_ACTIVE = "bg-(--style-base-surface-active) text-(--style-base-text)";
 const SIDEBAR_ITEM_INACTIVE =
-  "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]";
+  "text-(--style-base-text-muted) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text)";
 
 export const CollectionSidebar: Component = () => {
   const collections = useCollections();
@@ -62,13 +62,13 @@ export const CollectionSidebar: Component = () => {
         />
       </Show>
       <div
-        class={`flex w-[180px] shrink-0 flex-col border-r border-[var(--border)] py-4 pl-4 touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-[var(--panel-bg)] touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
+        class={`flex w-[180px] shrink-0 flex-col border-r border-(--style-base-border) py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-(--style-panel) touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
           mediaUi.collectionsMobileSidebarOpen()
             ? "touch-mobile:translate-x-0"
             : "touch-mobile:-translate-x-full"
         }`}
       >
-        <div class="flex-1 overflow-y-auto pr-2 space-y-1">
+        <div class="flex-1 overflow-y-auto pr-4xs space-y-5xs">
           <Button
             type="button"
             class={`${SIDEBAR_ITEM_BASE} ${
@@ -82,7 +82,7 @@ export const CollectionSidebar: Component = () => {
             }}
           >
             All Photos
-            <span class="shrink-0 text-[10px] text-[var(--text-faint)]">
+            <span class="shrink-0 type-caption text-(--style-base-text-faint)">
               {formatCount(mediaItems.availableItemCount())}
             </span>
           </Button>
@@ -95,7 +95,7 @@ export const CollectionSidebar: Component = () => {
                   <input
                     ref={renameInputRef}
                     type="text"
-                    class="my-0.5 h-7 w-full rounded-md border border-[var(--border-active)] bg-[var(--input-bg)] px-2 text-[12px] font-medium text-[var(--text)] outline-none"
+                    class="my-0.5 h-7 w-full rounded-md border border-(--style-base-border-active) bg-(--style-input) px-4xs type-body text-(--style-base-text) outline-none"
                     value={collection.name}
                     onBlur={(e) => commitRename(collection.id, e.currentTarget.value)}
                     onKeyDown={(e) => {
@@ -118,7 +118,7 @@ export const CollectionSidebar: Component = () => {
                   } ${
                     collectionDrag.active() &&
                     collectionDrag.hoveredCollectionId() === collection.id
-                      ? "ring-1 ring-[var(--border-active)] bg-[var(--surface-active)]"
+                      ? "ring-1 ring-(--style-base-border-active) bg-(--style-base-surface-active)"
                       : ""
                   }`}
                   onClick={() => {
@@ -154,7 +154,7 @@ export const CollectionSidebar: Component = () => {
                     </svg>
                     {collection.name}
                   </span>
-                  <span class="shrink-0 text-[10px] text-[var(--text-faint)]">
+                  <span class="shrink-0 type-caption text-(--style-base-text-faint)">
                     {collection.item_count}
                   </span>
                 </Button>
@@ -163,7 +163,7 @@ export const CollectionSidebar: Component = () => {
           </For>
         </div>
 
-        <div class="px-1.5 pt-1">
+        <div class="px-1.5 pt-5xs">
           <Button
             type="button"
             class={`${SIDEBAR_ITEM_BASE} ${SIDEBAR_ITEM_INACTIVE}`}
@@ -185,7 +185,7 @@ export const CollectionSidebar: Component = () => {
             return (
               <div
                 data-collection-menu
-                class="fixed z-50 min-w-[120px] rounded-lg border border-[var(--border-medium)] bg-[var(--panel-bg)] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)]"
+                class="fixed z-50 min-w-[120px] rounded-lg border border-(--style-base-border) bg-(--style-panel) py-5xs shadow-floating"
                 style={{
                   left: `${contextMenuPos().x}px`,
                   top: `${contextMenuPos().y}px`,
@@ -193,14 +193,14 @@ export const CollectionSidebar: Component = () => {
               >
                 <button
                   type="button"
-                  class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-base-text-muted) hover:bg-(--style-base-surface-hover) hover:text-(--style-base-text)"
                   onClick={() => startRename(menuId())}
                 >
                   Rename
                 </button>
                 <button
                   type="button"
-                  class="flex h-7 w-full items-center px-3 text-left text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--danger-text)] hover:bg-[var(--surface-hover)] hover:text-[var(--danger-hover-text)]"
+                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-danger-text) hover:bg-(--style-base-surface-hover) hover:text-(--style-danger-hover-text)"
                   onClick={() => {
                     const id = menuId();
                     closeContextMenu();

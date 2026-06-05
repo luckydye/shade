@@ -16,13 +16,13 @@ export const CollectionDragIndicator: Component = () => {
       <Show when={position()}>
         {(pos) => (
           <div
-            class="pointer-events-none fixed z-[9999] flex items-center gap-2 rounded-lg border border-[var(--border-active)] bg-[var(--panel-bg)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
+            class="pointer-events-none fixed z-[9999] flex items-center gap-4xs rounded-lg border border-(--style-base-border-active) bg-(--style-panel) px-3xs py-1.5 type-body text-(--style-base-text) shadow-floating-heavy"
             style={{
               left: `${pos().x + 14}px`,
               top: `${pos().y + 14}px`,
             }}
           >
-            <span class="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--btn-primary-bg)] px-1.5 text-[11px] font-semibold text-[var(--btn-primary-text)]">
+            <span class="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-(--style-button-fill-base) px-1.5 type-badge text-(--style-button-text-base)">
               {collectionDrag.count()}
             </span>
             {collectionDrag.count() === 1 ? "image" : "images"}

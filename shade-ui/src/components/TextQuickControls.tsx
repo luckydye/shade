@@ -150,7 +150,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
   const stopGesture = (e: Event) => e.stopPropagation();
 
   const fieldClass =
-    "h-6 rounded border border-white/10 bg-white/8 px-1.5 text-[11px] font-medium text-white outline-none focus:border-sky-300/60";
+    "h-6 rounded-4xs border border-white/10 bg-white/8 px-1.5 type-label text-white outline-none focus:border-sky-300/60";
   const fluidInputStyle = {
     height: "24px",
     "--color-input-background": "rgba(255,255,255,0.08)",
@@ -167,7 +167,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
         <div
           role="toolbar"
           aria-label="Text controls"
-          class="flex max-w-[min(680px,calc(100vw-32px))] flex-col gap-2 rounded-lg border border-white/12 bg-[rgba(24,24,28,0.94)] p-2 text-[12px] text-white shadow-lg backdrop-blur"
+          class="flex max-w-[min(680px,calc(100vw-32px))] flex-col gap-4xs rounded-lg border border-white/12 bg-[rgba(24,24,28,0.94)] p-4xs type-body text-white shadow-lg backdrop-blur"
           // Isolate from the stage: these would otherwise bubble to the
           // viewport's pan/select/zoom handlers.
           onPointerDown={stopGesture}
@@ -176,7 +176,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
           onWheel={stopGesture}
           onDblClick={stopGesture}
         >
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-4xs">
             <label class="contents">
               <select
                 class={`${fieldClass} w-[100px] max-w-[100px]`}
@@ -200,7 +200,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
 
             <div title="Size">
               <fluid-input
-                class="text-[11px] font-medium text-white"
+                class="type-label text-white"
                 style={{
                   ...fluidInputStyle,
                   width: "88px",
@@ -242,7 +242,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
             <label class="contents">
               <input
                 type="color"
-                class="shade-text-color-input h-6 w-6 cursor-pointer overflow-hidden rounded border border-white/10 bg-transparent p-0"
+                class="shade-text-color-input h-6 w-6 cursor-pointer overflow-hidden rounded-4xs border border-white/10 bg-transparent p-0"
                 title="Color"
                 aria-label="Color"
                 value={colorArrayToHex(s().color)}
@@ -255,7 +255,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
 
             <button
               type="button"
-              class={`flex h-6 w-6 items-center justify-center rounded border font-serif text-[13px] italic ${
+              class={`flex h-6 w-6 items-center justify-center rounded-4xs border font-serif type-input italic ${
                 s().italic
                   ? "border-sky-300/60 bg-sky-400/24 text-white"
                   : "border-white/10 bg-white/8 text-white/70 hover:bg-white/12"
@@ -270,7 +270,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
 
             <button
               type="button"
-              class="mb-0 flex h-6 w-6 items-center justify-center rounded border border-white/10 bg-white/8 text-[13px] text-white/80 hover:bg-white/12"
+              class="mb-0 flex h-6 w-6 items-center justify-center rounded-4xs border border-white/10 bg-white/8 type-input text-white/80 hover:bg-white/12"
               title={
                 expanded() ? "Hide advanced text controls" : "Show advanced text controls"
               }
@@ -282,10 +282,10 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
           </div>
 
           <Show when={expanded()}>
-            <div class="flex items-center gap-2 border-t border-white/10 pt-2">
+            <div class="flex items-center gap-4xs border-t border-white/10 pt-4xs">
               <div title="Line height">
                 <fluid-input
-                  class="text-[11px] font-medium text-white"
+                  class="type-label text-white"
                   style={{
                     ...fluidInputStyle,
                     width: "76px",
@@ -307,7 +307,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
 
               <div title="Letter spacing">
                 <fluid-input
-                  class="text-[11px] font-medium text-white"
+                  class="type-label text-white"
                   style={{
                     ...fluidInputStyle,
                     width: "76px",
@@ -335,7 +335,7 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
               </div>
 
               <label class="contents">
-                <div class="flex items-center gap-1">
+                <div class="flex items-center gap-5xs">
                   <input
                     type="checkbox"
                     class="h-3.5 w-3.5"
@@ -368,14 +368,14 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
                 </div>
               </label>
 
-              <div class="flex items-center gap-1">
+              <div class="flex items-center gap-5xs">
                 <For each={ALIGN_OPTIONS}>
                   {(align) => (
                     <button
                       type="button"
                       title={`Align ${align}`}
                       aria-label={`Align ${align}`}
-                      class={`flex h-6 w-7 items-center justify-center rounded border ${
+                      class={`flex h-6 w-7 items-center justify-center rounded-4xs border ${
                         s().align === align
                           ? "border-sky-300/60 bg-sky-400/24 text-white"
                           : "border-white/10 bg-white/8 text-white/70 hover:bg-white/12"
