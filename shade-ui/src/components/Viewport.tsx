@@ -6,6 +6,13 @@ import {
   createAnchorLayer,
 } from "@shade/viewport/overlay-anchor";
 import {
+  computeSnapGuides,
+  drawSnapGuides,
+  type SnapGuide,
+  type SnapTarget,
+  type WorldRect,
+} from "@shade/viewport/snap-guides";
+import {
   buildTransform,
   screenToWorld,
   type WorldTransform,
@@ -191,6 +198,7 @@ const ARTBOARD_CLOSE_MARGIN = 6;
 const ARTBOARD_CHROME_FADE = 0;
 const ARTBOARD_DRAG_THRESHOLD = 6;
 const CROP_ROTATION_SNAP_STEP = Math.PI / 36;
+const SNAP_GUIDE_THRESHOLD_PX = 8;
 
 /** Linear → sRGB for CSS display. Mirrors the text inspector color conversion. */
 function linearToSrgb(c: number): number {
@@ -264,6 +272,7 @@ export const Viewport: Component = () => {
     layerIdx: number;
     transform: ImageTransformValues;
   } | null>(null);
+  let activeSnapGuides: SnapGuide[] = [];
 
   const selectedImageLayerIdx = (): number => {
     const idx = state.selectedLayerIdx;
@@ -282,6 +291,95 @@ export const Viewport: Component = () => {
       rotation: tr?.rotation ?? 0,
     };
   };
+
+  function selectedViewportCamera() {
+    const offset = getViewWorldOffset();
+    return {
+      centerX: state.viewportCenterX + offset.x,
+      centerY: state.viewportCenterY + offset.y,
+      zoom: state.viewportZoom,
+    };
+  }
+
+  function selectedViewportFit() {
+    const offset = getViewWorldOffset();
+    const fit = image.getViewportFitRef();
+    return {
+      x: fit.x + offset.x,
+      y: fit.y + offset.y,
+      width: fit.width,
+      height: fit.height,
+    };
+  }
+
+  function rectToWorld(rect: WorldRect): WorldRect {
+    const offset = getViewWorldOffset();
+    return {
+      x: rect.x + offset.x,
+      y: rect.y + offset.y,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
+  function boundsFromPoints(points: readonly { x: number; y: number }[]): WorldRect {
+    const minX = Math.min(...points.map((point) => point.x));
+    const maxX = Math.max(...points.map((point) => point.x));
+    const minY = Math.min(...points.map((point) => point.y));
+    const maxY = Math.max(...points.map((point) => point.y));
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  }
+
+  function transformedRectBounds(
+    rect: WorldRect,
+    center: { x: number; y: number },
+    transform: Pick<ImageTransformValues, "scale_x" | "scale_y" | "rotation">,
+  ): WorldRect {
+    const cos = Math.cos(transform.rotation);
+    const sin = Math.sin(transform.rotation);
+    const scaleX = transform.scale_x || 1;
+    const scaleY = transform.scale_y || 1;
+    const transformPoint = (x: number, y: number) => {
+      const ux = (x - center.x) * scaleX;
+      const uy = (y - center.y) * scaleY;
+      return {
+        x: center.x + ux * cos - uy * sin,
+        y: center.y + ux * sin + uy * cos,
+      };
+    };
+    return boundsFromPoints([
+      transformPoint(rect.x, rect.y),
+      transformPoint(rect.x + rect.width, rect.y),
+      transformPoint(rect.x + rect.width, rect.y + rect.height),
+      transformPoint(rect.x, rect.y + rect.height),
+    ]);
+  }
+
+  function imageLayerCanvasBounds(
+    layerIdx: number,
+    transform: ImageTransformValues = imageLayerTransform(layerIdx),
+  ): WorldRect | null {
+    const artboard = getSelectedArtboard();
+    if (!artboard) return null;
+    const cx = artboard.width * 0.5;
+    const cy = artboard.height * 0.5;
+    const cos = Math.cos(transform.rotation);
+    const sin = Math.sin(transform.rotation);
+    const transformPoint = (x: number, y: number) => {
+      const ux = (x - cx) * (transform.scale_x || 1);
+      const uy = (y - cy) * (transform.scale_y || 1);
+      return {
+        x: cx + ux * cos - uy * sin + transform.tx,
+        y: cy + ux * sin + uy * cos + transform.ty,
+      };
+    };
+    return boundsFromPoints([
+      transformPoint(0, 0),
+      transformPoint(artboard.width, 0),
+      transformPoint(artboard.width, artboard.height),
+      transformPoint(0, artboard.height),
+    ]);
+  }
 
   // Live image-transform preview during a drag. setImageTransform re-renders via
   // the backend, so we coalesce to a single in-flight call plus the latest
@@ -1095,18 +1193,25 @@ export const Viewport: Component = () => {
    *  selection rectangle tracks the pointer between commit and refresh. Empty
    *  text has no layout-derived bbox, so synthesize a small editable box at the
    *  text origin; otherwise deleting all text would remove the viewport editor. */
-  function effectiveTextBounds(layerIdx: number) {
+  function baseTextBounds(layerIdx: number): WorldRect | null {
     const layer = state.layers[layerIdx];
     if (layer?.kind !== "text" || !layer.text) return null;
-    const b = layer.text.bounds ?? {
-      x: layer.text.transform.tx,
-      y: layer.text.transform.ty,
-      width: Math.max(48, layer.text.style.max_width ?? layer.text.style.size_px * 4),
-      height: Math.max(
-        24,
-        layer.text.style.size_px * Math.max(1, layer.text.style.line_height),
-      ),
-    };
+    return (
+      layer.text.bounds ?? {
+        x: layer.text.transform.tx,
+        y: layer.text.transform.ty,
+        width: Math.max(48, layer.text.style.max_width ?? layer.text.style.size_px * 4),
+        height: Math.max(
+          24,
+          layer.text.style.size_px * Math.max(1, layer.text.style.line_height),
+        ),
+      }
+    );
+  }
+
+  function effectiveTextBounds(layerIdx: number) {
+    const b = baseTextBounds(layerIdx);
+    if (!b) return null;
     const draft = draftTextOffset();
     const dx = draft && draft.layerIdx === layerIdx ? draft.dx : 0;
     const dy = draft && draft.layerIdx === layerIdx ? draft.dy : 0;
@@ -1118,6 +1223,118 @@ export const Viewport: Component = () => {
     if (draft && draft.layerIdx === layerIdx) return draft.transform;
     const layer = state.layers[layerIdx];
     return layer?.kind === "text" ? (layer.text?.transform ?? null) : null;
+  }
+
+  function textLayerCanvasBounds(
+    layerIdx: number,
+    offset: { dx: number; dy: number } = { dx: 0, dy: 0 },
+  ): WorldRect | null {
+    const bounds = baseTextBounds(layerIdx);
+    const transform = textLayerTransform(layerIdx);
+    if (!bounds || !transform) return null;
+    const movedBounds = {
+      x: bounds.x + offset.dx,
+      y: bounds.y + offset.dy,
+      width: bounds.width,
+      height: bounds.height,
+    };
+    return transformedRectBounds(
+      movedBounds,
+      {
+        x: movedBounds.x + movedBounds.width * 0.5,
+        y: movedBounds.y + movedBounds.height * 0.5,
+      },
+      transform,
+    );
+  }
+
+  function layerSnapTargets(excludedLayerIdx: number): SnapTarget[] {
+    const targets: SnapTarget[] = [];
+    for (let idx = 0; idx < state.layers.length; idx += 1) {
+      if (idx === excludedLayerIdx) continue;
+      const layer = state.layers[idx];
+      if (!layer.visible) continue;
+      const bounds =
+        layer.kind === "image"
+          ? imageLayerCanvasBounds(idx)
+          : layer.kind === "text"
+            ? textLayerCanvasBounds(idx)
+            : null;
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) continue;
+      targets.push({
+        id: `layer:${idx}`,
+        bounds: rectToWorld(bounds),
+      });
+    }
+    return targets;
+  }
+
+  function snapCanvasRectToGuides(
+    canvasBounds: WorldRect,
+    excludedLayerIdx: number,
+  ): { dx: number; dy: number; guides: SnapGuide[] } {
+    if (!stageRef) return { dx: 0, dy: 0, guides: [] };
+    const screen = {
+      width: stageRef.clientWidth,
+      height: stageRef.clientHeight,
+    };
+    if (screen.width <= 0 || screen.height <= 0) {
+      return { dx: 0, dy: 0, guides: [] };
+    }
+    const camera = selectedViewportCamera();
+    const fit = selectedViewportFit();
+    const transform = buildTransform(camera, screen, fit);
+    if (transform.scale <= 0) return { dx: 0, dy: 0, guides: [] };
+
+    const guides = computeSnapGuides({
+      camera,
+      screen,
+      fit,
+      artboards: state.artboards.map((artboard) => ({
+        worldX: artboard.worldX,
+        worldY: artboard.worldY,
+        width: artboard.width,
+        height: artboard.height,
+      })),
+      targets: layerSnapTargets(excludedLayerIdx),
+      radiusPx: 96,
+    });
+    const worldBounds = rectToWorld(canvasBounds);
+    const movingX = [
+      worldBounds.x,
+      worldBounds.x + worldBounds.width * 0.5,
+      worldBounds.x + worldBounds.width,
+    ];
+    const movingY = [
+      worldBounds.y,
+      worldBounds.y + worldBounds.height * 0.5,
+      worldBounds.y + worldBounds.height,
+    ];
+    const threshold = SNAP_GUIDE_THRESHOLD_PX / transform.scale;
+    let bestX: { delta: number; guide: SnapGuide; distance: number } | null = null;
+    let bestY: { delta: number; guide: SnapGuide; distance: number } | null = null;
+
+    for (const guide of guides) {
+      const values = guide.axis === "x" ? movingX : movingY;
+      for (const value of values) {
+        const delta = guide.value - value;
+        const distance = Math.abs(delta);
+        if (distance > threshold) continue;
+        if (guide.axis === "x" && (!bestX || distance < bestX.distance)) {
+          bestX = { delta, guide, distance };
+        } else if (guide.axis === "y" && (!bestY || distance < bestY.distance)) {
+          bestY = { delta, guide, distance };
+        }
+      }
+    }
+
+    return {
+      dx: bestX?.delta ?? 0,
+      dy: bestY?.delta ?? 0,
+      guides: [bestX?.guide, bestY?.guide].filter((guide): guide is SnapGuide =>
+        Boolean(guide),
+      ),
+    };
   }
 
   function textLayerScreenBox(layerIdx: number, t: WorldTransform) {
@@ -1581,6 +1798,12 @@ export const Viewport: Component = () => {
       }
     }
 
+    if (activeSnapGuides.length > 0) {
+      drawSnapGuides(ctx, activeSnapGuides, getViewTransform(cssWidth, cssHeight), {
+        width: cssWidth,
+        height: cssHeight,
+      });
+    }
     drawFrameOverlay(ctx, cssWidth, cssHeight);
     drawImageLayerOverlay(ctx, cssWidth, cssHeight);
     drawMaskOverlay(ctx, cssWidth, cssHeight);
@@ -1793,6 +2016,7 @@ export const Viewport: Component = () => {
     if (!stageRef) {
       throw new Error("viewport stage is required for pointer interaction");
     }
+    activeSnapGuides = [];
     const rect = stageRef.getBoundingClientRect();
     if (editingTextLayerIdx() !== null) {
       const hitIdx = textLayerAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top);
@@ -2244,10 +2468,17 @@ export const Viewport: Component = () => {
       const world = screenToWorld(sx, sy, t);
       const imgX = world.x - getViewWorldOffset().x;
       const imgY = world.y - getViewWorldOffset().y;
+      const rawDx = imgX - gesture.startImgX;
+      const rawDy = imgY - gesture.startImgY;
+      const bounds = textLayerCanvasBounds(gesture.layerIdx, { dx: rawDx, dy: rawDy });
+      const snap = bounds
+        ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
+        : { dx: 0, dy: 0, guides: [] };
+      activeSnapGuides = snap.guides;
       setDraftTextOffset({
         layerIdx: gesture.layerIdx,
-        dx: imgX - gesture.startImgX,
-        dy: imgY - gesture.startImgY,
+        dx: rawDx + snap.dx,
+        dy: rawDy + snap.dy,
       });
       drawFrame();
       return;
@@ -2338,8 +2569,21 @@ export const Viewport: Component = () => {
         tx: gesture.origin.tx + dx,
         ty: gesture.origin.ty + dy,
       };
-      setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
-      scheduleImageTransformPreview(gesture.layerIdx, transform);
+      const bounds = imageLayerCanvasBounds(gesture.layerIdx, transform);
+      const snap = bounds
+        ? snapCanvasRectToGuides(bounds, gesture.layerIdx)
+        : { dx: 0, dy: 0, guides: [] };
+      const snappedTransform = {
+        ...transform,
+        tx: transform.tx + snap.dx,
+        ty: transform.ty + snap.dy,
+      };
+      activeSnapGuides = snap.guides;
+      setDraftImageTransform({
+        layerIdx: gesture.layerIdx,
+        transform: snappedTransform,
+      });
+      scheduleImageTransformPreview(gesture.layerIdx, snappedTransform);
       drawFrame();
       return;
     }
@@ -2412,6 +2656,7 @@ export const Viewport: Component = () => {
       return;
     }
     setPressedArtboardChrome(null);
+    activeSnapGuides = [];
     if (gesture?.kind === "text_move") {
       const g = gesture;
       const draft = draftTextOffset();

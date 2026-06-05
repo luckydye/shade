@@ -416,6 +416,8 @@ const touchPointers = new Map<number, PointerEvent>();
 let lastTouchGesture:
   | { centerX: number; centerY: number; distance: number; zoom: number }
   | null = null;
+let touchGestureActive = false;
+let activeCanvasPointerId: number | null = null;
 
 function pointerWorld(e: PointerEvent) {
   return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fitReference()));
@@ -432,21 +434,92 @@ function touchGestureState() {
   return { centerX, centerY, distance };
 }
 
-canvas.addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "touch") {
-    touchPointers.set(e.pointerId, e);
-    if (touchPointers.size >= 2) {
-      activeStrokeBuilder = null;
-      draftStroke = null;
-      activeTextDrag = null;
-      activeSnapGuides = [];
-      const gesture = touchGestureState();
-      if (gesture) lastTouchGesture = { ...gesture, zoom: camera.zoom };
-      canvas.setPointerCapture(e.pointerId);
-      return;
-    }
+function captureCanvasPointer(e: PointerEvent) {
+  canvas.setPointerCapture(e.pointerId);
+  activeCanvasPointerId = e.pointerId;
+}
+
+function releaseActiveCanvasPointer() {
+  if (activeCanvasPointerId === null) return;
+  if (canvas.hasPointerCapture(activeCanvasPointerId)) {
+    canvas.releasePointerCapture(activeCanvasPointerId);
+  }
+  activeCanvasPointerId = null;
+}
+
+function cancelCanvasDragForCameraGesture() {
+  const hadDraft = activeStrokeBuilder !== null || draftStroke !== null || activeTextDrag !== null;
+  activeStrokeBuilder = null;
+  draftStroke = null;
+  activeTextDrag = null;
+  activeSnapGuides = [];
+  undoManager.stopCapturing();
+  releaseActiveCanvasPointer();
+  if (hadDraft) draw();
+}
+
+function beginTouchPointer(e: PointerEvent) {
+  if (e.pointerType !== "touch") return;
+
+  touchPointers.set(e.pointerId, e);
+  if (touchPointers.size < 2) return;
+
+  const gesture = touchGestureState();
+  if (gesture) {
+    touchGestureActive = true;
+    lastTouchGesture = { ...gesture, zoom: camera.zoom };
+    cancelCanvasDragForCameraGesture();
+  }
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+function moveTouchPointer(e: PointerEvent) {
+  if (e.pointerType !== "touch" || !touchPointers.has(e.pointerId)) return;
+
+  touchPointers.set(e.pointerId, e);
+  const gesture = touchGestureState();
+  if (!gesture || !touchGestureActive || !lastTouchGesture) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  panCameraByScreenDelta(
+    lastTouchGesture.centerX - gesture.centerX,
+    lastTouchGesture.centerY - gesture.centerY,
+  );
+  zoomCameraAt(
+    gesture.centerX,
+    gesture.centerY,
+    lastTouchGesture.zoom * (gesture.distance / lastTouchGesture.distance),
+  );
+  lastTouchGesture = { ...gesture, zoom: camera.zoom };
+}
+
+function endTouchPointer(e: PointerEvent) {
+  if (e.pointerType !== "touch" || !touchPointers.has(e.pointerId)) return;
+
+  const wasGestureActive = touchGestureActive;
+  touchPointers.delete(e.pointerId);
+  if (touchPointers.size >= 2) {
+    const gesture = touchGestureState();
+    lastTouchGesture = gesture ? { ...gesture, zoom: camera.zoom } : null;
+  } else {
+    touchGestureActive = false;
+    lastTouchGesture = null;
   }
 
+  if (wasGestureActive) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+
+window.addEventListener("pointerdown", beginTouchPointer, { capture: true, passive: false });
+window.addEventListener("pointermove", moveTouchPointer, { capture: true, passive: false });
+window.addEventListener("pointerup", endTouchPointer, { capture: true, passive: false });
+window.addEventListener("pointercancel", endTouchPointer, { capture: true, passive: false });
+
+canvas.addEventListener("pointerdown", (e) => {
   if (brushOn) {
     activeStrokeBuilder = createFreehandStrokeBuilder(freehandOptions);
     draftStroke = activeStrokeBuilder.startAt({
@@ -454,7 +527,7 @@ canvas.addEventListener("pointerdown", (e) => {
       pressure: e.pressure || 1,
       time: e.timeStamp,
     });
-    canvas.setPointerCapture(e.pointerId);
+    captureCanvasPointer(e);
     draw();
     return;
   }
@@ -467,33 +540,12 @@ canvas.addEventListener("pointerdown", (e) => {
       startText: { ...textLayer },
     };
     activeSnapGuides = [];
-    canvas.setPointerCapture(e.pointerId);
+    captureCanvasPointer(e);
     draw();
-    return;
   }
-
-  canvas.setPointerCapture(e.pointerId);
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  if (e.pointerType === "touch" && touchPointers.has(e.pointerId)) {
-    touchPointers.set(e.pointerId, e);
-    const gesture = touchGestureState();
-    if (gesture && lastTouchGesture) {
-      panCameraByScreenDelta(
-        lastTouchGesture.centerX - gesture.centerX,
-        lastTouchGesture.centerY - gesture.centerY,
-      );
-      zoomCameraAt(
-        gesture.centerX,
-        gesture.centerY,
-        lastTouchGesture.zoom * (gesture.distance / lastTouchGesture.distance),
-      );
-      lastTouchGesture = { ...gesture, zoom: camera.zoom };
-    }
-    return;
-  }
-
   if (activeStrokeBuilder) {
     draftStroke = activeStrokeBuilder.addPoint({
       ...pointerWorld(e),
@@ -522,16 +574,6 @@ canvas.addEventListener("pointermove", (e) => {
 });
 
 function endDrag(e: PointerEvent) {
-  if (e.pointerType === "touch") {
-    touchPointers.delete(e.pointerId);
-    if (touchPointers.size >= 2) {
-      const gesture = touchGestureState();
-      lastTouchGesture = gesture ? { ...gesture, zoom: camera.zoom } : null;
-    } else {
-      lastTouchGesture = null;
-    }
-  }
-
   if (activeStrokeBuilder) {
     const stroke = activeStrokeBuilder.finish();
     activeStrokeBuilder = null;
@@ -542,7 +584,7 @@ function endDrag(e: PointerEvent) {
       });
       undoManager.stopCapturing();
     }
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    releaseActiveCanvasPointer();
     draw();
     return;
   }
@@ -551,12 +593,9 @@ function endDrag(e: PointerEvent) {
     activeTextDrag = null;
     activeSnapGuides = [];
     undoManager.stopCapturing();
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    releaseActiveCanvasPointer();
     draw();
-    return;
   }
-
-  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 }
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
@@ -566,18 +605,27 @@ canvas.addEventListener("pointercancel", endDrag);
 // the cursor.
 // ---------------------------------------------------------------------------
 
-canvas.addEventListener(
+function handleViewportWheel(e: WheelEvent) {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) {
+    zoomCameraAt(e.clientX, e.clientY, camera.zoom * Math.exp(-e.deltaY * 0.01));
+  } else {
+    panCameraByScreenDelta(e.deltaX, e.deltaY);
+  }
+}
+
+function preventNativeViewportGesture(e: Event) {
+  e.preventDefault();
+}
+
+window.addEventListener(
   "wheel",
-  (e) => {
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      zoomCameraAt(e.clientX, e.clientY, camera.zoom * Math.exp(-e.deltaY * 0.01));
-    } else {
-      panCameraByScreenDelta(e.deltaX, e.deltaY);
-    }
-  },
-  { passive: false },
+  handleViewportWheel,
+  { capture: true, passive: false },
 );
+window.addEventListener("gesturestart", preventNativeViewportGesture, { passive: false });
+window.addEventListener("gesturechange", preventNativeViewportGesture, { passive: false });
+window.addEventListener("gestureend", preventNativeViewportGesture, { passive: false });
 
 // ---------------------------------------------------------------------------
 // Brush cursor toggle — demonstrates makeBrushCursor scaling with zoom.
