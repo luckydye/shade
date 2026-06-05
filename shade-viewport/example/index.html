@@ -25,10 +25,7 @@
       inset: 0;
       display: block;
       touch-action: none;
-      cursor: grab;
-    }
-    #stage.panning {
-      cursor: grabbing;
+      cursor: default;
     }
     #hud {
       position: fixed;
@@ -114,7 +111,7 @@
         <button id="redo" disabled>Redo</button>
         <button id="brush" aria-pressed="false">Brush</button>
       </div>
-      <div>Drag to pan · scroll to zoom · Brush to draw</div>
+      <div>Two-finger pan · pinch to zoom · drag text · Brush to draw</div>
       <div>The size control floats anchored to the text box.</div>
       <div id="stat"></div>
     </div>

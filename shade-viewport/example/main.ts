@@ -378,20 +378,75 @@ function draw() {
   if (brushOn) updateBrushCursor(t.scale);
 }
 
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 20;
+
+function panCameraByScreenDelta(dxPx: number, dyPx: number) {
+  const t = buildTransform(camera, screen, fitReference());
+  camera = {
+    zoom: camera.zoom,
+    centerX: camera.centerX + dxPx / t.scale,
+    centerY: camera.centerY + dyPx / t.scale,
+  };
+  draw();
+}
+
+function zoomCameraAt(clientX: number, clientY: number, zoom: number) {
+  const fit = fitReference();
+  const before = buildTransform(camera, screen, fit);
+  const anchor = screenToWorld(clientX, clientY, before);
+  const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  const fitScale = computeFitScale(screen, fit);
+  const newScale = fitScale * nextZoom;
+
+  camera = {
+    zoom: nextZoom,
+    centerX: anchor.x - (clientX - screen.width / 2) / newScale,
+    centerY: anchor.y - (clientY - screen.height / 2) / newScale,
+  };
+  draw();
+}
+
 // ---------------------------------------------------------------------------
-// Pan and freehand drawing: drag pans by default; the brush tool captures world-space
-// points for vector strokes instead.
+// Pointer interactions: brush/text use direct pointer drags; viewport navigation
+// uses two-finger trackpad gestures or two touch pointers.
 // ---------------------------------------------------------------------------
 
-let dragging = false;
-let lastX = 0;
-let lastY = 0;
+const touchPointers = new Map<number, PointerEvent>();
+let lastTouchGesture:
+  | { centerX: number; centerY: number; distance: number; zoom: number }
+  | null = null;
 
 function pointerWorld(e: PointerEvent) {
   return screenToWorld(e.clientX, e.clientY, buildTransform(camera, screen, fitReference()));
 }
 
+function touchGestureState() {
+  const pointers = Array.from(touchPointers.values());
+  if (pointers.length < 2) return null;
+
+  const [a, b] = pointers;
+  const centerX = (a.clientX + b.clientX) / 2;
+  const centerY = (a.clientY + b.clientY) / 2;
+  const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  return { centerX, centerY, distance };
+}
+
 canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") {
+    touchPointers.set(e.pointerId, e);
+    if (touchPointers.size >= 2) {
+      activeStrokeBuilder = null;
+      draftStroke = null;
+      activeTextDrag = null;
+      activeSnapGuides = [];
+      const gesture = touchGestureState();
+      if (gesture) lastTouchGesture = { ...gesture, zoom: camera.zoom };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
+
   if (brushOn) {
     activeStrokeBuilder = createFreehandStrokeBuilder(freehandOptions);
     draftStroke = activeStrokeBuilder.startAt({
@@ -417,14 +472,28 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
 
-  dragging = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  canvas.classList.add("panning");
   canvas.setPointerCapture(e.pointerId);
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" && touchPointers.has(e.pointerId)) {
+    touchPointers.set(e.pointerId, e);
+    const gesture = touchGestureState();
+    if (gesture && lastTouchGesture) {
+      panCameraByScreenDelta(
+        lastTouchGesture.centerX - gesture.centerX,
+        lastTouchGesture.centerY - gesture.centerY,
+      );
+      zoomCameraAt(
+        gesture.centerX,
+        gesture.centerY,
+        lastTouchGesture.zoom * (gesture.distance / lastTouchGesture.distance),
+      );
+      lastTouchGesture = { ...gesture, zoom: camera.zoom };
+    }
+    return;
+  }
+
   if (activeStrokeBuilder) {
     draftStroke = activeStrokeBuilder.addPoint({
       ...pointerWorld(e),
@@ -450,24 +519,19 @@ canvas.addEventListener("pointermove", (e) => {
     });
     return;
   }
-
-  if (!dragging) return;
-  const t = buildTransform(camera, screen, fitReference());
-  // Convert the pixel delta into a world-space delta and move the camera the
-  // opposite way so the grabbed point stays under the cursor.
-  const dxWorld = (e.clientX - lastX) / t.scale;
-  const dyWorld = (e.clientY - lastY) / t.scale;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  camera = {
-    zoom: camera.zoom,
-    centerX: camera.centerX - dxWorld,
-    centerY: camera.centerY - dyWorld,
-  };
-  draw();
 });
 
 function endDrag(e: PointerEvent) {
+  if (e.pointerType === "touch") {
+    touchPointers.delete(e.pointerId);
+    if (touchPointers.size >= 2) {
+      const gesture = touchGestureState();
+      lastTouchGesture = gesture ? { ...gesture, zoom: camera.zoom } : null;
+    } else {
+      lastTouchGesture = null;
+    }
+  }
+
   if (activeStrokeBuilder) {
     const stroke = activeStrokeBuilder.finish();
     activeStrokeBuilder = null;
@@ -492,39 +556,25 @@ function endDrag(e: PointerEvent) {
     return;
   }
 
-  dragging = false;
-  canvas.classList.remove("panning");
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 }
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 
 // ---------------------------------------------------------------------------
-// Zoom: wheel, anchored on the cursor so the point under it stays put.
+// Trackpad gestures: two-finger wheel pans; browser pinch wheel zooms around
+// the cursor.
 // ---------------------------------------------------------------------------
-
-const MIN_ZOOM = 0.2;
-const MAX_ZOOM = 20;
 
 canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    const fit = fitReference();
-    const before = buildTransform(camera, screen, fit);
-    const anchor = screenToWorld(e.clientX, e.clientY, before);
-
-    const factor = Math.exp(-e.deltaY * 0.0015);
-    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * factor));
-
-    // Re-center so the world point under the cursor maps back to the cursor.
-    const fitScale = computeFitScale(screen, fit);
-    const newScale = fitScale * zoom;
-    const centerX = anchor.x - (e.clientX - screen.width / 2) / newScale;
-    const centerY = anchor.y - (e.clientY - screen.height / 2) / newScale;
-
-    camera = { zoom, centerX, centerY };
-    draw();
+    if (e.ctrlKey || e.metaKey) {
+      zoomCameraAt(e.clientX, e.clientY, camera.zoom * Math.exp(-e.deltaY * 0.01));
+    } else {
+      panCameraByScreenDelta(e.deltaX, e.deltaY);
+    }
   },
   { passive: false },
 );
