@@ -192,9 +192,8 @@ what components actually consume.
 | `--style-text-faint` | `var(--color-text-faint)` |
 | `--style-border` | `var(--color-border)` |
 | `--style-border-active` | `var(--color-border-active)` |
-| `--style-panel` | `var(--color-panel)` |
-| `--style-toolbar` | `var(--color-toolbar)` |
-| `--style-input` | `var(--color-input)` |
+| `--style-surface-header` | `var(--color-surface-header)` |
+| `--style-surface-input` | `var(--color-surface-input)` |
 | `--style-surface-primary` | `var(--color-primary-500)` |
 | `--style-text-primary` | `var(--color-primary-50)` |
 | `--style-border-primary` | `var(--color-primary-100)` |

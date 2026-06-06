@@ -32,7 +32,7 @@ export const UploadDropOverlay: Component = () => {
   return (
     <Show when={uploads.isUploadDragActive()}>
       <div class="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border border-dashed style-border-active bg-surface-active-68">
-        <div class="flex flex-col items-center gap-4xs rounded-2xl border style-border-active bg-(--style-panel) px-xs py-2xs text-center shadow-floating-md">
+        <div class="flex flex-col items-center gap-4xs rounded-2xl border style-border-active style-surface-header px-xs py-2xs text-center shadow-floating-md">
           <div class="type-control-wide style-text">
             {uploads.uploadDragLabel()}
           </div>

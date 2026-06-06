@@ -16,7 +16,7 @@ export const CollectionDragIndicator: Component = () => {
       <Show when={position()}>
         {(pos) => (
           <div
-            class="pointer-events-none fixed z-[9999] flex items-center gap-4xs rounded-lg border style-border-active bg-(--style-panel) px-3xs py-1.5 type-body style-text shadow-floating-heavy"
+            class="pointer-events-none fixed z-[9999] flex items-center gap-4xs rounded-lg border style-border-active style-surface-header px-3xs py-1.5 type-body style-text shadow-floating-heavy"
             style={{
               left: `${pos().x + 14}px`,
               top: `${pos().y + 14}px`,

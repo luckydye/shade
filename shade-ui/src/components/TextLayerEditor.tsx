@@ -14,7 +14,7 @@ const ALIGN_OPTIONS: { value: TextAlignName; label: string }[] = [
 const FIELD_LABEL_CLASS =
   "type-label uppercase tracking-wider style-text-faint";
 const FIELD_INPUT_CLASS =
-  "w-full rounded-sm border style-border bg-(--style-input) px-4xs py-5xs text-sm style-text focus:outline-none focus:ring-1 focus:ring-accent";
+  "w-full rounded-sm border style-border style-surface-input px-4xs py-5xs text-sm style-text focus:outline-none focus:ring-1 focus:ring-accent";
 
 /** sRGB → linear (used when reading from a color input). Per IEC 61966-2-1. */
 function srgbToLinear(c: number): number {

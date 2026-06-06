@@ -150,7 +150,7 @@ const LayerTypeIcon: Component<{ layer: LayerInfo }> = (props) => {
   }
   if (props.layer.kind === "text") {
     return (
-      <span class="flex h-4 w-4 items-center justify-center type-serif-heading style-text-faint">
+      <span class="flex h-4 w-4 items-center justify-center style-text-faint">
         T
       </span>
     );
@@ -2187,7 +2187,7 @@ export const Inspector: Component = () => {
 
   return (
     <aside class="flex w-[350px] flex-none touch-compact:w-auto">
-      <div class="flex w-full h-[calc(100%-1rem)] min-h-0 flex-col touch-compact:hidden rounded-sm bg-(--style-panel)">
+      <div class="flex w-full h-[calc(100%-1rem)] min-h-0 flex-col touch-compact:hidden rounded-sm style-surface-header">
         <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
           <div class="flex flex-col gap-4xs px-4xs">
             <DesktopLayerList />
@@ -2215,7 +2215,7 @@ export const Inspector: Component = () => {
       {/* Touch compact: drawer overlay */}
       <div
         data-mobile-slider-active={isAdjustmentSliderActive() ? "true" : undefined}
-        class={`mobile-slider-drawer fixed bottom-0 left-0 right-0 z-30 hidden border-t style-border bg-(--style-panel) transition-transform duration-300 ease-out touch-compact:block ${
+        class={`mobile-slider-drawer fixed bottom-0 left-0 right-0 z-30 hidden border-t style-border style-surface-header transition-transform duration-300 ease-out touch-compact:block ${
           isDrawerOpen() ? "translate-y-0" : "translate-y-[calc(100%-4.5rem)]"
         }`}
       >

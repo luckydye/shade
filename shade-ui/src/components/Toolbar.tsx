@@ -153,7 +153,7 @@ export const Toolbar: Component = () => {
   return (
     <header
       data-tauri-drag-region
-      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3xs border-b style-border bg-(--style-toolbar) px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+      class={`mobile-slider-fade static z-40 grid w-full select-none items-center gap-3xs border-b style-border style-surface-header px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
         isTauriWindows()
           ? "grid-cols-[auto_minmax(0,1fr)_auto]"
           : "grid-cols-[56px_minmax(0,1fr)_auto]"

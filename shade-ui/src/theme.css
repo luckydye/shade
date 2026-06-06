@@ -1,5 +1,7 @@
-@custom-variant touch-mobile (@media (max-width: 767px) and (hover: none) and (pointer: coarse));
-@custom-variant touch-compact (@media (max-width: 1023px) and (hover: none) and (pointer: coarse));
+:root {
+    color: var(--color-white);
+    background-color: var(--color-gray-950);
+}
 
 @theme shade {
   --spacing-5xs: 0.25rem; /* 4px */
@@ -22,9 +24,6 @@
   --radius-2xl: 1.375rem;  /* 22px */
   --radius-full: 6.25rem;  /* 100px */
 
-  --number-viewport-width: 128rem;
-  --number-site-width: 100rem;
-
   --color-white: #ffffff;
   --color-black: #000000;
 
@@ -40,31 +39,6 @@
   --color-gray-900: #111111;
   --color-gray-950: #000000;
 
-  --color-white-02: rgba(255, 255, 255, 0.02);
-  --color-white-04: rgba(255, 255, 255, 0.04);
-  --color-white-05: rgba(255, 255, 255, 0.05);
-  --color-white-06: rgba(255, 255, 255, 0.06);
-  --color-white-12: rgba(255, 255, 255, 0.12);
-  --color-white-18: rgba(255, 255, 255, 0.18);
-  --color-white-40: rgba(255, 255, 255, 0.40);
-  --color-white-62: rgba(255, 255, 255, 0.62);
-  --color-white-82: rgba(255, 255, 255, 0.82);
-
-  --color-black-02: rgba(0, 0, 0, 0.02);
-  --color-black-03: rgba(0, 0, 0, 0.03);
-  --color-black-04: rgba(0, 0, 0, 0.04);
-  --color-black-06: rgba(0, 0, 0, 0.06);
-  --color-black-07: rgba(0, 0, 0, 0.07);
-  --color-black-11: rgba(0, 0, 0, 0.11);
-  --color-black-22: rgba(0, 0, 0, 0.22);
-  --color-black-45: rgba(0, 0, 0, 0.45);
-  --color-black-60: rgba(0, 0, 0, 0.60);
-  --color-black-82: rgba(0, 0, 0, 0.82);
-
-  --color-neutral-30: rgba(0, 0, 0, 0.30);
-  --color-neutral-92: rgba(17, 17, 17, 0.92);
-  --color-neutral-94: rgba(4, 4, 4, 0.94);
-
   --color-primary-50:  #D6BFDE;
   --color-primary-100: #9949B6;
   --color-primary-500: #A25EBB;
@@ -78,6 +52,7 @@
   --color-danger-500: #dc2626;
   --color-danger-600: #b91c1c;
 
+  /* base */
   --style-surface-backdrop:   var(--color-gray-700);
   --style-surface-background: var(--color-gray-950);
   --style-surface-header:     var(--color-gray-800);
@@ -86,50 +61,45 @@
   --style-surface-input:      var(--color-gray-800);
   --style-surface-handle:     var(--color-white);
   --style-surface-item:       var(--color-gray-600);
+  --style-surface-subtle:     --alpha(var(--color-white) / 2%);
+  --style-surface:            --alpha(var(--color-white) / 4%);
+  --style-surface-hover:      --alpha(var(--color-white) / 6%);
+  --style-surface-active:     --alpha(var(--color-white) / 12%);
+  --style-text:               var(--color-gray-50);
+  --style-text-strong:        --alpha(var(--color-white) / 82%);
+  --style-text-muted:         --alpha(var(--color-white) / 62%);
+  --style-text-faint:         --alpha(var(--color-white) / 40%);
+  --style-border-subtle:      --alpha(var(--color-white) / 5%);
+  --style-border:             --alpha(var(--color-white) / 6%);
+  --style-border-active:      --alpha(var(--color-white) / 18%);
 
-  --style-surface-subtle: var(--color-white-02);
-  --style-surface:        var(--color-white-04);
-  --style-surface-hover:  var(--color-white-06);
-  --style-surface-active: var(--color-white-12);
-
-  --style-text:           var(--color-gray-50);
-  --style-text-strong:    var(--color-white-82);
-  --style-text-muted:     var(--color-white-62);
-  --style-text-faint:     var(--color-white-40);
-
-  --style-border-subtle:  var(--color-white-05);
-  --style-border:         var(--color-white-06);
-  --style-border-active:  var(--color-white-18);
-
-  --style-app-bg:           linear-gradient(180deg, #050505 0%, #0c0c0c 100%);
-  --style-app-bg-highlight: var(--color-white-06);
-  --style-toolbar:          var(--color-neutral-94);
-  --style-panel:            var(--color-neutral-92);
-  --style-input:            var(--color-neutral-30);
-
-  --style-surface-primary:       var(--color-primary-500);
+  /* primary */
+  --style-surface-primary:        var(--color-primary-500);
   --style-surface-primary-subtle: var(--color-primary-50);
-  --style-text-primary:          var(--color-white);
-  --style-text-primary-muted:    var(--color-primary-50);
-  --style-border-primary:        var(--color-primary-100);
+  --style-text-primary:           var(--color-white);
+  --style-text-primary-muted:     var(--color-primary-50);
+  --style-border-primary:         var(--color-primary-100);
 
-  --style-surface-secondary:       var(--color-secondary-500);
+  /* secondary */
+  --style-surface-secondary:        var(--color-secondary-500);
   --style-surface-secondary-subtle: var(--color-secondary-50);
-  --style-text-secondary:          var(--color-primary-700);
-  --style-text-secondary-muted:    var(--color-primary-100);
-  --style-border-secondary:        var(--color-primary-50);
+  --style-text-secondary:           var(--color-primary-700);
+  --style-text-secondary-muted:     var(--color-primary-100);
+  --style-border-secondary:         var(--color-primary-50);
 
-  --style-text-danger:        var(--color-danger-400);
-  --style-border-danger:      rgba(239, 68, 68, 0.30);
-  --style-text-danger-hover:  var(--color-danger-300);
+  /* danger */
+  --style-text-danger:         var(--color-danger-400);
+  --style-text-danger-hover:   var(--color-danger-300);
+  --style-border-danger:       rgba(239, 68, 68, 0.30);
   --style-border-danger-hover: rgba(239, 68, 68, 0.50);
 
+  /* button */
   --style-button-fill-base:  var(--color-gray-50);
   --style-button-text-base:  var(--color-black);
   --style-button-hover-base: var(--color-white);
 
-  --color-panel-bg-92:         color-mix(in srgb, var(--style-panel) 92%, transparent);
-  --color-panel-bg-94:         color-mix(in srgb, var(--style-panel) 94%, transparent);
+  --color-panel-bg-92:         color-mix(in srgb, var(--style-surface-header) 92%, transparent);
+  --color-panel-bg-94:         color-mix(in srgb, var(--style-surface-header) 94%, transparent);
   --color-surface-active-68:  color-mix(in srgb, var(--style-surface-active) 68%, transparent);
 
   --shadow-inset-border-subtle: inset 0 0 0 1px var(--style-border-subtle);
@@ -143,47 +113,11 @@
   --shadow-drag-indicator: 0 8px 24px rgba(0, 0, 0, 0.28);
   --shadow-drag-cursor:    0 0 0 3px rgba(96, 165, 250, 0.18);
   --drop-shadow-label:     0 1px 2px rgba(0, 0, 0, 0.8);
-
-  --line-height-interactive: 2rem;
 }
 
-@theme components {
+@custom-variant touch-mobile (@media (max-width: 767px) and (hover: none) and (pointer: coarse));
+@custom-variant touch-compact (@media (max-width: 1023px) and (hover: none) and (pointer: coarse));
 
-    /* Curve editor (inspector/CurveEditorBase) */
-    --color-curve-bg:           var(--curve-bg);
-    --color-curve-mid-line:     var(--curve-mid-line);
-    --color-curve-guide:        var(--curve-guide);
-    --color-curve-guide-mid:    var(--curve-guide-mid);
-    --color-curve-stroke:       var(--curve-stroke);
-    --color-curve-histogram:    var(--curve-histogram);
-    --color-curve-point-stroke: var(--curve-point-stroke);
-    --color-curve-label:        var(--curve-label);
-
-    /* Vectorscope (ColorWheel) */
-    --color-vectorscope-bg:           var(--vectorscope-bg);
-    --color-vectorscope-guide:        var(--vectorscope-guide);
-    --color-vectorscope-guide-soft:   var(--vectorscope-guide-soft);
-    --color-vectorscope-graph:        var(--vectorscope-graph);
-    --color-vectorscope-center:       var(--vectorscope-center);
-    --color-vectorscope-point-stroke: var(--vectorscope-point-stroke);
-    --color-vectorscope-point-shadow: var(--vectorscope-point-shadow);
-    --color-vectorscope-srgb-fill:   var(--vectorscope-srgb-fill);
-    --color-vectorscope-srgb-stroke: var(--vectorscope-srgb-stroke);
-
-    /* Slider (Slider) */
-    --color-slider-track:       var(--slider-track);
-    --color-slider-notch:       var(--slider-notch);
-    --color-slider-thumb-border: var(--slider-thumb-border);
-
-    /* Scrollbar (media-scroll) */
-    --color-scrollbar-thumb:       var(--scrollbar-thumb);
-    --color-scrollbar-track:       var(--scrollbar-track);
-    --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
-
-    /* Canvas (Viewport) */
-    --color-canvas-bg:        var(--canvas-bg);
-    --color-canvas-highlight: var(--canvas-highlight);
-}
 @utility type-micro {
   font-size: 9px;
   font-weight: 600;
@@ -299,40 +233,6 @@
   font-weight: 500;
 }
 
-@utility type-serif-heading {
-  font-size: 13px;
-  font-weight: 700;
-  font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
-}
-@utility style-base {
-  background-color: var(--style-surface);
-  color: var(--style-text);
-  border-color: var(--style-border);
-}
-
-@utility style-base-subtle {
-  background-color: var(--style-surface-subtle);
-  color: var(--style-text-muted);
-  border-color: var(--style-border-subtle);
-}
-
-@utility style-primary {
-  background-color: var(--style-surface-primary);
-  color: var(--style-text-primary);
-  border-color: var(--style-border-primary);
-}
-
-@utility style-secondary {
-  background-color: var(--style-surface-secondary);
-  color: var(--style-text-secondary);
-  border-color: var(--style-border-secondary);
-}
-
-@utility style-danger {
-  color: var(--style-text-danger);
-  border-color: var(--style-border-danger);
-}
-
 @utility style-surface-* {
   background-color: --value(--style-surface-\*);
 }
@@ -344,8 +244,45 @@
 @utility style-border-* {
   border-color: --value(--style-border-\*);
 }
-:root {
 
+@theme components {
+    /* Curve editor (inspector/CurveEditorBase) */
+    --color-curve-bg:           var(--curve-bg);
+    --color-curve-mid-line:     var(--curve-mid-line);
+    --color-curve-guide:        var(--curve-guide);
+    --color-curve-guide-mid:    var(--curve-guide-mid);
+    --color-curve-stroke:       var(--curve-stroke);
+    --color-curve-histogram:    var(--curve-histogram);
+    --color-curve-point-stroke: var(--curve-point-stroke);
+    --color-curve-label:        var(--curve-label);
+
+    /* Vectorscope (ColorWheel) */
+    --color-vectorscope-bg:           var(--vectorscope-bg);
+    --color-vectorscope-guide:        var(--vectorscope-guide);
+    --color-vectorscope-guide-soft:   var(--vectorscope-guide-soft);
+    --color-vectorscope-graph:        var(--vectorscope-graph);
+    --color-vectorscope-center:       var(--vectorscope-center);
+    --color-vectorscope-point-stroke: var(--vectorscope-point-stroke);
+    --color-vectorscope-point-shadow: var(--vectorscope-point-shadow);
+    --color-vectorscope-srgb-fill:   var(--vectorscope-srgb-fill);
+    --color-vectorscope-srgb-stroke: var(--vectorscope-srgb-stroke);
+
+    /* Slider (Slider) */
+    --color-slider-track:       var(--slider-track);
+    --color-slider-notch:       var(--slider-notch);
+    --color-slider-thumb-border: var(--slider-thumb-border);
+
+    /* Scrollbar (media-scroll) */
+    --color-scrollbar-thumb:       var(--scrollbar-thumb);
+    --color-scrollbar-track:       var(--scrollbar-track);
+    --color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
+
+    /* Canvas (Viewport) */
+    --color-canvas-bg:        var(--canvas-bg);
+    --color-canvas-highlight: var(--canvas-highlight);
+}
+
+:root {
   /* Curve editor */
   --curve-bg:           #080808;
   --curve-mid-line:     #525252;
@@ -382,46 +319,9 @@
   --canvas-bg:        #0b0b0b;
   --canvas-highlight: rgba(255, 255, 255, 0.05);
 }
+
 @media (prefers-color-scheme: light) {
   :root {
-    --style-surface-backdrop:   var(--color-white);
-    --style-surface-background: var(--color-gray-400);
-    --style-surface-header:     var(--color-gray-400);
-    --style-surface-solid-active: var(--color-white);
-    --style-surface-inactive:   var(--color-gray-800);
-    --style-surface-input:      var(--color-gray-400);
-    --style-surface-handle:     var(--color-gray-900);
-    --style-surface-item:       var(--color-gray-50);
-
-    --style-surface-subtle: var(--color-black-02);
-    --style-surface:        var(--color-black-04);
-    --style-surface-hover:  var(--color-black-06);
-    --style-surface-active: var(--color-black-11);
-
-    --style-text:           var(--color-gray-950);
-    --style-text-strong:    var(--color-black-82);
-    --style-text-muted:     var(--color-black-60);
-    --style-text-faint:     var(--color-black-45);
-
-    --style-border-subtle:  var(--color-black-06);
-    --style-border:         var(--color-black-07);
-    --style-border-active:  var(--color-black-22);
-
-    --style-app-bg:           linear-gradient(180deg, #f0f0f0 0%, #e8e8e8 100%);
-    --style-app-bg-highlight: var(--color-black-03);
-    --style-toolbar:          rgba(240, 240, 238, 0.94);
-    --style-panel:            rgba(228, 228, 226, 0.92);
-    --style-input:            var(--color-neutral-30);
-
-    --style-text-danger:        var(--color-danger-500);
-    --style-border-danger:      rgba(220, 38, 38, 0.35);
-    --style-text-danger-hover:  var(--color-danger-600);
-    --style-border-danger-hover: rgba(220, 38, 38, 0.55);
-
-    --style-button-fill-base:  var(--color-gray-950);
-    --style-button-text-base:  var(--color-white);
-    --style-button-hover-base: var(--color-black);
-
     /* Component-local overrides (light) */
     --curve-bg:           #e8e8e6;
     --curve-mid-line:     #a3a3a3;
@@ -445,6 +345,7 @@
     --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   }
 }
+
 .mobile-slider-fade,
 .mobile-slider-fade-row {
   opacity: var(--surface-opacity, 1);

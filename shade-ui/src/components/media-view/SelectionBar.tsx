@@ -40,7 +40,7 @@ export const SelectionBar: Component = () => {
   return (
     <Show when={selectedCount() > 0}>
       <div class="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex px-4xs">
-        <div class="pointer-events-auto flex w-full items-center justify-between gap-4xs rounded-xl border style-border bg-(--style-panel) px-3xs py-1.5 shadow-floating-lg">
+        <div class="pointer-events-auto flex w-full items-center justify-between gap-4xs rounded-xl border style-border style-surface-header px-3xs py-1.5 shadow-floating-lg">
           <p class="whitespace-nowrap pl-5xs type-label style-text-faint">
             {selectedCount()} selected
           </p>
@@ -75,7 +75,7 @@ export const SelectionBar: Component = () => {
                 Apply Preset
               </Button>
               <Show when={mediaUi.showApplyPresetMenu()}>
-                <div class="absolute top-full right-0 mt-5xs min-w-[180px] rounded-lg border style-border bg-(--style-panel) py-5xs shadow-floating">
+                <div class="absolute top-full right-0 mt-5xs min-w-[180px] rounded-lg border style-border style-surface-header py-5xs shadow-floating">
                   <Show
                     when={presets().length > 0}
                     fallback={
@@ -121,7 +121,7 @@ export const SelectionBar: Component = () => {
                 Add to Collection
               </Button>
               <Show when={mediaUi.showAddToCollectionMenu()}>
-                <div class="absolute top-full right-0 mt-5xs min-w-[160px] rounded-lg border style-border bg-(--style-panel) py-5xs shadow-floating">
+                <div class="absolute top-full right-0 mt-5xs min-w-[160px] rounded-lg border style-border style-surface-header py-5xs shadow-floating">
                   <For each={collections.collections()}>
                     {(col) => (
                       <button

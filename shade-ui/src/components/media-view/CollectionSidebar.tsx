@@ -62,7 +62,7 @@ export const CollectionSidebar: Component = () => {
         />
       </Show>
       <div
-        class={`flex w-[180px] shrink-0 flex-col border-r style-border py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:bg-(--style-panel) touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
+        class={`flex w-[180px] shrink-0 flex-col border-r style-border py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:style-surface-header touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
           mediaUi.collectionsMobileSidebarOpen()
             ? "touch-mobile:translate-x-0"
             : "touch-mobile:-translate-x-full"
@@ -95,7 +95,7 @@ export const CollectionSidebar: Component = () => {
                   <input
                     ref={renameInputRef}
                     type="text"
-                    class="my-0.5 h-7 w-full rounded-md border style-border-active bg-(--style-input) px-4xs type-body style-text outline-none"
+                    class="my-0.5 h-7 w-full rounded-md border style-border-active style-surface-input px-4xs type-body style-text outline-none"
                     value={collection.name}
                     onBlur={(e) => commitRename(collection.id, e.currentTarget.value)}
                     onKeyDown={(e) => {
@@ -185,7 +185,7 @@ export const CollectionSidebar: Component = () => {
             return (
               <div
                 data-collection-menu
-                class="fixed z-50 min-w-[120px] rounded-lg border style-border bg-(--style-panel) py-5xs shadow-floating"
+                class="fixed z-50 min-w-[120px] rounded-lg border style-border style-surface-header py-5xs shadow-floating"
                 style={{
                   left: `${contextMenuPos().x}px`,
                   top: `${contextMenuPos().y}px`,

@@ -309,7 +309,7 @@ const EditorMediaStrip: Component = () => {
   );
 
   return (
-    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r style-border bg-(--style-panel) touch-compact:hidden">
+    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r style-border style-surface-header touch-compact:hidden">
       <div class="px-4xs pt-4xs pb-5xs w-full flex">
         <ActionButton
           class="w-full"

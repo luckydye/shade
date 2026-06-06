@@ -594,7 +594,7 @@ export const LibrarySelector: Component<{
           <div
             ref={addDropdownMenuRef}
             role="menu"
-            class="fixed z-50 min-w-36 rounded-lg border style-border bg-(--style-panel) p-5xs shadow-floating-md"
+            class="fixed z-50 min-w-36 rounded-lg border style-border style-surface-header p-5xs shadow-floating-md"
             style={{
               left: `${addDropdownPosition()?.left}px`,
               top: `${(addDropdownPosition()?.top ?? 0) + 8}px`,
@@ -636,7 +636,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={props.filenameFilter}
               onInput={(event) => props.setFilenameFilter(event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="Search names or tags"
               aria-label="Search names or tags"
             />
@@ -677,7 +677,7 @@ export const LibrarySelector: Component<{
         <Show when={showLibraryActions()}>
           <div
             role="menu"
-            class="absolute right-0 top-full z-10 mt-4xs min-w-36 rounded-lg border style-border bg-(--style-panel) p-5xs shadow-floating-md"
+            class="absolute right-0 top-full z-10 mt-4xs min-w-36 rounded-lg border style-border style-surface-header p-5xs shadow-floating-md"
           >
             <Button
               type="button"
@@ -792,7 +792,7 @@ export const LibrarySelector: Component<{
       </div>
 
       <Show when={showS3Form()}>
-        <div class="absolute left-1/4 top-full z-10 mt-4xs grid grid-cols-3 gap-3xs rounded-lg border style-border-subtle bg-(--style-panel) p-3xs touch-mobile:grid-cols-1">
+        <div class="absolute left-1/4 top-full z-10 mt-4xs grid grid-cols-3 gap-3xs rounded-lg border style-border-subtle style-surface-header p-3xs touch-mobile:grid-cols-1">
           <div class="col-span-3 touch-mobile:col-span-1">
             <div class="type-control style-text-faint">
               {editingS3LibraryId() ? "Edit S3 Library" : "S3 Library"}
@@ -806,7 +806,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={(s3Draft().name as string | undefined) ?? ""}
               onInput={(event) => updateS3Draft("name", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="col-span-2 flex flex-col gap-5xs touch-mobile:col-span-1">
@@ -817,7 +817,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={s3Draft().endpoint}
               onInput={(event) => updateS3Draft("endpoint", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="https://s3.example.com"
             />
           </label>
@@ -829,7 +829,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={s3Draft().bucket}
               onInput={(event) => updateS3Draft("bucket", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="flex flex-col gap-5xs">
@@ -840,7 +840,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={s3Draft().region}
               onInput={(event) => updateS3Draft("region", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="flex flex-col gap-5xs">
@@ -851,7 +851,7 @@ export const LibrarySelector: Component<{
               type="text"
               value={(s3Draft().prefix as string | undefined) ?? ""}
               onInput={(event) => updateS3Draft("prefix", event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="optional/path"
             />
           </label>
@@ -865,7 +865,7 @@ export const LibrarySelector: Component<{
               onInput={(event) =>
                 updateS3Draft("access_key_id", event.currentTarget.value)
               }
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <label class="col-span-2 flex flex-col gap-5xs touch-mobile:col-span-1">
@@ -878,7 +878,7 @@ export const LibrarySelector: Component<{
               onInput={(event) =>
                 updateS3Draft("secret_access_key", event.currentTarget.value)
               }
-              class="h-8 w-full rounded-md border style-border bg-(--style-input) px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
             />
           </label>
           <div class="col-span-3 flex items-end gap-4xs touch-mobile:col-span-1">
