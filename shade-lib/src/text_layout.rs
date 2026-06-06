@@ -268,12 +268,28 @@ impl TextLayoutEngine {
                     // registered, which v1 documents simply won't have.
                     .unwrap_or(style.font_id);
 
+                // This glyph's advance delta, applied to its own advance and
+                // accumulated for everything after it.
+                let d = *delta_per_em
+                    .entry((glyph.font_id, glyph.glyph_id))
+                    .or_insert_with(|| {
+                        wght_advance_delta_per_em(
+                            db,
+                            glyph.font_id,
+                            glyph.glyph_id,
+                            style.weight,
+                        )
+                    });
+
                 placed.push(PlacedGlyph {
                     font_id: shade_id,
                     glyph_id: glyph.glyph_id,
                     x: pen_x,
                     y: pen_y,
                     size_px: glyph.font_size,
+                    advance: glyph.w + d * glyph.font_size,
+                    line_top: run.line_top,
+                    line_height: run.line_height,
                     color: style.color,
                     weight: style.weight,
                 });
@@ -285,17 +301,6 @@ impl TextLayoutEngine {
                     !s.is_empty() && s.chars().all(char::is_whitespace)
                 }));
 
-                // Accumulate this glyph's advance delta for everything after it.
-                let d = *delta_per_em
-                    .entry((glyph.font_id, glyph.glyph_id))
-                    .or_insert_with(|| {
-                        wght_advance_delta_per_em(
-                            db,
-                            glyph.font_id,
-                            glyph.glyph_id,
-                            style.weight,
-                        )
-                    });
                 corr_px += d * glyph.font_size;
                 // Tracking: push every subsequent glyph on this line one more
                 // letter_spacing along.
@@ -447,10 +452,12 @@ pub struct TextBounds {
     pub height: f32,
 }
 
-/// Loose AABB over a laid-out glyph sequence. The advance and ascent/descent
-/// are estimated from `size_px` (we don't carry per-font metrics through to
-/// `PlacedGlyph` yet) so the rectangle is a few pixels generous on each side
-/// — adequate for a selection chrome and pointer hit-test.
+/// AABB over a laid-out glyph sequence, from the real metrics carried on each
+/// [`PlacedGlyph`]: the pen-to-pen advance horizontally (so wide scripts like
+/// CJK and heavy variable weights are covered, where the old fixed `0.6 em`
+/// estimate overflowed badly) and the line box vertically. This is the layout
+/// box, not the ink extent — a glyph whose outline overshoots its advance or
+/// line box (swashes, loose accents) can still paint slightly outside.
 pub fn compute_text_aabb(placed: &[PlacedGlyph]) -> Option<TextBounds> {
     if placed.is_empty() {
         return None;
@@ -461,9 +468,9 @@ pub fn compute_text_aabb(placed: &[PlacedGlyph]) -> Option<TextBounds> {
     let mut y_max = f32::NEG_INFINITY;
     for p in placed {
         x_min = x_min.min(p.x);
-        x_max = x_max.max(p.x + 0.6 * p.size_px);
-        y_min = y_min.min(p.y - 0.8 * p.size_px);
-        y_max = y_max.max(p.y + 0.2 * p.size_px);
+        x_max = x_max.max(p.x + p.advance);
+        y_min = y_min.min(p.line_top);
+        y_max = y_max.max(p.line_top + p.line_height);
     }
     Some(TextBounds {
         x: x_min,
@@ -774,11 +781,11 @@ mod tests {
         // right by the full slack. Strictly increasing left edges prove it.
         assert!(left_x < center_x, "center should sit right of left");
         assert!(center_x < right_x, "right should sit right of center");
-        // Right edge of the right-aligned line should land near the box width.
-        let right_max = pr.iter().map(|g| g.x + 0.6 * g.size_px).fold(0.0, f32::max);
+        // Right edge of the right-aligned line should land on the box width.
+        let right_max = pr.iter().map(|g| g.x + g.advance).fold(0.0, f32::max);
         assert!(
-            (right_max - 600.0).abs() < 0.6 * 32.0,
-            "right-aligned text should end near the box edge, got {right_max}"
+            (right_max - 600.0).abs() < 1.0,
+            "right-aligned text should end at the box edge, got {right_max}"
         );
         // Center offset should be ~half the right offset.
         assert!(
@@ -827,13 +834,15 @@ mod tests {
             placed
                 .iter()
                 .filter(|g| (g.y - y).abs() < 0.5)
-                .map(|g| g.x + 0.6 * g.size_px)
+                .map(|g| g.x + g.advance)
                 .fold(0.0, f32::max)
         };
-        // Every non-final line should reach near the right box edge.
+        // Every non-final line should reach near the right box edge. (Real
+        // advances make this nearly exact; the slack covers a stretched
+        // trailing-whitespace glyph extending past the box.)
         for &y in &ys[..ys.len() - 1] {
             assert!(
-                line_right(y) >= 260.0 - 0.6 * 28.0 - 1.0,
+                line_right(y) >= 260.0 - 2.0,
                 "justified line at y={y} should fill the box (right={})",
                 line_right(y)
             );

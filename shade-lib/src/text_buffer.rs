@@ -90,6 +90,15 @@ pub struct PlacedGlyph {
     pub x: f32,
     pub y: f32,
     pub size_px: f32,
+    /// Horizontal advance in canvas pixels, including the variable-font
+    /// `wght` advance correction (see [`crate::text_layout`]). `x + advance`
+    /// is the pen position of the next glyph, and a tight stand-in for this
+    /// glyph's right edge when computing text bounds.
+    pub advance: f32,
+    /// Top of this glyph's line box in canvas pixels (top-down Y).
+    pub line_top: f32,
+    /// Height of this glyph's line box in canvas pixels.
+    pub line_height: f32,
     pub color: [f32; 4],
     /// OpenType `wght` applied to this glyph when extracting its outline from a
     /// variable font (100..=900). For static fonts this has no effect on the
@@ -485,6 +494,9 @@ mod tests {
                 x: 10.0,
                 y: 100.0,
                 size_px: 24.0,
+                advance: 20.0,
+                line_top: 80.0,
+                line_height: 24.0,
                 color: [1.0, 0.0, 0.0, 1.0],
                 weight: 400,
             },
@@ -494,6 +506,9 @@ mod tests {
                 x: 30.0,
                 y: 100.0,
                 size_px: 24.0,
+                advance: 20.0,
+                line_top: 80.0,
+                line_height: 24.0,
                 color: [0.0, 1.0, 0.0, 1.0],
                 weight: 400,
             },
@@ -529,6 +544,9 @@ mod tests {
             x: 0.0,
             y: 0.0,
             size_px: 16.0,
+            advance: 10.0,
+            line_top: 0.0,
+            line_height: 16.0,
             color: [1.0; 4],
             weight: 400,
         }];
