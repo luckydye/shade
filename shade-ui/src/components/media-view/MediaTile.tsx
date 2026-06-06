@@ -142,7 +142,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
   const isHighlighted = () => props.active || props.selected;
   const keyboardFocusClass = () =>
     props.focused
-      ? "ring-2 ring-(--style-border-active) ring-offset-2 ring-offset-surface"
+      ? "ring-2 ring-(--style-border-active) ring-offset-2 ring-offset-(--style-surface-background)"
       : "";
   const buttonClass = () =>
     `group flex w-full min-w-0 flex-col rounded-md text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) @max-[140px]:style-border-subtle @max-[140px]:style-surface-subtle ${

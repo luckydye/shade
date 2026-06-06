@@ -124,7 +124,7 @@ const LibraryScanState: Component<{
     <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
       <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl style-text-muted">
-          <div class="relative h-8 w-8 animate-spin rounded-full border-2 style-border border-t-text-muted" />
+          <div class="relative h-8 w-8 animate-spin rounded-full border-2 style-border border-t-(--style-text-muted)" />
         </div>
         <div class="space-y-5xs">
           <h2 class="text-sm font-semibold style-text">

@@ -1462,7 +1462,7 @@ export const Inspector: Component = () => {
                 onChange={(event) =>
                   toggleTransparentBackground(event.currentTarget.checked)
                 }
-                class="h-3.5 w-3.5 accent-border-active"
+                class="h-3.5 w-3.5 accent-(--style-border-active)"
               />
               Transparent
             </label>
@@ -1947,7 +1947,7 @@ export const Inspector: Component = () => {
                       <path d="M17 21l3 3-3 3" />
                     </svg>
                   </span>
-                  <span class="inline-flex h-4 w-4 items-center justify-center rounded-5xs border style-border bg-[linear-gradient(135deg,var(--surface-selected),var(--surface-subtle))] type-micro uppercase style-text-faint">
+                  <span class="inline-flex h-4 w-4 items-center justify-center rounded-5xs border style-border bg-[linear-gradient(135deg,var(--style-surface-active),var(--style-surface-subtle))] type-micro uppercase style-text-faint">
                     M
                   </span>
                   <Button

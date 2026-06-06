@@ -233,12 +233,24 @@
   font-weight: 500;
 }
 
+@utility style-surface {
+  background-color: var(--style-surface);
+}
+
 @utility style-surface-* {
   background-color: --value(--style-surface-\*);
 }
 
+@utility style-text {
+  color: var(--style-text);
+}
+
 @utility style-text-* {
   color: --value(--style-text-\*);
+}
+
+@utility style-border {
+  border-color: var(--style-border);
 }
 
 @utility style-border-* {
@@ -322,27 +334,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    /* Component-local overrides (light) */
-    --curve-bg:           #e8e8e6;
-    --curve-mid-line:     #a3a3a3;
-    --curve-guide:        #a3a3a3;
-    --curve-guide-mid:    #292524;
-    --curve-stroke:       #292524;
-    --curve-histogram:    #292524;
-    --curve-point-stroke: #e8e8e6;
-    --curve-label:        #737373;
-
-    --slider-track:       rgba(0, 0, 0, 0.08);
-    --slider-notch:       rgba(0, 0, 0, 0.2);
-    --slider-thumb-border: #e0e0de;
-    --slider-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.2);
-
-    --canvas-bg:        #ebebeb;
-    --canvas-highlight: rgba(0, 0, 0, 0.03);
-
-    --scrollbar-thumb:       rgba(0, 0, 0, 0.22);
-    --scrollbar-track:       rgba(0, 0, 0, 0.06);
-    --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
+    
   }
 }
 

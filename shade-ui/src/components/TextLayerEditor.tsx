@@ -14,7 +14,7 @@ const ALIGN_OPTIONS: { value: TextAlignName; label: string }[] = [
 const FIELD_LABEL_CLASS =
   "type-label uppercase tracking-wider style-text-faint";
 const FIELD_INPUT_CLASS =
-  "w-full rounded-sm border style-border style-surface-input px-4xs py-5xs text-sm style-text focus:outline-none focus:ring-1 focus:ring-accent";
+  "w-full rounded-sm border style-border style-surface-input px-4xs py-5xs text-sm style-text focus:outline-none focus:ring-1 focus:ring-(--style-border-active)";
 
 /** sRGB → linear (used when reading from a color input). Per IEC 61966-2-1. */
 function srgbToLinear(c: number): number {
@@ -130,7 +130,7 @@ export const TextLayerEditor: Component<{
             <div class="flex flex-col gap-5xs">
               <div class="flex items-baseline justify-between gap-4xs">
                 <span class={FIELD_LABEL_CLASS}>Font</span>
-                <label class="cursor-pointer type-label text-accent hover:underline">
+                <label class="cursor-pointer type-label style-text-primary-muted hover:style-text-primary hover:underline">
                   + Upload
                   <input
                     type="file"
@@ -270,8 +270,8 @@ export const TextLayerEditor: Component<{
                       type="button"
                       class={`rounded-sm border px-4xs py-5xs type-label capitalize transition-colors ${
                         t().style.align === opt.value
-                          ? "border-accent bg-accent text-white"
-                          : "style-border style-text hover:border-accent"
+                          ? "style-border-primary style-surface-primary style-text-primary"
+                          : "style-border style-text hover:style-border-primary"
                       }`}
                       onClick={() => onAlignPick(opt.value)}
                     >
