@@ -1,6 +1,7 @@
 :root {
-    color: var(--color-white);
-    background-color: var(--color-gray-950);
+  color-scheme: dark;
+  color: var(--style-text);
+  background-color: var(--style-surface-background);
 }
 
 @theme shade {
@@ -334,7 +335,87 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    
+    color-scheme: light;
+
+    /* base */
+    --style-surface-backdrop:   #ffffff;
+    --style-surface-background: #e6e6e6;
+    --style-surface-header:     #e6e6e6;
+    --style-surface-solid-active: #ffffff;
+    --style-surface-inactive:   #505050;
+    --style-surface-input:      #e6e6e6;
+    --style-surface-handle:     #333333;
+    --style-surface-item:       #fbfbfb;
+    --style-surface-subtle:     rgba(0, 0, 0, 0.02);
+    --style-surface:            rgba(0, 0, 0, 0.04);
+    --style-surface-hover:      rgba(0, 0, 0, 0.06);
+    --style-surface-active:     rgba(0, 0, 0, 0.11);
+    --style-text:               #1c1917;
+    --style-text-strong:        rgba(0, 0, 0, 0.82);
+    --style-text-muted:         rgba(0, 0, 0, 0.60);
+    --style-text-faint:         rgba(0, 0, 0, 0.45);
+    --style-border-subtle:      rgba(0, 0, 0, 0.06);
+    --style-border:             rgba(0, 0, 0, 0.07);
+    --style-border-active:      rgba(0, 0, 0, 0.22);
+
+    /* primary */
+    --style-surface-primary:        var(--color-primary-500);
+    --style-surface-primary-subtle: var(--color-primary-50);
+    --style-text-primary:           var(--color-white);
+    --style-text-primary-muted:     var(--color-primary-700);
+    --style-border-primary:         var(--color-primary-100);
+
+    /* secondary */
+    --style-surface-secondary:        var(--color-secondary-500);
+    --style-surface-secondary-subtle: var(--color-secondary-50);
+    --style-text-secondary:           var(--color-primary-700);
+    --style-text-secondary-muted:     var(--color-primary-100);
+    --style-border-secondary:         var(--color-primary-50);
+
+    /* danger */
+    --style-text-danger:         var(--color-danger-500);
+    --style-text-danger-hover:   var(--color-danger-600);
+    --style-border-danger:       rgba(220, 38, 38, 0.32);
+    --style-border-danger-hover: rgba(185, 28, 28, 0.52);
+
+    /* button */
+    --style-button-fill-base:  #1c1917;
+    --style-button-text-base:  #fafaf9;
+    --style-button-hover-base: #0c0a09;
+
+    --shadow-inset-border-subtle: inset 0 0 0 1px var(--style-border-subtle);
+    --shadow-inset-border-active: inset 0 0 0 1px var(--style-border-active);
+    --shadow-inset-border-medium: inset 0 0 0 1px var(--style-border);
+    --shadow-floating:     0 8px 24px rgba(0, 0, 0, 0.12);
+    --shadow-floating-md:  0 12px 32px rgba(0, 0, 0, 0.12);
+    --shadow-floating-lg:  0 12px 32px rgba(0, 0, 0, 0.14);
+    --shadow-floating-heavy: 0 8px 24px rgba(0, 0, 0, 0.18);
+    --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.14), inset 0 0 0 1px var(--style-border);
+    --shadow-drag-indicator: 0 8px 24px rgba(0, 0, 0, 0.18);
+    --shadow-drag-cursor: 0 0 0 3px rgba(96, 165, 250, 0.22);
+    --drop-shadow-label: 0 1px 2px rgba(255, 255, 255, 0.8);
+
+    /* Curve editor */
+    --curve-bg:           #e8e8e6;
+    --curve-mid-line:     #a3a3a3;
+    --curve-guide:        #a3a3a3;
+    --curve-guide-mid:    #292524;
+    --curve-stroke:       #292524;
+    --curve-histogram:    #292524;
+    --curve-point-stroke: #e8e8e6;
+    --curve-label:        #737373;
+
+    --slider-track:       rgba(0, 0, 0, 0.08);
+    --slider-notch:       rgba(0, 0, 0, 0.2);
+    --slider-thumb-border: #e0e0de;
+    --slider-thumb-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.2);
+
+    --canvas-bg:        #ebebeb;
+    --canvas-highlight: rgba(0, 0, 0, 0.03);
+
+    --scrollbar-thumb:       rgba(0, 0, 0, 0.22);
+    --scrollbar-track:       rgba(0, 0, 0, 0.06);
+    --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   }
 }
 
