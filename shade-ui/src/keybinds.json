@@ -9,6 +9,10 @@
   "editor.paste-edits": [
     "mod+v"
   ],
+  "editor.delete-layer": [
+    "delete",
+    "backspace"
+  ],
   "editor.prev-image": [
     "arrowleft"
   ],
