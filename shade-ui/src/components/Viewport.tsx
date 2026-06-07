@@ -188,13 +188,30 @@ export function getViewTransform(cssWidth: number, cssHeight: number): WorldTran
 
 const HANDLE_SIZE = 10;
 const ARTBOARD_TITLE_HEIGHT = 24;
-const ARTBOARD_TITLE_PADDING_X = 10;
 const ARTBOARD_TITLE_MAX_WIDTH = 220;
-const ARTBOARD_CLOSE_SIZE = 18;
+const ARTBOARD_CLOSE_SIZE = 24;
+const ARTBOARD_CHROME_GAP = 4;
 const ARTBOARD_CHROME_FADE = 0;
 const ARTBOARD_DRAG_THRESHOLD = 6;
 const CROP_ROTATION_SNAP_STEP = Math.PI / 36;
 const SNAP_GUIDE_THRESHOLD_PX = 8;
+const ARTBOARD_CHROME_BUTTON_CLASS =
+  "border style-border type-control-xs style-text-muted shadow-floating backdrop-blur hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)";
+const ARTBOARD_CHROME_DEFAULT_CLASS = "style-surface-header";
+const ARTBOARD_CHROME_SELECTED_TITLE_CLASS =
+  "border-(--style-button-fill-base) bg-(--style-button-fill-base) text-(--style-button-text-base) hover:bg-(--style-button-hover-base)";
+
+function artboardChromeButtonClass(kind: "title" | "close", selected = false) {
+  return `${ARTBOARD_CHROME_BUTTON_CLASS} ${
+    selected && kind === "title"
+      ? ARTBOARD_CHROME_SELECTED_TITLE_CLASS
+      : ARTBOARD_CHROME_DEFAULT_CLASS
+  } ${
+    kind === "title"
+      ? "inline-flex items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-3xs text-left"
+      : "inline-flex items-center justify-center rounded-md"
+  }`;
+}
 
 /** Linear → sRGB for CSS display. Mirrors the text inspector color conversion. */
 function linearToSrgb(c: number): number {
@@ -583,31 +600,15 @@ export const Viewport: Component = () => {
   function createArtboardChromeButton(kind: "title" | "close") {
     const button = document.createElement("button");
     button.type = "button";
-    button.style.appearance = "none";
-    button.style.border = "0";
-    button.style.margin = "0";
-    button.style.padding = "0";
-    button.style.boxSizing = "border-box";
+    button.className = artboardChromeButtonClass(kind);
     button.style.height = `${kind === "title" ? ARTBOARD_TITLE_HEIGHT : ARTBOARD_CLOSE_SIZE}px`;
-    button.style.borderRadius = "0";
-    button.style.font = "600 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-    button.style.color = "rgba(32, 32, 32, 0.95)";
+    button.style.boxSizing = "border-box";
     button.style.cursor = kind === "title" ? "grab" : "pointer";
-    button.style.userSelect = "none";
-    button.style.webkitUserSelect = "none";
-    button.style.transition = "background-color 120ms ease, opacity 120ms ease";
+    button.style.margin = "0";
     if (kind === "title") {
-      button.style.display = "block";
       button.style.maxWidth = `${ARTBOARD_TITLE_MAX_WIDTH}px`;
-      button.style.padding = `0 ${ARTBOARD_TITLE_PADDING_X}px`;
-      button.style.overflow = "hidden";
-      button.style.textOverflow = "ellipsis";
-      button.style.whiteSpace = "nowrap";
-      button.style.textAlign = "left";
     } else {
       button.style.width = `${ARTBOARD_CLOSE_SIZE}px`;
-      button.style.lineHeight = `${ARTBOARD_CLOSE_SIZE}px`;
-      button.style.textAlign = "center";
     }
     return button;
   }
@@ -700,6 +701,14 @@ export const Viewport: Component = () => {
       const shouldFadeChrome =
         visibleArtboardIds.length === 1 && visibleArtboardIds[0] === artboard.id;
       const frame = isSelected ? getDraftFrame() : artboard.frame;
+      const frameScreenWidth = frame.width * transform.scale;
+      const titleMaxWidth = Math.max(
+        0,
+        Math.min(
+          ARTBOARD_TITLE_MAX_WIDTH,
+          frameScreenWidth - ARTBOARD_CLOSE_SIZE - ARTBOARD_CHROME_GAP,
+        ),
+      );
       const target: AnchorTarget = {
         artboard,
         x: frame.x,
@@ -709,20 +718,19 @@ export const Viewport: Component = () => {
       };
       entry.title.setTarget(target);
       entry.close.setTarget(target);
-      entry.title.setVisible(true);
+      entry.title.setVisible(titleMaxWidth > 0);
       entry.close.setVisible(true);
       entry.titleButton.textContent = artboard.title;
       entry.titleButton.title = artboard.title;
+      entry.titleButton.style.maxWidth = `${titleMaxWidth}px`;
       entry.title.element.style.opacity = shouldFadeChrome
         ? String(ARTBOARD_CHROME_FADE)
         : "1";
       entry.close.element.style.opacity = shouldFadeChrome
         ? String(ARTBOARD_CHROME_FADE)
         : "1";
-      entry.titleButton.style.backgroundColor = isSelected
-        ? "rgba(255, 255, 255, 0.95)"
-        : "rgba(148, 148, 148, 0.78)";
-      entry.closeButton.style.backgroundColor = "rgba(148, 148, 148, 0.82)";
+      entry.titleButton.className = artboardChromeButtonClass("title", isSelected);
+      entry.closeButton.className = artboardChromeButtonClass("close", isSelected);
     }
     layer.sync(transform);
   }
