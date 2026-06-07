@@ -4,6 +4,7 @@ import * as Y from "yjs";
 const doc = new Y.Doc();
 const snapshot = doc.getMap("snapshot");
 const undoManager = new Y.UndoManager(snapshot, { captureTimeout: 500 });
+const HISTORY_BASELINE_ORIGIN = Symbol("history-baseline");
 
 const [canUndo, setCanUndo] = createSignal(false);
 const [canRedo, setCanRedo] = createSignal(false);
@@ -16,6 +17,7 @@ function syncSignals() {
 undoManager.on("stack-item-added", syncSignals);
 undoManager.on("stack-item-popped", syncSignals);
 undoManager.on("stack-item-updated", syncSignals);
+undoManager.on("stack-cleared", syncSignals);
 
 let restoreHandler: ((data: string) => void) | null = null;
 let recording = false;
@@ -34,9 +36,11 @@ snapshot.observe(() => {
 export function recordSnapshot(data: string) {
   recording = true;
   try {
+    undoManager.stopCapturing();
     doc.transact(() => {
       snapshot.set("layers", data);
     });
+    undoManager.stopCapturing();
   } finally {
     recording = false;
   }
@@ -50,11 +54,21 @@ export function redo() {
   undoManager.redo();
 }
 
-export function resetHistory() {
+export function resetHistory(data?: string) {
   undoManager.clear();
-  doc.transact(() => {
-    snapshot.delete("layers");
-  });
+  recording = true;
+  try {
+    doc.transact(() => {
+      if (typeof data === "string") {
+        snapshot.set("layers", data);
+      } else {
+        snapshot.delete("layers");
+      }
+    }, HISTORY_BASELINE_ORIGIN);
+  } finally {
+    recording = false;
+  }
+  undoManager.stopCapturing();
   syncSignals();
 }
 

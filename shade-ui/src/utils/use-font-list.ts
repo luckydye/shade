@@ -48,5 +48,5 @@ async function pruneUnusedFonts(): Promise<void> {
   // (cheap) and snapshot history so an undoable point exists if anything
   // actually changed. A no-op prune just costs one extra list_fonts read.
   await refetch();
-  useLayerStack().queueHistorySnapshot();
+  await useLayerStack().queueHistorySnapshot();
 }

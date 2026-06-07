@@ -98,12 +98,12 @@ async function captureAndRecordSnapshot() {
 
 let deferredHistorySnapshot = false;
 
-function queueHistorySnapshot() {
+function queueHistorySnapshot(): Promise<void> {
   if (isAdjustmentSliderActive()) {
     deferredHistorySnapshot = true;
-    return;
+    return Promise.resolve();
   }
-  void captureAndRecordSnapshot();
+  return captureAndRecordSnapshot();
 }
 
 async function flushDeferredHistorySnapshot() {
@@ -148,7 +148,7 @@ async function flushPendingEdits() {
   if (pendingEdits.size > 0) {
     await flushPendingEdits();
   } else {
-    queueHistorySnapshot();
+    await queueHistorySnapshot();
   }
 }
 
@@ -194,10 +194,16 @@ function getEmptyAdjustments(): NonNullable<LayerInfo["adjustments"]> {
   };
 }
 
-async function runLayerMutation(work: () => Promise<unknown>) {
+async function runLayerMutation(
+  work: () => Promise<unknown>,
+  options: { recordHistory?: boolean } = {},
+) {
   await work();
   await refresh();
   await useOpenImage().refreshPreview();
+  if (options.recordHistory !== false) {
+    await queueHistorySnapshot();
+  }
 }
 
 function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unknown>) {
@@ -344,6 +350,7 @@ async function renameLayer(idx: number, name: string | null) {
   }
   await bridge.renameLayer(idx, name);
   await refresh();
+  await queueHistorySnapshot();
 }
 
 async function deleteLayer(idx: number) {
@@ -357,7 +364,7 @@ async function deleteLayer(idx: number) {
     useOpenImage().clearPreviewTiles();
   }
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
 }
 
 async function applyEdit(params: Record<string, unknown>) {
@@ -404,6 +411,10 @@ async function stampBrushMask(
   await bridge.stampBrushMask(layerIdx, cx, cy, radius, softness, erase);
 }
 
+function commitBrushStroke() {
+  return queueHistorySnapshot();
+}
+
 async function addLayer(kind: string, position: number) {
   await bridge.addLayer(kind);
   // Rust always appends the new layer, then broadcasts the new stack via
@@ -425,7 +436,7 @@ async function addLayer(kind: string, position: number) {
   setState("selectedLayerIdx", idx);
   setState("selectedLayerPart", "layer");
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
   return idx;
 }
 
@@ -448,21 +459,21 @@ async function moveLayer(fromIdx: number, toIdx: number) {
     setState({ selectedLayerIdx: nextSelectedIdx, selectedLayerPart });
   }
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
 }
 
 async function loadPreset(name: string) {
   await bridge.loadPreset(name);
   await refresh();
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
 }
 
 async function applyPresetSnapshot(name: string) {
   const snapshot = await bridge.applyPresetSnapshot(name);
   await refresh();
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
   return snapshot;
 }
 
@@ -470,7 +481,7 @@ async function loadSnapshot(id: string) {
   await bridge.loadSnapshot(id);
   await refresh();
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
 }
 
 async function addTextLayer(
@@ -495,7 +506,7 @@ async function addTextLayer(
   }
   setState("selectedLayerIdx", idx);
   await useOpenImage().refreshPreview();
-  queueHistorySnapshot();
+  await queueHistorySnapshot();
   return idx;
 }
 
@@ -511,8 +522,12 @@ async function setTextTransform(layerIdx: number, transform: TextTransformValues
   await runLayerMutation(() => bridge.setTextTransform(layerIdx, transform));
 }
 
-async function setImageTransform(layerIdx: number, transform: ImageTransformValues) {
-  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform));
+async function setImageTransform(
+  layerIdx: number,
+  transform: ImageTransformValues,
+  options: { recordHistory?: boolean } = {},
+) {
+  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform), options);
 }
 
 /** Commit the document output frame (crop / canvas bounds). */
@@ -547,6 +562,7 @@ export function useLayerStack() {
     removeMask,
     createBrushMask,
     stampBrushMask,
+    commitBrushStroke,
     updateTextContent,
     updateTextStyle,
     setTextTransform,

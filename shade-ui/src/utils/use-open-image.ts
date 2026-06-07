@@ -931,7 +931,7 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
         await useLayerStack().refresh();
       }
     }
-    resetHistory();
+    resetHistory(await bridge.getStackSnapshot());
     resumePreview();
     await refreshPreview();
   } catch (error) {
@@ -1077,7 +1077,7 @@ async function openImageFrom(
         await useLayerStack().refresh();
       }
     }
-    resetHistory();
+    resetHistory(await bridge.getStackSnapshot());
     resumePreview();
     await refreshPreview();
   } catch (error) {

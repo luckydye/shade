@@ -461,7 +461,22 @@ pub fn get_stack_snapshot(
     for layer in &non_image {
         if let Some(mask_id) = layer.mask {
             if let Some(params) = st.stack.mask_params.get(&mask_id) {
-                mp.insert(mask_id, params.clone());
+                let params = match params {
+                    MaskParams::Brush { .. } => {
+                        let data = st
+                            .stack
+                            .masks
+                            .get(&mask_id)
+                            .ok_or_else(|| "brush mask data missing".to_string())?;
+                        MaskParams::Brush {
+                            width: data.width,
+                            height: data.height,
+                            pixels: data.pixels.to_vec(),
+                        }
+                    }
+                    _ => params.clone(),
+                };
+                mp.insert(mask_id, params);
             }
         }
     }

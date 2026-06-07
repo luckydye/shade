@@ -249,6 +249,7 @@ export const Viewport: Component = () => {
   let lastStagePointer: { x: number; y: number } | null = null;
   const setToneTarget = useToneSmoothing();
   let gesture: Gesture | null = null;
+  let pendingBrushStampPromises: Promise<void>[] = [];
 
   // Floating, in-viewport controls for the selected text layer (size + weight),
   // anchored to the text's bounding box via the @shade/viewport overlay-anchor
@@ -411,23 +412,27 @@ export const Viewport: Component = () => {
   // the backend, so we coalesce to a single in-flight call plus the latest
   // pending transform (mirroring the preview coalescing elsewhere) to keep the
   // content tracking the handles without flooding the renderer.
-  let imageTransformPreviewInFlight = false;
   let imageTransformPreviewPending: {
     layerIdx: number;
     transform: ImageTransformValues;
   } | null = null;
+  let imageTransformPreviewFlushPromise: Promise<void> | null = null;
   async function flushImageTransformPreview() {
-    if (imageTransformPreviewInFlight) return;
-    const pending = imageTransformPreviewPending;
-    imageTransformPreviewPending = null;
-    if (!pending) return;
-    imageTransformPreviewInFlight = true;
-    try {
-      await layers.setImageTransform(pending.layerIdx, pending.transform);
-    } finally {
-      imageTransformPreviewInFlight = false;
-      if (imageTransformPreviewPending) void flushImageTransformPreview();
-    }
+    if (imageTransformPreviewFlushPromise) return imageTransformPreviewFlushPromise;
+    imageTransformPreviewFlushPromise = (async () => {
+      try {
+        while (imageTransformPreviewPending) {
+          const pending = imageTransformPreviewPending;
+          imageTransformPreviewPending = null;
+          await layers.setImageTransform(pending.layerIdx, pending.transform, {
+            recordHistory: false,
+          });
+        }
+      } finally {
+        imageTransformPreviewFlushPromise = null;
+      }
+    })();
+    return imageTransformPreviewFlushPromise;
   }
   function scheduleImageTransformPreview(
     layerIdx: number,
@@ -435,6 +440,10 @@ export const Viewport: Component = () => {
   ) {
     imageTransformPreviewPending = { layerIdx, transform };
     void flushImageTransformPreview();
+  }
+
+  async function finishImageTransformPreview() {
+    await flushImageTransformPreview();
   }
 
   const selectedMaskParams = (): MaskParamsInfo | null => {
@@ -562,6 +571,35 @@ export const Viewport: Component = () => {
       return;
     }
     setState("loadError", error instanceof Error ? error.message : String(error));
+  }
+
+  function stampBrushMaskAt(
+    layerIdx: number,
+    imgX: number,
+    imgY: number,
+    erase: boolean,
+  ) {
+    const promise = layers.stampBrushMask(
+      layerIdx,
+      imgX,
+      imgY,
+      brushSize(),
+      brushSoftness(),
+      erase,
+    );
+    pendingBrushStampPromises.push(promise);
+    promise.catch(handleViewportArtboardActionError);
+  }
+
+  async function finishBrushStroke() {
+    const pending = pendingBrushStampPromises;
+    pendingBrushStampPromises = [];
+    const results = await Promise.allSettled(pending);
+    const failed = results.some((result) => result.status === "rejected");
+    if (!failed) {
+      await layers.commitBrushStroke();
+    }
+    await image.refreshPreview();
   }
 
   function requestArtboardSelection(artboardId: string) {
@@ -2258,14 +2296,7 @@ export const Viewport: Component = () => {
         const imgY = world.y - getViewWorldOffset().y;
         const erase = e.altKey;
         brushOverlay.stamp(imgX, imgY, brushSize(), brushSoftness(), erase);
-        void layers.stampBrushMask(
-          state.selectedLayerIdx,
-          imgX,
-          imgY,
-          brushSize(),
-          brushSoftness(),
-          erase,
-        );
+        stampBrushMaskAt(state.selectedLayerIdx, imgX, imgY, erase);
         gesture = {
           kind: "brush_paint",
           pointerId: e.pointerId,
@@ -2444,14 +2475,7 @@ export const Viewport: Component = () => {
           const ix = gesture.lastImgX + ux * d;
           const iy = gesture.lastImgY + uy * d;
           brushOverlay.stamp(ix, iy, brushSize(), brushSoftness(), erase);
-          void layers.stampBrushMask(
-            state.selectedLayerIdx,
-            ix,
-            iy,
-            brushSize(),
-            brushSoftness(),
-            erase,
-          );
+          stampBrushMaskAt(state.selectedLayerIdx, ix, iy, erase);
         }
         const lastD = d - spacing;
         gesture = {
@@ -2763,8 +2787,7 @@ export const Viewport: Component = () => {
         stageRef.releasePointerCapture(e.pointerId);
       }
       gesture = null;
-      // Refresh GPU preview after stroke is committed
-      void image.refreshPreview();
+      void finishBrushStroke().catch(handleViewportArtboardActionError);
       return;
     }
     if (
@@ -2795,6 +2818,7 @@ export const Viewport: Component = () => {
       const draft = draftImageTransform();
       gesture = null;
       if (draft && draft.layerIdx === g.layerIdx) {
+        await finishImageTransformPreview();
         // Commit the final transform, then clear the draft so the overlay keeps
         // tracking the dragged value until the committed transform has landed in
         // the store (avoids a one-frame snap-back).
