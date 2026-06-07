@@ -33,9 +33,8 @@ export function useBrushOverlay(active: Accessor<boolean>): {
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement | null>(null);
   let pixels: Uint8Array | null = null;
 
-  const redraw = () => {
-    const c = canvas();
-    if (!c || !pixels) return;
+  const redraw = (c: HTMLCanvasElement) => {
+    if (!pixels) return;
     const ctx = c.getContext("2d");
     if (!ctx) return;
     const imgData = ctx.createImageData(c.width, c.height);
@@ -46,7 +45,6 @@ export function useBrushOverlay(active: Accessor<boolean>): {
       imgData.data[i * 4 + 3] = Math.round(pixels[i] * OVERLAY_ALPHA);
     }
     ctx.putImageData(imgData, 0, 0);
-    setCanvas(c);
   };
 
   const init = async () => {
@@ -69,7 +67,7 @@ export function useBrushOverlay(active: Accessor<boolean>): {
     // so the thumbnail's dimensions line up exactly with the canvas.
     const layerIdx = state.selectedLayerIdx;
     let initial: Uint8Array | null = null;
-    if (state.layers[layerIdx]?.has_mask) {
+    if (state.layers[layerIdx]?.mask_params?.kind === "brush") {
       try {
         const thumb = await getMaskThumbnail(layerIdx, tw, th);
         tw = thumb.width;
@@ -84,8 +82,11 @@ export function useBrushOverlay(active: Accessor<boolean>): {
     next.width = tw;
     next.height = th;
     pixels = initial ?? new Uint8Array(tw * th);
+    // Paint the restored coverage before publishing the canvas: the signal
+    // triggers the viewport redraw, and later draws into the same canvas
+    // object would not re-fire it.
+    if (initial) redraw(next);
     setCanvas(next);
-    if (initial) redraw();
   };
 
   createEffect(() => {

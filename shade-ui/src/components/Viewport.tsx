@@ -241,7 +241,7 @@ export const Viewport: Component = () => {
   const [draftMask, setDraftMask] = createSignal<MaskParamsInfo | null>(null);
   const [brushSize, setBrushSize] = createSignal(100);
   const [brushSoftness, setBrushSoftness] = createSignal(0.5);
-  const brushOverlay = useBrushOverlay(() => activeMask()?.kind === "brush");
+  const brushOverlay = useBrushOverlay(() => brushPaintingActive());
   const [loadingArtboardImage, setLoadingArtboardImage] =
     createSignal<HTMLImageElement | null>(null);
   const rating = useArtboardRating(() => getSelectedArtboard());
@@ -459,10 +459,19 @@ export const Viewport: Component = () => {
   const zoomIndicatorPositionClass = () => "right-4 top-4";
 
   const activeMask = (): MaskParamsInfo | null => draftMask() ?? selectedMaskParams();
+
+  // Brush painting is live when a brush mask is selected, or when the mask
+  // brush tool is armed with no mask selected — in that case the brush mask is
+  // created lazily on the first stroke (see ensureBrushMaskForPainting).
+  const brushPaintingActive = (): boolean => {
+    const kind = activeMask()?.kind;
+    if (kind === "brush") return true;
+    return viewportTool() === "mask_brush" && kind === undefined;
+  };
   const selectedArtboard = () => getSelectedArtboard();
 
   const brushCursorStyle = createMemo((): string | undefined => {
-    if (activeMask()?.kind !== "brush") return undefined;
+    if (!brushPaintingActive()) return undefined;
     const sw = state.viewportScreenWidth;
     const sh = state.viewportScreenHeight;
     const cw = state.canvasWidth;
@@ -492,20 +501,17 @@ export const Viewport: Component = () => {
     setViewportTool(tool);
   }
 
-  async function activateMaskBrushTool() {
+  function activateMaskBrushTool() {
     const idx = state.selectedLayerIdx;
     const layer = state.layers[idx];
     if (!layer) return;
-    try {
-      if (layer.has_mask && layer.mask_params?.kind === "brush") {
-        layers.selectMask(idx);
-      } else {
-        await layers.createBrushMask(idx);
-      }
-      setViewportTool("mask_brush");
-    } catch (error) {
-      handleViewportArtboardActionError(error);
+    // Painting only needs the parent layer selected; drop any mask-part
+    // selection (e.g. gradient-mask editing) instead of carrying it over. The
+    // brush mask itself is only created once the user actually draws a stroke.
+    if (state.selectedLayerPart === "mask") {
+      layers.select(idx);
     }
+    setViewportTool("mask_brush");
   }
 
   async function activateGradientMaskTool() {
@@ -570,14 +576,13 @@ export const Viewport: Component = () => {
     }
   }
 
-  // The mask tools operate on the selected layer's mask; once that mask stops
-  // being active (layer switch, mask removal, deselection) or changes to a kind
-  // the tool doesn't handle, fall back to the select tool so the pressed state
-  // matches what clicks do.
+  // The mask tools operate on the selected layer's mask; once a mask of a kind
+  // the tool doesn't handle becomes active (e.g. selected via the layer list),
+  // fall back to the select tool so the pressed state matches what clicks do.
   createEffect(() => {
     const tool = viewportTool();
     const kind = activeMask()?.kind;
-    if (tool === "mask_brush" && kind !== "brush") {
+    if (tool === "mask_brush" && (kind === "linear" || kind === "radial")) {
       setViewportTool("select");
     } else if (tool === "gradient_mask" && kind !== "linear" && kind !== "radial") {
       setViewportTool("select");
@@ -686,20 +691,38 @@ export const Viewport: Component = () => {
     setState("loadError", error instanceof Error ? error.message : String(error));
   }
 
+  // Pending lazy brush-mask creation; stamps issued while it is in flight are
+  // chained behind it so they never reach a layer without a brush mask.
+  let brushMaskCreate: Promise<void> | null = null;
+
+  function ensureBrushMaskForPainting(layerIdx: number) {
+    if (brushMaskCreate) return;
+    const layer = state.layers[layerIdx];
+    if (!layer || (layer.has_mask && layer.mask_params?.kind === "brush")) {
+      return;
+    }
+    brushMaskCreate = layers.createBrushMask(layerIdx).finally(() => {
+      brushMaskCreate = null;
+    });
+    brushMaskCreate.catch(handleViewportArtboardActionError);
+  }
+
   function stampBrushMaskAt(
     layerIdx: number,
     imgX: number,
     imgY: number,
     erase: boolean,
   ) {
-    const promise = layers.stampBrushMask(
-      layerIdx,
-      imgX,
-      imgY,
-      brushSize(),
-      brushSoftness(),
-      erase,
-    );
+    const stamp = () =>
+      layers.stampBrushMask(
+        layerIdx,
+        imgX,
+        imgY,
+        brushSize(),
+        brushSoftness(),
+        erase,
+      );
+    const promise = brushMaskCreate ? brushMaskCreate.then(stamp) : stamp();
     pendingBrushStampPromises.push(promise);
     promise.catch(handleViewportArtboardActionError);
   }
@@ -1078,8 +1101,11 @@ export const Viewport: Component = () => {
     cssWidth: number,
     cssHeight: number,
   ) {
+    // Brush painting can be live without the mask part being selected (mask
+    // brush tool armed on the parent layer), so it doesn't require activeMask.
     const mp = activeMask();
-    if (!mp) return;
+    const brushLive = brushPaintingActive();
+    if (!mp && !brushLive) return;
     const t = getViewTransform(cssWidth, cssHeight);
     if (t.scale <= 0) return;
 
@@ -1106,7 +1132,7 @@ export const Viewport: Component = () => {
       }
     };
 
-    if (mp.kind === "brush") {
+    if (brushLive || !mp) {
       const overlayCanvas = brushOverlay.canvas();
       if (overlayCanvas) {
         const tl = worldToScreen(toWorldX(0), toWorldY(0), t);
@@ -2122,6 +2148,8 @@ export const Viewport: Component = () => {
     draftImageTransform();
     state.frameDraft;
     whiteBalancePickerLayerIdx();
+    viewportTool();
+    brushOverlay.canvas();
     drawFrame();
   });
 
@@ -2309,6 +2337,33 @@ export const Viewport: Component = () => {
       );
       return;
     }
+    // Brush painting takes precedence over the image-transform gestures below:
+    // while the brush is live, a click is always a stroke. The brush mask is
+    // created lazily here on the first stroke if the layer has none yet.
+    if (brushPaintingActive() && e.button === 0 && state.layers[state.selectedLayerIdx]) {
+      const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
+      if (t.scale > 0) {
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const world = screenToWorld(sx, sy, t);
+        const imgX = world.x - getViewWorldOffset().x;
+        const imgY = world.y - getViewWorldOffset().y;
+        const erase = e.altKey;
+        ensureBrushMaskForPainting(state.selectedLayerIdx);
+        brushOverlay.stamp(imgX, imgY, brushSize(), brushSoftness(), erase);
+        stampBrushMaskAt(state.selectedLayerIdx, imgX, imgY, erase);
+        gesture = {
+          kind: "brush_paint",
+          pointerId: e.pointerId,
+          lastImgX: imgX,
+          lastImgY: imgY,
+          erase,
+        };
+        stageRef.setPointerCapture(e.pointerId);
+        drawFrame();
+        return;
+      }
+    }
     // Precedence: (1) image transform handles, (2) frame resize handle,
     // (3) image move (interior of artboard, image layer selected). All are
     // left-button.
@@ -2396,30 +2451,6 @@ export const Viewport: Component = () => {
           drawFrame();
           return;
         }
-      }
-    }
-    if (activeMask()?.kind === "brush" && e.button === 0) {
-      const t = getViewTransform(stageRef.clientWidth, stageRef.clientHeight);
-      if (t.scale > 0) {
-        const rect = stageRef.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        const world = screenToWorld(sx, sy, t);
-        const imgX = world.x - getViewWorldOffset().x;
-        const imgY = world.y - getViewWorldOffset().y;
-        const erase = e.altKey;
-        brushOverlay.stamp(imgX, imgY, brushSize(), brushSoftness(), erase);
-        stampBrushMaskAt(state.selectedLayerIdx, imgX, imgY, erase);
-        gesture = {
-          kind: "brush_paint",
-          pointerId: e.pointerId,
-          lastImgX: imgX,
-          lastImgY: imgY,
-          erase,
-        };
-        stageRef.setPointerCapture(e.pointerId);
-        drawFrame();
-        return;
       }
     }
     if (activeMask()) {
@@ -3172,10 +3203,10 @@ export const Viewport: Component = () => {
               Pick neutral
             </div>
           )}
-          {activeMask() && (
+          {(activeMask() || brushPaintingActive()) && (
             <div class="absolute left-4 top-4 flex items-center gap-4xs rounded-full border border-white/10 bg-black/50 px-3xs py-5xs type-control-super-wide text-white/75 backdrop-blur">
               <span>Mask</span>
-              {activeMask()?.kind === "brush" ? (
+              {brushPaintingActive() ? (
                 <span class="text-white/35">Brush</span>
               ) : (
                 <div class="flex items-center gap-5xs">
@@ -3198,7 +3229,7 @@ export const Viewport: Component = () => {
                 </div>
               )}
               <div class="flex items-center gap-2xs">
-                {activeMask()?.kind === "brush" && (
+                {brushPaintingActive() && (
                   <>
                     <div class="h-3.5 w-px bg-white/20" />
                     <Slider
@@ -3301,7 +3332,7 @@ export const Viewport: Component = () => {
               aria-label="Mask brush tool"
               aria-pressed={viewportTool() === "mask_brush"}
               title="Mask brush: paint a mask on the selected layer, Alt to erase"
-              onClick={() => void activateMaskBrushTool()}
+              onClick={() => activateMaskBrushTool()}
             >
               <svg
                 viewBox="0 0 24 24"

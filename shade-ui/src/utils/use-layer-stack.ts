@@ -395,9 +395,11 @@ async function removeMask(idx: number) {
   }
 }
 
+// Unlike gradient masks (whose drag handles require the mask part to be
+// selected), brush masks are painted via the mask brush tool with the parent
+// layer selected, so creation deliberately leaves the selection untouched.
 async function createBrushMask(idx: number) {
   await runLayerMutation(() => bridge.createBrushMask(idx));
-  selectMask(idx);
 }
 
 async function stampBrushMask(
