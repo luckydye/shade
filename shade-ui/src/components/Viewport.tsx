@@ -64,7 +64,7 @@ import { TextQuickControls } from "./TextQuickControls";
 
 type MaskHandle = "start" | "end" | "center" | "edge";
 type ImageResizeHandle = "top-left" | "top-right" | "bottom-right" | "bottom-left";
-type ViewportTool = "select" | "text";
+type ViewportTool = "select" | "text" | "mask_brush" | "gradient_mask";
 
 type Gesture =
   | {
@@ -477,6 +477,119 @@ export const Viewport: Component = () => {
     if (brushCursor) return brushCursor;
     return viewportTool() === "text" ? "text" : undefined;
   });
+
+  const isMaskTool = (tool: ViewportTool) =>
+    tool === "mask_brush" || tool === "gradient_mask";
+
+  function selectViewportTool(tool: ViewportTool) {
+    if (
+      !isMaskTool(tool) &&
+      isMaskTool(viewportTool()) &&
+      state.selectedLayerPart === "mask"
+    ) {
+      layers.select(state.selectedLayerIdx);
+    }
+    setViewportTool(tool);
+  }
+
+  async function activateMaskBrushTool() {
+    const idx = state.selectedLayerIdx;
+    const layer = state.layers[idx];
+    if (!layer) return;
+    try {
+      if (layer.has_mask && layer.mask_params?.kind === "brush") {
+        layers.selectMask(idx);
+      } else {
+        await layers.createBrushMask(idx);
+      }
+      setViewportTool("mask_brush");
+    } catch (error) {
+      handleViewportArtboardActionError(error);
+    }
+  }
+
+  async function activateGradientMaskTool() {
+    const idx = state.selectedLayerIdx;
+    const layer = state.layers[idx];
+    if (!layer) return;
+    try {
+      const kind = layer.mask_params?.kind;
+      if (layer.has_mask && (kind === "linear" || kind === "radial")) {
+        layers.selectMask(idx);
+      } else {
+        await layers.applyGradientMask({
+          kind: "linear",
+          layer_idx: idx,
+          x1: 0,
+          y1: 0,
+          x2: 0,
+          y2: state.canvasHeight,
+        });
+      }
+      setViewportTool("gradient_mask");
+    } catch (error) {
+      handleViewportArtboardActionError(error);
+    }
+  }
+
+  // Switch the active gradient mask between linear and radial, carrying the
+  // existing geometry over so the mask stays roughly in place.
+  async function setGradientMaskKind(kind: "linear" | "radial") {
+    const mp = activeMask();
+    const idx = state.selectedLayerIdx;
+    if (!mp || mp.kind === kind || mp.kind === "brush") return;
+    try {
+      if (kind === "radial") {
+        const x1 = mp.x1 ?? 0;
+        const y1 = mp.y1 ?? 0;
+        const x2 = mp.x2 ?? 0;
+        const y2 = mp.y2 ?? state.canvasHeight;
+        await layers.applyGradientMask({
+          kind: "radial",
+          layer_idx: idx,
+          cx: (x1 + x2) / 2,
+          cy: (y1 + y2) / 2,
+          radius: Math.max(1, Math.hypot(x2 - x1, y2 - y1) / 2),
+        });
+      } else {
+        const cx = mp.cx ?? state.canvasWidth / 2;
+        const cy = mp.cy ?? state.canvasHeight / 2;
+        const radius =
+          mp.radius ?? Math.min(state.canvasWidth, state.canvasHeight) / 2;
+        await layers.applyGradientMask({
+          kind: "linear",
+          layer_idx: idx,
+          x1: cx,
+          y1: cy - radius,
+          x2: cx,
+          y2: cy + radius,
+        });
+      }
+    } catch (error) {
+      handleViewportArtboardActionError(error);
+    }
+  }
+
+  // The mask tools operate on the selected layer's mask; once that mask stops
+  // being active (layer switch, mask removal, deselection) or changes to a kind
+  // the tool doesn't handle, fall back to the select tool so the pressed state
+  // matches what clicks do.
+  createEffect(() => {
+    const tool = viewportTool();
+    const kind = activeMask()?.kind;
+    if (tool === "mask_brush" && kind !== "brush") {
+      setViewportTool("select");
+    } else if (tool === "gradient_mask" && kind !== "linear" && kind !== "radial") {
+      setViewportTool("select");
+    }
+  });
+
+  const maskKindButtonClass = (kind: "linear" | "radial") =>
+    `rounded-full px-3xs py-5xs transition ${
+      activeMask()?.kind === kind
+        ? "bg-white/20 text-white"
+        : "text-white/35 hover:bg-white/10 hover:text-white"
+    }`;
 
   const viewportToolButtonClass = (tool: ViewportTool) =>
     `flex h-9 w-9 items-center justify-center rounded-md border text-white transition ${
@@ -3060,20 +3173,30 @@ export const Viewport: Component = () => {
             </div>
           )}
           {activeMask() && (
-            <div
-              class="absolute left-4 top-4 flex items-center gap-4xs rounded-full border border-white/10 bg-black/50 px-3xs py-5xs type-control-super-wide text-white/75 backdrop-blur"
-              style={{
-                "pointer-events": activeMask()?.kind === "brush" ? "auto" : "none",
-              }}
-            >
+            <div class="absolute left-4 top-4 flex items-center gap-4xs rounded-full border border-white/10 bg-black/50 px-3xs py-5xs type-control-super-wide text-white/75 backdrop-blur">
               <span>Mask</span>
-              <span class="text-white/35">
-                {activeMask()?.kind === "linear"
-                  ? "Linear"
-                  : activeMask()?.kind === "radial"
-                    ? "Radial"
-                    : "Brush"}
-              </span>
+              {activeMask()?.kind === "brush" ? (
+                <span class="text-white/35">Brush</span>
+              ) : (
+                <div class="flex items-center gap-5xs">
+                  <Button
+                    type="button"
+                    class={maskKindButtonClass("linear")}
+                    aria-pressed={activeMask()?.kind === "linear"}
+                    onClick={() => void setGradientMaskKind("linear")}
+                  >
+                    Linear
+                  </Button>
+                  <Button
+                    type="button"
+                    class={maskKindButtonClass("radial")}
+                    aria-pressed={activeMask()?.kind === "radial"}
+                    onClick={() => void setGradientMaskKind("radial")}
+                  >
+                    Radial
+                  </Button>
+                </div>
+              )}
               <div class="flex items-center gap-2xs">
                 {activeMask()?.kind === "brush" && (
                   <>
@@ -3134,7 +3257,7 @@ export const Viewport: Component = () => {
               aria-label="Select tool"
               aria-pressed={viewportTool() === "select"}
               title="Select"
-              onClick={() => setViewportTool("select")}
+              onClick={() => selectViewportTool("select")}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -3155,7 +3278,7 @@ export const Viewport: Component = () => {
               aria-label="Text tool"
               aria-pressed={viewportTool() === "text"}
               title="Text: click to add, click existing text to edit"
-              onClick={() => setViewportTool("text")}
+              onClick={() => selectViewportTool("text")}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -3170,6 +3293,50 @@ export const Viewport: Component = () => {
                 <path d="M5 6h14" />
                 <path d="M12 6v12" />
                 <path d="M9 18h6" />
+              </svg>
+            </Button>
+            <Button
+              type="button"
+              class={viewportToolButtonClass("mask_brush")}
+              aria-label="Mask brush tool"
+              aria-pressed={viewportTool() === "mask_brush"}
+              title="Mask brush: paint a mask on the selected layer, Alt to erase"
+              onClick={() => void activateMaskBrushTool()}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4.5 w-4.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08" />
+                <path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z" />
+              </svg>
+            </Button>
+            <Button
+              type="button"
+              class={viewportToolButtonClass("gradient_mask")}
+              aria-label="Gradient mask tool"
+              aria-pressed={viewportTool() === "gradient_mask"}
+              title="Gradient mask: add a linear or radial mask to the selected layer"
+              onClick={() => void activateGradientMaskTool()}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4.5 w-4.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none" />
               </svg>
             </Button>
           </div>

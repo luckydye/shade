@@ -301,7 +301,6 @@ export const Inspector: Component = () => {
   const [pendingAddedLayerFocus, setPendingAddedLayerFocus] =
     createSignal<MobileLayerFocus | null>(null);
   const [isPickerOpen, setIsPickerOpen] = createSignal(false);
-  const [maskPickerLayer, setMaskPickerLayer] = createSignal<number | null>(null);
   const [hslTab, setHslTab] = createSignal<"red" | "green" | "blue">("red");
   const [hslControlMode, setHslControlMode] = createSignal<"sliders" | "scope">(
     "sliders",
@@ -1191,38 +1190,6 @@ export const Inspector: Component = () => {
     }
   };
 
-  const handleApplyLinearMask = async (idx: number) => {
-    const w = state.canvasWidth;
-    const h = state.canvasHeight;
-    await layers.applyGradientMask({
-      kind: "linear",
-      layer_idx: idx,
-      x1: 0,
-      y1: 0,
-      x2: 0,
-      y2: h,
-    });
-    setMaskPickerLayer(null);
-  };
-
-  const handleApplyRadialMask = async (idx: number) => {
-    const w = state.canvasWidth;
-    const h = state.canvasHeight;
-    await layers.applyGradientMask({
-      kind: "radial",
-      layer_idx: idx,
-      cx: w / 2,
-      cy: h / 2,
-      radius: Math.min(w, h) / 2,
-    });
-    setMaskPickerLayer(null);
-  };
-
-  const handleApplyBrushMask = async (idx: number) => {
-    await layers.createBrushMask(idx);
-    setMaskPickerLayer(null);
-  };
-
   const handleRemoveMask = async (idx: number) => {
     await layers.removeMask(idx);
   };
@@ -1888,22 +1855,7 @@ export const Inspector: Component = () => {
                     }}
                   />
                 </Show>
-                {layer.has_mask ? (
-                  <span />
-                ) : (
-                  <Button
-                    type="button"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setMaskPickerLayer(maskPickerLayer() === realIdx ? null : realIdx);
-                    }}
-                    class="ml-5xs border-l style-border-subtle pl-4xs type-control style-text-faint transition-colors hover:style-text focus-visible:outline-none"
-                    title="Add gradient mask"
-                  >
-                    +M
-                  </Button>
-                )}
+                <span />
                 <Show when={layer.kind !== "image"}>
                   <Button
                     type="button"
@@ -1969,31 +1921,6 @@ export const Inspector: Component = () => {
                     title="Remove mask"
                   >
                     x
-                  </Button>
-                </div>
-              </Show>
-              <Show when={maskPickerLayer() === realIdx}>
-                <div class="ml-s grid grid-cols-3 gap-4xs">
-                  <Button
-                    type="button"
-                    onClick={() => void handleApplyLinearMask(realIdx)}
-                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
-                  >
-                    Linear
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => void handleApplyRadialMask(realIdx)}
-                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
-                  >
-                    Radial
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => void handleApplyBrushMask(realIdx)}
-                    class="h-8 rounded-md border style-border style-surface px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40"
-                  >
-                    Brush
                   </Button>
                 </div>
               </Show>
@@ -2187,7 +2114,7 @@ export const Inspector: Component = () => {
 
   return (
     <aside class="flex w-[350px] flex-none touch-compact:w-auto">
-      <div class="flex w-full h-[calc(100%-1rem)] min-h-0 flex-col touch-compact:hidden rounded-sm style-surface-header">
+      <div class="flex mt-1 w-full h-full min-h-0 flex-col touch-compact:hidden rounded-sm style-surface-header">
         <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
           <div class="flex flex-col gap-4xs px-4xs">
             <DesktopLayerList />

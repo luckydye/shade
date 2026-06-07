@@ -10,7 +10,7 @@ const MIN_LONG_EDGE = 1024;
 const OVERLAY_R = 220;
 const OVERLAY_G = 30;
 const OVERLAY_B = 30;
-const OVERLAY_ALPHA = 0.65;
+const OVERLAY_ALPHA = 0.4;
 
 export function getMaskThumbnail(
   layerIdx: number,
