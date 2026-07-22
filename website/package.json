@@ -4,9 +4,9 @@
   "version": "0.0.1",
   "scripts": {
     "prebuild": "node scripts/download-web.mjs",
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview"
+    "dev": "bunx astro dev",
+    "build": "bunx astro build",
+    "preview": "bunx astro preview"
   },
   "dependencies": {
     "@astrojs/vercel": "^9.0.5",
