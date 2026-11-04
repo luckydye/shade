@@ -190,7 +190,37 @@ fn dispatch(
 // ─── DenoisePipeline ──────────────────────────────────────────────────────────
 
 impl DenoisePipeline {
-    pub fn new(ctx: &GpuContext) -> Self {
+    pub fn new(ctx: &GpuContext) -> Option<Self> {
+        let adapter_info = ctx.adapter.get_info();
+        log::info!(
+            "denoise: adapter={} backend={:?}",
+            adapter_info.name,
+            adapter_info.backend
+        );
+
+        // Mali GPU drivers have a bug in their SPIR-V compiler that causes a
+        // segfault when compiling compute shaders with rgba16float storage
+        // textures.  Skip the denoise pipeline on Mali to avoid the crash.
+        if adapter_info.name.to_lowercase().contains("mali") {
+            log::warn!(
+                "denoise: Mali GPU detected — skipping denoise pipeline (driver compiler bug)"
+            );
+            return None;
+        }
+
+        let format_features = ctx
+            .adapter
+            .get_texture_format_features(crate::INTERNAL_TEXTURE_FORMAT);
+        if !format_features
+            .allowed_usages
+            .contains(TextureUsages::STORAGE_BINDING)
+        {
+            log::warn!(
+                "denoise: Rgba16Float storage textures not supported, skipping denoise pipeline"
+            );
+            return None;
+        }
+
         let device = &ctx.device;
 
         let guide_h_bgl = three_binding_bgl(device, "denoise_guide_h_bgl");
@@ -199,7 +229,7 @@ impl DenoisePipeline {
         let bilateral_v_bgl = four_binding_bgl(device, "denoise_bilateral_v_bgl");
         let nlm_bgl = three_binding_bgl(device, "denoise_nlm_bgl");
 
-        Self {
+        Some(Self {
             guide_h_pipeline: make_pipeline(
                 device,
                 GUIDE_H_WGSL,
@@ -240,7 +270,7 @@ impl DenoisePipeline {
                 "denoise_nlm_pl",
             ),
             nlm_bgl,
-        }
+        })
     }
 
     pub fn process(

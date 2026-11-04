@@ -87,7 +87,7 @@ pub struct Renderer {
     pub composite_pipeline: CompositePipeline,
     pub brush_stamp_pipeline: Option<BrushStampPipeline>,
     pub sharpen2_pipeline: SharpenTwoPassPipeline,
-    pub denoise_pipeline: DenoisePipeline,
+    pub denoise_pipeline: Option<DenoisePipeline>,
     pub texture_cache: TextureCache,
     pub color_transform_pipeline: ColorTransformPipeline,
     pub text_pipeline: TextPipeline,
@@ -390,12 +390,30 @@ impl Renderer {
                 AdjustmentOp::Hsl(params) => {
                     self.hsl_pipeline.process(&self.ctx, current_tex, *params)?
                 }
-                AdjustmentOp::Denoise(params) => self.denoise_pipeline.process(
-                    &self.ctx,
-                    current_tex,
-                    *params,
-                    effect_space,
-                ),
+                AdjustmentOp::Denoise(params) => {
+                    if let Some(pipeline) = &self.denoise_pipeline {
+                        pipeline.process(&self.ctx, current_tex, *params, effect_space)
+                    } else {
+                        let (w, h) = (current_tex.width(), current_tex.height());
+                        let output = self.ctx.acquire_work_texture(w, h, "denoise_passthrough");
+                        let mut encoder = self.ctx.device.create_command_encoder(
+                            &wgpu::CommandEncoderDescriptor {
+                                label: Some("denoise_passthrough"),
+                            },
+                        );
+                        encoder.copy_texture_to_texture(
+                            current_tex.as_image_copy(),
+                            output.as_image_copy(),
+                            wgpu::Extent3d {
+                                width: w,
+                                height: h,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        self.ctx.queue.submit(std::iter::once(encoder.finish()));
+                        output
+                    }
+                }
             };
             if let Some(previous_output) = owned_textures.pop() {
                 self.ctx.release_work_texture(previous_output);
@@ -661,8 +679,9 @@ impl Renderer {
                                                 .process(&self.ctx, tex_in, *params)?,
                                         ),
                                         AdjustmentOp::Denoise(params) => {
-                                            if params.luma_strength > 0.0
-                                                || params.chroma_strength > 0.0
+                                            if (params.luma_strength > 0.0
+                                                || params.chroma_strength > 0.0)
+                                                && self.denoise_pipeline.is_some()
                                             {
                                                 let effect_space =
                                                     texture_to_reference_effect_space(
@@ -671,7 +690,7 @@ impl Renderer {
                                                         canvas_width,
                                                         canvas_height,
                                                     );
-                                                Some(self.denoise_pipeline.process(
+                                                Some(self.denoise_pipeline.as_ref().unwrap().process(
                                                     &self.ctx,
                                                     tex_in,
                                                     *params,
@@ -1637,12 +1656,9 @@ fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
         }
         AdjustmentOp::Curves { control_points, .. } => control_points.is_none(),
         AdjustmentOp::LsCurve { control_points, .. } => control_points.is_none(),
-        AdjustmentOp::Color(params) => {
-            params.saturation == 0.0
-                && params.vibrancy == 0.0
-                && params.temperature == 0.0
-                && params.tint == 0.0
-        }
+        // Saturation is a multiplier: neutral is 1.0. Testing it against 0.0 skipped a
+        // full desaturation and ran an identity pass in its place.
+        AdjustmentOp::Color(params) => params.is_neutral(),
         AdjustmentOp::Vignette(params) => params.amount == 0.0,
         AdjustmentOp::Sharpen(params) => params.amount == 0.0,
         AdjustmentOp::Grain(params) => params.amount == 0.0,

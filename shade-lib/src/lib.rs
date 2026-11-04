@@ -103,15 +103,47 @@ impl Default for ToneParams {
 }
 
 /// Color adjustment parameters.
+///
+/// Saturation is a multiplier and the rest are signed offsets, so the value that
+/// changes nothing is [`ColorParams::NEUTRAL`] and not a zeroed struct. `Default`
+/// returns the neutral parameters for that reason.
 #[repr(C)]
 #[derive(
-    Copy, Clone, Debug, Default, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
+    Copy,
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    bytemuck::Pod,
+    bytemuck::Zeroable,
 )]
 pub struct ColorParams {
     pub saturation: f32,
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
+}
+
+impl ColorParams {
+    /// The parameters that leave every pixel alone.
+    pub const NEUTRAL: Self = Self {
+        saturation: 1.0,
+        vibrancy: 0.0,
+        temperature: 0.0,
+        tint: 0.0,
+    };
+
+    /// Whether applying these would leave every pixel alone.
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::NEUTRAL
+    }
+}
+
+impl Default for ColorParams {
+    fn default() -> Self {
+        Self::NEUTRAL
+    }
 }
 
 /// Vignette parameters.
@@ -1898,6 +1930,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn neutral_colour_params_are_a_multiplier_of_one() {
+        // The no-op gate used to compare saturation against 0.0, so asking for
+        // monochrome was thrown away and asking for the identity ran a pass.
+        assert_eq!(ColorParams::default(), ColorParams::NEUTRAL);
+        assert!(ColorParams::NEUTRAL.is_neutral());
+        assert!(!ColorParams {
+            saturation: 0.0,
+            vibrancy: 0.0,
+            temperature: 0.0,
+            tint: 0.0,
+        }
+        .is_neutral());
     }
 
     #[test]
