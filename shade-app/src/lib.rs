@@ -7,6 +7,7 @@
 //!   the peer-pairing confirmation.
 
 pub mod editor;
+pub mod media;
 
 #[cfg(feature = "native")]
 mod native;
