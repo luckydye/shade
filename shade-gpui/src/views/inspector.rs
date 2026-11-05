@@ -7,6 +7,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme};
 
 use crate::adjustments::AdjustmentField;
 use crate::store::Store;
+use crate::views::layers_panel::LayersPanel;
 use crate::theme::{spacing, Style};
 
 pub const INSPECTOR_WIDTH: gpui::Pixels = px(300.);
@@ -14,6 +15,7 @@ pub const INSPECTOR_WIDTH: gpui::Pixels = px(300.);
 pub struct Inspector {
     pub store: Entity<Store>,
     pub sliders: Vec<(AdjustmentField, Entity<SliderState>)>,
+    pub layers: Entity<LayersPanel>,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -48,9 +50,11 @@ impl Inspector {
             }
             cx.notify();
         }));
+        let layers = cx.new(|cx| LayersPanel::new(store.clone(), window, cx));
         Self {
             store,
             sliders,
+            layers,
             _subscriptions: subscriptions,
         }
     }
@@ -71,6 +75,7 @@ impl Render for Inspector {
             .bg(cx.theme().sidebar)
             .border_l_1()
             .border_color(style.border)
+            .child(self.layers.clone())
             .child(
                 div()
                     .text_color(style.text_strong)

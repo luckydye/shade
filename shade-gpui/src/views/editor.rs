@@ -7,11 +7,13 @@ use shade_canvas::types::Point;
 use crate::store::Store;
 use crate::theme::Style;
 use crate::views::inspector::Inspector;
+use crate::views::overlays::Overlays;
 
 pub fn render(
     entity: &Entity<Store>,
     state: &Store,
     inspector: Entity<Inspector>,
+    overlays: Entity<Overlays>,
     cx: &App,
 ) -> impl IntoElement {
     let style = cx.global::<Style>();
@@ -60,6 +62,8 @@ pub fn render(
                 )
                 .children(placeholder)
                 .children(preview)
+                // TEMPORARY layer-tool overlay mount until the viewport overlay hook lands.
+                .child(overlays)
                 .on_scroll(move |event, window, cx| {
                     let delta = event.delta.pixel_delta(window.line_height());
                     let zoom = event.modifiers.platform || event.modifiers.control;

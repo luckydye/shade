@@ -15,11 +15,13 @@ use crate::actions::*;
 use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 use crate::theme;
+use crate::views::overlays::Overlays;
 use crate::views::{editor, inspector::Inspector, library, toolbar};
 
 pub struct ShadeApp {
     pub store: Entity<Store>,
     pub inspector: Entity<Inspector>,
+    pub overlays: Entity<Overlays>,
     pub focus: FocusHandle,
     pub _pump: Task<()>,
     pub _subscriptions: Vec<Subscription>,
@@ -34,6 +36,7 @@ impl ShadeApp {
     ) -> Self {
         let store = cx.new(|cx| Store::new(core, cx));
         let inspector = cx.new(|cx| Inspector::new(store.clone(), window, cx));
+        let overlays = cx.new(|cx| Overlays::new(store.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Messages are applied strictly in arrival order on the foreground.
@@ -56,6 +59,7 @@ impl ShadeApp {
         Self {
             store,
             inspector,
+            overlays,
             focus,
             _pump: pump,
             _subscriptions: subscriptions,
@@ -116,7 +120,7 @@ impl Render for ShadeApp {
         let body = match view {
             View::Library => library::render(&self.store, state, window, cx).into_any_element(),
             View::Editor => {
-                editor::render(&self.store, state, self.inspector.clone(), cx).into_any_element()
+                editor::render(&self.store, state, self.inspector.clone(), self.overlays.clone(), cx).into_any_element()
             }
         };
         let s = &self.store;
