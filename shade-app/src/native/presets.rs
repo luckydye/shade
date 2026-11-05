@@ -186,7 +186,19 @@ impl App {
     }
     /// Replace the open document's edits with the preset (persisted in place).
     pub async fn load_preset(&self, name: &str) -> Result<(), String> {
-        let file = self.read_preset_file(name)?;
+        self.apply_preset_file(self.read_preset_file(name)?).await
+    }
+    /// The open document's edits as preset JSON (copy edits).
+    pub fn current_preset_json(&self) -> Result<String, String> {
+        let file =
+            PresetFile::from_layer_data(non_image_layer_data(&self.editor().stack));
+        serde_json::to_string(&file).map_err(|e| e.to_string())
+    }
+    /// Replace the open document's edits with preset JSON (paste edits).
+    pub async fn apply_preset_json(&self, json: &str) -> Result<(), String> {
+        self.apply_preset_file(PresetFile::parse(json)?).await
+    }
+    pub async fn apply_preset_file(&self, file: PresetFile) -> Result<(), String> {
         self.edit(|st| {
             st.replace_edit_layers(
                 file.layers,

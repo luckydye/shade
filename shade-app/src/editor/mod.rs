@@ -3,6 +3,7 @@
 //! with persistence and change notification.
 
 pub mod edit_apply;
+pub mod history;
 pub mod layers;
 pub mod masks;
 pub mod presets;
@@ -10,6 +11,7 @@ pub mod state;
 pub mod text_layers;
 
 pub use edit_apply::EditParams;
+pub use history::History;
 pub use layers::*;
 pub use masks::*;
 pub use presets::{PresetFile, BUNDLED_PRESETS};

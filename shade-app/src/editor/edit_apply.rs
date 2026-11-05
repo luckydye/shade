@@ -6,7 +6,7 @@ use shade_lib::{
     VignetteParams,
 };
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct EditParams {
     pub layer_idx: usize,
     pub op: String, // "tone", "curves", "ls_curve", "color", "vignette", "sharpen", "grain"

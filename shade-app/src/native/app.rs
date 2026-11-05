@@ -156,10 +156,41 @@ impl App {
         })
     }
 
-    /// Push the current layer stack snapshot to the host.
+    /// Record the current layer stack in the undo history and push its
+    /// snapshot to the host.
     pub fn broadcast_layer_stack(&self) {
-        let stack = self.editor().layer_stack_info();
+        let stack = {
+            let mut st = self.editor();
+            let st = &mut *st;
+            st.history.record(&st.stack, now_ms());
+            st.layer_stack_info()
+        };
         self.emit(AppEvent::LayerStackSnapshot { stack });
+    }
+
+    /// Step the document back one history step (persisted + broadcast).
+    pub async fn undo(&self) -> Result<(), String> {
+        let changed = {
+            let mut st = self.editor();
+            let st = &mut *st;
+            st.history.undo(&mut st.stack)
+        };
+        if changed {
+            self.commit_editor_change().await?;
+        }
+        Ok(())
+    }
+
+    pub async fn redo(&self) -> Result<(), String> {
+        let changed = {
+            let mut st = self.editor();
+            let st = &mut *st;
+            st.history.redo(&mut st.stack)
+        };
+        if changed {
+            self.commit_editor_change().await?;
+        }
+        Ok(())
     }
 
     /// Persist the in-progress edit version and broadcast the resulting stack.
@@ -178,4 +209,13 @@ impl App {
         self.commit_editor_change().await?;
         Ok(result)
     }
+}
+
+/// Wall clock in milliseconds, for history merging.
+pub fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock is before the unix epoch")
+        .as_secs_f64()
+        * 1000.0
 }

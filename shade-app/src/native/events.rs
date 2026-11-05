@@ -1,7 +1,7 @@
 //! Core → host notifications. Serializes with `type` tags in snake_case so a
 //! JS frontend can consume them directly.
 
-use crate::editor::LayerStackInfo;
+use crate::editor::{LayerInfoResponse, LayerStackInfo};
 use crate::native::media_libraries::MediaLibrary;
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +56,12 @@ pub enum AppEvent {
     CameraHostsChanged {
         hosts: Vec<String>,
     },
+    /// A new document was installed in the editor (followed by its
+    /// `LayerStackSnapshot`). Undo history starts fresh.
+    ImageOpened {
+        info: LayerInfoResponse,
+        source_name: Option<String>,
+    },
     /// Authoritative layer-stack state, pushed after every editor mutation.
     LayerStackSnapshot {
         stack: LayerStackInfo,
@@ -101,6 +107,9 @@ pub enum PreviewQuality {
 pub enum PreviewFrameKind {
     Rgba,
     RgbaFloat16,
+    /// Display-encoded BGRA8 (straight alpha) from the resident-source
+    /// `Renderer::render_preview` path; ready to hand to a native image.
+    Bgra8,
 }
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -108,8 +117,9 @@ pub enum PreviewColorSpace {
     Srgb,
     DisplayP3,
 }
-/// A rendered viewport preview. `pixels` is RGBA8, or little-endian RGBA f16
-/// when `kind` is `RgbaFloat16`.
+/// A rendered viewport preview, `width`×`height` pixels laid out per `kind`
+/// (RGBA8, little-endian RGBA f16 or BGRA8). `crop_*` is the rendered region
+/// in source-image coordinates.
 #[derive(Clone, Debug)]
 pub struct PreviewFrame {
     pub artboard_id: String,

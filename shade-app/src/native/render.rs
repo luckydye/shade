@@ -6,27 +6,30 @@ use crate::native::events::{
     AppHost, PreviewColorSpace, PreviewFrame, PreviewFrameKind, PreviewQuality,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::{FloatImage, LayerStack, PreviewCrop as GpuPreviewCrop, Renderer};
+use shade_lib::{
+    ColorSpace, FloatImage, LayerStack, PreviewCrop as GpuPreviewCrop, PreviewViewport,
+    Renderer,
+};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub enum RenderJob {
-    /// Push-based preview render. Result is pushed to the preview channel
-    /// instead of returned via oneshot. Carries `artboard_id` + `generation`
-    /// so the frontend can discard stale frames.
+    /// Push-based preview render, delivered through `AppHost::preview_frame`.
+    /// Carries `artboard_id` + `generation` so the host can discard stale frames.
     ViewportPreview {
         artboard_id: String,
         generation: u64,
         quality: PreviewQuality,
         stack: LayerStack,
-        sources: Arc<std::collections::HashMap<shade_lib::TextureId, FloatImage>>,
+        sources: ImageSources,
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
-        use_float16: bool,
+        kind: PreviewFrameKind,
     },
     Export {
         stack: LayerStack,
-        sources: Arc<std::collections::HashMap<shade_lib::TextureId, FloatImage>>,
+        sources: ImageSources,
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
@@ -35,12 +38,140 @@ pub enum RenderJob {
 }
 pub struct ThumbnailRenderJob {
     pub stack: LayerStack,
-    pub sources: Arc<std::collections::HashMap<shade_lib::TextureId, FloatImage>>,
+    pub sources: ImageSources,
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub request: PreviewRenderRequest,
     pub response: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
 }
+
+/// Sources uploaded for `Renderer::render_preview`, keyed by texture id with
+/// the pixel buffer they were uploaded from.
+pub type ResidentSources = HashMap<shade_lib::TextureId, Arc<[f32]>>;
+
+/// Make the renderer's resident preview sources match `sources`: upload new or
+/// replaced images, evict ones no longer referenced.
+pub fn sync_resident_sources(
+    renderer: &Renderer,
+    resident: &mut ResidentSources,
+    sources: &HashMap<shade_lib::TextureId, FloatImage>,
+) {
+    resident.retain(|id, pixels| {
+        let keep = sources
+            .get(id)
+            .is_some_and(|image| Arc::ptr_eq(&image.pixels, pixels));
+        if !keep {
+            renderer.remove_preview_source(*id);
+        }
+        keep
+    });
+    for (id, image) in sources {
+        if !resident.contains_key(id) {
+            renderer.set_preview_source(*id, image);
+            resident.insert(*id, image.pixels.clone());
+        }
+    }
+}
+
+pub fn gpu_crop(crop: &PreviewCrop) -> GpuPreviewCrop {
+    GpuPreviewCrop {
+        x: crop.x,
+        y: crop.y,
+        width: crop.width,
+        height: crop.height,
+    }
+}
+
+/// Render one viewport preview to `kind`-encoded pixels.
+#[allow(clippy::too_many_arguments)]
+pub fn render_viewport_pixels(
+    runtime: &tokio::runtime::Runtime,
+    renderer: &Renderer,
+    resident: &mut ResidentSources,
+    stack: &LayerStack,
+    sources: &HashMap<shade_lib::TextureId, FloatImage>,
+    canvas_width: u32,
+    canvas_height: u32,
+    quality: PreviewQuality,
+    request: &PreviewRenderRequest,
+    kind: PreviewFrameKind,
+) -> Result<Vec<u8>, String> {
+    let crop = gpu_crop(
+        request
+            .crop
+            .as_ref()
+            .expect("viewport preview jobs always carry a crop"),
+    );
+    let (width, height) = (request.target_width, request.target_height);
+    match kind {
+        PreviewFrameKind::Rgba => runtime
+            .block_on(renderer.render_stack_preview(
+                stack,
+                sources,
+                canvas_width,
+                canvas_height,
+                width,
+                height,
+                Some(crop),
+            ))
+            .map_err(|e| e.to_string()),
+        PreviewFrameKind::RgbaFloat16 => runtime
+            .block_on(renderer.render_stack_preview_f16(
+                stack,
+                sources,
+                canvas_width,
+                canvas_height,
+                width,
+                height,
+                Some(crop),
+            ))
+            .map(|words| words.into_iter().flat_map(u16::to_le_bytes).collect())
+            .map_err(|e| e.to_string()),
+        PreviewFrameKind::Bgra8 => {
+            sync_resident_sources(renderer, resident, sources);
+            let quality = match quality {
+                PreviewQuality::Interactive => shade_lib::PreviewQuality::Interactive,
+                PreviewQuality::Final => shade_lib::PreviewQuality::Final,
+            };
+            runtime
+                .block_on(renderer.render_preview(
+                    stack,
+                    canvas_width,
+                    canvas_height,
+                    &PreviewViewport {
+                        region: crop,
+                        width,
+                        height,
+                    },
+                    &ColorSpace::Srgb,
+                    quality,
+                    None,
+                ))
+                .map(|pixels| pixels.bgra)
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// Keep only the newest preview job per artboard (jobs arrive in generation
+/// order), so a burst of viewport updates renders just the latest state.
+pub fn latest_preview_jobs(jobs: Vec<RenderJob>) -> Vec<RenderJob> {
+    let mut latest: Vec<RenderJob> = Vec::new();
+    for job in jobs {
+        let RenderJob::ViewportPreview { artboard_id, .. } = &job else {
+            unreachable!("only preview jobs are coalesced");
+        };
+        let existing = latest.iter().position(|kept| {
+            matches!(kept, RenderJob::ViewportPreview { artboard_id: kept_id, .. } if kept_id == artboard_id)
+        });
+        match existing {
+            Some(index) => latest[index] = job,
+            None => latest.push(job),
+        }
+    }
+    latest
+}
+
 pub fn spawn_render_worker(
     host: Arc<dyn AppHost>,
 ) -> crossbeam_channel::Sender<RenderJob> {
@@ -48,90 +179,44 @@ pub fn spawn_render_worker(
     std::thread::Builder::new()
         .name("shade-render".into())
         .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_current_thread()
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    log::error!("render worker: failed to create runtime: {e}");
-                    return;
-                }
-            };
-            let renderer = match runtime.block_on(Renderer::new()) {
-                Ok(r) => r,
-                Err(e) => {
-                    log::error!("render worker: Renderer::new() failed: {e}");
-                    return;
-                }
-            };
-            let mut deferred: std::collections::VecDeque<RenderJob> =
-                std::collections::VecDeque::new();
+                .expect("render worker: failed to create runtime");
+            let renderer = runtime
+                .block_on(Renderer::new())
+                .expect("render worker: Renderer::new() failed");
+            let mut resident = ResidentSources::new();
+            let mut deferred = std::collections::VecDeque::<RenderJob>::new();
             loop {
-                let mut job = match deferred.pop_front() {
+                let job = match deferred.pop_front() {
                     Some(job) => job,
                     None => match receiver.recv() {
                         Ok(job) => job,
                         Err(_) => break,
                     },
                 };
-                if matches!(job, RenderJob::ViewportPreview { .. }) {
-                    // Drain all currently-queued preview jobs (stopping at the
-                    // first non-preview, which we defer). Then keep only the
-                    // latest generation per artboard so a rapid burst of zoom
-                    // updates skips straight to the latest viewport instead of
-                    // rendering every intermediate frame.
-                    let mut pending: Vec<RenderJob> = Vec::new();
-                    pending.push(job);
-                    loop {
-                        match receiver.try_recv() {
-                            Ok(next_job) => match &next_job {
-                                RenderJob::ViewportPreview { .. } => {
-                                    pending.push(next_job);
-                                }
-                                _ => {
-                                    deferred.push_back(next_job);
-                                    break;
-                                }
-                            },
-                            Err(crossbeam_channel::TryRecvError::Empty) => break,
-                            Err(crossbeam_channel::TryRecvError::Disconnected) => break,
+                let job = if matches!(job, RenderJob::ViewportPreview { .. }) {
+                    // Drain the queued preview jobs (a non-preview stops the
+                    // drain and stays ahead of them), keep the newest per artboard.
+                    let mut pending = vec![job];
+                    let mut barrier = None;
+                    while let Ok(next) = receiver.try_recv() {
+                        if matches!(next, RenderJob::ViewportPreview { .. }) {
+                            pending.push(next);
+                        } else {
+                            barrier = Some(next);
+                            break;
                         }
                     }
-                    use std::collections::HashMap;
-                    let mut latest: HashMap<String, RenderJob> = HashMap::new();
-                    for p in pending {
-                        if let RenderJob::ViewportPreview {
-                            ref artboard_id,
-                            generation,
-                            ..
-                        } = p
-                        {
-                            let aid = artboard_id.clone();
-                            let keep = match latest.get(&aid) {
-                                Some(RenderJob::ViewportPreview {
-                                    generation: existing_gen,
-                                    ..
-                                }) => generation >= *existing_gen,
-                                _ => true,
-                            };
-                            if keep {
-                                latest.insert(aid, p);
-                            }
-                        }
-                    }
-                    let mut kept: Vec<RenderJob> = latest.into_values().collect();
-                    job = match kept.pop() {
-                        Some(j) => j,
-                        None => continue,
-                    };
-                    // Stash the rest to be processed next loop iterations.
-                    // Front of `deferred` may hold a non-preview we just saw;
-                    // push the remaining previews behind it so it still wins.
-                    for remaining in kept {
-                        deferred.push_back(remaining);
-                    }
-                }
+                    let mut latest = latest_preview_jobs(pending).into_iter();
+                    let job = latest.next().expect("at least one preview job");
+                    deferred.extend(barrier);
+                    deferred.extend(latest);
+                    job
+                } else {
+                    job
+                };
                 match job {
                     RenderJob::ViewportPreview {
                         artboard_id,
@@ -142,106 +227,53 @@ pub fn spawn_render_worker(
                         canvas_width,
                         canvas_height,
                         request,
-                        use_float16,
+                        kind,
                     } => {
-                        let crop = request.crop.clone().map(|c| GpuPreviewCrop {
-                            x: c.x,
-                            y: c.y,
-                            width: c.width,
-                            height: c.height,
-                        });
-                        let crop_rect = request.crop.clone();
-                        let target_w = request.target_width;
-                        let target_h = request.target_height;
-                        let frame_result = if use_float16 {
+                        let result =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                runtime
-                                    .block_on(renderer.render_stack_preview_f16(
-                                        &stack,
-                                        sources.as_ref(),
-                                        canvas_width,
-                                        canvas_height,
-                                        target_w,
-                                        target_h,
-                                        crop,
-                                    ))
-                                    .map(|pixels: Vec<u16>| {
-                                        let mut bytes =
-                                            Vec::with_capacity(pixels.len() * 2);
-                                        for word in pixels {
-                                            bytes.extend_from_slice(&word.to_le_bytes());
-                                        }
-                                        bytes
-                                    })
-                                    .map_err(|e| e.to_string())
-                            }))
-                            .unwrap_or_else(|e| {
-                                Err(shade_io::image_loader::panic_payload_message(e))
-                            })
-                        } else {
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                runtime
-                                    .block_on(renderer.render_stack_preview(
-                                        &stack,
-                                        sources.as_ref(),
-                                        canvas_width,
-                                        canvas_height,
-                                        target_w,
-                                        target_h,
-                                        crop,
-                                    ))
-                                    .map_err(|e| e.to_string())
-                            }))
-                            .unwrap_or_else(|e| {
-                                Err(shade_io::image_loader::panic_payload_message(e))
-                            })
-                        };
-                        match frame_result {
-                            Ok(pixels) => {
-                                let (crop_x, crop_y, crop_w, crop_h) = crop_rect
-                                    .as_ref()
-                                    .map(|c| {
-                                        (
-                                            c.x as f64,
-                                            c.y as f64,
-                                            c.width as f64,
-                                            c.height as f64,
-                                        )
-                                    })
-                                    .unwrap_or((
-                                        0.0,
-                                        0.0,
-                                        canvas_width as f64,
-                                        canvas_height as f64,
-                                    ));
-                                let frame = PreviewFrame {
-                                    artboard_id,
-                                    generation,
+                                render_viewport_pixels(
+                                    &runtime,
+                                    &renderer,
+                                    &mut resident,
+                                    &stack,
+                                    sources.as_ref(),
+                                    canvas_width,
+                                    canvas_height,
                                     quality,
-                                    width: target_w,
-                                    height: target_h,
-                                    crop_x,
-                                    crop_y,
-                                    crop_width: crop_w,
-                                    crop_height: crop_h,
-                                    kind: if use_float16 {
-                                        PreviewFrameKind::RgbaFloat16
-                                    } else {
-                                        PreviewFrameKind::Rgba
-                                    },
-                                    color_space: if use_float16 {
-                                        PreviewColorSpace::DisplayP3
-                                    } else {
-                                        PreviewColorSpace::Srgb
-                                    },
-                                    pixels,
-                                };
-                                host.preview_frame(frame);
-                            }
+                                    &request,
+                                    kind,
+                                )
+                            }))
+                            .unwrap_or_else(|e| {
+                                Err(shade_io::image_loader::panic_payload_message(e))
+                            });
+                        let pixels = match result {
+                            Ok(pixels) => pixels,
                             Err(error) => {
                                 log::error!("viewport preview render failed: {error}");
+                                continue;
                             }
-                        }
+                        };
+                        let crop = request.crop.expect("checked while rendering");
+                        host.preview_frame(PreviewFrame {
+                            artboard_id,
+                            generation,
+                            quality,
+                            width: request.target_width,
+                            height: request.target_height,
+                            crop_x: crop.x as f64,
+                            crop_y: crop.y as f64,
+                            crop_width: crop.width as f64,
+                            crop_height: crop.height as f64,
+                            kind,
+                            color_space: match kind {
+                                PreviewFrameKind::RgbaFloat16 => PreviewColorSpace::DisplayP3,
+                                PreviewFrameKind::Rgba | PreviewFrameKind::Bgra8 => {
+                                    PreviewColorSpace::Srgb
+                                }
+                            },
+                            pixels,
+                        });
                     }
                     RenderJob::Export {
                         stack,
@@ -251,8 +283,8 @@ pub fn spawn_render_worker(
                         request,
                         response,
                     } => {
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| {
+                        let result =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 runtime
                                     .block_on(renderer.render_stack_preview(
                                         &stack,
@@ -261,19 +293,14 @@ pub fn spawn_render_worker(
                                         canvas_height,
                                         request.target_width,
                                         request.target_height,
-                                        request.crop.map(|crop| GpuPreviewCrop {
-                                            x: crop.x,
-                                            y: crop.y,
-                                            width: crop.width,
-                                            height: crop.height,
-                                        }),
+                                        request.crop.as_ref().map(gpu_crop),
                                     ))
                                     .map_err(|e| e.to_string())
-                            }),
-                        )
-                        .unwrap_or_else(|e| {
-                            Err(shade_io::image_loader::panic_payload_message(e))
-                        });
+                            }))
+                            .unwrap_or_else(|e| {
+                                Err(shade_io::image_loader::panic_payload_message(e))
+                            });
+                        // The requester may have gone away; nobody to deliver to.
                         let _ = response.send(result);
                     }
                 }
