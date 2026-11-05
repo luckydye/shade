@@ -10,6 +10,7 @@ gpui-component = "0.9.0"
 shade-app = { path = "../shade-app" }
 shade-canvas = { path = "../shade-canvas" }
 shade-io = { path = "../shade-io" }
+shade-lib = { path = "../shade-lib" }
 image = { workspace = true }
 smallvec = "1"
 futures = "0.3"

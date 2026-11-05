@@ -1,6 +1,7 @@
 pub mod editor;
 pub mod frame_panel;
 pub mod inspector;
+pub mod inspector_widgets;
 pub mod library;
 pub mod media_grid;
 pub mod media_panels;

@@ -10339,6 +10339,7 @@ dependencies = [
  "shade-app",
  "shade-canvas",
  "shade-io",
+ "shade-lib",
  "smallvec",
  "tokio",
 ]

@@ -785,6 +785,9 @@ impl Store {
 
     pub fn pointer_move(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
         self.canvas.hover = Some(pointer.position);
+        self.tone_sample = self
+            .sample_preview(pointer.position)
+            .map(|(rgb, _)| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
         let Some(view) = self.overlay_view() else {
             return;
         };
@@ -882,6 +885,7 @@ impl Store {
     }
 
     pub fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        self.tone_sample = None;
         if self.canvas.hover.take().is_some() {
             cx.notify();
         }

@@ -8,6 +8,7 @@ mod presets;
 mod remote_control;
 mod status;
 mod overlays;
+mod inspector_state;
 mod store;
 mod theme;
 mod toasts;

@@ -1,0 +1,309 @@
+//! Painted inspector controls: the slider track (`Slider.tsx`), the curve
+//! editor (`CurveEditorBase.tsx`) and the HSL wheel / vectorscope
+//! (`ColorWheel.tsx`). Each takes the data to draw plus a mouse-down
+//! callback that receives the element bounds; dragging is driven by the
+//! owner (`Inspector`).
+
+use std::sync::Arc;
+
+use gpui::{
+    canvas, point, px, quad, size, App, BorderStyle, Bounds, Canvas, CursorStyle,
+    DispatchPhase, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, PathBuilder, Pixels,
+    RenderImage, Window,
+};
+use shade_canvas::curve::{build_lut, sample_curve_value, ControlPoint, LuminanceHistogram};
+use shade_canvas::scope::{
+    build_wheel_lut, hue_to_scope_unit_vector, rgb_to_scope_vector, WheelGeometry, WheelPoint,
+    SCOPE_TARGETS, SKIN_TONE_HUE,
+};
+
+use crate::adjustments::CurveKind;
+use crate::theme::{c, Style};
+
+pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut App)>;
+
+pub const SLIDER_TRACK_HEIGHT: Pixels = px(28.);
+pub const CURVE_HEIGHT: Pixels = px(144.);
+/// Hit radius of curve points and wheel handles.
+pub const CURVE_HIT_RADIUS: f32 = 14.;
+pub const WHEEL_HIT_RADIUS: f32 = 12.;
+
+/// A canvas that paints with `paint` and reports left mouse downs inside it.
+pub fn interactive_canvas(
+    cursor: CursorStyle,
+    paint: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    on_down: OnDown,
+) -> Canvas<Hitbox> {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox: Hitbox, window, cx| {
+            paint(bounds, window, cx);
+            window.set_cursor_style(cursor, &hitbox);
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && hitbox.is_hovered(window)
+                {
+                    on_down(event, bounds, window, cx);
+                }
+            });
+        },
+    )
+}
+
+pub fn circle(window: &mut Window, center: gpui::Point<Pixels>, radius: f32, fill: Hsla, border: f32, border_color: Hsla) {
+    let r = px(radius);
+    window.paint_quad(quad(
+        Bounds::new(point(center.x - r, center.y - r), size(r * 2., r * 2.)),
+        r,
+        fill,
+        px(border),
+        border_color,
+        BorderStyle::Solid,
+    ));
+}
+
+pub fn stroke(window: &mut Window, points: &[gpui::Point<Pixels>], width: f32, color: Hsla, dash: Option<&[Pixels]>) {
+    let mut builder = PathBuilder::stroke(px(width));
+    if let Some(dash) = dash {
+        builder = builder.dash_array(dash);
+    }
+    for (index, p) in points.iter().enumerate() {
+        if index == 0 {
+            builder.move_to(*p);
+        } else {
+            builder.line_to(*p);
+        }
+    }
+    window.paint_path(builder.build().expect("valid stroke path"), color);
+}
+
+pub fn fill_polygon(window: &mut Window, points: &[gpui::Point<Pixels>], color: Hsla) {
+    let mut builder = PathBuilder::fill();
+    for (index, p) in points.iter().enumerate() {
+        if index == 0 {
+            builder.move_to(*p);
+        } else {
+            builder.line_to(*p);
+        }
+    }
+    builder.close();
+    window.paint_path(builder.build().expect("valid fill path"), color);
+}
+
+pub struct SliderTrack {
+    pub fraction: f32,
+    pub default_fraction: f32,
+    pub accent: Hsla,
+    pub dragging: bool,
+}
+
+pub fn slider_track(track: SliderTrack, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
+    interactive_canvas(
+        CursorStyle::PointingHand,
+        move |bounds, window, _| {
+            let width = bounds.size.width;
+            let mid = bounds.center().y;
+            let bar = |from: f32, to: f32| {
+                Bounds::new(
+                    point(bounds.left() + width * from, mid - px(1.5)),
+                    size(width * (to - from), px(3.)),
+                )
+            };
+            window.paint_quad(quad(bar(0., 1.), px(1.5), style.slider_track, px(0.), style.slider_track, BorderStyle::Solid));
+            let (from, to) = if track.fraction < track.default_fraction {
+                (track.fraction, track.default_fraction)
+            } else {
+                (track.default_fraction, track.fraction)
+            };
+            window.paint_quad(quad(bar(from, to), px(1.5), track.accent.opacity(0.65), px(0.), track.accent, BorderStyle::Solid));
+            if track.default_fraction > 0.01 && track.default_fraction < 0.99 {
+                let x = bounds.left() + width * track.default_fraction;
+                window.paint_quad(quad(
+                    Bounds::new(point(x - px(0.5), mid - px(5.)), size(px(1.), px(10.))),
+                    px(0.5),
+                    style.slider_notch,
+                    px(0.),
+                    style.slider_notch,
+                    BorderStyle::Solid,
+                ));
+            }
+            let radius = if track.dragging { 8.4 } else { 7. };
+            circle(
+                window,
+                point(bounds.left() + width * track.fraction, mid),
+                radius,
+                track.accent,
+                2.,
+                style.slider_thumb_border,
+            );
+        },
+        on_down,
+    )
+}
+
+pub struct CurveView {
+    pub kind: CurveKind,
+    pub points: Vec<ControlPoint>,
+    pub histogram: Option<LuminanceHistogram>,
+    /// Viewport tone sample (tone curve only), 0..=1.
+    pub tone_sample: Option<f64>,
+    pub dragging: Option<ControlPoint>,
+}
+
+/// Local chart position of a curve point.
+pub fn curve_position(kind: CurveKind, point_: ControlPoint, bounds: Bounds<Pixels>) -> gpui::Point<Pixels> {
+    let max_y = kind.range().max_y();
+    point(
+        bounds.left() + bounds.size.width * (point_.x / 255.) as f32,
+        bounds.top() + bounds.size.height * ((max_y - point_.y) / max_y) as f32,
+    )
+}
+
+pub fn curve_editor(view: CurveView, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
+    interactive_canvas(
+        CursorStyle::Crosshair,
+        move |bounds, window, _| {
+            let (w, h) = (bounds.size.width, bounds.size.height);
+            let (left, top) = (bounds.left(), bounds.top());
+            window.paint_quad(gpui::fill(bounds, style.curve_bg));
+            for (_, _, value) in shade_canvas::curve::TONE_THRESHOLD_BOUNDARIES {
+                let x = left + w * value as f32;
+                stroke(
+                    window,
+                    &[point(x, top), point(x, top + h)],
+                    0.7,
+                    style.curve_guide.opacity(0.5),
+                    Some(&[px(4.), px(6.)]),
+                );
+            }
+            if let Some(histogram) = &view.histogram {
+                let last = (histogram.bins.len().max(2) - 1) as f32;
+                let mut polygon = vec![point(left, top + h)];
+                polygon.extend(histogram.bins.iter().enumerate().map(|(i, v)| {
+                    point(left + w * (i as f32 / last), top + h * (1. - *v as f32))
+                }));
+                polygon.push(point(left + w, top + h));
+                fill_polygon(window, &polygon, style.curve_stroke.opacity(0.12));
+                let white = c(0xffffff).opacity(0.55);
+                if histogram.shadows_clipping {
+                    stroke(window, &[point(left + px(0.5), top), point(left + px(0.5), top + h)], 1., white, None);
+                }
+                if histogram.highlights_clipping {
+                    let x = left + w - px(0.5);
+                    stroke(window, &[point(x, top), point(x, top + h)], 1., white, None);
+                }
+            }
+            let mid_line = match view.kind {
+                CurveKind::Tone => [point(left, top + h), point(left + w, top)],
+                CurveKind::Ls => [point(left, top + h * 0.5), point(left + w, top + h * 0.5)],
+            };
+            stroke(window, &mid_line, 0.8, style.curve_mid_line, None);
+            let lut = build_lut(&view.points, view.kind.range());
+            let path: Vec<_> = lut
+                .iter()
+                .enumerate()
+                .map(|(x, y)| curve_position(view.kind, ControlPoint { x: x as f64, y: *y }, bounds))
+                .collect();
+            stroke(window, &path, 1.5, style.curve_stroke, None);
+            if let (CurveKind::Tone, Some(sample)) = (view.kind, view.tone_sample) {
+                let x = sample * 255.;
+                let guide = curve_position(view.kind, ControlPoint { x, y: sample_curve_value(&lut, x) }, bounds);
+                stroke(
+                    window,
+                    &[point(guide.x, top), point(guide.x, top + h)],
+                    1.,
+                    style.curve_guide_mid.opacity(0.9),
+                    Some(&[px(4.), px(4.)]),
+                );
+                circle(window, guide, 4., style.curve_guide_mid, 1.5, style.curve_point_stroke);
+            }
+            for p in &view.points {
+                let center = curve_position(view.kind, *p, bounds);
+                if view.dragging == Some(*p) {
+                    circle(window, center, 7., gpui::transparent_black(), 1.5, style.curve_stroke.opacity(0.75));
+                }
+                circle(window, center, 4.5, style.curve_stroke, 1.5, style.curve_point_stroke);
+            }
+        },
+        on_down,
+    )
+}
+
+pub struct WheelView {
+    pub points: [WheelPoint; 3],
+    pub colors: [Hsla; 3],
+    pub active: usize,
+    pub image: Option<Arc<RenderImage>>,
+    /// Shift-constrained drag of this handle: draw its hue axis.
+    pub constrained: Option<usize>,
+}
+
+/// Window position of a wheel-local position.
+pub fn wheel_position(bounds: Bounds<Pixels>, x: f64, y: f64) -> gpui::Point<Pixels> {
+    point(bounds.left() + px(x as f32), bounds.top() + px(y as f32))
+}
+
+pub fn hsl_wheel(view: WheelView, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
+    interactive_canvas(
+        CursorStyle::Crosshair,
+        move |bounds, window, _| {
+            let side = f32::from(bounds.size.width) as f64;
+            let g = WheelGeometry::new(side);
+            let at = |x: f64, y: f64| wheel_position(bounds, x, y);
+            let along = |hue: f64, radius: f64| {
+                let unit = hue_to_scope_unit_vector(hue);
+                at(g.center + radius * unit.x, g.center + radius * unit.y)
+            };
+            match &view.image {
+                Some(image) => window
+                    .paint_image(bounds, bounds, px(0.).into(), image.clone(), 0, false)
+                    .expect("failed to paint the vectorscope"),
+                None => circle(window, at(g.center, g.center), g.ring_outer as f32, c(0x050505), 0., c(0x050505)),
+            }
+            let targets: Vec<_> = SCOPE_TARGETS
+                .iter()
+                .map(|(_, _, rgb)| {
+                    let v = rgb_to_scope_vector(rgb[0], rgb[1], rgb[2]);
+                    at(g.center + v.x * g.scope_radius, g.center + v.y * g.scope_radius)
+                })
+                .collect();
+            fill_polygon(window, &targets, style.vectorscope_srgb_fill);
+            let mut outline = targets.clone();
+            outline.push(targets[0]);
+            stroke(window, &outline, 1., style.vectorscope_srgb_stroke, None);
+            let center = at(g.center, g.center);
+            circle(window, center, g.scope_radius as f32, gpui::transparent_black(), 1.1, style.vectorscope_guide_soft);
+            let r = g.scope_radius;
+            stroke(window, &[at(g.center - r, g.center), at(g.center + r, g.center)], 1., style.vectorscope_guide_soft, None);
+            stroke(window, &[at(g.center, g.center - r), at(g.center, g.center + r)], 1., style.vectorscope_guide_soft, None);
+            stroke(window, &[center, along(SKIN_TONE_HUE, r)], 1.25, c(0xffffff).opacity(0.82), None);
+            circle(window, center, g.zero_ring as f32, gpui::transparent_black(), 1., style.vectorscope_guide);
+            let lut = build_wheel_lut(&view.points);
+            let mut graph: Vec<_> = (0..360).map(|d| along(d as f64, g.radius_to_px(lut[d]))).collect();
+            graph.push(graph[0]);
+            stroke(window, &graph, 1.5, style.vectorscope_graph, None);
+            circle(window, center, 2.5, style.vectorscope_center, 0., style.vectorscope_center);
+            for ((_, color, _), target) in SCOPE_TARGETS.iter().zip(&targets) {
+                let bounds = Bounds::new(point(target.x - px(5.), target.y - px(5.)), size(px(10.), px(10.)));
+                window.paint_quad(gpui::outline(bounds, c(*color).opacity(0.72), BorderStyle::Solid));
+            }
+            if let Some(index) = view.constrained {
+                let hue = view.points[index].angle;
+                stroke(
+                    window,
+                    &[along(hue, g.zero_ring), along(hue, g.scope_radius)],
+                    1.,
+                    style.vectorscope_graph,
+                    Some(&[px(3.), px(3.)]),
+                );
+            }
+            for (index, p) in view.points.iter().enumerate() {
+                let pos = g.point_position(*p);
+                let width = if index == view.active { 2.25 } else { 1.75 };
+                circle(window, at(pos.x, pos.y), 5.5 + width / 2., view.colors[index], width, style.vectorscope_point_stroke);
+            }
+        },
+        on_down,
+    )
+}

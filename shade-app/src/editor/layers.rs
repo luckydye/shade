@@ -365,7 +365,7 @@ pub struct AdjustmentValues {
     pub hsl: Option<HslValues>,
     pub denoise: Option<DenoiseValues>,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct DenoiseValues {
     pub luma_strength: f32,
     pub chroma_strength: f32,
@@ -427,11 +427,11 @@ pub struct ColorValues {
     pub temperature: f32,
     pub tint: f32,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct VignetteValues {
     pub amount: f32,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct SharpenValues {
     pub amount: f32,
 }
@@ -440,11 +440,20 @@ pub struct GrainValues {
     pub amount: f32,
     pub size: f32,
 }
-#[derive(Serialize, Deserialize, Debug)]
+/// Neutral grain (matches shade-ui `DEFAULT_GRAIN`).
+impl Default for GrainValues {
+    fn default() -> Self {
+        Self {
+            amount: 0.0,
+            size: 1.0,
+        }
+    }
+}
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct GlowValues {
     pub amount: f32,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct HslValues {
     pub red_hue: f32,
     pub red_sat: f32,

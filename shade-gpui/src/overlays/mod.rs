@@ -19,6 +19,7 @@ pub mod anchor;
 pub mod frame;
 pub mod snap;
 pub mod transform;
+pub mod white_balance;
 
 use gpui::{AnyElement, App, CursorStyle, Context, Entity, Modifiers, MouseButton, Pixels, Window};
 use shade_canvas::types::{Point, Rect, Size, WorldTransform};
@@ -46,6 +47,7 @@ pub trait Overlay: Sync {
 
 /// Registered overlays, in press-priority and paint order.
 pub static OVERLAYS: &[&dyn Overlay] = &[
+    &white_balance::WhiteBalancePickerOverlay,
     &transform::ImageTransformOverlay,
     &frame::FrameOverlay,
     &snap::SnapGuideOverlay,

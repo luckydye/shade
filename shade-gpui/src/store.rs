@@ -41,6 +41,7 @@ pub struct Preview {
     pub image: Arc<RenderImage>,
     pub region: Rect,
     pub generation: u64,
+    pub color_space: shade_app::PreviewColorSpace,
 }
 
 /// Editor viewport: element bounds in window pixels, device scale and camera.
@@ -73,6 +74,12 @@ pub struct Store {
     pub jobs_in_flight: usize,
     /// Layer targeted by layer actions (delete); set by the layers panel.
     pub selected_layer: Option<usize>,
+    /// Adjustment layer whose white balance the next viewport click picks
+    /// (inspector eyedropper); see `Store::pick_white_balance`.
+    pub white_balance_picker: Option<usize>,
+    /// Luminance (0..=1) of the preview pixel under the pointer, set by the
+    /// viewport; drawn as a guide on the tone curve.
+    pub tone_sample: Option<f64>,
     pub viewport: Viewport,
     pub preview: Option<Preview>,
     /// Generation of the last preview request.
@@ -111,6 +118,8 @@ impl Store {
             pending_stack: None,
             jobs_in_flight: 0,
             selected_layer: None,
+            white_balance_picker: None,
+            tone_sample: None,
             viewport: Viewport {
                 origin: Point { x: 0.0, y: 0.0 },
                 screen: Size {
@@ -185,6 +194,7 @@ impl Store {
                 self.stack = None;
                 self.pending_stack = None;
                 self.selected_layer = None;
+                self.white_balance_picker = None;
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
                 self.artboard_opened();
@@ -258,14 +268,11 @@ impl Store {
         self.core.queue(job);
     }
 
-    /// The first adjustment layer, which the inspector edits.
+    /// The adjustment layer the inspector edits: the inspected layer when it
+    /// is an adjustment layer (see `inspected_layer`).
     pub fn adjustment_layer(&self) -> Option<(usize, &shade_app::editor::AdjustmentValues)> {
-        self.stack
-            .as_ref()?
-            .layers
-            .iter()
-            .enumerate()
-            .find_map(|(idx, layer)| Some((idx, layer.adjustments.as_ref()?)))
+        let idx = self.inspected_layer()?;
+        Some((idx, self.stack.as_ref()?.layers[idx].adjustments.as_ref()?))
     }
 
     pub fn set_adjustment(&mut self, field: AdjustmentField, value: f32, cx: &mut Context<Self>) {
@@ -533,5 +540,6 @@ pub fn preview_from_frame(frame: PreviewFrame) -> Preview {
             height: frame.crop_height,
         },
         generation: frame.generation,
+        color_space: frame.color_space,
     }
 }
