@@ -83,7 +83,7 @@ pub struct Inspector {
     /// Replaced scope bitmaps still in the sprite atlas.
     pub dropped: Vec<Arc<RenderImage>>,
     /// Value label being typed into.
-    pub editing: Option<(AdjustmentField, Entity<InputState>)>,
+    pub editing: Option<(AdjustmentField, Entity<InputState>, Subscription)>,
     pub background: Entity<ColorPickerState>,
     /// Mount points for panels owned by other features; placeholders while
     /// `None`.
@@ -131,10 +131,14 @@ impl Inspector {
     pub fn sync(&mut self, store: &Entity<Store>, window: &mut Window, cx: &mut Context<Self>) {
         let state = store.read(cx);
         let generation = state.preview.as_ref().map(|p| p.generation);
-        if generation != self.scopes.as_ref().map(|s| s.generation) {
-            let scopes = state.preview.as_ref().map(PreviewScopes::new);
-            if let Some(old) = std::mem::replace(&mut self.scopes, scopes) {
-                self.dropped.push(old.wheel);
+        let stale = self
+            .scopes
+            .as_ref()
+            .is_none_or(|s| Some(s.generation) != generation || s.wheel.is_some() != self.hsl_scope);
+        if stale {
+            let scopes = state.preview.as_ref().map(|p| PreviewScopes::new(p, self.hsl_scope));
+            if let Some(wheel) = std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel) {
+                self.dropped.push(wheel);
             }
         }
         let background = state.stack.as_ref().and_then(|s| s.background_color);
@@ -343,16 +347,16 @@ impl Inspector {
         let value = format!("{}", self.field_value(field, cx));
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
         input.update(cx, |input, cx| input.focus(window, cx));
-        self._subscriptions.push(cx.subscribe_in(&input, window, move |this, _, event, _, cx| {
+        let subscription = cx.subscribe_in(&input, window, move |this, _, event, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit_editing(cx);
             }
-        }));
-        self.editing = Some((field, input));
+        });
+        self.editing = Some((field, input, subscription));
     }
 
     pub fn commit_editing(&mut self, cx: &mut Context<Self>) {
-        let Some((field, input)) = self.editing.take() else {
+        let Some((field, input, _)) = self.editing.take() else {
             return;
         };
         if let Ok(value) = input.read(cx).value().trim().parse::<f32>() {
@@ -535,7 +539,7 @@ impl Inspector {
         let fraction = |v: f32| ((v - min) / (max - min)).clamp(0., 1.);
         let dragging = matches!(self.drag, Some(Drag::Slider { field: f, .. }) if f == field);
         let value_label = match &self.editing {
-            Some((editing, input)) if *editing == field => {
+            Some((editing, input, _)) if *editing == field => {
                 Input::new(input).xsmall().w(px(56.)).into_any_element()
             }
             _ => {
@@ -695,9 +699,11 @@ impl Inspector {
                     .small()
                     .selected(self.hsl_scope)
                     .tooltip(if self.hsl_scope { "Show HSL sliders" } else { "Show vectorscope" })
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         toggle.update(cx, |this, cx| {
                             this.hsl_scope = !this.hsl_scope;
+                            let store = this.store.clone();
+                            this.sync(&store, window, cx);
                             cx.notify();
                         })
                     }),
@@ -749,7 +755,7 @@ impl Inspector {
                         points: hsl_wheel_points(values),
                         colors: HslChannel::ALL.map(|ch| c(ch.accent())),
                         active: self.hsl_channel.index(),
-                        image: self.scopes.as_ref().map(|s| s.wheel.clone()),
+                        image: self.scopes.as_ref().and_then(|s| s.wheel.clone()),
                         constrained,
                     },
                     style,

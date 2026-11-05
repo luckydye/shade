@@ -226,29 +226,28 @@ pub fn hsl_wheel_points(values: &AdjustmentValues) -> [WheelPoint; 3] {
 pub struct PreviewScopes {
     pub generation: u64,
     pub histogram: LuminanceHistogram,
-    /// Wheel background, vectorscope and hue ring, baked for `WHEEL_SIZE`.
-    pub wheel: Arc<RenderImage>,
+    /// Wheel background, vectorscope and hue ring, baked for `WHEEL_SIZE`;
+    /// only built while the wheel is shown.
+    pub wheel: Option<Arc<RenderImage>>,
 }
 
 impl PreviewScopes {
-    pub fn new(preview: &Preview) -> Self {
+    pub fn new(preview: &Preview, with_wheel: bool) -> Self {
         let size = preview.image.size(0);
         let (width, height) = (size.width.0 as usize, size.height.0 as usize);
         let bgra = preview.image.as_bytes(0).expect("preview has one frame");
         let (sw, sh, rgba) = downsample_bgra(width, height, bgra, SCOPE_SAMPLE_BUDGET);
         let histogram =
             build_luminance_histogram(sw, sh, &rgba, 255.0, DEFAULT_HISTOGRAM_BIN_COUNT, sw * sh);
-        let scope = build_vectorscope(
-            sw,
-            sh,
-            &rgba,
-            DEFAULT_SCOPE_SIZE,
-            DEFAULT_SCOPE_SAMPLE_BUDGET,
-        );
+        let wheel = with_wheel.then(|| {
+            let scope =
+                build_vectorscope(sw, sh, &rgba, DEFAULT_SCOPE_SIZE, DEFAULT_SCOPE_SAMPLE_BUDGET);
+            bake_wheel(&scope, DEFAULT_SCOPE_SIZE)
+        });
         Self {
             generation: preview.generation,
             histogram,
-            wheel: bake_wheel(&scope, DEFAULT_SCOPE_SIZE),
+            wheel,
         }
     }
 }
