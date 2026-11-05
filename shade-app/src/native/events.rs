@@ -117,9 +117,33 @@ pub enum PreviewColorSpace {
     Srgb,
     DisplayP3,
 }
+/// Rectangle in output (preview target) pixels.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewPixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PreviewPixelRect {
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+}
+
 /// A rendered viewport preview, `width`×`height` pixels laid out per `kind`
 /// (RGBA8, little-endian RGBA f16 or BGRA8). `crop_*` is the rendered region
-/// in source-image coordinates.
+/// in source-image coordinates. With `dirty` set, `pixels` hold only that
+/// sub-rect of the `width`×`height` output; the host patches it into the
+/// frame it shows for the same region.
 #[derive(Clone, Debug)]
 pub struct PreviewFrame {
     pub artboard_id: String,
@@ -133,6 +157,7 @@ pub struct PreviewFrame {
     pub crop_height: f64,
     pub kind: PreviewFrameKind,
     pub color_space: PreviewColorSpace,
+    pub dirty: Option<PreviewPixelRect>,
     pub pixels: Vec<u8>,
 }
 

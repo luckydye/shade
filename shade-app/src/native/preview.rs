@@ -10,7 +10,7 @@
 //! work that hasn't started yet. Hosts discard stale frames by `generation`.
 
 use crate::native::app::App;
-use crate::native::events::{PreviewFrameKind, PreviewQuality};
+use crate::native::events::{PreviewFrameKind, PreviewPixelRect, PreviewQuality};
 use crate::native::render::{PreviewCrop, PreviewRenderRequest, RenderJob};
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,11 @@ pub struct ArtboardViewport {
     pub priority: u32,
     #[serde(default)]
     pub ignore_frame: bool,
+    /// Output pixels that changed since the previous frame of this artboard
+    /// at the same crop and size (e.g. brush stroke bounds); only those
+    /// (tile-snapped) are rendered back. `None` renders the whole frame.
+    #[serde(default)]
+    pub dirty: Option<PreviewPixelRect>,
 }
 
 impl App {
@@ -76,6 +81,7 @@ impl App {
                     canvas_height,
                     request,
                     kind,
+                    dirty: viewport.dirty,
                 })
                 .map_err(|e| format!("render queue closed: {e}"))?;
         }
