@@ -20,3 +20,4 @@ pub mod thumbnail_progress;
 pub use app::{App, SUPERSEDED_IMAGE_LOAD_ERROR};
 pub use events::*;
 pub use paths::AppPaths;
+pub mod remote_control;
