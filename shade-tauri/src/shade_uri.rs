@@ -1,4 +1,3 @@
-use crate::image_loaders::{load_camera_thumbnail_from_tauri, load_thumbnail_bytes};
 use tauri::Manager;
 
 pub(crate) fn shade_uri_not_found() -> tauri::http::Response<Vec<u8>> {
@@ -88,6 +87,7 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             .unwrap();
     }
     let request_id = thumbnail_request_id(uri.query());
+    let core = app.state::<crate::AppState>().0.clone();
     // Detect prefix to decide route.
     if let Some(rest) = raw_path
         .strip_prefix("thumb/peer/")
@@ -105,13 +105,13 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
         // cancellation) via a synthetic `peer://` path, instead of fetching
         // from the peer directly. `modified_at` (if supplied) busts the cache.
         let modified_at = thumbnail_modified_at(uri.query());
-        let synthetic = crate::image_loaders::peer_thumbnail_cache_path(
+        let synthetic = shade_app::image_loaders::peer_thumbnail_cache_path(
             peer_id,
             &decoded,
             modified_at,
         );
         return match with_thumbnail_cancellation(app, request_id, async {
-            load_thumbnail_bytes(app.clone(), &synthetic).await
+            core.load_thumbnail_bytes(&synthetic).await
         })
         .await
         {
@@ -135,7 +135,7 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Err(_) => return shade_uri_not_found(),
         };
         return match with_thumbnail_cancellation(app, request_id, async {
-            load_camera_thumbnail_from_tauri(app, host, &decoded).await
+            core.load_camera_thumbnail(host, &decoded).await
         })
         .await
         {
@@ -157,7 +157,7 @@ pub async fn serve_shade_uri<R: tauri::Runtime>(
             Err(_) => return shade_uri_not_found(),
         };
         return match with_thumbnail_cancellation(app, request_id, async {
-            load_thumbnail_bytes(app.clone(), &decoded).await
+            core.load_thumbnail_bytes(&decoded).await
         })
         .await
         {

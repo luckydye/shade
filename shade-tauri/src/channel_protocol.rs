@@ -1,179 +1,23 @@
 //! Coordination channel protocol — metadata-only messages between Rust and JS.
 //!
-//! Carries: viewport state (JS → Rust), invalidation/progress/lightweight metadata
-//! (Rust → JS). Never carries pixel buffers or other binary payloads — those go
+//! Carries invalidation/progress/lightweight metadata (Rust → JS) and the
+//! read/mutation requests (JS → Rust). Never carries pixel buffers — those go
 //! through the dedicated preview channel or the `shade://` custom protocol.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "snake_case")]
-pub enum PreviewQuality {
-    Interactive,
-    Final,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct PreviewCropMessage {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct ArtboardViewport {
-    pub artboard_id: String,
-    pub crop: PreviewCropMessage,
-    pub target_width: u32,
-    pub target_height: u32,
-    #[serde(default)]
-    pub priority: u32,
-    #[serde(default)]
-    pub ignore_frame: bool,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct AwarenessStateMessage {
-    #[serde(default)]
-    pub cursor: Option<(f64, f64)>,
-    #[serde(default)]
-    pub selection: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(tag = "type", rename_all = "snake_case")]
+/// Everything pushed over the coordination channel: core events plus the
+/// responses to `dispatch_read`. Both halves are `type`-tagged.
+#[derive(Serialize, Debug)]
+#[serde(untagged)]
 pub enum ChannelMessage {
-    // JS → Rust
-    UpdatePreviewViewports {
-        generation: u64,
-        quality: PreviewQuality,
-        viewports: Vec<ArtboardViewport>,
-    },
+    App(shade_app::AppEvent),
+    Read(ReadMessage),
+}
 
-    // Library (Rust → JS)
-    LibraryScanProgress {
-        library_id: String,
-        #[serde(default)]
-        scanned: u64,
-        #[serde(default)]
-        total: u64,
-    },
-    LibraryScanComplete {
-        library_id: String,
-    },
-    LibrarySyncProgress {
-        library_id: String,
-        total: u64,
-        completed: u64,
-        #[serde(default)]
-        current_name: Option<String>,
-    },
-    ImageOpenPhase {
-        phase: String,
-    },
-    // Thumbnail (Rust → JS)
-    ThumbnailReady {
-        path: String,
-        edit_fingerprint: String,
-    },
-    // Aggregate progress for in-flight thumbnail generation (cache misses that
-    // actually decode/fetch). `total` is the size of the current burst since the
-    // queue was last idle; `completed` is `total - pending`. `total == 0` means
-    // idle (the frontend hides the panel). Emissions are throttled, and `seq` is
-    // monotonic so the frontend can drop messages delivered out of order (each
-    // emit is dispatched as its own task, so close-together emits can race).
-    ThumbnailProgress {
-        completed: u64,
-        total: u64,
-        seq: u64,
-    },
-
-    // Batch (Rust → JS)
-    BatchExportProgress {
-        current: u32,
-        total: u32,
-        name: String,
-        #[serde(default)]
-        error: Option<String>,
-    },
-    // Final completion message for a batch mutation (apply_preset_snapshot /
-    // clear_edits). Carries the actual count of items the backend processed.
-    // Correlation is by `kind`; the UI never fires concurrent batches of the
-    // same kind, so the bridge can one-shot subscribe to the next message.
-    BatchCompleted {
-        kind: String,
-        count: u32,
-    },
-
-    // Peer (Rust → JS)
-    PeerPaired {
-        peer_id: String,
-        name: String,
-    },
-    PeerAwarenessUpdate {
-        peer_id: String,
-        state: AwarenessStateMessage,
-    },
-
-    // Collections / Presets (Rust → JS)
-    CollectionChanged {
-        collection_id: String,
-    },
-    PresetListChanged,
-
-    // Camera (Rust → JS)
-    CameraHostsChanged {
-        hosts: Vec<String>,
-    },
-
-    // Authoritative layer-stack state (Rust → JS). Pushed after every mutation
-    // and on demand; replaces the `get_layer_stack` refetch pattern. The
-    // payload carries the same shape as the legacy `get_layer_stack` invoke
-    // return so the frontend store can adopt it directly.
-    LayerStackSnapshot {
-        stack: serde_json::Value,
-    },
-
-    // Media metadata changed for one or more fingerprints. Fired after
-    // `SetMediaRating` / `SetMediaTags` / `ApplyPeerMetadata`. `rating`/`tags`
-    // carry the new values; `None`/empty in a field means "unchanged in this
-    // event."
-    MediaMetadataChanged {
-        fingerprints: Vec<String>,
-    },
-
-    // The collection list within a library changed (create/delete/reorder).
-    // `library_id` is omitted when unknown — frontend can refetch globally.
-    CollectionListChanged,
-
-    // A new collection was created. Carries the freshly-minted record so the
-    // bridge wrapper of `create_collection` (which is dispatched via
-    // `MutationRequest::CreateCollection`) can resolve with the full data
-    // without needing a mutation-id correlation.
-    CollectionCreated {
-        collection: serde_json::Value,
-    },
-
-    // A persisted snapshot was created. Frontend can refresh `list_snapshots`
-    // for the affected fingerprint, or just record the id.
-    SnapshotSaved {
-        fingerprint: Option<String>,
-        id: String,
-    },
-
-    // The configured media-library list changed (add/remove/reorder/mode).
-    // Frontend re-queries `list_media_libraries`.
-    MediaLibrariesChanged,
-
-    // A media library was added or updated. Carries the freshly-minted /
-    // updated MediaLibrary record so bridge wrappers for AddMediaLibrary,
-    // AddS3MediaLibrary, UpdateS3MediaLibrary can resolve with the full data
-    // without mutation-id correlation.
-    MediaLibraryUpserted {
-        library: serde_json::Value,
-    },
-
+#[derive(Serialize, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ReadMessage {
     // Response to a `ReadRequest` dispatched through `dispatch_read`. The
     // `read_id` correlates with the originating request; `kind` discriminates
     // the payload shape and `value` carries the typed result as JSON.
@@ -186,7 +30,6 @@ pub enum ChannelMessage {
         read_id: u32,
         kind: String,
         value: serde_json::Value,
-        #[serde(default)]
         done: bool,
     },
     // Error variant for failed reads — same correlation key.

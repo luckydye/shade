@@ -55,7 +55,6 @@ pub async fn start_tile_drag(
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{DragPositionEvent, TileDragItem};
-    use crate::image_loaders::load_s3_image_from_tauri;
     use block2::DynBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -72,7 +71,10 @@ mod macos {
         NSError, NSMutableArray, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
         NSURL,
     };
+    use shade_app::App;
+    use std::sync::Arc;
     use tauri::ipc::Channel;
+    use tauri::Manager;
 
     fn is_remote(path: &str) -> bool {
         path.starts_with("s3://")
@@ -83,6 +85,7 @@ mod macos {
     struct PromiseDelegateIvars {
         path: String,
         filename: String,
+        app: Arc<App>,
     }
 
     define_class!(
@@ -120,7 +123,7 @@ mod macos {
                 completion: &DynBlock<dyn Fn(*mut NSError)>,
             ) {
                 let ivars = self.ivars();
-                match materialize(&ivars.path, url) {
+                match materialize(&ivars.app, &ivars.path, url) {
                     Ok(()) => completion.call((std::ptr::null_mut(),)),
                     Err(message) => {
                         log::error!("promised-file drag write failed: {message}");
@@ -139,19 +142,27 @@ mod macos {
     );
 
     impl FilePromiseDelegate {
-        fn new(path: String, filename: String, mtm: MainThreadMarker) -> Retained<Self> {
-            let this =
-                Self::alloc(mtm).set_ivars(PromiseDelegateIvars { path, filename });
+        fn new(
+            path: String,
+            filename: String,
+            app: Arc<App>,
+            mtm: MainThreadMarker,
+        ) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(PromiseDelegateIvars {
+                path,
+                filename,
+                app,
+            });
             unsafe { msg_send![super(this), init] }
         }
     }
 
-    fn materialize(path: &str, url: &NSURL) -> Result<(), String> {
+    fn materialize(app: &App, path: &str, url: &NSURL) -> Result<(), String> {
         let dest = url
             .path()
             .map(|p| p.to_string())
             .ok_or_else(|| "drop destination URL has no path".to_string())?;
-        let bytes = tauri::async_runtime::block_on(load_s3_image_from_tauri(path))?;
+        let bytes = tauri::async_runtime::block_on(app.load_s3_image(path))?;
         std::fs::write(&dest, bytes).map_err(|e| e.to_string())
     }
 
@@ -271,13 +282,14 @@ mod macos {
         if items.is_empty() {
             return Err("no items to drag".to_string());
         }
+        let app = window.state::<crate::AppState>().0.clone();
         window
             .with_webview(move |webview| {
                 // Runs on the main thread; `inner()` is the WKWebView (an NSView).
                 let view_ptr = webview.inner() as *mut NSView;
                 let view = unsafe { Retained::retain(view_ptr) };
                 if let (Some(view), Some(mtm)) = (view, MainThreadMarker::new()) {
-                    unsafe { begin_drag(view, &items, on_position, mtm) };
+                    unsafe { begin_drag(view, &items, on_position, app, mtm) };
                 }
             })
             .map_err(|e| e.to_string())
@@ -287,6 +299,7 @@ mod macos {
         view: Retained<NSView>,
         items: &[TileDragItem],
         on_position: Channel<DragPositionEvent>,
+        app: Arc<App>,
         mtm: MainThreadMarker,
     ) {
         let window = match view.window() {
@@ -312,6 +325,7 @@ mod macos {
                     let delegate = FilePromiseDelegate::new(
                         item.path.clone(),
                         item.filename.clone(),
+                        app.clone(),
                         mtm,
                     );
                     let file_type = NSString::from_str(file_type_for(&item.filename));
