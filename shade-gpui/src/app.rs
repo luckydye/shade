@@ -15,11 +15,13 @@ use crate::actions::*;
 use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 use crate::theme;
+use crate::views::layer_controls::LayerControls;
 use crate::views::{editor, inspector::Inspector, library::LibraryView, toolbar};
 
 pub struct ShadeApp {
     pub store: Entity<Store>,
     pub inspector: Entity<Inspector>,
+    pub layer_controls: Entity<LayerControls>,
     pub library: Entity<LibraryView>,
     pub focus: FocusHandle,
     pub _pump: Task<()>,
@@ -35,6 +37,7 @@ impl ShadeApp {
     ) -> Self {
         let store = cx.new(|cx| Store::new(core, cx));
         let inspector = cx.new(|cx| Inspector::new(store.clone(), window, cx));
+        let layer_controls = cx.new(|cx| LayerControls::new(store.clone(), window, cx));
         let library = cx.new(|cx| LibraryView::new(store.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -61,6 +64,7 @@ impl ShadeApp {
         Self {
             store,
             inspector,
+            layer_controls,
             library,
             focus,
             _pump: pump,
@@ -122,7 +126,7 @@ impl Render for ShadeApp {
         let body = match view {
             View::Library => self.library.clone().into_any_element(),
             View::Editor => {
-                editor::render(&self.store, state, self.inspector.clone(), cx).into_any_element()
+                editor::render(&self.store, state, self.inspector.clone(), self.layer_controls.clone(), cx).into_any_element()
             }
         };
         let s = &self.store;
@@ -163,7 +167,7 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &Redo, _| s.redo()))
             .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))
             .on_action(on(s, |s, _: &PasteEdits, cx| s.paste_edits(cx)))
-            .on_action(on(s, |s, _: &DeleteLayer, _| s.delete_layer()))
+            .on_action(on(s, |s, _: &DeleteLayer, cx| s.delete_layer(cx)))
             .child(toolbar::render(state, cx))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
             .children(crate::views::status_panel::render(state, cx))

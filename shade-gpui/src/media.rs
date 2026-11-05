@@ -200,7 +200,7 @@ impl Store {
     {
         if exclusive {
             if self.media.busy {
-                self.set_status("A media library operation is already in progress".into(), cx);
+                self.notify(NotificationType::Warning, "A media library operation is already in progress", cx);
                 return;
             }
             self.media.busy = true;
@@ -704,7 +704,7 @@ impl Store {
     pub fn local_selected_items(&mut self, what: &str, cx: &mut Context<Self>) -> Option<Vec<MediaItem>> {
         let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         if items.iter().any(|item| item.peer.is_some()) {
-            self.set_status(format!("{what} is only supported for local images"), cx);
+            self.notify(NotificationType::Warning, format!("{what} is only supported for local images"), cx);
             return None;
         }
         Some(items)
@@ -982,7 +982,7 @@ impl Store {
     pub fn upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.media.upload_drag = None;
         if !self.can_write_active_library() {
-            self.set_status("The selected library is readonly".into(), cx);
+            self.notify(NotificationType::Warning, "The selected library is readonly", cx);
             return;
         }
         let library = self.active_library_entry().expect("writable implies active");

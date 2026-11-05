@@ -132,6 +132,38 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
             .unwrap();
         checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
     });
+    bench("new_render_preview_brush_full_readback", |i| {
+        let (x, y) = (300 + i * 40, 400 + i * 10);
+        paint_dab(&mut stack, x, y);
+        let frame = rt
+            .block_on(renderer.render_preview(
+                &stack,
+                WIDTH,
+                HEIGHT,
+                &viewport,
+                &ColorSpace::Srgb,
+                PreviewQuality::Interactive,
+                None,
+            ))
+            .unwrap();
+        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+    });
+    // A masked layer whose mask is unchanged between frames (slider drag on
+    // a masked layer): the mask texture is reused instead of re-uploaded.
+    bench("new_render_preview_masked_unchanged", |i| {
+        let frame = rt
+            .block_on(renderer.render_preview(
+                &stack,
+                WIDTH,
+                HEIGHT,
+                &viewport,
+                &ColorSpace::Srgb,
+                PreviewQuality::Interactive,
+                None,
+            ))
+            .unwrap();
+        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+    });
     println!("{{\"checksum\":{checksum}}}");
     Ok(())
 }

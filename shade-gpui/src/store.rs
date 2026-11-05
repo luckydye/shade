@@ -9,7 +9,7 @@ use gpui::{
     Bounds, ClipboardItem, Context, PathPromptOptions, Pixels, RenderImage, SharedString,
 };
 use image::{Frame, RgbaImage};
-use shade_app::editor::{DeleteLayerParams, LayerInfoResponse, LayerStackInfo};
+use shade_app::editor::{LayerInfoResponse, LayerStackInfo};
 use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
 use shade_app::{AppEvent, PreviewFrame, PreviewFrameKind, SUPERSEDED_IMAGE_LOAD_ERROR};
@@ -21,6 +21,7 @@ use gpui_component::notification::NotificationType;
 use crate::adjustments::AdjustmentField;
 use crate::canvas::CanvasState;
 use crate::core::{Core, HostMessage};
+use crate::layer_tools::LayerTools;
 use crate::media::{MediaState, Thumbnails};
 
 
@@ -100,6 +101,8 @@ pub struct Store {
     pub snapshots_request: u64,
     /// Viewport world: artboards, tool, gestures (see `canvas.rs`).
     pub canvas: CanvasState,
+    /// Layers panel, mask and text tool state (`layer_tools.rs`).
+    pub layer_tools: LayerTools,
 }
 
 impl Store {
@@ -146,6 +149,7 @@ impl Store {
             snapshots: Vec::new(),
             snapshots_request: 0,
             canvas: CanvasState::new(),
+            layer_tools: LayerTools::default(),
         };
         store.start_media(cx);
         store.load_presets(cx);
@@ -195,6 +199,7 @@ impl Store {
                 self.pending_stack = None;
                 self.selected_layer = None;
                 self.white_balance_picker = None;
+                self.reset_layer_tools_for_document();
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
                 self.artboard_opened();
@@ -207,7 +212,12 @@ impl Store {
                 } else {
                     self.pending_stack = Some(stack);
                 }
-                self.request_preview();
+                // Mid-interaction (see `defer_final_preview`) stay interactive.
+                let quality = match self.canvas.final_preview {
+                    Some(_) => shade_app::PreviewQuality::Interactive,
+                    None => shade_app::PreviewQuality::Final,
+                };
+                self.request_preview_with(quality, None);
             }
             event => self.handle_media_event(event, cx),
         }
@@ -329,18 +339,14 @@ impl Store {
     }
 
     /// Delete the selected layer; the base image layer cannot be deleted.
-    pub fn delete_layer(&mut self) {
+    pub fn delete_layer(&mut self, cx: &mut Context<Self>) {
         let Some(layer_idx) = self.selected_layer else {
             return;
         };
         let stack = self.stack.as_ref().expect("a selected layer implies a stack");
-        if stack.layers[layer_idx].kind == "image" {
-            return;
+        if stack.layers[layer_idx].kind != "image" {
+            self.delete_layer_at(layer_idx, cx);
         }
-        self.selected_layer = None;
-        self.queue(move |app| async move {
-            app.edit(|st| st.delete_layer(DeleteLayerParams { layer_idx })).await
-        });
     }
 
     // ── Opening / export ─────────────────────────────────────────────────

@@ -108,6 +108,10 @@ pub fn render_viewport_pixels(
             .expect("viewport preview jobs always carry a crop"),
     );
     let (width, height) = (request.target_width, request.target_height);
+    assert!(
+        dirty.is_none() || matches!(kind, PreviewFrameKind::Bgra8),
+        "dirty preview regions need BGRA8 frames"
+    );
     match kind {
         PreviewFrameKind::Rgba => runtime
             .block_on(renderer.render_stack_preview(

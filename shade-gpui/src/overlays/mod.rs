@@ -16,8 +16,11 @@
 //! - Each overlay checks `store.canvas.tool` itself.
 
 pub mod anchor;
+pub mod brush;
 pub mod frame;
+pub mod gradient_mask;
 pub mod snap;
+pub mod text;
 pub mod transform;
 pub mod white_balance;
 
@@ -48,6 +51,9 @@ pub trait Overlay: Sync {
 /// Registered overlays, in press-priority and paint order.
 pub static OVERLAYS: &[&dyn Overlay] = &[
     &white_balance::WhiteBalancePickerOverlay,
+    &text::TextOverlay,
+    &brush::BrushOverlay,
+    &gradient_mask::GradientMaskOverlay,
     &transform::ImageTransformOverlay,
     &frame::FrameOverlay,
     &snap::SnapGuideOverlay,
@@ -89,6 +95,16 @@ impl OverlayView {
         Point {
             x: world.x - self.artboard.x,
             y: world.y - self.artboard.y,
+        }
+    }
+
+    /// Artboard-local -> viewport-local pixels as a `WorldTransform`.
+    pub fn artboard_transform(&self) -> WorldTransform {
+        let t = self.transform;
+        WorldTransform {
+            dx: t.dx + self.artboard.x * t.scale,
+            dy: t.dy + self.artboard.y * t.scale,
+            ..t
         }
     }
 
@@ -143,6 +159,30 @@ pub fn handle(view: &OverlayView, point: Point, size: f64, color: gpui::Hsla, wi
         }),
         color,
     ));
+}
+
+/// Circle outline of `radius` around `center` (viewport-local).
+pub fn ring(view: &OverlayView, center: Point, radius: f64, width: f64, color: gpui::Hsla, border: gpui::BorderStyle, window: &mut Window) {
+    let r = radius + width / 2.0;
+    window.paint_quad(gpui::quad(
+        view.window_bounds(Rect { x: center.x - r, y: center.y - r, width: r * 2.0, height: r * 2.0 }),
+        gpui::px(r as f32),
+        gpui::transparent_black(),
+        gpui::px(width as f32),
+        color,
+        border,
+    ));
+}
+
+/// Filled circle of `radius` around `center` (viewport-local).
+pub fn disc(view: &OverlayView, center: Point, radius: f64, color: gpui::Hsla, window: &mut Window) {
+    window.paint_quad(
+        gpui::fill(
+            view.window_bounds(Rect { x: center.x - radius, y: center.y - radius, width: radius * 2.0, height: radius * 2.0 }),
+            color,
+        )
+        .corner_radii(gpui::px(radius as f32)),
+    );
 }
 
 pub fn rgba(color: shade_canvas::types::Color) -> gpui::Hsla {

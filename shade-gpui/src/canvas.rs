@@ -303,6 +303,7 @@ impl Store {
                 self.stack = None;
                 self.pending_stack = None;
                 self.selected_layer = None;
+                self.reset_layer_tools_for_document();
                 self.canvas.fit = None;
                 self.view = View::Library;
             }
@@ -467,6 +468,13 @@ impl Store {
     /// camera has been idle for [`FINAL_PREVIEW_DELAY`].
     pub fn request_interactive_preview(&mut self, cx: &mut Context<Self>) {
         self.request_preview_with(PreviewQuality::Interactive, None);
+        self.defer_final_preview(cx);
+    }
+
+    /// An interaction (camera move, inspector drag) is running: renders until
+    /// it has been idle for [`FINAL_PREVIEW_DELAY`] use interactive quality
+    /// (see the `LayerStackSnapshot` handler), then one final render follows.
+    pub fn defer_final_preview(&mut self, cx: &mut Context<Self>) {
         let timer = cx.background_executor().timer(FINAL_PREVIEW_DELAY);
         self.canvas.final_preview = Some(cx.spawn(async move |this, cx| {
             timer.await;
@@ -478,14 +486,14 @@ impl Store {
         }));
     }
 
-    /// Re-render only `dirty` (pixels of the current preview frame) at final
-    /// quality, e.g. after a brush stamp. The camera must not have moved since
-    /// the shown preview was requested.
-    pub fn request_dirty_preview(&mut self, dirty: PreviewPixelRect) {
+    /// Re-render only `dirty` (artboard-local) at final quality, e.g. after a
+    /// brush stamp. Renders everything when the shown preview is not of the
+    /// current viewport.
+    pub fn request_dirty_preview(&mut self, dirty: Rect) {
         self.request_preview_with(PreviewQuality::Final, Some(dirty));
     }
 
-    pub fn request_preview_with(&mut self, quality: PreviewQuality, dirty: Option<PreviewPixelRect>) {
+    pub fn request_preview_with(&mut self, quality: PreviewQuality, dirty: Option<Rect>) {
         let (Some(artboard), Some(fit), Some(frame), Some(generation)) = (
             self.selected_artboard().map(Artboard::shape),
             self.fit(),
@@ -512,19 +520,28 @@ impl Store {
             frame
         };
         let viewport = self.viewport;
-        let local = |spec: ViewportSpec, id: &str, priority: u32, dirty| ArtboardViewport {
-            artboard_id: id.into(),
-            crop: PreviewCropMessage {
+        let shown = self.preview.as_ref();
+        let local = |spec: ViewportSpec, id: &str, priority: u32, dirty: Option<Rect>| {
+            let crop = Rect {
                 x: spec.crop.x - artboard.world_x,
                 y: spec.crop.y - artboard.world_y,
-                width: spec.crop.width,
-                height: spec.crop.height,
-            },
-            target_width: spec.target_width,
-            target_height: spec.target_height,
-            priority,
-            ignore_frame: false,
-            dirty,
+                ..spec.crop
+            };
+            let target = (spec.target_width, spec.target_height);
+            ArtboardViewport {
+                artboard_id: id.into(),
+                crop: PreviewCropMessage {
+                    x: crop.x,
+                    y: crop.y,
+                    width: crop.width,
+                    height: crop.height,
+                },
+                target_width: spec.target_width,
+                target_height: spec.target_height,
+                priority,
+                ignore_frame: false,
+                dirty: dirty.and_then(|dirty| dirty_pixels(crop, target, dirty, shown?)),
+            }
         };
         let mut viewports = Vec::new();
         if let Some(spec) = preview_spec_in(
@@ -730,16 +747,31 @@ impl Store {
         cx.notify();
     }
 
+    /// Tool bar / layers panel tool switch. The gradient tool selects the
+    /// selected layer's gradient mask, creating one if needed; any other
+    /// switch deselects the mask.
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
-        if self.canvas.tool == tool {
-            return;
+        if tool == Tool::Gradient {
+            let Some(idx) = self.selected_layer else {
+                return;
+            };
+            self.ensure_gradient_mask(idx, cx);
+            self.layer_tools.mask_selected = true;
+        } else if self.canvas.tool != tool || tool == Tool::Brush {
+            self.layer_tools.mask_selected = false;
         }
-        let rerender = tool == Tool::Crop || self.canvas.tool == Tool::Crop;
+        self.put_tool(tool);
+        cx.notify();
+    }
+
+    /// Switch the tool; the crop tool renders a larger region.
+    pub fn put_tool(&mut self, tool: Tool) {
+        let crop = Tool::Crop;
+        let rerender = self.canvas.tool != tool && (tool == crop || self.canvas.tool == crop);
         self.canvas.tool = tool;
         if rerender {
             self.request_preview();
         }
-        cx.notify();
     }
 
     // ── Pointer routing ──────────────────────────────────────────────────
@@ -749,10 +781,6 @@ impl Store {
         let Some(view) = self.overlay_view() else {
             return;
         };
-        if pointer.button == MouseButton::Left && pointer.click_count == 2 {
-            self.fit_view(cx);
-            return;
-        }
         if pointer.button == MouseButton::Left {
             for (index, overlay) in OVERLAYS.iter().enumerate() {
                 if overlay.pointer_down(self, &view, &pointer, cx) {
@@ -760,6 +788,10 @@ impl Store {
                     cx.notify();
                     return;
                 }
+            }
+            if pointer.click_count == 2 {
+                self.fit_view(cx);
+                return;
             }
         }
         let tap = (pointer.button == MouseButton::Left)
@@ -1002,6 +1034,28 @@ impl Store {
         self.queue(move |app| async move { app.edit(|st| st.set_image_transform(params)).await });
         cx.notify();
     }
+}
+
+/// Output pixels of a `crop` (artboard-local) render at `target` size
+/// covering `dirty` (artboard-local), when `shown` is a frame of exactly that
+/// viewport (else the whole frame must render).
+pub fn dirty_pixels(crop: Rect, target: (u32, u32), dirty: Rect, shown: &Preview) -> Option<PreviewPixelRect> {
+    let size = shown.image.size(0);
+    if shown.region != crop || (size.width.0 as u32, size.height.0 as u32) != target {
+        return None;
+    }
+    let (tw, th) = (f64::from(target.0), f64::from(target.1));
+    let (sx, sy) = (tw / crop.width, th / crop.height);
+    let x0 = ((dirty.x - crop.x) * sx).floor().max(0.0);
+    let y0 = ((dirty.y - crop.y) * sy).floor().max(0.0);
+    let x1 = ((dirty.x + dirty.width - crop.x) * sx).ceil().min(tw);
+    let y1 = ((dirty.y + dirty.height - crop.y) * sy).ceil().min(th);
+    (x1 > x0 && y1 > y0).then(|| PreviewPixelRect {
+        x: x0 as u32,
+        y: y0 as u32,
+        width: (x1 - x0) as u32,
+        height: (y1 - y0) as u32,
+    })
 }
 
 pub fn image_transform_params(layer_idx: usize, t: ImageTransform) -> SetImageTransformParams {

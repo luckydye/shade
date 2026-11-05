@@ -22,6 +22,7 @@ use crate::overlays::{rgba, OverlayView, OVERLAYS};
 use crate::store::{Preview, Store};
 use crate::theme::{radius, spacing, Style};
 use crate::views::inspector::Inspector;
+use crate::views::layer_controls::LayerControls;
 
 pub const ICON_SELECT: &[u8] = include_bytes!("../../assets/icons/tool-select.svg");
 pub const ICON_CROP: &[u8] = include_bytes!("../../assets/icons/tool-crop.svg");
@@ -65,6 +66,7 @@ pub fn render(
     entity: &Entity<Store>,
     state: &Store,
     inspector: Entity<Inspector>,
+    layer_controls: Entity<LayerControls>,
     cx: &App,
 ) -> impl IntoElement {
     let style = *cx.global::<Style>();
@@ -85,7 +87,8 @@ pub fn render(
                 OVERLAYS
                     .iter()
                     .flat_map(|overlay| overlay.elements(state, &view, entity, cx)),
-            );
+            )
+            .child(layer_controls);
     }
     if state.opening && view.is_none() {
         stage = stage.child(

@@ -1,7 +1,7 @@
 //! Inspector panel (port of the desktop half of `Inspector.tsx`): the layers
-//! panel slot on top, the selected layer's controls (adjustment sections, or
-//! artboard + image info for the image layer, or the text editor slot), and
-//! the presets panel slot at the bottom.
+//! panel on top, the selected layer's controls (adjustment sections, or
+//! artboard + image info for the image layer, or the text style editor), and
+//! the presets panel at the bottom.
 //!
 //! The view owns UI-only state (HSL tab, scope toggle, the active drag, the
 //! value being typed) and the histogram / vectorscope cache; edits go through
@@ -29,6 +29,8 @@ use crate::adjustments::{
 use crate::inspector_state::{hsl_wheel_points, PreviewScopes, WHEEL_SIZE};
 use crate::store::Store;
 use crate::views::frame_panel::FramePanel;
+use crate::views::layers_panel::LayersPanel;
+use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 use crate::views::presets_panel::PresetsPanel;
 use crate::theme::{c, spacing, Style};
 use crate::views::inspector_widgets::{
@@ -87,11 +89,10 @@ pub struct Inspector {
     /// Value label being typed into.
     pub editing: Option<(AdjustmentField, Entity<InputState>, Subscription)>,
     pub background: Entity<ColorPickerState>,
-    /// Mount points for panels owned by other features; placeholders while
-    /// `None`.
-    pub layers_panel: Option<AnyView>,
-    pub presets_panel: Option<AnyView>,
-    pub text_editor: Option<AnyView>,
+    /// Panels owned by other features.
+    pub layers_panel: AnyView,
+    pub presets_panel: AnyView,
+    pub text_editor: AnyView,
     pub frame_panel: Entity<FramePanel>,
     pub _subscriptions: Vec<Subscription>,
 }
@@ -101,6 +102,10 @@ impl Inspector {
         let background = cx.new(|cx| ColorPickerState::new(window, cx));
         let presets_panel = cx.new(|cx| PresetsPanel::new(store.clone(), window, cx)).into();
         let frame_panel = cx.new(|cx| FramePanel::new(store.clone(), window, cx));
+        let layers_panel = cx.new(|cx| LayersPanel::new(store.clone(), window, cx)).into();
+        let text_editor = cx
+            .new(|cx| TextStyleEditor::new(store.clone(), TextStyleLayout::Inspector, window, cx))
+            .into();
         let target = store.clone();
         let subscriptions = vec![
             cx.subscribe(&background, move |_, _, event: &ColorPickerEvent, cx| {
@@ -124,9 +129,9 @@ impl Inspector {
             dropped: Vec::new(),
             editing: None,
             background,
-            layers_panel: None,
-            presets_panel: Some(presets_panel),
-            text_editor: None,
+            layers_panel,
+            presets_panel,
+            text_editor,
             frame_panel,
             _subscriptions: subscriptions,
         }
@@ -217,6 +222,7 @@ impl Inspector {
                 self.store.update(cx, |s, cx| s.set_hsl_wheel_point(channel, point, cx));
             }
         }
+        self.store.update(cx, |s, cx| s.defer_final_preview(cx));
         cx.notify();
     }
 
@@ -411,7 +417,7 @@ impl Render for Inspector {
             Some(layer) if layer.kind == "text" => vec![section(
                 "Text",
                 style,
-                vec![slot(self.text_editor.clone(), "Text editor", style)],
+                vec![self.text_editor.clone().into_any_element()],
             )],
             Some(_) => self.image_sections(state, style),
             None => Vec::new(),
@@ -458,7 +464,7 @@ impl Render for Inspector {
                         v_flex()
                             .px(spacing::XS4)
                             .gap(spacing::XS4)
-                            .child(slot(self.layers_panel.clone(), "Layers", style))
+                            .child(self.layers_panel.clone().into_any_element())
                             .child(v_flex().gap(spacing::XS3).pt(spacing::XS4).children(body)),
                     ),
             )
@@ -469,7 +475,7 @@ impl Render for Inspector {
                     .border_t_1()
                     .border_color(style.border)
                     .p(spacing::XS4)
-                    .child(slot(self.presets_panel.clone(), "Presets & snapshots", style)),
+                    .child(self.presets_panel.clone().into_any_element()),
             )
     }
 }
@@ -858,20 +864,3 @@ pub fn section(title: &'static str, style: Style, children: Vec<AnyElement>) -> 
         .into_any_element()
 }
 
-/// A panel provided by another feature, or a placeholder until it is mounted.
-pub fn slot(view: Option<AnyView>, name: &'static str, style: Style) -> AnyElement {
-    match view {
-        Some(view) => view.into_any_element(),
-        None => div()
-            .rounded(px(6.))
-            .border_1()
-            .border_dashed()
-            .border_color(style.border)
-            .bg(style.surface_subtle)
-            .px(spacing::XS3)
-            .py(spacing::XS4)
-            .text_color(style.text_faint)
-            .child(name)
-            .into_any_element(),
-    }
-}

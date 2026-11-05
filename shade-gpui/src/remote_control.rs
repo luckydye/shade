@@ -98,7 +98,7 @@ impl Store {
                 if layer_index >= count {
                     return Err("layer index is out of bounds".into());
                 }
-                self.selected_layer = Some(layer_index);
+                self.select_layer(layer_index, cx);
             }
             UiRequest::SetViewport {
                 center_x,

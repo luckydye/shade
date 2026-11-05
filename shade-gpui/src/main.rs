@@ -9,6 +9,7 @@ mod remote_control;
 mod status;
 mod overlays;
 mod inspector_state;
+mod layer_tools;
 mod store;
 mod theme;
 mod toasts;
