@@ -5,6 +5,7 @@ pub mod config;
 pub mod events;
 pub mod image_loaders;
 pub mod media_libraries;
+pub mod media_view;
 pub mod metadata;
 pub mod open_image;
 pub mod paths;

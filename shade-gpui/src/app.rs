@@ -15,11 +15,12 @@ use crate::actions::*;
 use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 use crate::theme;
-use crate::views::{editor, inspector::Inspector, library, toolbar};
+use crate::views::{editor, inspector::Inspector, library::LibraryView, toolbar};
 
 pub struct ShadeApp {
     pub store: Entity<Store>,
     pub inspector: Entity<Inspector>,
+    pub library: Entity<LibraryView>,
     pub focus: FocusHandle,
     pub _pump: Task<()>,
     pub _subscriptions: Vec<Subscription>,
@@ -34,6 +35,7 @@ impl ShadeApp {
     ) -> Self {
         let store = cx.new(|cx| Store::new(core, cx));
         let inspector = cx.new(|cx| Inspector::new(store.clone(), window, cx));
+        let library = cx.new(|cx| LibraryView::new(store.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Messages are applied strictly in arrival order on the foreground.
@@ -59,6 +61,7 @@ impl ShadeApp {
         Self {
             store,
             inspector,
+            library,
             focus,
             _pump: pump,
             _subscriptions: subscriptions,
@@ -117,7 +120,7 @@ impl Render for ShadeApp {
         let state = self.store.read(cx);
         let view = state.view;
         let body = match view {
-            View::Library => library::render(&self.store, state, window, cx).into_any_element(),
+            View::Library => self.library.clone().into_any_element(),
             View::Editor => {
                 editor::render(&self.store, state, self.inspector.clone(), cx).into_any_element()
             }
@@ -142,6 +145,17 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &NextImage, cx| s.step_image(1, cx)))
             .on_action(on(s, |s, _: &ZoomIn, cx| s.zoom_library(1, cx)))
             .on_action(on(s, |s, _: &ZoomOut, cx| s.zoom_library(-1, cx)))
+            .on_action(on(s, |s, _: &SelectAll, cx| s.select_all(cx)))
+            .on_action(on(s, |s, _: &PrevLibrary, cx| s.step_library(-1, cx)))
+            .on_action(on(s, |s, _: &NextLibrary, cx| s.step_library(1, cx)))
+            .on_action(on(s, |s, _: &ToggleSelection, cx| s.toggle_focused(cx)))
+            .on_action(on(s, |s, _: &CancelSelection, cx| s.cancel_selection(cx)))
+            .on_action(on(s, |s, _: &FocusLeft, cx| s.move_focus(-1, false, cx)))
+            .on_action(on(s, |s, _: &FocusRight, cx| s.move_focus(1, false, cx)))
+            .on_action(on(s, |s, _: &FocusUp, cx| s.move_focus(-1, true, cx)))
+            .on_action(on(s, |s, _: &FocusDown, cx| s.move_focus(1, true, cx)))
+            .on_action(on(s, |s, _: &OpenFocused, cx| s.open_focused(cx)))
+            .on_action(on(s, |s, _: &PasteMedia, cx| s.paste_media(cx)))
             .on_action(on(s, |s, _: &Undo, _| s.undo()))
             .on_action(on(s, |s, _: &Redo, _| s.redo()))
             .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))

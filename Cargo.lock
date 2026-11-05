@@ -10338,6 +10338,7 @@ dependencies = [
  "serde_json",
  "shade-app",
  "shade-canvas",
+ "shade-io",
  "smallvec",
  "tokio",
 ]

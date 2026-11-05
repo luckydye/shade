@@ -2,6 +2,7 @@ mod actions;
 mod adjustments;
 mod app;
 mod core;
+mod media;
 mod presets;
 mod remote_control;
 mod status;
