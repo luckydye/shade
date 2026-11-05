@@ -1,11 +1,13 @@
 mod actions;
 mod adjustments;
 mod app;
+mod canvas;
 mod core;
 mod media;
 mod presets;
 mod remote_control;
 mod status;
+mod overlays;
 mod store;
 mod theme;
 mod toasts;

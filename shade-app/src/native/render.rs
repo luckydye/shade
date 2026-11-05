@@ -3,12 +3,13 @@ use crate::editor::{
 };
 use crate::native::app::App;
 use crate::native::events::{
-    AppHost, PreviewColorSpace, PreviewFrame, PreviewFrameKind, PreviewQuality,
+    AppHost, PreviewColorSpace, PreviewFrame, PreviewFrameKind, PreviewPixelRect,
+    PreviewQuality,
 };
 use serde::{Deserialize, Serialize};
 use shade_lib::{
-    ColorSpace, FloatImage, LayerStack, PreviewCrop as GpuPreviewCrop, PreviewViewport,
-    Renderer,
+    ColorSpace, FloatImage, LayerStack, PixelRect, PreviewCrop as GpuPreviewCrop,
+    PreviewViewport, Renderer,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +27,7 @@ pub enum RenderJob {
         canvas_height: u32,
         request: PreviewRenderRequest,
         kind: PreviewFrameKind,
+        dirty: Option<PreviewPixelRect>,
     },
     Export {
         stack: LayerStack,
@@ -82,7 +84,9 @@ pub fn gpu_crop(crop: &PreviewCrop) -> GpuPreviewCrop {
     }
 }
 
-/// Render one viewport preview to `kind`-encoded pixels.
+/// Render one viewport preview to `kind`-encoded pixels. Returns the pixels
+/// and, when only part of the output was rendered (`dirty`, BGRA8 only), the
+/// rect they cover.
 #[allow(clippy::too_many_arguments)]
 pub fn render_viewport_pixels(
     runtime: &tokio::runtime::Runtime,
@@ -95,7 +99,8 @@ pub fn render_viewport_pixels(
     quality: PreviewQuality,
     request: &PreviewRenderRequest,
     kind: PreviewFrameKind,
-) -> Result<Vec<u8>, String> {
+    dirty: Option<PreviewPixelRect>,
+) -> Result<(Vec<u8>, Option<PreviewPixelRect>), String> {
     let crop = gpu_crop(
         request
             .crop
@@ -114,6 +119,7 @@ pub fn render_viewport_pixels(
                 height,
                 Some(crop),
             ))
+            .map(|pixels| (pixels, None))
             .map_err(|e| e.to_string()),
         PreviewFrameKind::RgbaFloat16 => runtime
             .block_on(renderer.render_stack_preview_f16(
@@ -125,7 +131,7 @@ pub fn render_viewport_pixels(
                 height,
                 Some(crop),
             ))
-            .map(|words| words.into_iter().flat_map(u16::to_le_bytes).collect())
+            .map(|words| (words.into_iter().flat_map(u16::to_le_bytes).collect(), None))
             .map_err(|e| e.to_string()),
         PreviewFrameKind::Bgra8 => {
             sync_resident_sources(renderer, resident, sources);
@@ -145,29 +151,68 @@ pub fn render_viewport_pixels(
                     },
                     &ColorSpace::Srgb,
                     quality,
-                    None,
+                    dirty.map(|rect| PixelRect {
+                        x: rect.x,
+                        y: rect.y,
+                        width: rect.width,
+                        height: rect.height,
+                    }),
                 ))
-                .map(|pixels| pixels.bgra)
+                .map(|pixels| {
+                    let rect = pixels.rect;
+                    let full = rect.width == width && rect.height == height;
+                    let dirty = (!full).then_some(PreviewPixelRect {
+                        x: rect.x,
+                        y: rect.y,
+                        width: rect.width,
+                        height: rect.height,
+                    });
+                    (pixels.bgra, dirty)
+                })
                 .map_err(|e| e.to_string())
         }
     }
 }
 
 /// Keep only the newest preview job per artboard (jobs arrive in generation
-/// order), so a burst of viewport updates renders just the latest state.
+/// order), so a burst of viewport updates renders just the latest state. A
+/// superseded job's dirty rect is merged into its replacement (or widened to
+/// the whole frame when the two differ in crop or size), so no change is lost.
 pub fn latest_preview_jobs(jobs: Vec<RenderJob>) -> Vec<RenderJob> {
     let mut latest: Vec<RenderJob> = Vec::new();
-    for job in jobs {
-        let RenderJob::ViewportPreview { artboard_id, .. } = &job else {
+    for mut job in jobs {
+        let RenderJob::ViewportPreview {
+            artboard_id,
+            request,
+            dirty,
+            ..
+        } = &mut job
+        else {
             unreachable!("only preview jobs are coalesced");
         };
         let existing = latest.iter().position(|kept| {
             matches!(kept, RenderJob::ViewportPreview { artboard_id: kept_id, .. } if kept_id == artboard_id)
         });
-        match existing {
-            Some(index) => latest[index] = job,
-            None => latest.push(job),
-        }
+        let Some(index) = existing else {
+            latest.push(job);
+            continue;
+        };
+        let RenderJob::ViewportPreview {
+            request: kept_request,
+            dirty: kept_dirty,
+            ..
+        } = &latest[index]
+        else {
+            unreachable!("only preview jobs are coalesced");
+        };
+        let same_output = kept_request.target_width == request.target_width
+            && kept_request.target_height == request.target_height
+            && kept_request.crop == request.crop;
+        *dirty = match (*kept_dirty, *dirty) {
+            (Some(kept), Some(next)) if same_output => Some(kept.union(next)),
+            _ => None,
+        };
+        latest[index] = job;
     }
     latest
 }
@@ -228,6 +273,7 @@ pub fn spawn_render_worker(
                         canvas_height,
                         request,
                         kind,
+                        dirty,
                     } => {
                         let result =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -242,13 +288,14 @@ pub fn spawn_render_worker(
                                     quality,
                                     &request,
                                     kind,
+                                    dirty,
                                 )
                             }))
                             .unwrap_or_else(|e| {
                                 Err(shade_io::image_loader::panic_payload_message(e))
                             });
-                        let pixels = match result {
-                            Ok(pixels) => pixels,
+                        let (pixels, dirty) = match result {
+                            Ok(rendered) => rendered,
                             Err(error) => {
                                 log::error!("viewport preview render failed: {error}");
                                 continue;
@@ -272,6 +319,7 @@ pub fn spawn_render_worker(
                                     PreviewColorSpace::Srgb
                                 }
                             },
+                            dirty,
                             pixels,
                         });
                     }
@@ -362,7 +410,7 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
         .expect("failed to spawn thumbnail render worker thread");
     sender
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct PreviewCrop {
     pub x: f32,
     pub y: f32,

@@ -1,0 +1,242 @@
+//! Inspector sections for the image layer (port of `ArtboardPanel` and
+//! `ImageTransformPanel` in `Inspector.tsx`, crop/transform parts): crop
+//! aspect preset, output frame fields, reset, and the layer transform fields.
+//! Fields commit on Enter or blur.
+
+use gpui::{div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Subscription, Window};
+use gpui_component::button::Button;
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::select::{Select, SelectEvent, SelectState};
+use gpui_component::{h_flex, v_flex, IndexPath, Sizable};
+use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
+use shade_canvas::layer_transform::ImageTransform;
+use shade_canvas::types::Rect;
+
+use crate::store::Store;
+use crate::theme::{spacing, Style};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PanelField {
+    FrameX,
+    FrameY,
+    FrameWidth,
+    FrameHeight,
+    PositionX,
+    PositionY,
+    ScaleX,
+    ScaleY,
+    Rotation,
+}
+
+impl PanelField {
+    pub const ALL: [Self; 9] = [
+        Self::FrameX,
+        Self::FrameY,
+        Self::FrameWidth,
+        Self::FrameHeight,
+        Self::PositionX,
+        Self::PositionY,
+        Self::ScaleX,
+        Self::ScaleY,
+        Self::Rotation,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FrameX => "x",
+            Self::FrameY => "y",
+            Self::FrameWidth => "width",
+            Self::FrameHeight => "height",
+            Self::PositionX => "Position X",
+            Self::PositionY => "Position Y",
+            Self::ScaleX => "Scale X",
+            Self::ScaleY => "Scale Y",
+            Self::Rotation => "Rotation",
+        }
+    }
+
+    pub fn is_frame(self) -> bool {
+        matches!(self, Self::FrameX | Self::FrameY | Self::FrameWidth | Self::FrameHeight)
+    }
+
+    /// Current value shown in the field (rotation in degrees).
+    pub fn value(self, store: &Store) -> Option<f64> {
+        if self.is_frame() {
+            let frame = store.committed_frame()?;
+            return Some(match self {
+                Self::FrameX => frame.x,
+                Self::FrameY => frame.y,
+                Self::FrameWidth => frame.width,
+                _ => frame.height,
+            });
+        }
+        let (_, t) = store.transform_target()?;
+        Some(match self {
+            Self::PositionX => t.tx,
+            Self::PositionY => t.ty,
+            Self::ScaleX => t.scale_x,
+            Self::ScaleY => t.scale_y,
+            _ => (t.rotation.to_degrees() * 10.0).round() / 10.0,
+        })
+    }
+
+    pub fn format(self, value: f64) -> SharedString {
+        match self {
+            Self::ScaleX | Self::ScaleY => format!("{value:.2}").into(),
+            Self::Rotation => format!("{value:.1}").into(),
+            _ => format!("{value:.0}").into(),
+        }
+    }
+
+    /// Commit `value` typed into this field.
+    pub fn commit(self, store: &mut Store, value: f64, cx: &mut Context<Store>) {
+        if self.is_frame() {
+            let Some(frame) = store.committed_frame() else { return };
+            let frame = match self {
+                Self::FrameX => Rect { x: value, ..frame },
+                Self::FrameY => Rect { y: value, ..frame },
+                Self::FrameWidth => Rect { width: value, ..frame },
+                _ => Rect { height: value, ..frame },
+            };
+            store.set_frame(frame, cx);
+            return;
+        }
+        let Some((idx, t)) = store.transform_target() else { return };
+        let next = match self {
+            Self::PositionX => ImageTransform { tx: value, ..t },
+            Self::PositionY => ImageTransform { ty: value, ..t },
+            Self::ScaleX => ImageTransform { scale_x: value, ..t },
+            Self::ScaleY => ImageTransform { scale_y: value, ..t },
+            _ => ImageTransform { rotation: value.to_radians(), ..t },
+        };
+        if next != t {
+            store.set_image_transform(idx, next, cx);
+        }
+    }
+}
+
+pub struct FramePanel {
+    pub store: Entity<Store>,
+    pub aspect: Entity<SelectState<Vec<&'static str>>>,
+    pub fields: Vec<(PanelField, Entity<InputState>)>,
+    pub _subscriptions: Vec<Subscription>,
+}
+
+impl FramePanel {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let labels: Vec<&'static str> = CROP_ASPECT_RATIO_OPTIONS.iter().map(|(_, label)| *label).collect();
+        let aspect = cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(0)), window, cx));
+        let mut subscriptions = Vec::new();
+        let target = store.clone();
+        subscriptions.push(cx.subscribe(&aspect, move |_, _, event: &SelectEvent<Vec<&'static str>>, cx| {
+            let SelectEvent::Confirm(Some(label)) = event else { return };
+            let (preset, _) = CROP_ASPECT_RATIO_OPTIONS
+                .into_iter()
+                .find(|(_, l)| l == label)
+                .expect("selected a listed aspect preset");
+            target.update(cx, |s, cx| s.set_crop_aspect(preset, cx));
+        }));
+        let fields = PanelField::ALL
+            .into_iter()
+            .map(|field| {
+                let input = cx.new(|cx| InputState::new(window, cx));
+                let target = store.clone();
+                subscriptions.push(cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
+                    if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        return;
+                    }
+                    let text = input.read(cx).value();
+                    let Ok(value) = text.trim().parse::<f64>() else { return };
+                    if value.is_finite() {
+                        target.update(cx, |s, cx| field.commit(s, value, cx));
+                    }
+                }));
+                (field, input)
+            })
+            .collect();
+        subscriptions.push(cx.observe_in(&store, window, |this: &mut Self, _, window, cx| {
+            this.sync_fields(window, cx);
+            cx.notify();
+        }));
+        Self {
+            store,
+            aspect,
+            fields,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Show the store's values in every field that is not being edited.
+    pub fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (field, input) in &self.fields {
+            let Some(value) = field.value(self.store.read(cx)) else { continue };
+            let text = field.format(value);
+            let editing = input.read(cx).focus_handle(cx).is_focused(window);
+            if !editing && input.read(cx).value() != text {
+                input.update(cx, |input, cx| input.set_value(text, window, cx));
+            }
+        }
+    }
+
+    pub fn field(&self, field: PanelField, style: &Style) -> impl IntoElement {
+        let (_, input) = self
+            .fields
+            .iter()
+            .find(|(f, _)| *f == field)
+            .expect("every panel field has an input");
+        v_flex()
+            .gap(spacing::XS5)
+            .child(div().text_color(style.text_muted).child(field.label()))
+            .child(Input::new(input).small())
+    }
+}
+
+impl Render for FramePanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = *cx.global::<Style>();
+        let state = self.store.read(cx);
+        let Some(frame) = state.committed_frame() else {
+            return div();
+        };
+        let target = self.store.clone();
+        let grid = |fields: &[PanelField]| {
+            h_flex().gap(spacing::XS4).children(
+                fields
+                    .iter()
+                    .map(|&f| div().flex_1().min_w_0().child(self.field(f, &style))),
+            )
+        };
+        div().child(
+            v_flex()
+                .gap(spacing::XS3)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(div().text_color(style.text_strong).child("Artboard"))
+                        .child(
+                            div()
+                                .text_color(style.text_muted)
+                                .child(format!("{} × {}", frame.width, frame.height)),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .gap(spacing::XS5)
+                        .child(div().text_color(style.text_muted).child("Aspect Ratio"))
+                        .child(Select::new(&self.aspect).small()),
+                )
+                .child(grid(&[PanelField::FrameX, PanelField::FrameY]))
+                .child(grid(&[PanelField::FrameWidth, PanelField::FrameHeight]))
+                .child(
+                    Button::new("frame-reset")
+                        .small()
+                        .label("Reset to image")
+                        .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
+                )
+                .child(div().pt(px(4.)).text_color(style.text_strong).child("Transform"))
+                .child(grid(&[PanelField::PositionX, PanelField::PositionY]))
+                .child(grid(&[PanelField::ScaleX, PanelField::ScaleY]))
+                .child(self.field(PanelField::Rotation, &style)),
+        )
+    }
+}

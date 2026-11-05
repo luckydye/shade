@@ -3,7 +3,7 @@
 //! clamped to the canvas.
 
 use crate::js_round;
-use crate::types::FrameRect;
+use crate::types::{FrameRect, Point};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,5 +220,52 @@ pub fn fit_frame_to_aspect_ratio(frame: FrameRect, ratio: f64) -> FrameRect {
         y: js_round(frame.y + frame.height * 0.5 - height * 0.5),
         width,
         height,
+    }
+}
+
+impl FrameResizeHandle {
+    pub const ALL: [Self; 8] = [
+        Self::TopLeft,
+        Self::Top,
+        Self::TopRight,
+        Self::Right,
+        Self::BottomRight,
+        Self::Bottom,
+        Self::BottomLeft,
+        Self::Left,
+    ];
+
+    /// Position of the handle on `frame`'s outline.
+    pub fn point(self, frame: FrameRect) -> Point {
+        let x = if self.moves_left_edge() {
+            frame.x
+        } else if self.moves_right_edge() {
+            frame.x + frame.width
+        } else {
+            frame.x + frame.width * 0.5
+        };
+        let y = if self.moves_top_edge() {
+            frame.y
+        } else if self.moves_bottom_edge() {
+            frame.y + frame.height
+        } else {
+            frame.y + frame.height * 0.5
+        };
+        Point { x, y }
+    }
+}
+
+/// Frame after dragging `handle` by `(delta_x, delta_y)` source pixels, keeping
+/// `ratio` (width / height) when given.
+pub fn drag_frame_handle(
+    start: FrameRect,
+    handle: FrameResizeHandle,
+    delta_x: f64,
+    delta_y: f64,
+    ratio: Option<f64>,
+) -> FrameRect {
+    match ratio {
+        Some(ratio) => constrain_frame_to_aspect_ratio(start, handle, delta_x, delta_y, ratio),
+        None => resize_frame_from_handle(start, handle, delta_x, delta_y),
     }
 }

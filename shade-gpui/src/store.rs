@@ -12,24 +12,17 @@ use image::{Frame, RgbaImage};
 use shade_app::editor::{DeleteLayerParams, LayerInfoResponse, LayerStackInfo};
 use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
-use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
-use shade_app::{AppEvent, PreviewFrame, PreviewFrameKind, PreviewQuality, SUPERSEDED_IMAGE_LOAD_ERROR};
-use shade_canvas::controls::{wheel_camera, zoom_camera_at_point, DEFAULT_WHEEL_ZOOM_SPEED};
-use shade_canvas::transform::build_transform;
+use shade_app::{AppEvent, PreviewFrame, PreviewFrameKind, SUPERSEDED_IMAGE_LOAD_ERROR};
 use shade_canvas::types::{Point, Rect, Size, ViewportCamera};
-use shade_canvas::view::{
-    preview_spec, reset_viewport_camera, viewport_zoom_limits, PreviewQuality as ViewQuality,
-};
 use smallvec::SmallVec;
 
 use gpui_component::notification::NotificationType;
 
 use crate::adjustments::AdjustmentField;
+use crate::canvas::CanvasState;
 use crate::core::{Core, HostMessage};
 use crate::media::{MediaState, Thumbnails};
 
-/// The single artboard the editor shows for now.
-pub const MAIN_ARTBOARD: &str = "main";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -98,6 +91,8 @@ pub struct Store {
     pub presets_request: u64,
     pub snapshots: Vec<shade_app::snapshots::SnapshotInfo>,
     pub snapshots_request: u64,
+    /// Viewport world: artboards, tool, gestures (see `canvas.rs`).
+    pub canvas: CanvasState,
 }
 
 impl Store {
@@ -141,6 +136,7 @@ impl Store {
             presets_request: 0,
             snapshots: Vec::new(),
             snapshots_request: 0,
+            canvas: CanvasState::new(),
         };
         store.start_media(cx);
         store.load_presets(cx);
@@ -177,6 +173,7 @@ impl Store {
                 unreachable!("pairing prompts are handled by the root view")
             }
         }
+        self.sync_canvas();
         cx.notify();
     }
 
@@ -184,14 +181,13 @@ impl Store {
         self.handle_panel_event(&event, cx);
         match event {
             AppEvent::ImageOpened { info, source_name } => {
-                let fit = canvas_rect(&info);
                 self.document = Some(Document { info, source_name });
                 self.stack = None;
                 self.pending_stack = None;
                 self.selected_layer = None;
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
-                self.viewport.camera = reset_viewport_camera(fit);
+                self.artboard_opened();
                 self.opening = false;
                 self.view = View::Editor;
             }
@@ -207,21 +203,6 @@ impl Store {
         }
     }
 
-    /// Take the newest frames from the bridge, dropping stale generations.
-    pub fn adopt_frames(&mut self) {
-        for frame in self.core.bridge.take_frames() {
-            assert_eq!(frame.artboard_id, MAIN_ARTBOARD, "unknown artboard");
-            let stale = frame.generation < self.min_preview_generation
-                || self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|shown| shown.generation >= frame.generation);
-            if !stale {
-                self.set_preview(Some(preview_from_frame(frame)));
-            }
-        }
-    }
-
     pub fn set_preview(&mut self, preview: Option<Preview>) {
         if let Some(old) = std::mem::replace(&mut self.preview, preview) {
             self.pending_drops.push(old.image);
@@ -229,50 +210,6 @@ impl Store {
     }
 
     // ── Preview / viewport ───────────────────────────────────────────────
-
-    /// Fit reference of the open document (source-image bounds).
-    pub fn fit(&self) -> Option<Rect> {
-        self.document.as_ref().map(|doc| canvas_rect(&doc.info))
-    }
-
-    /// Ask the core to render the visible region at device resolution.
-    pub fn request_preview(&mut self) {
-        let Some(fit) = self.fit() else {
-            return;
-        };
-        let viewport = self.viewport;
-        let Some(spec) = preview_spec(
-            viewport.camera,
-            viewport.screen,
-            fit,
-            viewport.scale_factor,
-            ViewQuality::Final,
-        ) else {
-            return;
-        };
-        self.preview_generation += 1;
-        let result = self.core.app.update_preview_viewports(
-            self.preview_generation,
-            PreviewQuality::Final,
-            vec![ArtboardViewport {
-                artboard_id: MAIN_ARTBOARD.into(),
-                crop: PreviewCropMessage {
-                    x: spec.crop.x,
-                    y: spec.crop.y,
-                    width: spec.crop.width,
-                    height: spec.crop.height,
-                },
-                target_width: spec.target_width,
-                target_height: spec.target_height,
-                priority: 0,
-                ignore_frame: false,
-            }],
-            PreviewFrameKind::Bgra8,
-        );
-        if let Err(error) = result {
-            self.status = Some(format!("Preview failed: {error}").into());
-        }
-    }
 
     /// Record the editor canvas bounds (called during prepaint).
     pub fn set_viewport_bounds(
@@ -299,66 +236,6 @@ impl Store {
         self.viewport.origin = origin;
         self.viewport.screen = screen;
         self.viewport.scale_factor = scale_factor;
-        self.request_preview();
-        cx.notify();
-    }
-
-    /// Where the current preview sits inside the viewport element.
-    pub fn preview_rect(&self) -> Option<(&Preview, Rect)> {
-        let preview = self.preview.as_ref()?;
-        let transform = build_transform(self.viewport.camera, self.viewport.screen, self.fit()?);
-        let top_left = transform.world_to_screen(Point {
-            x: preview.region.x,
-            y: preview.region.y,
-        });
-        Some((
-            preview,
-            Rect {
-                x: top_left.x - self.viewport.origin.x,
-                y: top_left.y - self.viewport.origin.y,
-                width: preview.region.width * transform.scale,
-                height: preview.region.height * transform.scale,
-            },
-        ))
-    }
-
-    /// Wheel: pan, or zoom about the pointer with cmd/ctrl held. `position`
-    /// is in window pixels; `delta` follows the platform's natural direction.
-    pub fn scroll(&mut self, position: Point, delta: Point, zoom_modifier: bool, cx: &mut Context<Self>) {
-        let Some(fit) = self.fit() else {
-            return;
-        };
-        let screen = self.viewport.screen;
-        self.viewport.camera = wheel_camera(
-            self.viewport.camera,
-            screen,
-            fit,
-            self.local(position),
-            -delta.x,
-            -delta.y,
-            zoom_modifier,
-            DEFAULT_WHEEL_ZOOM_SPEED,
-            viewport_zoom_limits(screen, fit),
-        );
-        self.request_preview();
-        cx.notify();
-    }
-
-    /// Trackpad pinch: `delta` 0.1 zooms in by 10%.
-    pub fn pinch(&mut self, position: Point, delta: f64, cx: &mut Context<Self>) {
-        let Some(fit) = self.fit() else {
-            return;
-        };
-        let screen = self.viewport.screen;
-        let camera = self.viewport.camera;
-        self.viewport.camera = zoom_camera_at_point(
-            camera,
-            screen,
-            fit,
-            self.local(position),
-            camera.zoom * (1.0 + delta),
-            viewport_zoom_limits(screen, fit),
-        );
         self.request_preview();
         cx.notify();
     }
@@ -492,12 +369,15 @@ impl Store {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: true,
-            multiple: false,
+            multiple: true,
             prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| {
-            let path = match paths.await.expect("path prompt was dropped") {
-                Ok(Some(mut paths)) => paths.remove(0),
+            let paths: Vec<String> = match paths.await.expect("path prompt was dropped") {
+                Ok(Some(paths)) => paths
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
                 Ok(None) => return,
                 Err(error) => {
                     this.update(cx, |s, cx| s.set_status(format!("Open failed: {error}"), cx))
@@ -505,9 +385,10 @@ impl Store {
                     return;
                 }
             };
-            let path = path.to_string_lossy().into_owned();
+            let path = paths[0].clone();
             if !std::path::Path::new(&path).is_dir() {
-                this.update(cx, |s, cx| s.open_path(path, cx)).ok();
+                // Several images open as side-by-side artboards.
+                this.update(cx, |s, cx| s.open_paths(paths, cx)).ok();
                 return;
             }
             let Ok(added) = this.read_with(cx, |s, _| {
@@ -628,15 +509,6 @@ impl Store {
         if next != current && next < self.images.len() {
             self.open_item(next, cx);
         }
-    }
-}
-
-pub fn canvas_rect(info: &LayerInfoResponse) -> Rect {
-    Rect {
-        x: 0.0,
-        y: 0.0,
-        width: f64::from(info.canvas_width),
-        height: f64::from(info.canvas_height),
     }
 }
 

@@ -22,6 +22,9 @@ actions!(
         DeleteLayer,
         PrevImage,
         NextImage,
+        ViewZoomIn,
+        ViewZoomOut,
+        FitView,
         // media.*
         SelectAll,
         PrevLibrary,
@@ -68,6 +71,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("backspace", DeleteLayer, editor),
         KeyBinding::new("left", PrevImage, editor),
         KeyBinding::new("right", NextImage, editor),
+        KeyBinding::new(secondary!("="), ViewZoomIn, editor),
+        KeyBinding::new(secondary!("+"), ViewZoomIn, editor),
+        KeyBinding::new(secondary!("-"), ViewZoomOut, editor),
+        KeyBinding::new(secondary!("0"), FitView, editor),
         KeyBinding::new(secondary!("a"), SelectAll, library),
         KeyBinding::new("[", PrevLibrary, library),
         KeyBinding::new("]", NextLibrary, library),
@@ -122,6 +129,10 @@ pub fn init(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Zoom In", ZoomIn),
             MenuItem::action("Zoom Out", ZoomOut),
+            MenuItem::separator(),
+            MenuItem::action("Zoom In Image", ViewZoomIn),
+            MenuItem::action("Zoom Out Image", ViewZoomOut),
+            MenuItem::action("Fit Image", FitView),
         ]),
     ]);
 }
