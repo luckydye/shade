@@ -2,14 +2,19 @@ mod actions;
 mod adjustments;
 mod app;
 mod core;
+mod presets;
+mod remote_control;
+mod status;
 mod store;
 mod theme;
+mod toasts;
 mod views;
 
 fn main() {
     env_logger::init();
-    let paths = app_paths_from_args();
+    let (paths, remote_control_info) = app_paths_from_args();
     let (core, messages) = core::Core::start(paths);
+    remote_control::start(&core, remote_control_info);
     gpui_platform::application().run(move |cx| {
         gpui_component::init(cx);
         actions::init(cx);
@@ -20,16 +25,23 @@ fn main() {
 
 /// `shade-gpui [--data-dir <dir>]`: with `--data-dir`, config, databases and the
 /// built-in pictures library live under `<dir>` instead of the user's desktop dirs.
-fn app_paths_from_args() -> shade_app::AppPaths {
+/// Also returns where to publish the remote-control discovery file.
+fn app_paths_from_args() -> (shade_app::AppPaths, std::path::PathBuf) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [] => shade_app::AppPaths::desktop().expect("failed to resolve desktop app paths"),
+        [] => (
+            shade_app::AppPaths::desktop().expect("failed to resolve desktop app paths"),
+            shade_app::remote_control::desktop_server_info_path()
+                .expect("failed to resolve the remote control discovery path"),
+        ),
         [flag, dir] if flag == "--data-dir" => {
             let dir = std::path::PathBuf::from(dir);
-            shade_app::AppPaths {
+            let paths = shade_app::AppPaths {
                 config_dir: dir.join("config"),
                 pictures_dir: dir.join("Pictures"),
-            }
+            };
+            let info = paths.config_dir.join(shade_app::remote_control::SERVER_INFO_FILE);
+            (paths, info)
         }
         _ => panic!("usage: shade-gpui [--data-dir <dir>]"),
     }

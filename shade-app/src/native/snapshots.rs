@@ -19,6 +19,18 @@ pub struct SnapshotInfo {
     pub is_current: bool,
     pub peer_origin: Option<String>,
 }
+impl SnapshotInfo {
+    /// `created_at` as local date and time, for snapshot lists.
+    pub fn created_at_label(&self) -> String {
+        use chrono::TimeZone;
+        chrono::Local
+            .timestamp_millis_opt(self.created_at)
+            .single()
+            .expect("snapshot timestamps are written by this app and always valid")
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string()
+    }
+}
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LoadSnapshotParams {
     pub id: String,

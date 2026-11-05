@@ -23,6 +23,8 @@ use shade_canvas::view::{
 };
 use smallvec::SmallVec;
 
+use gpui_component::notification::NotificationType;
+
 use crate::adjustments::AdjustmentField;
 use crate::core::{Core, HostMessage};
 
@@ -93,6 +95,13 @@ pub struct Store {
     pub pending_drops: Vec<Arc<RenderImage>>,
     pub opening: bool,
     pub status: Option<SharedString>,
+    /// Toasts waiting for the root view to show them (`toasts::flush`).
+    pub pending_toasts: Vec<crate::toasts::Toast>,
+    pub progress: crate::status::StatusProgress,
+    pub presets: Vec<shade_app::presets::PresetInfo>,
+    pub presets_request: u64,
+    pub snapshots: Vec<shade_app::snapshots::SnapshotInfo>,
+    pub snapshots_request: u64,
 }
 
 impl Store {
@@ -129,8 +138,15 @@ impl Store {
             pending_drops: Vec::new(),
             opening: false,
             status: None,
+            pending_toasts: Vec::new(),
+            progress: Default::default(),
+            presets: Vec::new(),
+            presets_request: 0,
+            snapshots: Vec::new(),
+            snapshots_request: 0,
         };
         store.load_libraries(cx);
+        store.load_presets(cx);
         store
     }
 
@@ -148,13 +164,17 @@ impl Store {
                     .checked_sub(1)
                     .expect("job finished that was never queued");
                 if let Err(error) = result {
-                    self.status = Some(error.into());
+                    self.notify(gpui_component::notification::NotificationType::Error, error, cx);
                 }
                 if self.jobs_in_flight == 0 {
                     if let Some(stack) = self.pending_stack.take() {
                         self.stack = Some(stack);
                     }
                 }
+            }
+            HostMessage::RemoteUi { request, reply } => {
+                // The caller may have disconnected; then nobody waits.
+                let _ = reply.send(self.handle_remote_ui(request, cx));
             }
             HostMessage::ConfirmPairing { .. } => {
                 unreachable!("pairing prompts are handled by the root view")
@@ -164,6 +184,7 @@ impl Store {
     }
 
     pub fn handle_event(&mut self, event: AppEvent, cx: &mut Context<Self>) {
+        self.handle_panel_event(&event, cx);
         match event {
             AppEvent::ImageOpened { info, source_name } => {
                 let fit = canvas_rect(&info);
@@ -414,14 +435,13 @@ impl Store {
         if self.document.is_none() {
             return;
         }
-        self.status = Some(match self.core.app.current_preset_json() {
+        match self.core.app.current_preset_json() {
             Ok(json) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(json));
-                "Edits copied".into()
+                self.notify(NotificationType::Success, "Edits copied", cx);
             }
-            Err(error) => format!("Copy failed: {error}").into(),
-        });
-        cx.notify();
+            Err(error) => self.notify(NotificationType::Error, format!("Copy failed: {error}"), cx),
+        }
     }
 
     pub fn paste_edits(&mut self, cx: &mut Context<Self>) {
@@ -429,8 +449,7 @@ impl Store {
             return;
         }
         let Some(json) = cx.read_from_clipboard().and_then(|item| item.text()) else {
-            self.status = Some("Nothing to paste".into());
-            cx.notify();
+            self.notify(NotificationType::Info, "Nothing to paste", cx);
             return;
         };
         self.queue(move |app| async move { app.apply_preset_json(&json).await });
@@ -469,7 +488,7 @@ impl Store {
                     Err(error) if error == SUPERSEDED_IMAGE_LOAD_ERROR => {}
                     Err(error) => {
                         s.opening = false;
-                        s.status = Some(format!("Open failed: {error}").into());
+                        s.set_status(format!("Open failed: {error}"), cx);
                     }
                 }
                 cx.notify();
@@ -554,18 +573,18 @@ impl Store {
                 return;
             };
             let exported = exported.await;
-            let message = match exported {
-                Ok(()) => format!("Saved {path}"),
-                Err(error) => format!("Export failed: {error}"),
-            };
-            this.update(cx, |s, cx| s.set_status(message, cx)).ok();
+            this.update(cx, |s, cx| match exported {
+                Ok(()) => s.notify(NotificationType::Success, format!("Saved {path}"), cx),
+                Err(error) => s.set_status(format!("Export failed: {error}"), cx),
+            })
+            .ok();
         })
         .detach();
     }
 
+    /// Report a failure as an error toast.
     pub fn set_status(&mut self, message: String, cx: &mut Context<Self>) {
-        self.status = Some(message.into());
-        cx.notify();
+        self.notify(NotificationType::Error, message, cx);
     }
 
     pub fn status_text(&self) -> SharedString {
@@ -642,7 +661,7 @@ impl Store {
                 }
                 match listed {
                     Ok(listing) => s.images = listing.items,
-                    Err(error) => s.status = Some(format!("Listing images failed: {error}").into()),
+                    Err(error) => s.set_status(format!("Listing images failed: {error}"), cx),
                 }
                 cx.notify();
             })

@@ -30,6 +30,11 @@ pub enum HostMessage {
     },
     /// A [`Core::queue`] job finished.
     JobDone(Result<(), String>),
+    /// A remote-control tool acting on UI state; answer on `reply`.
+    RemoteUi {
+        request: shade_app::remote_control::UiRequest,
+        reply: futures::channel::oneshot::Sender<Result<serde_json::Value, String>>,
+    },
 }
 
 pub struct Bridge {
@@ -80,8 +85,12 @@ impl AppHost for Bridge {
     }
 }
 
-pub type Job =
-    Box<dyn FnOnce(Arc<App>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send>;
+/// A queued document mutation. `None`: the job reported its result itself
+/// ([`Core::run_ordered`]) and no `JobDone` is sent.
+pub type Job = Box<
+    dyn FnOnce(Arc<App>) -> Pin<Box<dyn Future<Output = Option<Result<(), String>>> + Send>>
+        + Send,
+>;
 
 pub struct Core {
     pub app: Arc<App>,
@@ -113,8 +122,9 @@ impl Core {
             let bridge = bridge.clone();
             async move {
                 while let Some(job) = job_receiver.recv().await {
-                    let result = job(app.clone()).await;
-                    bridge.send(HostMessage::JobDone(result));
+                    if let Some(result) = job(app.clone()).await {
+                        bridge.send(HostMessage::JobDone(result));
+                    }
                 }
             }
         });
@@ -134,8 +144,30 @@ impl Core {
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
         self.jobs
-            .send(Box::new(move |app| Box::pin(job(app))))
+            .send(Box::new(move |app| Box::pin(async move { Some(job(app).await) })))
             .expect("core job queue closed");
+    }
+
+    /// Like [`Core::queue`] (runs after every previously queued mutation),
+    /// but the result goes to the returned future instead of `JobDone`.
+    pub fn run_ordered<F, Fut, T>(&self, job: F) -> impl Future<Output = Result<T, String>>
+    where
+        F: FnOnce(Arc<App>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (reply, result) = futures::channel::oneshot::channel();
+        self.jobs
+            .send(Box::new(move |app| {
+                Box::pin(async move {
+                    // The awaiting side may be gone (e.g. a closed remote
+                    // control connection); nobody needs the result then.
+                    let _ = reply.send(job(app).await);
+                    None
+                })
+            }))
+            .expect("core job queue closed");
+        async move { result.await.expect("core dropped an ordered job") }
     }
 
     /// Run `job` concurrently on the core runtime; await the handle from GPUI.

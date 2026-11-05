@@ -49,6 +49,9 @@ impl ShadeApp {
         });
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe_in(&store, window, |_, store, window, cx| {
+                crate::toasts::flush(&store, window, cx)
+            }),
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::apply(window.appearance(), Some(window), cx);
             }),
@@ -146,6 +149,7 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &DeleteLayer, _| s.delete_layer()))
             .child(toolbar::render(state, cx))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+            .children(crate::views::status_panel::render(state, cx))
     }
 }
 
