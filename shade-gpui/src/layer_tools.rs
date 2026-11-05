@@ -350,7 +350,7 @@ impl Store {
         if self.layer_tools.editing_text == Some(layer_idx) {
             self.layer_tools.editing_text = None;
         }
-        self.layer_tools.mask_thumbnails.clear();
+        self.clear_mask_thumbnails();
         self.queue(move |app| async move {
             app.edit(|st| st.delete_layer(DeleteLayerParams { layer_idx })).await
         });
@@ -370,7 +370,7 @@ impl Store {
         if self.selected_layer == Some(from) {
             self.selected_layer = Some(insert);
         }
-        self.layer_tools.mask_thumbnails.clear();
+        self.clear_mask_thumbnails();
         self.queue(move |app| async move {
             let moved = app.editor().move_layer(MoveLayerParams {
                 from_idx: from,
@@ -427,6 +427,29 @@ impl Store {
             app.edit(|st| st.remove_mask(RemoveMaskParams { layer_idx })).await
         });
         cx.notify();
+    }
+
+    /// Drop per-document tool state when another image opens.
+    pub fn reset_layer_tools_for_document(&mut self) {
+        self.clear_mask_thumbnails();
+        if let Some(overlay) = self.layer_tools.mask_overlay.take() {
+            self.pending_drops.push(overlay.image);
+        }
+        let tools = &mut self.layer_tools;
+        tools.mask_selected = false;
+        tools.stroke = None;
+        tools.finished_strokes.clear();
+        tools.mask_overlay_request = None;
+        tools.gradient_drag = None;
+        tools.gradient_draft = None;
+        tools.editing_text = None;
+        tools.fonts.clear();
+    }
+
+    /// Forget every mask thumbnail (layer indices shifted).
+    pub fn clear_mask_thumbnails(&mut self) {
+        let dropped = self.layer_tools.mask_thumbnails.drain().map(|(_, (_, image))| image);
+        self.pending_drops.extend(dropped);
     }
 
     /// Refresh the layers panel's mask thumbnails whose stack generation is

@@ -179,6 +179,7 @@ impl Store {
                 self.stack = None;
                 self.pending_stack = None;
                 self.selected_layer = None;
+                self.reset_layer_tools_for_document();
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
                 self.viewport.camera = reset_viewport_camera(fit);
