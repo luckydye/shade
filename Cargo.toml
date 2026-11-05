@@ -1,5 +1,5 @@
 [workspace]
-members = ["shade-lib", "shade-io", "shade-cli", "shade-tauri", "shade-wasm", "shade-tagging", "shade-gpui", "shade-tauri/tools/cargo-tauri-wrapper"]
+members = ["shade-lib", "shade-canvas", "shade-io", "shade-cli", "shade-tauri", "shade-wasm", "shade-tagging", "shade-gpui", "shade-tauri/tools/cargo-tauri-wrapper"]
 resolver = "2"
 
 [workspace.dependencies]
