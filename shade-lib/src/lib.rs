@@ -232,106 +232,19 @@ pub struct CurveControlPoint {
     pub y: f32,
 }
 
-fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    value.clamp(min, max)
-}
-
-fn normalize_curve_points(points: &[CurveControlPoint]) -> Vec<CurveControlPoint> {
-    let mut normalized: Vec<CurveControlPoint> = points
+/// Tone curve LUT; the math lives in `shade_canvas::curve` (shared with the UI).
+pub fn build_curve_lut_from_points(points: &[CurveControlPoint]) -> Vec<f32> {
+    let points: Vec<_> = points
         .iter()
-        .map(|point| CurveControlPoint {
-            x: clamp(point.x.round(), 0.0, 255.0),
-            y: clamp(point.y, 0.0, 1.0),
+        .map(|p| shade_canvas::curve::ControlPoint {
+            x: p.x as f64,
+            y: p.y as f64,
         })
         .collect();
-    normalized.sort_by(|a, b| a.x.total_cmp(&b.x));
-    normalized.dedup_by(|a, b| a.x == b.x);
-    if normalized.first().map(|point| point.x) != Some(0.0) {
-        normalized.insert(0, CurveControlPoint { x: 0.0, y: 0.0 });
-    }
-    if normalized.last().map(|point| point.x) != Some(255.0) {
-        normalized.push(CurveControlPoint { x: 255.0, y: 1.0 });
-    }
-    normalized
-}
-
-pub fn build_curve_lut_from_points(points: &[CurveControlPoint]) -> Vec<f32> {
-    let anchors = normalize_curve_points(points);
-    assert!(
-        anchors.len() >= 2,
-        "curve requires explicit left and right endpoint clamps"
-    );
-    assert!(
-        anchors[0].x == 0.0,
-        "curve must include a left endpoint clamp at x=0"
-    );
-    assert!(
-        anchors[anchors.len() - 1].x == 255.0,
-        "curve must include a right endpoint clamp at x=255"
-    );
-
-    let mut lut = vec![0.0; 256];
-    let mut delta = vec![0.0; anchors.len() - 1];
-    let mut tangent = vec![0.0; anchors.len()];
-
-    for i in 0..anchors.len() - 1 {
-        let span = anchors[i + 1].x - anchors[i].x;
-        assert!(span > 0.0, "curve anchors must be strictly increasing");
-        delta[i] = (anchors[i + 1].y - anchors[i].y) / span;
-    }
-
-    tangent[0] = delta[0];
-    tangent[anchors.len() - 1] = delta[delta.len() - 1];
-    for i in 1..anchors.len() - 1 {
-        tangent[i] = if delta[i - 1] * delta[i] <= 0.0 {
-            0.0
-        } else {
-            (delta[i - 1] + delta[i]) * 0.5
-        };
-    }
-
-    for i in 0..delta.len() {
-        if delta[i] == 0.0 {
-            tangent[i] = 0.0;
-            tangent[i + 1] = 0.0;
-            continue;
-        }
-        let a = tangent[i] / delta[i];
-        let b = tangent[i + 1] / delta[i];
-        let norm = a.hypot(b);
-        if norm > 3.0 {
-            let scale = 3.0 / norm;
-            tangent[i] = scale * a * delta[i];
-            tangent[i + 1] = scale * b * delta[i];
-        }
-    }
-
-    for seg in 0..anchors.len() - 1 {
-        let start = anchors[seg];
-        let end = anchors[seg + 1];
-        let span = end.x - start.x;
-        let start_x = start.x as usize;
-        let end_x = end.x as usize;
-        for x in start_x..=end_x {
-            let t = (x as f32 - start.x) / span;
-            let t2 = t * t;
-            let t3 = t2 * t;
-            let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-            let h10 = t3 - 2.0 * t2 + t;
-            let h01 = -2.0 * t3 + 3.0 * t2;
-            let h11 = t3 - t2;
-            lut[x] = clamp(
-                h00 * start.y
-                    + h10 * span * tangent[seg]
-                    + h01 * end.y
-                    + h11 * span * tangent[seg + 1],
-                0.0,
-                1.0,
-            );
-        }
-    }
-
-    lut
+    shade_canvas::curve::build_lut(&points, shade_canvas::curve::CurveRange::Tone)
+        .iter()
+        .map(|&v| v as f32)
+        .collect()
 }
 
 /// Denoiser parameters — must match the WGSL uniform struct layout.

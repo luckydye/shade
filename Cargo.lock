@@ -9917,6 +9917,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shade-canvas"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "shade-cli"
 version = "0.1.0"
 dependencies = [
@@ -10001,6 +10009,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "shade-canvas",
  "shade-io",
  "tokio",
  "ttf-parser 0.25.1",
