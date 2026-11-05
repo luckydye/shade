@@ -92,9 +92,9 @@ pub struct Core {
 }
 
 impl Core {
-    /// Start the application core with the desktop data directories (shared
-    /// with the Tauri app). Blocks until databases and services are up.
-    pub fn start() -> (Arc<Core>, UnboundedReceiver<HostMessage>) {
+    /// Start the application core on `paths`. Blocks until databases and
+    /// services are up.
+    pub fn start(paths: AppPaths) -> (Arc<Core>, UnboundedReceiver<HostMessage>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -104,7 +104,6 @@ impl Core {
             sender,
             frames: Mutex::new(HashMap::new()),
         });
-        let paths = AppPaths::desktop().expect("failed to resolve desktop app paths");
         let app = runtime
             .block_on(App::start(bridge.clone(), paths))
             .expect("failed to start the application core");
