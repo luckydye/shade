@@ -291,6 +291,8 @@ impl Store {
         }
         self.canvas.selected_artboard = None;
         self.set_preview(None);
+        // Frames still in flight belong to the closed artboard.
+        self.min_preview_generation = self.preview_generation + 1;
         match self.canvas.artboards.get(index.min(self.canvas.artboards.len().saturating_sub(1))) {
             Some(next) => {
                 let next = next.id;

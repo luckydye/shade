@@ -228,7 +228,6 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
             .cursor_pointer()
             .text_size(px(11.))
             .child("x")
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| target.update(cx, |s, cx| s.close_artboard(id, cx)));
         chrome.push(anchor(view, local, Placement::TOP_RIGHT, offset, close));
     }
