@@ -2,6 +2,7 @@ mod actions;
 mod adjustments;
 mod app;
 mod core;
+mod inspector_state;
 mod store;
 mod theme;
 mod views;

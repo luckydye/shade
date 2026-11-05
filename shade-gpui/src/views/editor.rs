@@ -36,6 +36,7 @@ pub fn render(
     let bounds_sink = entity.clone();
     let scroll_target = entity.clone();
     let pinch_target = entity.clone();
+    let pick_target = entity.clone();
     h_flex()
         .size_full()
         .child(
@@ -79,6 +80,13 @@ pub fn render(
                     pinch_target.update(cx, |s, cx| {
                         s.pinch(point(event.position), f64::from(event.delta), cx)
                     });
+                })
+                // Inspector white balance eyedropper.
+                .when(state.white_balance_picker.is_some(), |d| d.cursor_crosshair())
+                .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
+                    if pick_target.update(cx, |s, cx| s.pick_white_balance(point(event.position), cx)) {
+                        cx.stop_propagation();
+                    }
                 }),
         )
         .child(inspector)
