@@ -7,27 +7,17 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-async-trait = "0.1"
 tauri = { version = "2", features = ["protocol-asset", "devtools"] }
 tauri-plugin-dialog = "2.6.0"
-crossbeam-channel = "0.5"
-iroh = { version = "0.96.1", features = ["address-lookup-mdns"] }
-shade-lib = { path = "../shade-lib" }
+shade-app = { path = "../shade-app" }
 shade-io = { path = "../shade-io" }
-image = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-uuid = { workspace = true }
 tokio = { version = "1", features = ["full"] }
-log = "0.4"
 env_logger = "0.11"
-libsql = "0.6"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-if-addrs = "0.13"
-
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-shade-tagging = { path = "../shade-tagging" }
+log = "0.4"
+uuid = { workspace = true }
 
 # Native promised-file drag-out (remote/S3 items materialized on drop).
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -58,7 +48,6 @@ objc2-app-kit = { version = "0.3", features = [
 
 [lib]
 name = "shade_tauri_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "shade"

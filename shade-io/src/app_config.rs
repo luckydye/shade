@@ -198,10 +198,7 @@ fn migrate_library_id(id: String, migrations: &[(String, String)]) -> String {
         .unwrap_or(id)
 }
 
-fn migrate_library_ids(
-    ids: Vec<String>,
-    migrations: &[(String, String)],
-) -> Vec<String> {
+fn migrate_library_ids(ids: Vec<String>, migrations: &[(String, String)]) -> Vec<String> {
     ids.into_iter()
         .map(|id| migrate_library_id(id, migrations))
         .collect()
@@ -230,4 +227,51 @@ fn migrate_sync_targets(
             )
         })
         .collect()
+}
+
+/// Refresh persisted peer library names from currently discovered peers.
+/// Returns whether the config changed.
+pub fn sync_persisted_peer_names(
+    config: &mut AppConfig,
+    discovered_peers: &std::collections::HashMap<String, crate::p2p::LocalPeer>,
+) -> bool {
+    let persisted_peer_names = config
+        .libraries
+        .iter()
+        .filter_map(|library| {
+            let LibraryConfig::Peer(peer_config) = library else {
+                return None;
+            };
+            discovered_peers
+                .get(&peer_config.peer_id)
+                .map(|peer| (peer_config.peer_id.clone(), peer.name.clone()))
+        })
+        .collect::<Vec<_>>();
+    let mut changed = false;
+    for (peer_endpoint_id, peer_name) in persisted_peer_names {
+        changed |= pair_peer(config, &peer_endpoint_id, Some(peer_name.as_str()));
+    }
+    changed
+}
+
+/// Replace the library order with `library_order`, pinning `pictures` first.
+/// Errors on duplicates.
+pub fn set_library_order(
+    config: &mut AppConfig,
+    library_order: Vec<String>,
+) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut normalized_order = Vec::with_capacity(library_order.len() + 1);
+    normalized_order.push(PINNED_LIBRARY_ID.to_string());
+    for library_id in &library_order {
+        if library_id == PINNED_LIBRARY_ID {
+            continue;
+        }
+        if !seen.insert(library_id) {
+            return Err(format!("duplicate media library in order: {library_id}"));
+        }
+        normalized_order.push(library_id.clone());
+    }
+    config.library_order = normalized_order;
+    Ok(())
 }

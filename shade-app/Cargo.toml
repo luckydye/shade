@@ -1,0 +1,45 @@
+[package]
+name = "shade-app"
+version = "0.1.0"
+edition = "2021"
+
+# `editor` (always on) is the pure document core: editor state, layer / mask /
+# text / adjustment mutations and the layer-stack snapshot. It only needs
+# shade-lib + serde so shade-wasm can depend on it with
+# `default-features = false`.
+#
+# `native` adds the desktop application core (`App`): persistence (libsql),
+# media libraries, render workers, p2p, sync, tagging.
+[features]
+default = ["native"]
+native = [
+    "dep:anyhow",
+    "dep:async-trait",
+    "dep:chrono",
+    "dep:crossbeam-channel",
+    "dep:image",
+    "dep:iroh",
+    "dep:libsql",
+    "dep:log",
+    "dep:shade-io",
+    "dep:shade-tagging",
+    "dep:tokio",
+    "dep:uuid",
+]
+
+[dependencies]
+shade-lib = { path = "../shade-lib" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true, optional = true }
+async-trait = { version = "0.1", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+crossbeam-channel = { version = "0.5", optional = true }
+image = { workspace = true, optional = true }
+iroh = { version = "0.96.1", features = ["address-lookup-mdns"], optional = true }
+libsql = { version = "0.6", optional = true }
+log = { workspace = true, optional = true }
+shade-io = { path = "../shade-io", optional = true }
+shade-tagging = { path = "../shade-tagging", optional = true }
+tokio = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }

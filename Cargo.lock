@@ -1266,10 +1266,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-tauri-wrapper"
-version = "0.1.0"
-
-[[package]]
 name = "cargo_metadata"
 version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9900,6 +9896,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "shade-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "crossbeam-channel",
+ "image",
+ "iroh",
+ "libsql",
+ "log",
+ "serde",
+ "serde_json",
+ "shade-io",
+ "shade-lib",
+ "shade-tagging",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "shade-cli"
 version = "0.1.0"
 dependencies = [
@@ -9944,6 +9961,7 @@ dependencies = [
  "chrono",
  "exr",
  "hex",
+ "if-addrs",
  "image",
  "iroh",
  "iroh-blobs",
@@ -10008,24 +10026,16 @@ name = "shade-tauri"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
  "block2",
- "chrono",
- "crossbeam-channel",
  "env_logger",
- "if-addrs",
- "image",
- "iroh",
- "libsql",
  "log",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "serde",
  "serde_json",
+ "shade-app",
  "shade-io",
- "shade-lib",
- "shade-tagging",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
