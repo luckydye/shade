@@ -3,16 +3,15 @@
 //! preview image) plus UI-only state (view, viewport camera), and turns user
 //! intents into core calls. Nothing in here renders.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    Bounds, ClipboardItem, Context, ImageFormat, PathPromptOptions, Pixels, RenderImage,
-    SharedString,
+    Bounds, ClipboardItem, Context, PathPromptOptions, Pixels, RenderImage, SharedString,
 };
 use image::{Frame, RgbaImage};
 use shade_app::editor::{DeleteLayerParams, LayerInfoResponse, LayerStackInfo};
-use shade_app::media_libraries::{LibraryImage, MediaLibrary};
+use shade_app::media::MediaItem;
+use shade_app::media_libraries::MediaLibrary;
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::{AppEvent, PreviewFrame, PreviewFrameKind, PreviewQuality, SUPERSEDED_IMAGE_LOAD_ERROR};
 use shade_canvas::controls::{wheel_camera, zoom_camera_at_point, DEFAULT_WHEEL_ZOOM_SPEED};
@@ -25,21 +24,15 @@ use smallvec::SmallVec;
 
 use crate::adjustments::AdjustmentField;
 use crate::core::{Core, HostMessage};
+use crate::media::{MediaState, Thumbnails};
 
 /// The single artboard the editor shows for now.
 pub const MAIN_ARTBOARD: &str = "main";
-pub const TILE_SIZES: [f32; 4] = [140.0, 180.0, 220.0, 300.0];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Library,
     Editor,
-}
-
-pub enum Thumbnail {
-    Loading,
-    Ready(Arc<gpui::Image>),
-    Failed,
 }
 
 /// The open document, as announced by `AppEvent::ImageOpened`.
@@ -69,9 +62,12 @@ pub struct Store {
     pub view: View,
     pub libraries: Vec<MediaLibrary>,
     pub active_library: Option<String>,
-    pub images: Vec<LibraryImage>,
-    pub thumbnails: HashMap<String, Thumbnail>,
+    pub images: Vec<MediaItem>,
+    pub thumbnails: Thumbnails,
+    /// Index into `media::ZOOM_LEVELS`.
     pub tile_size_index: usize,
+    /// Media view state (selection, collections, progress…), see `media.rs`.
+    pub media: MediaState,
     pub document: Option<Document>,
     /// Layer stack shown and edited by the UI: the latest core snapshot with
     /// this UI's not-yet-applied edits on top.
@@ -103,8 +99,9 @@ impl Store {
             libraries: Vec::new(),
             active_library: None,
             images: Vec::new(),
-            thumbnails: HashMap::new(),
-            tile_size_index: 2,
+            thumbnails: Thumbnails::default(),
+            tile_size_index: crate::media::DEFAULT_ZOOM_INDEX,
+            media: MediaState::default(),
             document: None,
             stack: None,
             pending_stack: None,
@@ -130,7 +127,7 @@ impl Store {
             opening: false,
             status: None,
         };
-        store.load_libraries(cx);
+        store.start_media(cx);
         store
     }
 
@@ -185,15 +182,7 @@ impl Store {
                 }
                 self.request_preview();
             }
-            AppEvent::MediaLibrariesChanged | AppEvent::MediaLibraryUpserted { .. } => {
-                self.load_libraries(cx)
-            }
-            AppEvent::LibraryScanComplete { library_id }
-                if self.active_library.as_ref() == Some(&library_id) =>
-            {
-                self.load_images(cx)
-            }
-            _ => {}
+            event => self.handle_media_event(event, cx),
         }
     }
 
@@ -593,105 +582,6 @@ impl Store {
 
     // ── Library ──────────────────────────────────────────────────────────
 
-    pub fn load_libraries(&mut self, cx: &mut Context<Self>) {
-        let listed = self
-            .core
-            .spawn(|app| async move { app.list_media_libraries().await });
-        cx.spawn(async move |this, cx| {
-            let listed = listed.await;
-            this.update(cx, |s, cx| match listed {
-                Ok(libraries) => {
-                    s.libraries = libraries;
-                    let active_exists = s
-                        .active_library
-                        .as_ref()
-                        .is_some_and(|id| s.libraries.iter().any(|l| &l.id == id));
-                    if !active_exists {
-                        if let Some(first) = s.libraries.first() {
-                            s.select_library(first.id.clone(), cx);
-                        }
-                    }
-                    cx.notify();
-                }
-                Err(error) => s.set_status(format!("Listing libraries failed: {error}"), cx),
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    pub fn select_library(&mut self, library_id: String, cx: &mut Context<Self>) {
-        self.active_library = Some(library_id);
-        self.images.clear();
-        self.load_images(cx);
-        cx.notify();
-    }
-
-    pub fn load_images(&mut self, cx: &mut Context<Self>) {
-        let library_id = self.active_library.clone().expect("no active library");
-        let listed = self.core.spawn({
-            let library_id = library_id.clone();
-            move |app| async move { app.list_library_images(&library_id).await }
-        });
-        cx.spawn(async move |this, cx| {
-            let listed = listed.await;
-            this.update(cx, |s, cx| {
-                // A newer selection superseded this listing.
-                if s.active_library.as_ref() != Some(&library_id) {
-                    return;
-                }
-                match listed {
-                    Ok(listing) => s.images = listing.items,
-                    Err(error) => s.status = Some(format!("Listing images failed: {error}").into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Start loading thumbnails for `paths` that have none yet.
-    pub fn request_thumbnails(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
-        for path in paths {
-            if self.thumbnails.contains_key(&path) {
-                continue;
-            }
-            self.thumbnails.insert(path.clone(), Thumbnail::Loading);
-            let loaded = self.core.spawn({
-                let path = path.clone();
-                move |app| async move { app.load_thumbnail_bytes(&path).await }
-            });
-            cx.spawn(async move |this, cx| {
-                let thumbnail = match loaded.await {
-                    Ok(bytes) => Thumbnail::Ready(Arc::new(gpui::Image::from_bytes(
-                        ImageFormat::Jpeg,
-                        bytes,
-                    ))),
-                    Err(_) => Thumbnail::Failed,
-                };
-                this.update(cx, |s, cx| {
-                    s.thumbnails.insert(path, thumbnail);
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
-        }
-    }
-
-    pub fn tile_size(&self) -> f32 {
-        TILE_SIZES[self.tile_size_index]
-    }
-
-    pub fn zoom_library(&mut self, delta: isize, cx: &mut Context<Self>) {
-        self.tile_size_index = self
-            .tile_size_index
-            .saturating_add_signed(delta)
-            .min(TILE_SIZES.len() - 1);
-        cx.notify();
-    }
-
     pub fn show_library(&mut self, cx: &mut Context<Self>) {
         self.view = View::Library;
         cx.notify();
@@ -707,7 +597,7 @@ impl Store {
     /// Index of the open document in the active library listing.
     pub fn open_image_index(&self) -> Option<usize> {
         let source = self.document.as_ref()?.source_name.as_ref()?;
-        self.images.iter().position(|image| &image.path == source)
+        self.images.iter().position(|image| image.source_name() == source)
     }
 
     /// Open the previous (`-1`) or next (`1`) image of the active library.
@@ -717,7 +607,7 @@ impl Store {
         };
         let next = current.saturating_add_signed(delta);
         if next != current && next < self.images.len() {
-            self.open_path(self.images[next].path.clone(), cx);
+            self.open_item(next, cx);
         }
     }
 }

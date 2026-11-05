@@ -6,6 +6,8 @@ use gpui::{actions, App, KeyBinding, Menu, MenuItem, SystemMenuType};
 
 /// Key context of the root view while the library is shown (`media.*`).
 pub const LIBRARY_CONTEXT: &str = "Library";
+/// Library key bindings stay out of text inputs (search, forms).
+pub const LIBRARY_KEYS: &str = "Library && !Input";
 /// Key context of the root view while the editor is shown (`editor.*`).
 pub const EDITOR_CONTEXT: &str = "Editor";
 
@@ -28,6 +30,12 @@ actions!(
         CancelSelection,
         ZoomIn,
         ZoomOut,
+        FocusLeft,
+        FocusRight,
+        FocusUp,
+        FocusDown,
+        OpenFocused,
+        PasteMedia,
         // toolbar / app
         Open,
         Export,
@@ -50,7 +58,7 @@ macro_rules! secondary {
 
 pub fn init(cx: &mut App) {
     let editor = Some(EDITOR_CONTEXT);
-    let library = Some(LIBRARY_CONTEXT);
+    let library = Some(LIBRARY_KEYS);
     cx.bind_keys([
         KeyBinding::new(secondary!("z"), Undo, editor),
         KeyBinding::new(secondary!("shift-z"), Redo, editor),
@@ -68,6 +76,12 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("+", ZoomIn, library),
         KeyBinding::new("=", ZoomIn, library),
         KeyBinding::new("-", ZoomOut, library),
+        KeyBinding::new("left", FocusLeft, library),
+        KeyBinding::new("right", FocusRight, library),
+        KeyBinding::new("up", FocusUp, library),
+        KeyBinding::new("down", FocusDown, library),
+        KeyBinding::new("enter", OpenFocused, library),
+        KeyBinding::new(secondary!("v"), PasteMedia, library),
         KeyBinding::new(secondary!("o"), Open, None),
         KeyBinding::new(secondary!("e"), Export, None),
         KeyBinding::new(secondary!("1"), ShowLibrary, None),

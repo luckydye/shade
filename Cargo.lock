@@ -10337,6 +10337,7 @@ dependencies = [
  "image",
  "shade-app",
  "shade-canvas",
+ "shade-io",
  "smallvec",
  "tokio",
 ]
