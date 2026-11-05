@@ -7,13 +7,12 @@ edition = "2021"
 gpui = { package = "gpui-pre", version = "=0.3.11" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit"] }
 gpui-component = "0.9.0"
-shade-lib = { path = "../shade-lib" }
-shade-io = { path = "../shade-io" }
+shade-app = { path = "../shade-app" }
+shade-canvas = { path = "../shade-canvas" }
 image = { workspace = true }
 smallvec = "1"
-pollster = "0.4"
-futures-channel = "0.3"
-anyhow = "1"
+futures = "0.3"
+tokio = { workspace = true }
 env_logger = "0.11"
 
 [[bin]]
