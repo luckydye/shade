@@ -10335,6 +10335,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "image",
+ "serde_json",
  "shade-app",
  "shade-canvas",
  "smallvec",

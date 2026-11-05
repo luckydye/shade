@@ -14,6 +14,7 @@ pub const INSPECTOR_WIDTH: gpui::Pixels = px(300.);
 pub struct Inspector {
     pub store: Entity<Store>,
     pub sliders: Vec<(AdjustmentField, Entity<SliderState>)>,
+    pub presets: Entity<crate::views::presets_panel::PresetsPanel>,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -48,9 +49,12 @@ impl Inspector {
             }
             cx.notify();
         }));
+        let presets =
+            cx.new(|cx| crate::views::presets_panel::PresetsPanel::new(store.clone(), window, cx));
         Self {
             store,
             sliders,
+            presets,
             _subscriptions: subscriptions,
         }
     }
@@ -94,5 +98,6 @@ impl Render for Inspector {
                         .child(Slider::new(slider))
                 }))
             }))
+            .child(self.presets.clone())
     }
 }
