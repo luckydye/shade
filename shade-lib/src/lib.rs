@@ -7,6 +7,7 @@ mod context;
 pub mod denoise;
 mod pipeline;
 pub mod pipelines;
+pub mod preview;
 pub mod profiler;
 mod renderer;
 pub mod sharpen2;
@@ -44,6 +45,9 @@ pub use pipeline::TonePipeline;
 pub use pipelines::{
     ColorPipeline, CropPipeline, CropUniform, CurvesPipeline, GlowPipeline,
     GrainPipeline, HslPipeline, SharpenPipeline, VignettePipeline,
+};
+pub use preview::{
+    PixelRect, PreviewPixels, PreviewQuality, PreviewViewport, PREVIEW_TILE_SIZE,
 };
 pub use profiler::{GpuProfiler, PassTiming};
 pub use renderer::{PreviewCrop, Renderer, RendererMemoryStats};

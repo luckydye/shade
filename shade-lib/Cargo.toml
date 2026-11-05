@@ -25,3 +25,7 @@ tokio = { workspace = true }
 [[bench]]
 name = "organic_gpu"
 harness = false
+
+[[bench]]
+name = "preview_interactive"
+harness = false
