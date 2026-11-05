@@ -13,7 +13,7 @@ use shade_app::editor::{
     SetTextTransformParams, UpdateTextContentParams,
 };
 use shade_app::preview::ArtboardViewport;
-use shade_app::{App, PreviewQuality};
+use shade_app::{App, PreviewFrameKind, PreviewQuality};
 
 pub fn read_value<T: Serialize>(
     kind: &'static str,
@@ -563,6 +563,10 @@ pub async fn update_preview_viewports(
         generation,
         quality,
         viewports,
-        use_float16.unwrap_or(false),
+        if use_float16.unwrap_or(false) {
+            PreviewFrameKind::RgbaFloat16
+        } else {
+            PreviewFrameKind::Rgba
+        },
     )
 }

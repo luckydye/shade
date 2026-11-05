@@ -6,7 +6,7 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{h_flex, ActiveTheme, Disableable, Icon, Sizable, TitleBar};
 
 use crate::actions::{Export, Open, Redo, ShowEditor, ShowLibrary, Undo};
-use crate::state::{AppState, View};
+use crate::store::{Store, View};
 use crate::theme::{self, spacing, Style};
 
 /// Height of `Toolbar.tsx`: 12px padding + 32px row + 12px padding.
@@ -21,10 +21,12 @@ pub const ICON_BACK: &[u8] = include_bytes!("../../assets/icons/back.svg");
 pub const ICON_UNDO: &[u8] = include_bytes!("../../assets/icons/undo.svg");
 pub const ICON_REDO: &[u8] = include_bytes!("../../assets/icons/redo.svg");
 
-pub fn render(state: &AppState, cx: &App) -> impl IntoElement {
+pub fn render(state: &Store, cx: &App) -> impl IntoElement {
     let style = cx.global::<Style>();
     let in_editor = state.view == View::Editor;
-    let can_resume = state.view == View::Library && state.selected.is_some();
+    let can_resume = state.view == View::Library && state.document.is_some();
+    let can_undo = in_editor && state.stack.as_ref().is_some_and(|s| s.can_undo);
+    let can_redo = in_editor && state.stack.as_ref().is_some_and(|s| s.can_redo);
 
     TitleBar::new()
         .h(TOOLBAR_HEIGHT)
@@ -40,12 +42,12 @@ pub fn render(state: &AppState, cx: &App) -> impl IntoElement {
                 .child(
                     action_button("undo", ICON_UNDO, Undo)
                         .tooltip("Undo")
-                        .disabled(true),
+                        .disabled(!can_undo),
                 )
                 .child(
                     action_button("redo", ICON_REDO, Redo)
                         .tooltip("Redo")
-                        .disabled(true),
+                        .disabled(!can_redo),
                 ),
         )
         .child(
@@ -67,7 +69,7 @@ pub fn render(state: &AppState, cx: &App) -> impl IntoElement {
                     action_button("export", ICON_EXPORT, Export)
                         .primary()
                         .label("Export")
-                        .disabled(!state.can_export()),
+                        .disabled(state.document.is_none()),
                 )
                 .child(action_button("open", ICON_OPEN, Open).label("Open")),
         )

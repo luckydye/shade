@@ -10,7 +10,7 @@
 //! work that hasn't started yet. Hosts discard stale frames by `generation`.
 
 use crate::native::app::App;
-use crate::native::events::PreviewQuality;
+use crate::native::events::{PreviewFrameKind, PreviewQuality};
 use crate::native::render::{PreviewCrop, PreviewRenderRequest, RenderJob};
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ impl App {
         generation: u64,
         quality: PreviewQuality,
         mut viewports: Vec<ArtboardViewport>,
-        use_float16: bool,
+        kind: PreviewFrameKind,
     ) -> Result<(), String> {
         viewports.sort_by_key(|v| v.priority);
         let Ok((stack, sources, canvas_width, canvas_height)) =
@@ -75,7 +75,7 @@ impl App {
                     canvas_width,
                     canvas_height,
                     request,
-                    use_float16,
+                    kind,
                 })
                 .map_err(|e| format!("render queue closed: {e}"))?;
         }

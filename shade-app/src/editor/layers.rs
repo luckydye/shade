@@ -266,6 +266,8 @@ pub struct LayerStackInfo {
     pub frame: Option<FrameValues>,
     pub background_color: Option<[f32; 4]>,
     pub generation: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MaskParamsInfo {
@@ -369,7 +371,7 @@ pub struct DenoiseValues {
     pub chroma_strength: f32,
     pub mode: u32,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct ToneValues {
     pub exposure: f32,
     pub contrast: f32,
@@ -378,6 +380,31 @@ pub struct ToneValues {
     pub highlights: f32,
     pub shadows: f32,
     pub gamma: f32,
+}
+/// Neutral tone (matches shade-ui `DEFAULT_TONE`).
+impl Default for ToneValues {
+    fn default() -> Self {
+        Self {
+            exposure: 0.0,
+            contrast: 0.0,
+            blacks: 0.0,
+            whites: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            gamma: 1.0,
+        }
+    }
+}
+/// Neutral color (matches shade-ui `DEFAULT_COLOR`).
+impl Default for ColorValues {
+    fn default() -> Self {
+        Self {
+            saturation: 1.0,
+            vibrancy: 0.0,
+            temperature: 0.0,
+            tint: 0.0,
+        }
+    }
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct CurvesValues {
@@ -393,7 +420,7 @@ pub struct LsCurveValues {
     pub lut: Vec<f32>,
     pub control_points: Option<Vec<CurveControlPoint>>,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct ColorValues {
     pub saturation: f32,
     pub vibrancy: f32,

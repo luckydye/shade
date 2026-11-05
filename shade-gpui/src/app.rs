@@ -1,46 +1,82 @@
-//! Root view: owns the state entity, routes actions to it, and switches
-//! between the library and editor views.
+//! Root view: owns the store entity, pumps core messages into it, routes
+//! actions to it, and switches between the library and editor views.
 
+use std::sync::Arc;
+
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::StreamExt as _;
 use gpui::{
-    div, prelude::*, px, size, App, Bounds, Context, Entity, FocusHandle, Subscription,
-    TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, prelude::*, px, size, App, Bounds, Context, Entity, FocusHandle, PromptLevel,
+    Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_component::{v_flex, ActiveTheme, Root};
 
 use crate::actions::*;
-use crate::render_worker::RenderWorker;
-use crate::state::{AppState, View};
+use crate::core::{Core, HostMessage};
+use crate::store::{Store, View};
 use crate::theme;
 use crate::views::{editor, inspector::Inspector, library, toolbar};
 
 pub struct ShadeApp {
-    pub state: Entity<AppState>,
+    pub store: Entity<Store>,
     pub inspector: Entity<Inspector>,
     pub focus: FocusHandle,
+    pub _pump: Task<()>,
     pub _subscriptions: Vec<Subscription>,
 }
 
 impl ShadeApp {
-    pub fn new(worker: RenderWorker, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let state = cx.new(|_| AppState::new(worker));
-        let inspector = cx.new(|cx| Inspector::new(state.clone(), window, cx));
+    pub fn new(
+        core: Arc<Core>,
+        mut messages: UnboundedReceiver<HostMessage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let store = cx.new(|cx| Store::new(core, cx));
+        let inspector = cx.new(|cx| Inspector::new(store.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // Messages are applied strictly in arrival order on the foreground.
+        let pump = cx.spawn_in(window, async move |this, cx| {
+            while let Some(message) = messages.next().await {
+                let delivered = this.update_in(cx, |this, window, cx| {
+                    this.deliver(message, window, cx)
+                });
+                if delivered.is_err() {
+                    break;
+                }
+            }
+        });
         let subscriptions = vec![
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::apply(window.appearance(), Some(window), cx);
             }),
         ];
         Self {
-            state,
+            store,
             inspector,
             focus,
+            _pump: pump,
             _subscriptions: subscriptions,
         }
     }
 
-    pub fn open_window(worker: RenderWorker, cx: &mut App) {
+    pub fn deliver(&mut self, message: HostMessage, window: &mut Window, cx: &mut Context<Self>) {
+        let HostMessage::ConfirmPairing { message, reply } = message else {
+            self.store.update(cx, |store, cx| store.handle(message, cx));
+            return;
+        };
+        let answer = window.prompt(PromptLevel::Info, &message, None, &["Pair", "Deny"], cx);
+        cx.spawn(async move |_, _| {
+            let pair = answer.await == Ok(0);
+            // The core waits on this; it only goes away while quitting.
+            let _ = reply.send(pair);
+        })
+        .detach();
+    }
+
+    pub fn open_window(core: Arc<Core>, messages: UnboundedReceiver<HostMessage>, cx: &mut App) {
         let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -56,7 +92,7 @@ impl ShadeApp {
         };
         cx.open_window(options, |window, cx| {
             theme::apply(window.appearance(), Some(window), cx);
-            let view = cx.new(|cx| ShadeApp::new(worker, window, cx));
+            let view = cx.new(|cx| ShadeApp::new(core, messages, window, cx));
             cx.new(|cx| Root::new(view, window, cx))
         })
         .expect("failed to open main window");
@@ -67,7 +103,7 @@ impl Render for ShadeApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Evict replaced images from the sprite atlas before drawing the new frame.
         let drops = self
-            .state
+            .store
             .update(cx, |s, _| std::mem::take(&mut s.pending_drops));
         for old in drops {
             window
@@ -75,13 +111,15 @@ impl Render for ShadeApp {
                 .expect("failed to drop image from atlas");
         }
 
-        let state = self.state.read(cx);
+        let state = self.store.read(cx);
         let view = state.view;
         let body = match view {
-            View::Library => library::render(&self.state, state, window, cx).into_any_element(),
-            View::Editor => editor::render(state, self.inspector.clone(), cx).into_any_element(),
+            View::Library => library::render(&self.store, state, window, cx).into_any_element(),
+            View::Editor => {
+                editor::render(&self.store, state, self.inspector.clone(), cx).into_any_element()
+            }
         };
-        let s = &self.state;
+        let s = &self.store;
         v_flex()
             .id("shade")
             .size_full()
@@ -97,20 +135,25 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &Export, cx| s.export(cx)))
             .on_action(on(s, |s, _: &ShowLibrary, cx| s.show_library(cx)))
             .on_action(on(s, |s, _: &ShowEditor, cx| s.show_editor(cx)))
-            .on_action(on(s, |s, _: &PrevImage, cx| s.step_photo(-1, cx)))
-            .on_action(on(s, |s, _: &NextImage, cx| s.step_photo(1, cx)))
+            .on_action(on(s, |s, _: &PrevImage, cx| s.step_image(-1, cx)))
+            .on_action(on(s, |s, _: &NextImage, cx| s.step_image(1, cx)))
             .on_action(on(s, |s, _: &ZoomIn, cx| s.zoom_library(1, cx)))
             .on_action(on(s, |s, _: &ZoomOut, cx| s.zoom_library(-1, cx)))
+            .on_action(on(s, |s, _: &Undo, _| s.undo()))
+            .on_action(on(s, |s, _: &Redo, _| s.redo()))
+            .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))
+            .on_action(on(s, |s, _: &PasteEdits, cx| s.paste_edits(cx)))
+            .on_action(on(s, |s, _: &DeleteLayer, _| s.delete_layer()))
             .child(toolbar::render(state, cx))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
     }
 }
 
-/// Route an action to a method on `AppState`.
+/// Route an action to a method on the store.
 pub fn on<A: 'static>(
-    state: &Entity<AppState>,
-    f: impl Fn(&mut AppState, &A, &mut Context<AppState>) + 'static,
+    store: &Entity<Store>,
+    f: impl Fn(&mut Store, &A, &mut Context<Store>) + 'static,
 ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-    let state = state.clone();
-    move |action, _, cx| state.update(cx, |s, cx| f(s, action, cx))
+    let store = store.clone();
+    move |action, _, cx| store.update(cx, |s, cx| f(s, action, cx))
 }

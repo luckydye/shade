@@ -28,6 +28,7 @@ pub struct EditorState {
     pub current_snapshot_id: Option<String>,
     pub next_open_request_id: u64,
     pub active_open_request_id: u64,
+    pub history: super::history::History,
 }
 pub fn texture_id_for_fingerprint(
     fingerprint: &str,
@@ -240,7 +241,7 @@ pub struct PersistedEditVersion {
     pub id: String,
     pub data: PersistedLayerData,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LayerInfoResponse {
     pub layer_count: usize,
     pub canvas_width: u32,
@@ -262,6 +263,7 @@ impl Default for EditorState {
             current_snapshot_id: None,
             next_open_request_id: 0,
             active_open_request_id: 0,
+            history: super::history::History::default(),
         }
     }
 }
@@ -527,6 +529,8 @@ impl EditorState {
             }),
             background_color: self.stack.background_color,
             generation: self.stack.generation,
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
         }
     }
 }

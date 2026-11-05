@@ -1,18 +1,18 @@
 mod actions;
+mod adjustments;
 mod app;
-mod photo;
-mod render_worker;
-mod state;
+mod core;
+mod store;
 mod theme;
 mod views;
 
 fn main() {
     env_logger::init();
-    let worker = render_worker::RenderWorker::spawn();
+    let (core, messages) = core::Core::start();
     gpui_platform::application().run(move |cx| {
         gpui_component::init(cx);
         actions::init(cx);
-        app::ShadeApp::open_window(worker, cx);
+        app::ShadeApp::open_window(core, messages, cx);
         cx.activate(true);
     });
 }

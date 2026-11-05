@@ -10329,17 +10329,16 @@ dependencies = [
 name = "shade-gpui"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "env_logger",
- "futures-channel",
+ "futures",
  "gpui-component",
  "gpui-pre",
  "gpui-pre-platform",
  "image",
- "pollster",
- "shade-io",
- "shade-lib",
+ "shade-app",
+ "shade-canvas",
  "smallvec",
+ "tokio",
 ]
 
 [[package]]
