@@ -6,6 +6,7 @@ pub mod crop;
 pub mod curve;
 pub mod freehand;
 pub mod grid;
+pub mod layer_transform;
 pub mod snap;
 pub mod transform;
 pub mod types;

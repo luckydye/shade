@@ -5,7 +5,7 @@
 use crate::controls::{zoom_camera_at_point, ZoomLimits};
 use crate::js_round;
 use crate::transform::compute_fit_scale;
-use crate::types::{FitReference, FrameRect, Point, Rect, Size, ViewportCamera};
+use crate::types::{Artboard, FitReference, FrameRect, Point, Rect, Size, ViewportCamera};
 use serde::{Deserialize, Serialize};
 
 pub const INTERACTIVE_SCALE: f64 = 0.33;
@@ -128,16 +128,28 @@ pub fn visible_region(
     screen: Size,
     fit: FitReference,
 ) -> Option<VisibleRegion> {
-    if !has_area(screen, fit) {
+    visible_region_in(camera, screen, fit, fit)
+}
+
+/// Visible part of `bounds` (image coordinates) under the camera framed by
+/// `fit`. Lets the render region differ from the fit reference, e.g. an output
+/// frame that extends beyond the source image.
+pub fn visible_region_in(
+    camera: ViewportCamera,
+    screen: Size,
+    fit: FitReference,
+    bounds: Rect,
+) -> Option<VisibleRegion> {
+    if !has_area(screen, fit) || bounds.width <= 0.0 || bounds.height <= 0.0 {
         return None;
     }
     let scale = compute_fit_scale(screen, fit) * camera.zoom;
-    let image_x = screen.width * 0.5 - (camera.center_x - fit.x) * scale;
-    let image_y = screen.height * 0.5 - (camera.center_y - fit.y) * scale;
+    let image_x = screen.width * 0.5 - (camera.center_x - bounds.x) * scale;
+    let image_y = screen.height * 0.5 - (camera.center_y - bounds.y) * scale;
     let left = image_x.max(0.0);
     let top = image_y.max(0.0);
-    let right = screen.width.min(image_x + fit.width * scale);
-    let bottom = screen.height.min(image_y + fit.height * scale);
+    let right = screen.width.min(image_x + bounds.width * scale);
+    let bottom = screen.height.min(image_y + bounds.height * scale);
     if right <= left || bottom <= top {
         return None;
     }
@@ -145,8 +157,8 @@ pub fn visible_region(
         screen_width: right - left,
         screen_height: bottom - top,
         crop: Rect {
-            x: fit.x + (left - image_x) / scale,
-            y: fit.y + (top - image_y) / scale,
+            x: bounds.x + (left - image_x) / scale,
+            y: bounds.y + (top - image_y) / scale,
             width: (right - left) / scale,
             height: (bottom - top) / scale,
         },
@@ -174,7 +186,19 @@ pub fn preview_spec(
     device_pixel_ratio: f64,
     quality: PreviewQuality,
 ) -> Option<ViewportSpec> {
-    let visible = visible_region(camera, screen, fit)?;
+    preview_spec_in(camera, screen, fit, fit, device_pixel_ratio, quality)
+}
+
+/// High-resolution render of the visible part of `bounds` (see [`visible_region_in`]).
+pub fn preview_spec_in(
+    camera: ViewportCamera,
+    screen: Size,
+    fit: FitReference,
+    bounds: Rect,
+    device_pixel_ratio: f64,
+    quality: PreviewQuality,
+) -> Option<ViewportSpec> {
+    let visible = visible_region_in(camera, screen, fit, bounds)?;
     let dpr = quality_pixel_ratio(device_pixel_ratio, quality);
     Some(ViewportSpec {
         target_width: js_round(visible.screen_width * dpr).max(1.0) as u32,
@@ -211,4 +235,27 @@ pub fn backdrop_spec(
         target_height: fitted.height as u32,
         crop: frame,
     })
+}
+
+/// Horizontal gap between artboards laid out side by side.
+pub const ARTBOARD_GAP: f64 = 96.0;
+
+/// World x of an artboard appended to the right of `artboards`.
+pub fn next_artboard_world_x(artboards: &[Artboard]) -> f64 {
+    artboards
+        .iter()
+        .map(|artboard| artboard.world_x + artboard.width + ARTBOARD_GAP)
+        .fold(0.0, f64::max)
+}
+
+/// Smallest rect containing both `a` and `b`.
+pub fn rect_union(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    Rect {
+        x,
+        y,
+        width: (a.x + a.width).max(b.x + b.width) - x,
+        height: (a.y + a.height).max(b.y + b.height) - y,
+    }
 }
