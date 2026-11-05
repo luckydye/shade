@@ -8,12 +8,14 @@ use gpui_component::{h_flex, v_flex, ActiveTheme};
 use crate::adjustments::AdjustmentField;
 use crate::store::Store;
 use crate::theme::{spacing, Style};
+use crate::views::frame_panel::FramePanel;
 
 pub const INSPECTOR_WIDTH: gpui::Pixels = px(300.);
 
 pub struct Inspector {
     pub store: Entity<Store>,
     pub sliders: Vec<(AdjustmentField, Entity<SliderState>)>,
+    pub frame_panel: Entity<FramePanel>,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -48,9 +50,11 @@ impl Inspector {
             }
             cx.notify();
         }));
+        let frame_panel = cx.new(|cx| FramePanel::new(store.clone(), window, cx));
         Self {
             store,
             sliders,
+            frame_panel,
             _subscriptions: subscriptions,
         }
     }
@@ -94,5 +98,6 @@ impl Render for Inspector {
                         .child(Slider::new(slider))
                 }))
             }))
+            .child(self.frame_panel.clone())
     }
 }

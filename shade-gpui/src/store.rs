@@ -361,12 +361,15 @@ impl Store {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: true,
-            multiple: false,
+            multiple: true,
             prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| {
-            let path = match paths.await.expect("path prompt was dropped") {
-                Ok(Some(mut paths)) => paths.remove(0),
+            let paths: Vec<String> = match paths.await.expect("path prompt was dropped") {
+                Ok(Some(paths)) => paths
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
                 Ok(None) => return,
                 Err(error) => {
                     this.update(cx, |s, cx| s.set_status(format!("Open failed: {error}"), cx))
@@ -374,9 +377,10 @@ impl Store {
                     return;
                 }
             };
-            let path = path.to_string_lossy().into_owned();
+            let path = paths[0].clone();
             if !std::path::Path::new(&path).is_dir() {
-                this.update(cx, |s, cx| s.open_path(path, cx)).ok();
+                // Several images open as side-by-side artboards.
+                this.update(cx, |s, cx| s.open_paths(paths, cx)).ok();
                 return;
             }
             let Ok(added) = this.read_with(cx, |s, _| {

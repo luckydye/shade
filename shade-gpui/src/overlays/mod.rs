@@ -130,15 +130,6 @@ pub fn stroke(view: &OverlayView, points: &[Point], closed: bool, width: f32, da
     window.paint_path(path, color);
 }
 
-/// Fill the polygon `points` (viewport-local).
-pub fn fill(view: &OverlayView, points: &[Point], color: gpui::Hsla, window: &mut Window) {
-    let mut builder = gpui::PathBuilder::fill();
-    let points: Vec<_> = points.iter().map(|&p| view.window(p)).collect();
-    builder.add_polygon(&points, true);
-    let path = builder.build().expect("fill path is valid");
-    window.paint_path(path, color);
-}
-
 /// A `size`-pixel square handle centered on `point` (viewport-local).
 pub fn handle(view: &OverlayView, point: Point, size: f64, color: gpui::Hsla, window: &mut Window) {
     window.paint_quad(gpui::fill(
