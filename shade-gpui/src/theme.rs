@@ -1,0 +1,285 @@
+//! Shade design tokens (ported from `shade-ui/src/theme.css`) applied onto
+//! gpui-component's theme. Dark is the primary appearance; light mirrors the
+//! `prefers-color-scheme: light` overrides.
+
+use gpui::{px, rgb, rgba, App, Global, Hsla, Pixels, Window, WindowAppearance};
+use gpui_component::{Theme, ThemeMode};
+
+#[allow(dead_code)]
+pub mod spacing {
+    use gpui::{px, Pixels};
+    pub const XS5: Pixels = px(4.);
+    pub const XS4: Pixels = px(8.);
+    pub const XS3: Pixels = px(12.);
+    pub const XS2: Pixels = px(16.);
+    pub const XS: Pixels = px(20.);
+    pub const S: Pixels = px(24.);
+    pub const M: Pixels = px(32.);
+    pub const L: Pixels = px(40.);
+    pub const XL: Pixels = px(48.);
+}
+
+#[allow(dead_code)]
+pub mod radius {
+    use gpui::{px, Pixels};
+    pub const XS5: Pixels = px(2.);
+    pub const XS4: Pixels = px(4.);
+    pub const XS: Pixels = px(3.);
+    pub const SM: Pixels = px(6.);
+    pub const MD: Pixels = px(8.);
+    pub const LG: Pixels = px(12.);
+    pub const XL: Pixels = px(16.);
+    pub const XL2: Pixels = px(22.);
+    pub const FULL: Pixels = px(100.);
+}
+
+#[allow(dead_code)]
+pub mod palette {
+    pub const WHITE: u32 = 0xffffff;
+    pub const BLACK: u32 = 0x000000;
+    pub const GRAY_50: u32 = 0xf5f5f4;
+    pub const GRAY_100: u32 = 0xcccccc;
+    pub const GRAY_200: u32 = 0xa3a3a3;
+    pub const GRAY_300: u32 = 0x808080;
+    pub const GRAY_400: u32 = 0x525252;
+    pub const GRAY_500: u32 = 0x2f2f32;
+    pub const GRAY_600: u32 = 0x262626;
+    pub const GRAY_700: u32 = 0x252527;
+    pub const GRAY_800: u32 = 0x1b1b1b;
+    pub const GRAY_900: u32 = 0x111111;
+    pub const GRAY_950: u32 = 0x000000;
+    pub const PRIMARY_50: u32 = 0xd6bfde;
+    pub const PRIMARY_100: u32 = 0x9949b6;
+    pub const PRIMARY_500: u32 = 0xa25ebb;
+    pub const PRIMARY_700: u32 = 0x78378f;
+    pub const SECONDARY_50: u32 = 0xe0d1e6;
+    pub const SECONDARY_500: u32 = 0xf0f2f5;
+    pub const DANGER_300: u32 = 0xfca5a5;
+    pub const DANGER_400: u32 = 0xf87171;
+    pub const DANGER_500: u32 = 0xdc2626;
+    pub const DANGER_600: u32 = 0xb91c1c;
+}
+
+/// Semantic `--style-*` tokens. Read via `cx.global::<Style>()` for the
+/// tokens gpui-component's `ThemeColor` has no slot for.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub struct Style {
+    pub surface_backdrop: Hsla,
+    pub surface_background: Hsla,
+    pub surface_header: Hsla,
+    pub surface_solid_active: Hsla,
+    pub surface_inactive: Hsla,
+    pub surface_input: Hsla,
+    pub surface_handle: Hsla,
+    pub surface_item: Hsla,
+    pub surface_subtle: Hsla,
+    pub surface: Hsla,
+    pub surface_hover: Hsla,
+    pub surface_active: Hsla,
+    pub text: Hsla,
+    pub text_strong: Hsla,
+    pub text_muted: Hsla,
+    pub text_faint: Hsla,
+    pub border_subtle: Hsla,
+    pub border: Hsla,
+    pub border_active: Hsla,
+    pub surface_primary: Hsla,
+    pub surface_primary_subtle: Hsla,
+    pub text_primary: Hsla,
+    pub text_primary_muted: Hsla,
+    pub border_primary: Hsla,
+    pub text_danger: Hsla,
+    pub text_danger_hover: Hsla,
+    pub border_danger: Hsla,
+    pub button_fill_base: Hsla,
+    pub button_text_base: Hsla,
+    pub button_hover_base: Hsla,
+    pub slider_track: Hsla,
+    pub scrollbar_thumb: Hsla,
+    pub scrollbar_track: Hsla,
+    pub scrollbar_thumb_hover: Hsla,
+    pub canvas_bg: Hsla,
+}
+
+impl Global for Style {}
+
+pub fn c(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+/// `hex` with an alpha in 0..=1.
+pub fn a(hex: u32, alpha: f32) -> Hsla {
+    rgba((hex << 8) | (alpha * 255.0).round() as u32).into()
+}
+
+impl Style {
+    pub fn dark() -> Self {
+        use palette::*;
+        Self {
+            surface_backdrop: c(GRAY_700),
+            surface_background: c(GRAY_950),
+            surface_header: c(GRAY_800),
+            surface_solid_active: c(GRAY_500),
+            surface_inactive: c(GRAY_300),
+            surface_input: c(GRAY_800),
+            surface_handle: c(WHITE),
+            surface_item: c(GRAY_600),
+            surface_subtle: a(WHITE, 0.02),
+            surface: a(WHITE, 0.04),
+            surface_hover: a(WHITE, 0.06),
+            surface_active: a(WHITE, 0.12),
+            text: c(GRAY_50),
+            text_strong: a(WHITE, 0.82),
+            text_muted: a(WHITE, 0.62),
+            text_faint: a(WHITE, 0.40),
+            border_subtle: a(WHITE, 0.05),
+            border: a(WHITE, 0.06),
+            border_active: a(WHITE, 0.18),
+            surface_primary: c(PRIMARY_500),
+            surface_primary_subtle: c(PRIMARY_50),
+            text_primary: c(WHITE),
+            text_primary_muted: c(PRIMARY_50),
+            border_primary: c(PRIMARY_100),
+            text_danger: c(DANGER_400),
+            text_danger_hover: c(DANGER_300),
+            border_danger: a(0xef4444, 0.30),
+            button_fill_base: c(GRAY_50),
+            button_text_base: c(BLACK),
+            button_hover_base: c(WHITE),
+            slider_track: a(WHITE, 0.08),
+            scrollbar_thumb: a(WHITE, 0.28),
+            scrollbar_track: a(WHITE, 0.05),
+            scrollbar_thumb_hover: a(WHITE, 0.40),
+            canvas_bg: c(0x0b0b0b),
+        }
+    }
+
+    pub fn light() -> Self {
+        use palette::*;
+        Self {
+            surface_backdrop: c(WHITE),
+            surface_background: c(0xe6e6e6),
+            surface_header: c(0xe6e6e6),
+            surface_solid_active: c(WHITE),
+            surface_inactive: c(0x505050),
+            surface_input: c(0xe6e6e6),
+            surface_handle: c(0x333333),
+            surface_item: c(0xfbfbfb),
+            surface_subtle: a(BLACK, 0.02),
+            surface: a(BLACK, 0.04),
+            surface_hover: a(BLACK, 0.06),
+            surface_active: a(BLACK, 0.11),
+            text: c(0x1c1917),
+            text_strong: a(BLACK, 0.82),
+            text_muted: a(BLACK, 0.60),
+            text_faint: a(BLACK, 0.45),
+            border_subtle: a(BLACK, 0.06),
+            border: a(BLACK, 0.07),
+            border_active: a(BLACK, 0.22),
+            surface_primary: c(PRIMARY_500),
+            surface_primary_subtle: c(PRIMARY_50),
+            text_primary: c(WHITE),
+            text_primary_muted: c(PRIMARY_700),
+            border_primary: c(PRIMARY_100),
+            text_danger: c(DANGER_500),
+            text_danger_hover: c(DANGER_600),
+            border_danger: a(0xdc2626, 0.32),
+            button_fill_base: c(0x1c1917),
+            button_text_base: c(0xfafaf9),
+            button_hover_base: c(0x0c0a09),
+            slider_track: a(BLACK, 0.08),
+            scrollbar_thumb: a(BLACK, 0.22),
+            scrollbar_track: a(BLACK, 0.06),
+            scrollbar_thumb_hover: a(BLACK, 0.32),
+            canvas_bg: c(0xebebeb),
+        }
+    }
+}
+
+pub const FONT_SIZE: Pixels = px(12.);
+
+/// Switch gpui-component to `appearance` and overwrite its palette with the
+/// Shade tokens for that mode.
+pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut App) {
+    let mode = ThemeMode::from(appearance);
+    let style = if mode.is_dark() { Style::dark() } else { Style::light() };
+    // `change` reloads the registered base theme, so overrides come after it.
+    Theme::change(mode, window, cx);
+    Theme::update(cx, |theme| {
+        theme.font_size = FONT_SIZE;
+        theme.radius = radius::SM;
+        theme.radius_lg = radius::MD;
+        theme.shadow = false;
+
+        let t = &mut theme.colors;
+        t.background = style.surface_background;
+        t.foreground = style.text;
+        t.border = style.border;
+        t.input = style.border;
+        t.ring = style.border_active;
+        t.caret = style.text;
+        t.selection = style.surface_primary.opacity(0.4);
+        t.muted = style.surface;
+        t.muted_foreground = style.text_muted;
+        t.accent = style.surface_hover;
+        t.accent_foreground = style.text;
+        t.popover = style.surface_backdrop;
+        t.popover_foreground = style.text;
+        t.overlay = style.surface_background.opacity(0.5);
+
+        t.primary = style.surface_primary;
+        t.primary_hover = c(palette::PRIMARY_100);
+        t.primary_active = c(palette::PRIMARY_700);
+        t.primary_foreground = style.text_primary;
+        t.secondary = style.surface;
+        t.secondary_hover = style.surface_hover;
+        t.secondary_active = style.surface_active;
+        t.secondary_foreground = style.text;
+        t.danger = c(palette::DANGER_500);
+        t.danger_hover = c(palette::DANGER_600);
+        t.danger_active = c(palette::DANGER_600);
+        t.danger_foreground = c(palette::WHITE);
+
+        // Toolbar buttons: secondary = muted text on subtle surface,
+        // primary = the inverted "button-*-base" fill.
+        t.button = style.surface;
+        t.button_hover = style.surface_hover;
+        t.button_active = style.surface_active;
+        t.button_foreground = style.text_muted;
+        t.button_primary = style.button_fill_base;
+        t.button_primary_hover = style.button_hover_base;
+        t.button_primary_active = style.button_hover_base;
+        t.button_primary_foreground = style.button_text_base;
+        t.button_secondary = style.surface;
+        t.button_secondary_hover = style.surface_hover;
+        t.button_secondary_active = style.surface_active;
+        t.button_secondary_foreground = style.text;
+        t.button_danger = t.danger;
+        t.button_danger_hover = t.danger_hover;
+        t.button_danger_active = t.danger_active;
+        t.button_danger_foreground = t.danger_foreground;
+
+        t.title_bar = style.surface_header;
+        t.title_bar_border = style.border;
+        t.status_bar = style.surface_header;
+        t.status_bar_border = style.border;
+        t.sidebar = style.surface_header;
+        t.sidebar_border = style.border;
+        t.sidebar_foreground = style.text;
+
+        t.list = style.surface_background;
+        t.list_hover = style.surface_hover;
+        t.list_active = style.surface_active;
+        t.list_active_border = style.border_primary;
+
+        t.slider_bar = style.text.opacity(0.65);
+        t.slider_thumb = style.surface_handle;
+        t.scrollbar = style.scrollbar_track;
+        t.scrollbar_thumb = style.scrollbar_thumb;
+        t.scrollbar_thumb_hover = style.scrollbar_thumb_hover;
+        t.skeleton = style.surface_item;
+        t.window_border = style.border;
+    });
+    cx.set_global(style);
+}
