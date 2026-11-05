@@ -133,6 +133,10 @@ pub struct PreviewFrame {
     pub crop_height: f64,
     pub kind: PreviewFrameKind,
     pub color_space: PreviewColorSpace,
+    /// `None`: `pixels` is the whole frame. `Some`: `pixels` covers only this
+    /// region of the `width`×`height` frame (tightly packed); the rest is
+    /// unchanged from the host's previous frame of the same viewport.
+    pub dirty: Option<crate::preview::PreviewDirtyRect>,
     pub pixels: Vec<u8>,
 }
 

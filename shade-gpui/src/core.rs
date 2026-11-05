@@ -34,7 +34,9 @@ pub enum HostMessage {
 
 pub struct Bridge {
     pub sender: UnboundedSender<HostMessage>,
-    pub frames: Mutex<HashMap<String, PreviewFrame>>,
+    /// Undelivered frames per artboard: the newest full frame followed by
+    /// the partial (dirty-region) frames on top of it, in render order.
+    pub frames: Mutex<HashMap<String, Vec<PreviewFrame>>>,
 }
 
 impl Bridge {
@@ -44,10 +46,10 @@ impl Bridge {
         let _ = self.sender.unbounded_send(message);
     }
 
-    /// Newest undelivered frame of every artboard.
+    /// Undelivered frames of every artboard, oldest first.
     pub fn take_frames(&self) -> Vec<PreviewFrame> {
         let mut frames = self.frames.lock().expect("frame slot poisoned");
-        frames.drain().map(|(_, frame)| frame).collect()
+        frames.drain().flat_map(|(_, frames)| frames).collect()
     }
 }
 
@@ -57,10 +59,15 @@ impl AppHost for Bridge {
     }
 
     fn preview_frame(&self, frame: PreviewFrame) {
-        self.frames
-            .lock()
-            .expect("frame slot poisoned")
-            .insert(frame.artboard_id.clone(), frame);
+        let mut frames = self.frames.lock().expect("frame slot poisoned");
+        let pending = frames.entry(frame.artboard_id.clone()).or_default();
+        // A full frame supersedes everything before it; a partial one only
+        // makes sense on top of the frames before it.
+        if frame.dirty.is_none() {
+            pending.clear();
+        }
+        pending.push(frame);
+        drop(frames);
         self.send(HostMessage::FramesReady);
     }
 

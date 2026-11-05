@@ -1,0 +1,1179 @@
+//! Layers panel, mask (gradient + brush) and text tool state, and the store
+//! operations behind them. Views in `views/layers_panel.rs`,
+//! `views/text_style.rs` and `views/overlays/` only read this and call these
+//! methods.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui::{Context, PathPromptOptions, RenderImage};
+use image::{Frame, RgbaImage};
+use shade_app::editor::{
+    AddFontParams, AddTextLayerParams, CreateBrushMaskParams, DeleteLayerParams, FontInfo,
+    GetMaskThumbnailParams, GradientMaskParams, LayerOpacityParams, LayerVisibility,
+    MaskParamsInfo, MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetTextTransformParams,
+    StampBrushMaskParams, TextLayerValues, UpdateTextContentParams, UpdateTextStyleParams,
+};
+use shade_app::preview::PreviewDirtyRect;
+use shade_app::{App, PreviewFrame};
+use shade_canvas::freehand::{
+    FreehandPoint, FreehandStroke, FreehandStrokeBuilder, FreehandStrokeOptions,
+    FreehandStrokeStyle,
+};
+use shade_canvas::transform::build_transform;
+use shade_canvas::types::{Point, Rect, WorldTransform};
+use shade_canvas::view::ViewportSpec;
+use smallvec::SmallVec;
+
+use crate::store::{Preview, Store};
+
+/// Overlay tool armed on the canvas.
+/// TEMPORARY until the viewport's tool-mode enum lands; see `views/overlays`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum LayerTool {
+    #[default]
+    Select,
+    Brush,
+    Gradient,
+    Text,
+}
+
+pub const BRUSH_RADIUS_RANGE: (f32, f32) = (5.0, 500.0);
+/// Brush mask painting overlay colour (shade-ui `use-brush-overlay.ts`).
+pub const MASK_OVERLAY_BGRA: [u8; 3] = [30, 30, 220];
+pub const MASK_OVERLAY_ALPHA: f32 = 0.4;
+/// Screen distance (px) at which a gradient handle is grabbed.
+pub const GRADIENT_GRAB_RADIUS: f64 = 14.0;
+/// Image-pixel padding around text bounds for hit testing.
+pub const TEXT_HIT_PADDING: f64 = 4.0;
+pub const MASK_THUMBNAIL_SIZE: u32 = 32;
+pub const NEW_TEXT_SIZE_PX: f32 = 120.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum GradientShape {
+    Linear { x1: f32, y1: f32, x2: f32, y2: f32 },
+    Radial { cx: f32, cy: f32, radius: f32 },
+}
+
+impl GradientShape {
+    pub fn from_info(info: &MaskParamsInfo) -> Option<Self> {
+        let field = |v: Option<f32>| v.expect("gradient mask params are complete");
+        match info.kind.as_str() {
+            "linear" => Some(Self::Linear {
+                x1: field(info.x1),
+                y1: field(info.y1),
+                x2: field(info.x2),
+                y2: field(info.y2),
+            }),
+            "radial" => Some(Self::Radial {
+                cx: field(info.cx),
+                cy: field(info.cy),
+                radius: field(info.radius),
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn params(self, layer_idx: usize) -> GradientMaskParams {
+        let mut params = GradientMaskParams {
+            layer_idx,
+            kind: String::new(),
+            x1: None,
+            y1: None,
+            x2: None,
+            y2: None,
+            cx: None,
+            cy: None,
+            radius: None,
+        };
+        match self {
+            Self::Linear { x1, y1, x2, y2 } => {
+                params.kind = "linear".into();
+                (params.x1, params.y1, params.x2, params.y2) = (Some(x1), Some(y1), Some(x2), Some(y2));
+            }
+            Self::Radial { cx, cy, radius } => {
+                params.kind = "radial".into();
+                (params.cx, params.cy, params.radius) = (Some(cx), Some(cy), Some(radius));
+            }
+        }
+        params
+    }
+
+    pub fn info(self) -> MaskParamsInfo {
+        let p = self.params(0);
+        MaskParamsInfo {
+            kind: p.kind,
+            x1: p.x1,
+            y1: p.y1,
+            x2: p.x2,
+            y2: p.y2,
+            cx: p.cx,
+            cy: p.cy,
+            radius: p.radius,
+        }
+    }
+
+    /// Handle positions in image coordinates.
+    pub fn handles(self) -> [(GradientHandle, Point); 2] {
+        let p = |x: f32, y: f32| Point {
+            x: f64::from(x),
+            y: f64::from(y),
+        };
+        match self {
+            Self::Linear { x1, y1, x2, y2 } => {
+                [(GradientHandle::Start, p(x1, y1)), (GradientHandle::End, p(x2, y2))]
+            }
+            Self::Radial { cx, cy, radius } => [
+                (GradientHandle::Edge, p(cx + radius, cy)),
+                (GradientHandle::Center, p(cx, cy)),
+            ],
+        }
+    }
+
+    /// The shape with `handle` moved by `delta` image pixels.
+    pub fn dragged(self, handle: GradientHandle, dx: f32, dy: f32) -> Self {
+        match (self, handle) {
+            (Self::Linear { x1, y1, x2, y2 }, GradientHandle::Start) => Self::Linear {
+                x1: x1 + dx,
+                y1: y1 + dy,
+                x2,
+                y2,
+            },
+            (Self::Linear { x1, y1, x2, y2 }, GradientHandle::End) => Self::Linear {
+                x1,
+                y1,
+                x2: x2 + dx,
+                y2: y2 + dy,
+            },
+            (Self::Radial { cx, cy, radius }, GradientHandle::Center) => Self::Radial {
+                cx: cx + dx,
+                cy: cy + dy,
+                radius,
+            },
+            (Self::Radial { cx, cy, radius }, GradientHandle::Edge) => Self::Radial {
+                cx,
+                cy,
+                radius: (radius + dx).hypot(dy).max(1.0),
+            },
+            _ => unreachable!("handle does not belong to this gradient kind"),
+        }
+    }
+
+    /// Switch kind, keeping the geometry roughly in place (shade-ui
+    /// `setGradientMaskKind`).
+    pub fn converted(self, radial: bool) -> Self {
+        match (self, radial) {
+            (Self::Linear { x1, y1, x2, y2 }, true) => Self::Radial {
+                cx: (x1 + x2) / 2.0,
+                cy: (y1 + y2) / 2.0,
+                radius: ((x2 - x1).hypot(y2 - y1) / 2.0).max(1.0),
+            },
+            (Self::Radial { cx, cy, radius }, false) => Self::Linear {
+                x1: cx,
+                y1: cy - radius,
+                x2: cx,
+                y2: cy + radius,
+            },
+            _ => self,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GradientHandle {
+    Start,
+    End,
+    Center,
+    Edge,
+}
+
+pub struct GradientDrag {
+    pub layer_idx: usize,
+    pub handle: GradientHandle,
+    /// Pointer at drag start, viewport-local screen pixels.
+    pub start: Point,
+    pub origin: GradientShape,
+}
+
+pub struct BrushSettings {
+    /// Brush radius in image pixels.
+    pub radius: f32,
+    pub softness: f32,
+    pub erase: bool,
+}
+
+impl Default for BrushSettings {
+    fn default() -> Self {
+        Self {
+            radius: 100.0,
+            softness: 0.5,
+            erase: false,
+        }
+    }
+}
+
+pub struct BrushStroke {
+    pub layer_idx: usize,
+    pub erase: bool,
+    /// Image position of the last stamp.
+    pub last_stamp: Point,
+    pub builder: FreehandStrokeBuilder,
+}
+
+/// Red coverage image of the brush mask being painted.
+pub struct MaskOverlay {
+    pub key: (usize, u64),
+    pub image: Arc<RenderImage>,
+}
+
+#[derive(Default)]
+pub struct LayerTools {
+    pub tool: LayerTool,
+    /// The selected layer's mask (not the layer itself) is selected.
+    pub mask_selected: bool,
+    pub brush: BrushSettings,
+    pub stroke: Option<BrushStroke>,
+    /// Finished strokes still drawn until the mask overlay catches up.
+    pub finished_strokes: Vec<(FreehandStroke, bool)>,
+    pub mask_overlay: Option<MaskOverlay>,
+    pub mask_overlay_request: Option<(usize, u64)>,
+    /// Layers panel thumbnails: layer index -> (stack generation, image).
+    pub mask_thumbnails: HashMap<usize, (u64, Arc<RenderImage>)>,
+    pub gradient_drag: Option<GradientDrag>,
+    pub gradient_draft: Option<GradientShape>,
+    /// Pointer position (viewport-local) while hovering the canvas.
+    pub hover: Option<Point>,
+    pub editing_text: Option<usize>,
+    /// Bumped whenever text editing starts; the text overlay reloads its
+    /// field contents when this changes.
+    pub text_edit_session: u64,
+    pub fonts: Vec<FontInfo>,
+}
+
+impl Store {
+    // ── Shared helpers ──────────────────────────────────────────────────
+
+    /// World (= image) to viewport-local screen transform.
+    pub fn world_transform(&self) -> Option<WorldTransform> {
+        let transform = build_transform(self.viewport.camera, self.viewport.screen, self.fit()?);
+        (transform.scale > 0.0).then_some(transform)
+    }
+
+    pub fn layer_info(&self, idx: usize) -> Option<&shade_app::editor::LayerEntryInfo> {
+        self.stack.as_ref()?.layers.get(idx)
+    }
+
+    pub fn layer_info_mut(&mut self, idx: usize) -> &mut shade_app::editor::LayerEntryInfo {
+        &mut self.stack.as_mut().expect("layer edits need a stack").layers[idx]
+    }
+
+    pub fn canvas_size(&self) -> (f32, f32) {
+        let doc = &self.document.as_ref().expect("no open document").info;
+        (doc.canvas_width as f32, doc.canvas_height as f32)
+    }
+
+    /// Queue a document job and continue on the UI with its result once it
+    /// ran (after every job queued before it).
+    pub fn queue_then<T, F, Fut>(
+        &mut self,
+        job: F,
+        then: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
+        cx: &mut Context<Store>,
+    ) where
+        T: Send + 'static,
+        F: FnOnce(Arc<App>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<T, String>> + Send + 'static,
+    {
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        self.queue(move |app| async move {
+            let value = job(app).await?;
+            // The receiver only goes away with the store (quitting).
+            let _ = sender.send(value);
+            Ok(())
+        });
+        cx.spawn(async move |this, cx| {
+            // A failed job drops the sender; its error is reported by `JobDone`.
+            if let Ok(value) = receiver.await {
+                this.update(cx, |s, cx| {
+                    then(s, value, cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    // ── Layers panel ────────────────────────────────────────────────────
+
+    pub fn select_layer(&mut self, idx: usize, cx: &mut Context<Self>) {
+        self.selected_layer = Some(idx);
+        self.layer_tools.mask_selected = false;
+        if self.layer_tools.tool == LayerTool::Gradient {
+            self.layer_tools.tool = LayerTool::Select;
+        }
+        cx.notify();
+    }
+
+    pub fn select_mask(&mut self, idx: usize, cx: &mut Context<Self>) {
+        self.selected_layer = Some(idx);
+        self.layer_tools.mask_selected = true;
+        let kind = self.layer_info(idx).and_then(|l| l.mask_params.as_ref()).map(|p| p.kind.as_str());
+        self.layer_tools.tool = match kind {
+            Some("brush") => LayerTool::Brush,
+            Some(_) => LayerTool::Gradient,
+            None => LayerTool::Select,
+        };
+        cx.notify();
+    }
+
+    pub fn add_adjustment_layer(&mut self, cx: &mut Context<Self>) {
+        self.queue_then(
+            |app| async move { app.edit(|st| st.add_layer("adjustment")).await },
+            |s, idx, cx| s.select_layer(idx, cx),
+            cx,
+        );
+    }
+
+    pub fn delete_layer_at(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        assert_ne!(
+            self.layer_info(layer_idx).map(|l| l.kind.as_str()),
+            Some("image"),
+            "the image layer cannot be deleted"
+        );
+        self.stack.as_mut().expect("a layer implies a stack").layers.remove(layer_idx);
+        self.selected_layer = match self.selected_layer {
+            Some(sel) if sel == layer_idx => None,
+            Some(sel) if sel > layer_idx => Some(sel - 1),
+            other => other,
+        };
+        if self.layer_tools.editing_text == Some(layer_idx) {
+            self.layer_tools.editing_text = None;
+        }
+        self.layer_tools.mask_thumbnails.clear();
+        self.queue(move |app| async move {
+            app.edit(|st| st.delete_layer(DeleteLayerParams { layer_idx })).await
+        });
+        cx.notify();
+    }
+
+    /// Move layer `from` so it lands before the layer currently at `to`
+    /// (`to == len` moves it to the top).
+    pub fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if to == from || to == from + 1 {
+            return;
+        }
+        let layers = &mut self.stack.as_mut().expect("a layer implies a stack").layers;
+        let entry = layers.remove(from);
+        let insert = if to > from { to - 1 } else { to };
+        layers.insert(insert, entry);
+        if self.selected_layer == Some(from) {
+            self.selected_layer = Some(insert);
+        }
+        self.layer_tools.mask_thumbnails.clear();
+        self.queue(move |app| async move {
+            let moved = app.editor().move_layer(MoveLayerParams {
+                from_idx: from,
+                to_idx: to,
+            })?;
+            if moved.is_some() {
+                app.commit_editor_change().await?;
+            }
+            Ok(())
+        });
+        cx.notify();
+    }
+
+    pub fn set_layer_visible(&mut self, layer_idx: usize, visible: bool, cx: &mut Context<Self>) {
+        self.layer_info_mut(layer_idx).visible = visible;
+        self.queue(move |app| async move {
+            app.edit(|st| st.set_layer_visible(LayerVisibility { layer_idx, visible })).await
+        });
+        cx.notify();
+    }
+
+    pub fn set_layer_opacity(&mut self, layer_idx: usize, opacity: f32, cx: &mut Context<Self>) {
+        if self.layer_info(layer_idx).is_some_and(|l| l.opacity == opacity) {
+            return;
+        }
+        self.layer_info_mut(layer_idx).opacity = opacity;
+        self.queue(move |app| async move {
+            app.edit(|st| st.set_layer_opacity(LayerOpacityParams { layer_idx, opacity })).await
+        });
+        cx.notify();
+    }
+
+    pub fn rename_layer(&mut self, layer_idx: usize, name: String, cx: &mut Context<Self>) {
+        let name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+        if self.layer_info(layer_idx).is_some_and(|l| l.name == name) {
+            return;
+        }
+        self.layer_info_mut(layer_idx).name = name.clone();
+        self.queue(move |app| async move {
+            app.edit(|st| st.rename_layer(RenameLayerParams { layer_idx, name })).await
+        });
+        cx.notify();
+    }
+
+    pub fn remove_mask(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        let layer = self.layer_info_mut(layer_idx);
+        layer.has_mask = false;
+        layer.mask_params = None;
+        if self.selected_layer == Some(layer_idx) {
+            self.layer_tools.mask_selected = false;
+            self.layer_tools.tool = LayerTool::Select;
+        }
+        self.queue(move |app| async move {
+            app.edit(|st| st.remove_mask(RemoveMaskParams { layer_idx })).await
+        });
+        cx.notify();
+    }
+
+    /// Refresh the layers panel's mask thumbnails whose stack generation is
+    /// out of date. Thumbnails are tiny, so this runs synchronously.
+    pub fn refresh_mask_thumbnails(&mut self) {
+        let Some(stack) = &self.stack else {
+            return;
+        };
+        let generation = stack.generation;
+        let masked: Vec<usize> = stack
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.has_mask)
+            .map(|(idx, _)| idx)
+            .collect();
+        let stale: Vec<usize> = masked
+            .iter()
+            .copied()
+            .filter(|idx| {
+                self.layer_tools
+                    .mask_thumbnails
+                    .get(idx)
+                    .is_none_or(|(g, _)| *g != generation)
+            })
+            .collect();
+        let mut dropped = Vec::new();
+        self.layer_tools.mask_thumbnails.retain(|idx, (_, image)| {
+            let keep = masked.contains(idx);
+            if !keep {
+                dropped.push(image.clone());
+            }
+            keep
+        });
+        for layer_idx in stale {
+            // The core may not have the mask yet (optimistic UI state).
+            let Ok(thumb) = self.core.app.editor().mask_thumbnail(GetMaskThumbnailParams {
+                layer_idx,
+                max_w: MASK_THUMBNAIL_SIZE,
+                max_h: MASK_THUMBNAIL_SIZE,
+            }) else {
+                continue;
+            };
+            let image = gray_image(&thumb.pixels, thumb.width, thumb.height);
+            if let Some((_, old)) =
+                self.layer_tools.mask_thumbnails.insert(layer_idx, (generation, image))
+            {
+                dropped.push(old);
+            }
+        }
+        self.pending_drops.extend(dropped);
+    }
+
+    // ── Gradient masks ──────────────────────────────────────────────────
+
+    pub fn set_layer_tool(&mut self, tool: LayerTool, cx: &mut Context<Self>) {
+        match tool {
+            LayerTool::Gradient => self.activate_gradient_tool(cx),
+            LayerTool::Brush => {
+                self.layer_tools.mask_selected = false;
+                self.layer_tools.tool = tool;
+            }
+            LayerTool::Select | LayerTool::Text => {
+                if self.layer_tools.tool != tool {
+                    self.layer_tools.mask_selected = false;
+                }
+                self.layer_tools.tool = tool;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Select the layer's gradient mask, creating a top-to-bottom linear one
+    /// when the layer has none (shade-ui `activateGradientMaskTool`).
+    pub fn activate_gradient_tool(&mut self, cx: &mut Context<Self>) {
+        let Some(idx) = self.selected_layer else {
+            return;
+        };
+        let existing = self
+            .layer_info(idx)
+            .and_then(|l| l.mask_params.as_ref())
+            .and_then(GradientShape::from_info);
+        if existing.is_none() {
+            let (_, h) = self.canvas_size();
+            self.apply_gradient(idx, GradientShape::Linear { x1: 0.0, y1: 0.0, x2: 0.0, y2: h }, cx);
+        }
+        self.layer_tools.mask_selected = true;
+        self.layer_tools.tool = LayerTool::Gradient;
+        cx.notify();
+    }
+
+    pub fn apply_gradient(&mut self, layer_idx: usize, shape: GradientShape, cx: &mut Context<Self>) {
+        let layer = self.layer_info_mut(layer_idx);
+        layer.has_mask = true;
+        layer.mask_params = Some(shape.info());
+        let params = shape.params(layer_idx);
+        self.queue(move |app| async move { app.edit(|st| st.apply_gradient_mask(params)).await });
+        cx.notify();
+    }
+
+    /// Gradient whose handles are shown: the drag draft, else the selected
+    /// layer's gradient mask while its mask is selected.
+    pub fn active_gradient(&self) -> Option<(usize, GradientShape)> {
+        let idx = self.selected_layer?;
+        if let Some(draft) = self.layer_tools.gradient_draft {
+            return Some((idx, draft));
+        }
+        if !self.layer_tools.mask_selected {
+            return None;
+        }
+        let shape = GradientShape::from_info(self.layer_info(idx)?.mask_params.as_ref()?)?;
+        Some((idx, shape))
+    }
+
+    pub fn set_gradient_kind(&mut self, radial: bool, cx: &mut Context<Self>) {
+        let Some((idx, shape)) = self.active_gradient() else {
+            return;
+        };
+        let next = shape.converted(radial);
+        if next != shape {
+            self.apply_gradient(idx, next, cx);
+        }
+    }
+
+    pub fn gradient_handle_at(&self, local: Point) -> Option<GradientHandle> {
+        let (_, shape) = self.active_gradient()?;
+        let transform = self.world_transform()?;
+        shape.handles().into_iter().find_map(|(handle, at)| {
+            let s = transform.world_to_screen(at);
+            ((s.x - local.x).hypot(s.y - local.y) <= GRADIENT_GRAB_RADIUS).then_some(handle)
+        })
+    }
+
+    pub fn drag_gradient(&mut self, local: Point, cx: &mut Context<Self>) {
+        let Some(drag) = &self.layer_tools.gradient_drag else {
+            return;
+        };
+        let scale = self.world_transform().expect("dragging implies a viewport").scale;
+        let dx = ((local.x - drag.start.x) / scale) as f32;
+        let dy = ((local.y - drag.start.y) / scale) as f32;
+        self.layer_tools.gradient_draft = Some(drag.origin.dragged(drag.handle, dx, dy));
+        cx.notify();
+    }
+
+    pub fn end_gradient_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(drag) = self.layer_tools.gradient_drag.take() else {
+            return;
+        };
+        if let Some(draft) = self.layer_tools.gradient_draft.take() {
+            if draft != drag.origin {
+                self.apply_gradient(drag.layer_idx, draft, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    // ── Brush masks ─────────────────────────────────────────────────────
+
+    /// Brush painting is live when the brush tool is armed on a selected
+    /// layer, or the layer's brush mask is selected.
+    pub fn brush_active(&self) -> bool {
+        let Some(idx) = self.selected_layer else {
+            return false;
+        };
+        let brush_mask = self
+            .layer_info(idx)
+            .and_then(|l| l.mask_params.as_ref())
+            .is_some_and(|p| p.kind == "brush");
+        self.layer_tools.tool == LayerTool::Brush || (self.layer_tools.mask_selected && brush_mask)
+    }
+
+    pub fn begin_stroke(&mut self, local: Point, erase: bool, cx: &mut Context<Self>) {
+        let layer_idx = self.selected_layer.expect("brush painting needs a selected layer");
+        let transform = self.world_transform().expect("painting implies a viewport");
+        let has_brush_mask = self
+            .layer_info(layer_idx)
+            .and_then(|l| l.mask_params.as_ref())
+            .is_some_and(|p| p.kind == "brush");
+        if !has_brush_mask {
+            // Created right here (not queued) so the stroke's stamps, which go
+            // straight to the editor too, always find it. Committed with the
+            // stroke in `end_stroke`.
+            let created = self
+                .core
+                .app
+                .editor()
+                .create_brush_mask(CreateBrushMaskParams { layer_idx });
+            if let Err(error) = created {
+                self.set_status(format!("Brush mask failed: {error}"), cx);
+                return;
+            }
+            let layer = self.layer_info_mut(layer_idx);
+            layer.has_mask = true;
+            layer.mask_params = Some(MaskParamsInfo {
+                kind: "brush".into(),
+                x1: None,
+                y1: None,
+                x2: None,
+                y2: None,
+                cx: None,
+                cy: None,
+                radius: None,
+            });
+        }
+        let at = transform.screen_to_world(local);
+        let mut builder = FreehandStrokeBuilder::new(FreehandStrokeOptions {
+            min_distance: 1.0 / transform.scale,
+            style: FreehandStrokeStyle {
+                color: [1.0, 1.0, 1.0, 1.0],
+                width: f64::from(self.layer_tools.brush.radius) * 2.0,
+                opacity: 1.0,
+            },
+            ..FreehandStrokeOptions::default()
+        });
+        builder.reset(Some(freehand_point(at)));
+        self.layer_tools.stroke = Some(BrushStroke {
+            layer_idx,
+            erase,
+            last_stamp: at,
+            builder,
+        });
+        self.stamp(&[at], cx);
+    }
+
+    /// Extend the stroke to `local`, stamping at fixed spacing along the way
+    /// (shade-ui `brush_paint` gesture).
+    pub fn extend_stroke(&mut self, local: Point, cx: &mut Context<Self>) {
+        let transform = self.world_transform().expect("painting implies a viewport");
+        let spacing = f64::from(self.layer_tools.brush.radius * 0.3).max(1.0);
+        let stroke = self.layer_tools.stroke.as_mut().expect("no stroke in progress");
+        let at = transform.screen_to_world(local);
+        stroke.builder.add_point(freehand_point(at));
+        let (dx, dy) = (at.x - stroke.last_stamp.x, at.y - stroke.last_stamp.y);
+        let dist = dx.hypot(dy);
+        let mut stamps = Vec::new();
+        let mut d = spacing;
+        while d <= dist {
+            stamps.push(Point {
+                x: stroke.last_stamp.x + dx / dist * d,
+                y: stroke.last_stamp.y + dy / dist * d,
+            });
+            d += spacing;
+        }
+        if let Some(last) = stamps.last() {
+            stroke.last_stamp = *last;
+            self.stamp(&stamps, cx);
+        }
+        cx.notify();
+    }
+
+    /// Stamp the brush at `points` (image coordinates) straight into the
+    /// editor's mask, then re-render just the touched region.
+    pub fn stamp(&mut self, points: &[Point], cx: &mut Context<Self>) {
+        let stroke = self.layer_tools.stroke.as_ref().expect("no stroke in progress");
+        let (layer_idx, erase) = (stroke.layer_idx, stroke.erase);
+        let brush = &self.layer_tools.brush;
+        let (radius, softness) = (brush.radius, brush.softness);
+        let stamped = {
+            let mut editor = self.core.app.editor();
+            points.iter().try_for_each(|p| {
+                editor.stamp_brush_mask(StampBrushMaskParams {
+                    layer_idx,
+                    cx: p.x as f32,
+                    cy: p.y as f32,
+                    radius,
+                    softness,
+                    erase,
+                })
+            })
+        };
+        if let Err(error) = stamped {
+            self.set_status(format!("Brush stamp failed: {error}"), cx);
+            return;
+        }
+        let r = f64::from(radius);
+        let dirty = points
+            .iter()
+            .map(|p| Rect {
+                x: p.x - r,
+                y: p.y - r,
+                width: 2.0 * r,
+                height: 2.0 * r,
+            })
+            .reduce(union_rect)
+            .expect("stamp needs points");
+        self.preview_dirty = Some(dirty);
+        self.request_preview();
+        self.preview_dirty = None;
+        cx.notify();
+    }
+
+    pub fn end_stroke(&mut self, cx: &mut Context<Self>) {
+        let Some(mut stroke) = self.layer_tools.stroke.take() else {
+            return;
+        };
+        self.layer_tools
+            .finished_strokes
+            .push((stroke.builder.finish(), stroke.erase));
+        self.queue(|app| async move { app.commit_editor_change().await.map(|_| ()) });
+        cx.notify();
+    }
+
+    /// Fetch the red coverage overlay of the brush mask being painted when
+    /// it is missing or older than the current stack.
+    pub fn sync_mask_overlay(&mut self, cx: &mut Context<Self>) {
+        if !self.brush_active() {
+            if let Some(old) = self.layer_tools.mask_overlay.take() {
+                self.pending_drops.push(old.image);
+            }
+            self.layer_tools.finished_strokes.clear();
+            self.layer_tools.mask_overlay_request = None;
+            return;
+        }
+        let idx = self.selected_layer.expect("brush implies a selected layer");
+        let has_brush_mask = self
+            .layer_info(idx)
+            .and_then(|l| l.mask_params.as_ref())
+            .is_some_and(|p| p.kind == "brush");
+        let key = (idx, self.stack.as_ref().map_or(0, |s| s.generation));
+        let current = self.layer_tools.mask_overlay.as_ref().map(|o| o.key);
+        if !has_brush_mask
+            || self.layer_tools.stroke.is_some()
+            || current == Some(key)
+            || self.layer_tools.mask_overlay_request == Some(key)
+        {
+            return;
+        }
+        self.layer_tools.mask_overlay_request = Some(key);
+        let (w, h) = self.canvas_size();
+        let long = (self.viewport.screen.width.max(self.viewport.screen.height)
+            * self.viewport.scale_factor)
+            .max(1024.0) as f32;
+        let scale = (long / w.max(h)).min(1.0);
+        let (max_w, max_h) = ((w * scale).round() as u32, (h * scale).round() as u32);
+        let thumb = self.core.spawn(move |app| async move {
+            app.editor().mask_thumbnail(GetMaskThumbnailParams {
+                layer_idx: idx,
+                max_w,
+                max_h,
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let thumb = thumb.await;
+            this.update(cx, |s, cx| {
+                if s.layer_tools.mask_overlay_request != Some(key) {
+                    return;
+                }
+                s.layer_tools.mask_overlay_request = None;
+                // The mask can vanish meanwhile (undo); the next sync retries.
+                let Ok(thumb) = thumb else {
+                    return;
+                };
+                let image = mask_overlay_image(&thumb.pixels, thumb.width, thumb.height);
+                if let Some(old) = s.layer_tools.mask_overlay.replace(MaskOverlay { key, image }) {
+                    s.pending_drops.push(old.image);
+                }
+                s.layer_tools.finished_strokes.clear();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Output-pixel region of the next preview request that changed, when
+    /// the shown preview is of exactly the requested viewport.
+    pub fn take_preview_dirty(&mut self, spec: &ViewportSpec) -> Option<PreviewDirtyRect> {
+        let dirty = self.preview_dirty.take()?;
+        let shown = self.preview.as_ref()?;
+        let size = shown.image.size(0);
+        if shown.region != spec.crop
+            || size.width.0 as u32 != spec.target_width
+            || size.height.0 as u32 != spec.target_height
+        {
+            return None;
+        }
+        let (tw, th) = (f64::from(spec.target_width), f64::from(spec.target_height));
+        let sx = tw / spec.crop.width;
+        let sy = th / spec.crop.height;
+        let x0 = ((dirty.x - spec.crop.x) * sx).floor().max(0.0);
+        let y0 = ((dirty.y - spec.crop.y) * sy).floor().max(0.0);
+        let x1 = ((dirty.x + dirty.width - spec.crop.x) * sx).ceil().min(tw);
+        let y1 = ((dirty.y + dirty.height - spec.crop.y) * sy).ceil().min(th);
+        // Entirely off-screen: render normally.
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        Some(PreviewDirtyRect {
+            x: x0 as u32,
+            y: y0 as u32,
+            width: (x1 - x0) as u32,
+            height: (y1 - y0) as u32,
+        })
+    }
+
+    /// Copy a partial frame into the shown preview.
+    pub fn patch_preview(&mut self, frame: PreviewFrame) {
+        let dirty = frame.dirty.expect("patching needs a partial frame");
+        let region = Rect {
+            x: frame.crop_x,
+            y: frame.crop_y,
+            width: frame.crop_width,
+            height: frame.crop_height,
+        };
+        let Some(shown) = self.preview.as_ref().filter(|shown| {
+            let size = shown.image.size(0);
+            shown.region == region
+                && size.width.0 as u32 == frame.width
+                && size.height.0 as u32 == frame.height
+        }) else {
+            // An older full frame of another viewport landed after this
+            // partial one was requested: the partial has no base to go on.
+            self.request_preview();
+            return;
+        };
+        let mut pixels = shown.image.as_bytes(0).expect("preview has one frame").to_vec();
+        let row = dirty.width as usize * 4;
+        for y in 0..dirty.height as usize {
+            let dst = ((dirty.y as usize + y) * frame.width as usize + dirty.x as usize) * 4;
+            pixels[dst..dst + row].copy_from_slice(&frame.pixels[y * row..(y + 1) * row]);
+        }
+        let buffer = RgbaImage::from_raw(frame.width, frame.height, pixels)
+            .expect("preview size does not match its pixels");
+        self.set_preview(Some(Preview {
+            image: Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1))),
+            region,
+            generation: frame.generation,
+        }));
+    }
+
+    // ── Text layers ─────────────────────────────────────────────────────
+
+    pub fn text_layer(&self, idx: usize) -> Option<&TextLayerValues> {
+        self.layer_info(idx)?.text.as_ref()
+    }
+
+    /// The selected layer, when it is a text layer.
+    pub fn selected_text_layer(&self) -> Option<(usize, &TextLayerValues)> {
+        let idx = self.selected_layer?;
+        Some((idx, self.text_layer(idx)?))
+    }
+
+    /// Topmost visible text layer under `local` (shade-ui
+    /// `textLayerAtImagePoint`).
+    pub fn text_layer_at(&self, local: Point) -> Option<usize> {
+        let at = self.world_transform()?.screen_to_world(local);
+        let layers = &self.stack.as_ref()?.layers;
+        layers.iter().enumerate().rev().find_map(|(idx, layer)| {
+            let text = layer.text.as_ref().filter(|_| layer.visible)?;
+            let b = text.bounds?;
+            let (bx, by, bw, bh) = (
+                f64::from(b.x),
+                f64::from(b.y),
+                f64::from(b.width),
+                f64::from(b.height),
+            );
+            let t = &text.transform;
+            let (cx, cy) = (bx + bw * 0.5, by + bh * 0.5);
+            let (sin, cos) = (-f64::from(t.rotation)).sin_cos();
+            let (dx, dy) = (at.x - cx, at.y - cy);
+            let sx = if t.scale_x == 0.0 { 1.0 } else { f64::from(t.scale_x) };
+            let sy = if t.scale_y == 0.0 { 1.0 } else { f64::from(t.scale_y) };
+            let lx = cx + (dx * cos - dy * sin) / sx;
+            let ly = cy + (dx * sin + dy * cos) / sy;
+            let pad = TEXT_HIT_PADDING;
+            (lx >= bx - pad && lx <= bx + bw + pad && ly >= by - pad && ly <= by + bh + pad)
+                .then_some(idx)
+        })
+    }
+
+    /// Text layer bounds in viewport-local screen pixels.
+    pub fn text_screen_rect(&self, idx: usize) -> Option<Rect> {
+        let b = self.text_layer(idx)?.bounds?;
+        let t = self.world_transform()?;
+        let tl = t.world_to_screen(Point {
+            x: f64::from(b.x),
+            y: f64::from(b.y),
+        });
+        Some(Rect {
+            x: tl.x,
+            y: tl.y,
+            width: f64::from(b.width) * t.scale,
+            height: f64::from(b.height) * t.scale,
+        })
+    }
+
+    pub fn start_text_editing(&mut self, idx: usize, cx: &mut Context<Self>) {
+        self.selected_layer = Some(idx);
+        self.layer_tools.mask_selected = false;
+        self.layer_tools.editing_text = Some(idx);
+        self.layer_tools.text_edit_session += 1;
+        self.refresh_fonts();
+        cx.notify();
+    }
+
+    pub fn finish_text_editing(&mut self, cx: &mut Context<Self>) {
+        if self.layer_tools.editing_text.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn set_text_content(&mut self, layer_idx: usize, content: String, cx: &mut Context<Self>) {
+        let Some(text) = self
+            .stack
+            .as_mut()
+            .and_then(|s| s.layers.get_mut(layer_idx))
+            .and_then(|l| l.text.as_mut())
+        else {
+            return;
+        };
+        if text.content == content {
+            return;
+        }
+        text.content = content.clone();
+        self.queue(move |app| async move {
+            app.edit(|st| st.update_text_content(UpdateTextContentParams { layer_idx, content }))
+                .await
+        });
+        cx.notify();
+    }
+
+    /// Apply a style patch optimistically and queue it.
+    pub fn update_text_style(&mut self, params: UpdateTextStyleParams, cx: &mut Context<Self>) {
+        let style = &mut self
+            .layer_info_mut(params.layer_idx)
+            .text
+            .as_mut()
+            .expect("style edits target a text layer")
+            .style;
+        if let Some(v) = params.font_id {
+            style.font_id = v;
+        }
+        if let Some(v) = params.size_px.filter(|v| *v > 0.0) {
+            style.size_px = v;
+        }
+        if let Some(v) = params.line_height.filter(|v| *v > 0.0) {
+            style.line_height = v;
+        }
+        if let Some(v) = params.letter_spacing {
+            style.letter_spacing = v;
+        }
+        if let Some(v) = params.max_width {
+            style.max_width = v;
+        }
+        if let Some(v) = &params.align {
+            style.align = v.clone();
+        }
+        if let Some(v) = params.weight {
+            style.weight = v;
+        }
+        if let Some(v) = params.italic {
+            style.italic = v;
+        }
+        if let Some(v) = params.color {
+            style.color = v;
+        }
+        self.queue(move |app| async move { app.edit(|st| st.update_text_style(params)).await });
+        cx.notify();
+    }
+
+    pub fn set_text_position(&mut self, layer_idx: usize, tx: f32, ty: f32, cx: &mut Context<Self>) {
+        let transform = &mut self
+            .layer_info_mut(layer_idx)
+            .text
+            .as_mut()
+            .expect("position edits target a text layer")
+            .transform;
+        (transform.tx, transform.ty) = (tx, ty);
+        let params = SetTextTransformParams {
+            layer_idx,
+            tx,
+            ty,
+            scale_x: transform.scale_x,
+            scale_y: transform.scale_y,
+            rotation: transform.rotation,
+        };
+        self.queue(move |app| async move { app.edit(|st| st.set_text_transform(params)).await });
+        cx.notify();
+    }
+
+    /// Text tool click: edit the text layer under the pointer, or add a new
+    /// one there and edit it (shade-ui `createTextLayerAtScreenPoint`).
+    pub fn text_tool_click(&mut self, local: Point, cx: &mut Context<Self>) {
+        self.layer_tools.tool = LayerTool::Select;
+        if let Some(idx) = self.text_layer_at(local) {
+            self.start_text_editing(idx, cx);
+            return;
+        }
+        let at = self.world_transform().expect("clicks imply a viewport").screen_to_world(local);
+        self.refresh_fonts();
+        let font_id = self
+            .layer_tools
+            .fonts
+            .iter()
+            .find(|f| f.is_default)
+            .map_or(0, |f| f.font_id);
+        self.queue_then(
+            move |app| async move {
+                app.edit(|st| {
+                    let layer_idx = st.add_text_layer(AddTextLayerParams {
+                        content: "Text".into(),
+                        font_id,
+                        size_px: NEW_TEXT_SIZE_PX,
+                    });
+                    st.set_text_transform(SetTextTransformParams {
+                        layer_idx,
+                        tx: at.x as f32,
+                        ty: at.y as f32,
+                        scale_x: 1.0,
+                        scale_y: 1.0,
+                        rotation: 0.0,
+                    })?;
+                    Ok(layer_idx)
+                })
+                .await
+            },
+            |s, idx, cx| s.start_text_editing(idx, cx),
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn refresh_fonts(&mut self) {
+        self.layer_tools.fonts = self.core.app.editor().list_fonts();
+    }
+
+    /// Pick a font file, register it and use it on text layer `layer_idx`.
+    pub fn add_font_file(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add Font".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match paths.await.expect("path prompt was dropped") {
+                Ok(Some(mut paths)) => paths.remove(0),
+                Ok(None) => return,
+                Err(error) => {
+                    this.update(cx, |s, cx| s.set_status(format!("Add font failed: {error}"), cx))
+                        .ok();
+                    return;
+                }
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    this.update(cx, |s, cx| s.set_status(format!("Add font failed: {error}"), cx))
+                        .ok();
+                    return;
+                }
+            };
+            let family = font_family_from_file_name(
+                &path.file_name().expect("picked file has a name").to_string_lossy(),
+            );
+            this.update(cx, |s, cx| {
+                s.queue_then(
+                    move |app| async move {
+                        app.edit(|st| {
+                            let font_id = st.add_font(AddFontParams { family, bytes });
+                            st.update_text_style(UpdateTextStyleParams {
+                                layer_idx,
+                                font_id: Some(font_id),
+                                ..UpdateTextStyleParams::default()
+                            })
+                        })
+                        .await
+                    },
+                    |s, (), _| s.refresh_fonts(),
+                    cx,
+                )
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn prune_fonts(&mut self, cx: &mut Context<Self>) {
+        self.queue_then(
+            |app| async move {
+                let removed = app.editor().stack.remove_unused_fonts();
+                if removed > 0 {
+                    app.commit_editor_change().await?;
+                }
+                Ok(())
+            },
+            |s, (), _| s.refresh_fonts(),
+            cx,
+        );
+    }
+}
+
+pub fn freehand_point(at: Point) -> FreehandPoint {
+    FreehandPoint {
+        x: at.x,
+        y: at.y,
+        ..FreehandPoint::default()
+    }
+}
+
+pub fn union_rect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    Rect {
+        x,
+        y,
+        width: (a.x + a.width).max(b.x + b.width) - x,
+        height: (a.y + a.height).max(b.y + b.height) - y,
+    }
+}
+
+/// Best-effort family name from a font file name (shade-ui
+/// `deriveFamilyFromFilename`).
+pub fn font_family_from_file_name(file_name: &str) -> String {
+    let stem = file_name
+        .rsplit_once('.')
+        .filter(|(_, ext)| {
+            ["ttf", "otf", "ttc", "woff", "woff2", "eot"].contains(&ext.to_ascii_lowercase().as_str())
+        })
+        .map_or(file_name, |(stem, _)| stem);
+    for style in ["Regular", "Bold", "Italic", "Light", "Medium", "Thin", "Black"] {
+        for sep in ['-', '_'] {
+            if let Some(family) = stem.strip_suffix(&format!("{sep}{style}")) {
+                return family.to_string();
+            }
+        }
+    }
+    stem.to_string()
+}
+
+/// BGRA image of an R8 mask as the red painting overlay.
+pub fn mask_overlay_image(mask: &[u8], width: u32, height: u32) -> Arc<RenderImage> {
+    let [b, g, r] = MASK_OVERLAY_BGRA;
+    let pixels = mask
+        .iter()
+        .flat_map(|&v| [b, g, r, (f32::from(v) * MASK_OVERLAY_ALPHA).round() as u8])
+        .collect();
+    bgra_image(pixels, width, height)
+}
+
+/// Opaque grayscale BGRA image of an R8 mask (layers panel thumbnail).
+pub fn gray_image(mask: &[u8], width: u32, height: u32) -> Arc<RenderImage> {
+    let pixels = mask.iter().flat_map(|&v| [v, v, v, 255]).collect();
+    bgra_image(pixels, width, height)
+}
+
+pub fn bgra_image(pixels: Vec<u8>, width: u32, height: u32) -> Arc<RenderImage> {
+    let buffer = RgbaImage::from_raw(width, height, pixels).expect("image size mismatch");
+    Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1)))
+}

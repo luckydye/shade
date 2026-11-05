@@ -31,6 +31,33 @@ pub struct ArtboardViewport {
     pub priority: u32,
     #[serde(default)]
     pub ignore_frame: bool,
+    /// Output pixels that changed since the host's last frame of this exact
+    /// viewport (e.g. a brush stroke). Only that region (grown to the preview
+    /// tile grid) is read back and delivered; `None` delivers the whole frame.
+    #[serde(default)]
+    pub dirty: Option<PreviewDirtyRect>,
+}
+
+/// Rectangle in preview output pixels.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewDirtyRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PreviewDirtyRect {
+    pub fn union(self, other: PreviewDirtyRect) -> PreviewDirtyRect {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        PreviewDirtyRect {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
 }
 
 impl App {
@@ -58,6 +85,7 @@ impl App {
                     height: viewport.crop.height as f32,
                 }),
                 ignore_frame: Some(viewport.ignore_frame),
+                dirty: viewport.dirty,
             };
             // Apply ignore_frame by clearing the document frame on the cloned
             // stack so `frame_or_full` resolves to the full source image.

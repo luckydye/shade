@@ -100,6 +100,11 @@ pub struct Renderer {
     /// GPU-resident source textures for `render_preview`, keyed by layer texture id.
     pub preview_sources: RefCell<HashMap<TextureId, Arc<wgpu::Texture>>>,
     pub preview_readback: RefCell<Option<PreviewReadback>>,
+    /// GPU mask textures keyed by mask id, with the pixel buffer each was
+    /// uploaded from. Holding the `Arc` makes every later `Arc::make_mut` on
+    /// those pixels (brush stamps) reallocate, so pointer identity is a
+    /// reliable version check.
+    pub mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
     readback_buffer_pool: Mutex<ReadbackBufferPool>,
 }
 
@@ -155,6 +160,7 @@ impl Renderer {
             preview_encode_pipeline,
             preview_sources: RefCell::new(HashMap::new()),
             preview_readback: RefCell::new(None),
+            mask_textures: RefCell::new(HashMap::new()),
             readback_buffer_pool: Mutex::new(ReadbackBufferPool::new()),
         })
     }
@@ -571,6 +577,9 @@ impl Renderer {
                 }
             }
         }
+        self.mask_textures
+            .borrow_mut()
+            .retain(|id, _| stack.masks.contains_key(id));
         let rect = match dirty {
             Some(rect) => rect.snap_to_tiles(viewport.width, viewport.height),
             None => PixelRect {
@@ -614,6 +623,31 @@ impl Renderer {
         readback.map.unmap();
         self.preview_readback.replace(Some(readback));
         Ok(PreviewPixels { rect, bgra })
+    }
+
+    /// The GPU texture of `mask`, uploaded only when its pixels changed.
+    /// Masks of other stacks (other documents, exports) replace entries with
+    /// the same id, so the cache holds at most one texture per id.
+    pub fn cached_mask_texture(
+        &self,
+        mask_id: shade_lib::MaskId,
+        mask: &shade_lib::MaskData,
+    ) -> Arc<wgpu::Texture> {
+        let mut cache = self.mask_textures.borrow_mut();
+        if let Some((pixels, texture)) = cache.get(&mask_id) {
+            if Arc::ptr_eq(pixels, &mask.pixels) {
+                return texture.clone();
+            }
+        }
+        let texture = Arc::new(upload_mask_texture(
+            &self.ctx.device,
+            &self.ctx.queue,
+            &mask.pixels,
+            mask.width,
+            mask.height,
+        ));
+        cache.insert(mask_id, (mask.pixels.clone(), texture.clone()));
+        texture
     }
 
     fn cached_source_texture(
@@ -668,8 +702,6 @@ impl Renderer {
         crop: Option<PreviewCrop>,
         quality: PreviewQuality,
     ) -> Result<wgpu::Texture> {
-        let device = &self.ctx.device;
-        let queue = &self.ctx.queue;
         assert!(target_width > 0, "preview target_width must be > 0");
         assert!(target_height > 0, "preview target_height must be > 0");
         let crop = normalize_preview_crop(crop, canvas_width, canvas_height);
@@ -1019,19 +1051,12 @@ impl Renderer {
             // resolution. The composite shader projects each output texel through
             // `crop` into mask space and bilinearly samples it, so the mask is no
             // longer pre-resampled to the preview size with nearest-neighbour.
-            let mask_tex_opt: Option<wgpu::Texture> = if let Some(mask_id) = entry.mask {
-                stack.masks.get(&mask_id).map(|mask_data| {
-                    upload_mask_texture(
-                        device,
-                        queue,
-                        &mask_data.pixels,
-                        mask_data.width,
-                        mask_data.height,
-                    )
-                })
-            } else {
-                None
-            };
+            let mask_tex_opt = entry.mask.and_then(|mask_id| {
+                stack
+                    .masks
+                    .get(&mask_id)
+                    .map(|mask_data| self.cached_mask_texture(mask_id, mask_data))
+            });
 
             // 2c. Build composite params.
             let has_mask = if mask_tex_opt.is_some() { 1u32 } else { 0u32 };
@@ -1051,13 +1076,10 @@ impl Renderer {
                 &self.ctx,
                 current_accum,
                 &layer_result,
-                mask_tex_opt.as_ref(),
+                mask_tex_opt.as_deref(),
                 composite_params,
             )?;
             self.ctx.release_work_texture(layer_result);
-            if let Some(mask_tex) = mask_tex_opt {
-                mask_tex.destroy();
-            }
             if let Some(previous_accum) = accum_owned.pop() {
                 self.ctx.release_work_texture(previous_accum);
             }

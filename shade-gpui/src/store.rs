@@ -24,6 +24,7 @@ use shade_canvas::view::{
 use smallvec::SmallVec;
 
 use crate::adjustments::AdjustmentField;
+use crate::layer_tools::LayerTools;
 use crate::core::{Core, HostMessage};
 
 /// The single artboard the editor shows for now.
@@ -93,6 +94,11 @@ pub struct Store {
     pub pending_drops: Vec<Arc<RenderImage>>,
     pub opening: bool,
     pub status: Option<SharedString>,
+    /// Layers panel, mask and text tool state (`layer_tools.rs`).
+    pub layer_tools: LayerTools,
+    /// Source-image region changed since the last preview request (brush
+    /// strokes); lets the next request read back only that region.
+    pub preview_dirty: Option<Rect>,
 }
 
 impl Store {
@@ -129,6 +135,8 @@ impl Store {
             pending_drops: Vec::new(),
             opening: false,
             status: None,
+            layer_tools: LayerTools::default(),
+            preview_dirty: None,
         };
         store.load_libraries(cx);
         store
@@ -206,7 +214,12 @@ impl Store {
                     .preview
                     .as_ref()
                     .is_some_and(|shown| shown.generation >= frame.generation);
-            if !stale {
+            if stale {
+                continue;
+            }
+            if frame.dirty.is_some() {
+                self.patch_preview(frame);
+            } else {
                 self.set_preview(Some(preview_from_frame(frame)));
             }
         }
@@ -241,6 +254,7 @@ impl Store {
             return;
         };
         self.preview_generation += 1;
+        let dirty = self.take_preview_dirty(&spec);
         let result = self.core.app.update_preview_viewports(
             self.preview_generation,
             PreviewQuality::Final,
@@ -256,6 +270,7 @@ impl Store {
                 target_height: spec.target_height,
                 priority: 0,
                 ignore_frame: false,
+                dirty,
             }],
             PreviewFrameKind::Bgra8,
         );
