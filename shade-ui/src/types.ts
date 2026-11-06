@@ -23,21 +23,6 @@ export interface BrowserDirectoryHandle extends BrowserFileSystemHandle {
   values(): AsyncIterable<BrowserFileHandle | BrowserDirectoryHandle>;
 }
 
-export interface NativeDragDropPayload {
-  type: "enter" | "over" | "drop" | "leave";
-  paths: string[];
-  /** Cursor position in physical pixels relative to the webview, when available. */
-  position?: { x: number; y: number };
-}
-
-/** Cursor update streamed during a native tile drag, in webview (CSS) coordinates. */
-export interface DragPositionEvent {
-  phase: "move" | "end";
-  x: number;
-  y: number;
-  dropped: boolean;
-}
-
 export interface StackInfo {
   layers: LayerInfo[];
   canvas_width: number;
@@ -52,27 +37,6 @@ export interface OpenImageInfo {
   canvas_height: number;
   source_bit_depth: string;
   fingerprint: string | null;
-}
-
-export interface LocalPeer {
-  endpoint_id: string;
-  name: string;
-  direct_addresses: string[];
-  last_updated: number | null;
-}
-
-export interface LocalPeerDiscoverySnapshot {
-  local_endpoint_id: string;
-  local_direct_addresses: string[];
-  peers: LocalPeer[];
-}
-
-export interface SharedPicture {
-  id: string;
-  name: string;
-  modified_at: number | null;
-  has_snapshots: boolean;
-  latest_snapshot_id: string | null;
 }
 
 export interface LibraryImageMetadata {
@@ -288,15 +252,11 @@ export interface TextStylePatch {
   color?: [number, number, number, number];
 }
 
-export type PreviewFrame =
-  | { kind: "rgba"; pixels: Uint8Array; width: number; height: number }
-  | {
-      kind: "rgba-float16";
-      pixels: unknown;
-      width: number;
-      height: number;
-      colorSpace: "display-p3";
-    };
+export interface PreviewFrame {
+  pixels: Uint8Array;
+  width: number;
+  height: number;
+}
 
 export interface PreviewCrop {
   x: number;
@@ -313,44 +273,9 @@ export interface PreviewRequest {
   ignore_frame?: boolean;
 }
 
-export type LibraryMode = "browse" | "sync";
-
-export type LibrarySyncProgress = {
-  library_id: string;
-  total: number;
-  completed: number;
-  current_name: string | null;
-};
-
-export type LibraryScanProgress = {
-  library_id: string;
-  scanned: number;
-  total: number;
-};
-
-export type ThumbnailProgress = {
-  completed: number;
-  total: number;
-  seq: number;
-};
-
-export type BatchExportProgress = {
-  total: number;
-  completed: number;
-  current_name: string | null;
-};
-
 export interface MediaLibrary {
   id: string;
   name: string;
-  kind: "directory" | "camera" | "s3" | "peer";
-  mode: LibraryMode;
-  sync_target?: string | null;
-  path?: string | null;
-  removable: boolean;
-  readonly: boolean;
-  is_online?: boolean | null;
-  is_refreshing?: boolean | null;
 }
 
 export interface BrowserPresetLayer {
@@ -433,16 +358,6 @@ export interface BrowserSnapshotsPlatform {
   markSnapshotCurrent(id: string): Promise<void>;
 }
 
-export interface S3MediaLibraryInput {
-  name?: string | null;
-  endpoint: string;
-  bucket: string;
-  region: string;
-  access_key_id: string;
-  secret_access_key: string;
-  prefix?: string | null;
-}
-
 export interface PresetInfo {
   name: string;
   created_at: number;
@@ -467,12 +382,6 @@ export interface MediaRatingParams {
   rating: number | null;
 }
 
-export interface BatchExportItem {
-  path: string;
-  fingerprint: string | null;
-  name: string;
-}
-
 export interface LinearGradientMask {
   kind: "linear";
   layer_idx: number;
@@ -492,32 +401,6 @@ export interface RadialGradientMask {
 
 export type GradientMaskParams = LinearGradientMask | RadialGradientMask;
 
-export interface AwarenessState {
-  display_name: string | null;
-  active_fingerprint: string | null;
-  active_snapshot_id: string | null;
-}
-
-export interface SyncPeerSnapshotsResult {
-  synced_ids: string[];
-}
-
-export interface SyncPeerThumbnailsResult {
-  thumbnails_synced: number;
-  snapshots_synced: number;
-}
-
-export interface ApplyPeerMetadataResult {
-  ratings_updated: number;
-  tags_added: number;
-}
-
-export interface MaskThumbnail {
-  pixels: number[];
-  width: number;
-  height: number;
-}
-
 export interface Collection {
   id: string;
   library_id: string;
@@ -533,78 +416,15 @@ export interface CollectionItem {
   added_at: number;
 }
 
-export interface PreviewCropMessage {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface ArtboardViewport {
-  artboard_id: string;
-  crop: PreviewCropMessage;
-  target_width: number;
-  target_height: number;
-  priority?: number;
-  ignore_frame?: boolean;
-}
-
-export type PreviewQuality = "interactive" | "final";
-
-export interface AwarenessStateMessage {
-  cursor?: [number, number] | null;
-  selection?: string | null;
-}
-
 export type ChannelMessage =
-  | {
-      type: "update_preview_viewports";
-      generation: number;
-      quality: PreviewQuality;
-      viewports: ArtboardViewport[];
-    }
-  | {
-      type: "library_scan_progress";
-      library_id: string;
-      scanned: number;
-      total: number;
-    }
-  | { type: "library_scan_complete"; library_id: string }
-  | {
-      type: "library_sync_progress";
-      library_id: string;
-      total: number;
-      completed: number;
-      current_name?: string | null;
-    }
-  | { type: "image_open_phase"; phase: string }
-  | { type: "thumbnail_ready"; path: string; edit_fingerprint: string }
-  | { type: "thumbnail_progress"; completed: number; total: number; seq: number }
-  | {
-      type: "batch_export_progress";
-      current: number;
-      total: number;
-      name: string;
-      error?: string | null;
-    }
-  | { type: "batch_completed"; kind: string; count: number }
-  | { type: "peer_paired"; peer_id: string; name: string }
-  | {
-      type: "peer_awareness_update";
-      peer_id: string;
-      state: AwarenessStateMessage;
-    }
   | { type: "collection_changed"; collection_id: string }
   | { type: "preset_list_changed" }
   | { type: "fonts_changed" }
-  | { type: "camera_hosts_changed"; hosts: string[] }
   | { type: "layer_stack_snapshot"; stack: unknown }
   | { type: "media_metadata_changed"; fingerprints: string[] }
   | { type: "collection_list_changed" }
   | { type: "collection_created"; collection: unknown }
   | { type: "snapshot_saved"; fingerprint: string | null; id: string }
-  | { type: "media_libraries_changed" }
-  | { type: "media_library_upserted"; library: unknown }
   | {
       type: "read_response";
       read_id: number;
@@ -661,11 +481,6 @@ export type MutationRequest =
   | { type: "prune_unused_fonts" }
   | { type: "set_media_rating"; fingerprint: string; rating: number | null }
   | { type: "set_media_tags"; fingerprint: string; tags: string[] }
-  | {
-      type: "apply_peer_metadata";
-      peer_endpoint_id: string;
-      fingerprints: string[];
-    }
   | { type: "save_preset"; name: string }
   | { type: "save_preset_from_json"; name: string; json: string }
   | { type: "rename_preset"; old_name: string; new_name: string }
@@ -680,93 +495,18 @@ export type MutationRequest =
       collection_id: string;
       fingerprints: string[];
     }
-  | { type: "save_snapshot" }
-  | {
-      type: "batch_apply_preset_snapshot";
-      items: { path: string; fingerprint: string | null }[];
-      name: string;
-    }
-  | { type: "batch_clear_edits"; paths: string[] }
-  | {
-      type: "batch_export_images";
-      items: { path: string; fingerprint: string | null; name: string }[];
-      target_dir: string;
-    }
-  | { type: "add_media_library"; path: string }
-  | { type: "add_s3_media_library"; params: unknown }
-  | { type: "update_s3_media_library"; library_id: string; params: unknown }
-  | { type: "set_media_library_order"; library_order: string[] }
-  | {
-      type: "set_library_mode";
-      library_id: string;
-      mode: string;
-      sync_target: string | null;
-    }
-  | { type: "refresh_library_index"; library_id: string }
-  | { type: "delete_media_library_item"; path: string }
-  | { type: "remove_media_library"; id: string }
-  | {
-      type: "upload_media_library_url";
-      library_id: string;
-      url: string;
-      file_name: string;
-    }
-  | {
-      type: "upload_media_library_file";
-      library_id: string;
-      file_name: string;
-      bytes: number[];
-      modified_at: number | null;
-      append_timestamp_on_conflict: boolean;
-    }
-  | { type: "upload_media_library_path"; library_id: string; path: string }
-  | {
-      type: "copy_media_to_library";
-      target_library_id: string;
-      source_path: string;
-      file_name: string;
-    }
-  | { type: "pair_peer_device"; peer_endpoint_id: string }
-  | {
-      type: "set_local_awareness";
-      display_name: string | null;
-      fingerprint: string | null;
-      snapshot_id: string | null;
-    };
+  | { type: "save_snapshot" };
 
 export type ReadRequest =
-  | { type: "list_pictures" }
-  | { type: "list_media_libraries" }
-  | { type: "list_library_images"; library_id: string }
   | { type: "list_media_ratings"; fingerprints: string[] }
   | { type: "list_presets" }
   | { type: "list_snapshots" }
   | { type: "list_collections"; library_id: string }
   | { type: "list_collection_items"; collection_id: string }
-  | { type: "list_peer_pictures"; peer_endpoint_id: string }
-  | { type: "get_local_peer_discovery_snapshot" }
-  | { type: "get_s3_media_library"; library_id: string }
   | { type: "get_preset_json"; name: string }
   | { type: "get_snapshot_preset_json"; fingerprint: string }
-  | { type: "get_peer_awareness"; peer_endpoint_id: string }
   | { type: "get_stack_snapshot" }
-  | { type: "list_fonts" }
-  | {
-      type: "sync_peer_snapshots";
-      peer_endpoint_id: string;
-      fingerprint: string;
-    }
-  | {
-      type: "sync_peer_thumbnails";
-      peer_endpoint_id: string;
-    };
-
-export interface UpdatePreviewViewportsArgs {
-  generation: number;
-  quality: PreviewQuality;
-  viewports: ArtboardViewport[];
-  use_float16?: boolean;
-}
+  | { type: "list_fonts" };
 
 export interface Transport {
   /** Send a fire-and-forget mutation. Results flow back via `onMessage`. */
@@ -775,55 +515,23 @@ export interface Transport {
   sendRead(readId: number, request: ReadRequest): Promise<void>;
   /** Subscribe to incoming ChannelMessages. Returns an unsubscribe fn. */
   onMessage(handler: (msg: ChannelMessage) => void): () => void;
-  /**
-   * Send a viewport-state update for the preview scheduler. Fire-and-forget;
-   * resulting frames are pushed back via the preview channel. The web
-   * implementation may no-op - its preview pipeline doesn't route through
-   * `update_preview_viewports`.
-   */
-  sendPreviewViewports(args: UpdatePreviewViewportsArgs): void;
 }
 
 export interface HostHooks {
   // ── DOM-gated host APIs ─────────────────────────────────────────────
-  pickDirectory(): Promise<string | BrowserDirectoryHandle | null>;
+  pickDirectory(): Promise<BrowserDirectoryHandle | null>;
   pickExportTarget(): Promise<string | null>;
-  listenNativeDragDrop(
-    listener: (payload: NativeDragDropPayload) => void,
-  ): Promise<() => void>;
-  /**
-   * Start a native OS drag-out of media tiles (to Finder, other apps, or onto
-   * our own sidebar). Local files are referenced directly; remote (`s3://…`)
-   * items are materialized lazily on drop. `onPosition` streams the cursor in
-   * webview coordinates so the caller can target sidebar collections. Resolves
-   * when the drag finishes. Only available on hosts with native drag-out (Tauri).
-   */
-  startTileDragOut?(
-    items: { path: string; filename: string }[],
-    onPosition: (event: DragPositionEvent) => void,
-  ): Promise<void>;
-  windowControls?: {
-    minimize(): Promise<void>;
-    toggleMaximize(): Promise<void>;
-    close(): Promise<void>;
-  };
+
+  // ── Media libraries ─────────────────────────────────────────────────
+  // Browser directory handles cannot be sent through the worker transport,
+  // so the host implements library management on the main thread.
+  listMediaLibraries(): Promise<MediaLibrary[]>;
+  addMediaLibrary(handle: BrowserDirectoryHandle): Promise<MediaLibrary>;
+  removeMediaLibrary(id: string): Promise<void>;
 
   // ── Library listing cache ───────────────────────────────────────────
   getCachedLocalLibraryItems(libraryId: string): Promise<LibraryImage[]>;
   loadLocalLibraryItemsCachedOrRemote(libraryId: string): Promise<LibraryImageListing>;
-  getCachedCameraLibraryItems(host: string): Promise<LibraryImage[]>;
-  loadCameraLibraryItemsCachedOrRemote(host: string): Promise<LibraryImage[]>;
-  getCachedPeerLibraryItems(peerId: string): Promise<SharedPicture[]>;
-  loadPeerLibraryItemsCachedOrRemote(peerId: string): Promise<SharedPicture[]>;
-  removePeerLibrary(peerId: string): Promise<void>;
-
-  // Browser directory handles cannot be sent through the worker transport.
-  // Web hosts implement these directly on the main thread; Tauri uses the
-  // unified bridge mutations/reads instead.
-  listMediaLibraries?(): Promise<MediaLibrary[]>;
-  listLibraryImages?(libraryId: string): Promise<LibraryImageListing>;
-  addMediaLibrary?(handle: BrowserDirectoryHandle): Promise<MediaLibrary>;
-  removeMediaLibrary?(id: string): Promise<void>;
 
   // ── Thumbnail-src resolution ────────────────────────────────────────
   resolveLocalThumbnailSrc(
@@ -831,30 +539,14 @@ export interface HostHooks {
     latestSnapshotId: string | null,
     signal: AbortSignal,
   ): Promise<string>;
-  resolveCameraThumbnailSrc(
-    path: string,
-    latestSnapshotId: string | null,
-    signal: AbortSignal,
-  ): Promise<string>;
-  resolvePeerThumbnailSrc(
-    peerId: string,
-    pictureId: string,
-    signal: AbortSignal,
-    modifiedAt?: number | null,
-  ): Promise<string>;
   resetLocalThumbnailFailure(path: string): void;
-  resetCameraThumbnailFailure(path: string): void;
 
-  // ── Image lifecycle (open/export/preview/mask thumbnail) ────────────
-  // Truly platform-specific: Tauri uses direct invoke, web uses a worker
-  // pipeline backed by OPFS files + wasm decode.
+  // ── Image lifecycle (open/export/preview) ───────────────────────────
   openImage(path: string): Promise<OpenImageInfo>;
   openImageFile(file: File): Promise<OpenImageInfo>;
-  openPeerImage(peerEndpointId: string, picture: SharedPicture): Promise<OpenImageInfo>;
   prepareImageOpen(path: string): Promise<void>;
   exportImage(path: string): Promise<void>;
   renderPreview(request?: PreviewRequest): Promise<PreviewFrame>;
   getLayerStack(): Promise<StackInfo>;
-  getMaskThumbnail(layerIdx: number, maxW: number, maxH: number): Promise<MaskThumbnail>;
   restoreCurrentBrowserSnapshot(fingerprint: string): Promise<boolean>;
 }

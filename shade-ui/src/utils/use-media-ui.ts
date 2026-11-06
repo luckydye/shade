@@ -18,8 +18,6 @@ export type MediaUiStore = {
   zoomPictureGridIn: () => void;
   zoomPictureGridOut: () => void;
   zoomPictureGridBy: (delta: number) => void;
-  collectionsMobileSidebarOpen: () => boolean;
-  setCollectionsMobileSidebarOpen: Setter<boolean>;
   showAddToCollectionMenu: () => boolean;
   setShowAddToCollectionMenu: Setter<boolean>;
 };
@@ -33,8 +31,6 @@ const mediaUiStore = createRoot(() => {
   const [mediaActionStatus, setMediaActionStatus] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [pictureGridZoomIndex, setPictureGridZoomIndex] = createSignal(3);
-  const [collectionsMobileSidebarOpen, setCollectionsMobileSidebarOpen] =
-    createSignal(false);
   const [showAddToCollectionMenu, setShowAddToCollectionMenu] = createSignal(false);
 
   return {
@@ -56,8 +52,6 @@ const mediaUiStore = createRoot(() => {
       setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index - 1)),
     zoomPictureGridBy: (delta) =>
       setPictureGridZoomIndex((index) => clampPictureGridZoomIndex(index + delta)),
-    collectionsMobileSidebarOpen,
-    setCollectionsMobileSidebarOpen,
     showAddToCollectionMenu,
     setShowAddToCollectionMenu,
   } satisfies MediaUiStore;

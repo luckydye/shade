@@ -4,16 +4,8 @@ type LibraryCacheHooks = Pick<
   HostHooks,
   | "getCachedLocalLibraryItems"
   | "loadLocalLibraryItemsCachedOrRemote"
-  | "getCachedCameraLibraryItems"
-  | "loadCameraLibraryItemsCachedOrRemote"
-  | "getCachedPeerLibraryItems"
-  | "loadPeerLibraryItemsCachedOrRemote"
-  | "removePeerLibrary"
   | "resolveLocalThumbnailSrc"
-  | "resolveCameraThumbnailSrc"
-  | "resolvePeerThumbnailSrc"
   | "resetLocalThumbnailFailure"
-  | "resetCameraThumbnailFailure"
 >;
 
 import { normalizeModifiedAt, normalizeRating, normalizeTags } from "shade-ui/src/utils";
@@ -54,10 +46,6 @@ function toBlobBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.length);
   copy.set(bytes);
   return copy.buffer;
-}
-
-function unsupported(message: string): never {
-  throw new Error(message);
 }
 
 function normalizeSnapshotVersion(version: unknown) {
@@ -277,21 +265,6 @@ export const browserLibraryCache: LibraryCacheHooks = {
       throw error;
     }
   },
-  getCachedCameraLibraryItems() {
-    unsupported("camera libraries are not implemented in the browser runtime");
-  },
-  loadCameraLibraryItemsCachedOrRemote() {
-    unsupported("camera libraries are not implemented in the browser runtime");
-  },
-  getCachedPeerLibraryItems() {
-    unsupported("peer libraries are not implemented in the browser runtime");
-  },
-  loadPeerLibraryItemsCachedOrRemote() {
-    unsupported("peer libraries are not implemented in the browser runtime");
-  },
-  removePeerLibrary() {
-    unsupported("peer libraries are not implemented in the browser runtime");
-  },
   async resolveLocalThumbnailSrc(path, latestSnapshotId, signal) {
     if (signal.aborted) {
       throw abortError();
@@ -320,12 +293,6 @@ export const browserLibraryCache: LibraryCacheHooks = {
     failedThumbnailLoads.delete(key);
     return URL.createObjectURL(blob);
   },
-  resolveCameraThumbnailSrc() {
-    unsupported("camera libraries are not implemented in the browser runtime");
-  },
-  resolvePeerThumbnailSrc() {
-    unsupported("peer libraries are not implemented in the browser runtime");
-  },
   resetLocalThumbnailFailure(path) {
     for (const key of failedThumbnailLoads.keys()) {
       if (key.startsWith(`${path}::snapshot:`)) {
@@ -333,5 +300,4 @@ export const browserLibraryCache: LibraryCacheHooks = {
       }
     }
   },
-  resetCameraThumbnailFailure() {},
 };

@@ -1,9 +1,6 @@
 import type { Component } from "solid-js";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
-import {
-  resetCameraThumbnailFailure,
-  resetLocalThumbnailFailure,
-} from "../../utils/media-utils";
+import { resetLocalThumbnailFailure } from "../../utils/media-utils";
 import { scheduleThumbnailLoad } from "../../utils/thumbnail-scheduler";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
 import type { MediaItem } from "../../utils/use-library-items";
@@ -126,13 +123,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
       return;
     }
     if (!src()) {
-      if (props.item.kind === "local") {
-        if (props.item.path.startsWith("ccapi://")) {
-          resetCameraThumbnailFailure(props.item.path);
-        } else {
-          resetLocalThumbnailFailure(props.item.path);
-        }
-      }
+      resetLocalThumbnailFailure(props.item.path);
       setLoadError(null);
       setLoadRequestVersion((current) => current + 1);
     }
@@ -198,7 +189,7 @@ export const MediaTile: Component<MediaTileProps> = (props) => {
             />
           </Show>
         </div>
-        <div class="w-full min-w-0 items-center gap-5xs touch-mobile:hidden my-5xs px-5xs flex @max-[140px]:hidden">
+        <div class="w-full min-w-0 items-center gap-5xs my-5xs px-5xs flex @max-[140px]:hidden">
           <span
             class={`block min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis type-caption ${isHighlighted() ? "style-text" : "style-text-faint"}`}
           >

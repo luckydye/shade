@@ -3043,7 +3043,7 @@ export const Viewport: Component = () => {
   });
 
   return (
-    <section class="relative flex min-h-0 flex-1 overflow-hidden touch-compact:min-h-[42vh]">
+    <section class="relative flex min-h-0 flex-1 overflow-hidden">
       <div
         ref={stageRef}
         class="relative flex-1 overflow-hidden"
@@ -3275,7 +3275,7 @@ export const Viewport: Component = () => {
             </Button>
           )}
           <div
-            class="absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-5xs rounded-lg border border-white/10 bg-black/55 p-5xs shadow-lg backdrop-blur md:flex touch-compact:hidden"
+            class="absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-5xs rounded-lg border border-white/10 bg-black/55 p-5xs shadow-lg backdrop-blur md:flex"
             onPointerDown={(event) => event.stopPropagation()}
             onPointerMove={(event) => event.stopPropagation()}
             onPointerUp={(event) => event.stopPropagation()}

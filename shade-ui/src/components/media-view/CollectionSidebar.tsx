@@ -3,7 +3,6 @@ import { createSignal, For, Show } from "solid-js";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
 import { useCollections } from "../../utils/use-collections";
 import { useMediaItems } from "../../utils/use-media-items";
-import { useMediaUi } from "../../utils/use-media-ui";
 import { Button } from "../Button";
 
 function formatCount(n: number): string {
@@ -20,7 +19,6 @@ const SIDEBAR_ITEM_INACTIVE =
 export const CollectionSidebar: Component = () => {
   const collections = useCollections();
   const mediaItems = useMediaItems();
-  const mediaUi = useMediaUi();
   const collectionDrag = useCollectionDrag();
   const [contextMenuId, setContextMenuId] = createSignal<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = createSignal({ x: 0, y: 0 });
@@ -54,166 +52,146 @@ export const CollectionSidebar: Component = () => {
   }
 
   return (
-    <>
-      <Show when={mediaUi.collectionsMobileSidebarOpen()}>
-        <div
-          class="fixed inset-0 z-30 hidden touch-mobile:block bg-black/40"
-          onClick={() => mediaUi.setCollectionsMobileSidebarOpen(false)}
-        />
-      </Show>
-      <div
-        class={`flex w-[180px] shrink-0 flex-col border-r style-border py-2xs pl-2xs touch-mobile:fixed touch-mobile:inset-y-0 touch-mobile:left-0 touch-mobile:z-40 touch-mobile:style-surface-header touch-mobile:shadow-xl touch-mobile:transition-transform touch-mobile:duration-300 ${
-          mediaUi.collectionsMobileSidebarOpen()
-            ? "touch-mobile:translate-x-0"
-            : "touch-mobile:-translate-x-full"
-        }`}
-      >
-        <div class="flex-1 overflow-y-auto pr-4xs space-y-5xs">
-          <Button
-            type="button"
-            class={`${SIDEBAR_ITEM_BASE} ${
-              collections.selectedCollectionId() === null
-                ? SIDEBAR_ITEM_ACTIVE
-                : SIDEBAR_ITEM_INACTIVE
-            }`}
-            onClick={() => {
-              collections.setSelectedCollectionId(null);
-              mediaUi.setCollectionsMobileSidebarOpen(false);
-            }}
-          >
-            All Photos
-            <span class="shrink-0 type-caption style-text-faint">
-              {formatCount(mediaItems.availableItemCount())}
-            </span>
-          </Button>
+    <div class="flex w-[180px] shrink-0 flex-col border-r style-border py-2xs pl-2xs">
+      <div class="flex-1 overflow-y-auto pr-4xs space-y-5xs">
+        <Button
+          type="button"
+          class={`${SIDEBAR_ITEM_BASE} ${
+            collections.selectedCollectionId() === null
+              ? SIDEBAR_ITEM_ACTIVE
+              : SIDEBAR_ITEM_INACTIVE
+          }`}
+          onClick={() => collections.setSelectedCollectionId(null)}
+        >
+          All Photos
+          <span class="shrink-0 type-caption style-text-faint">
+            {formatCount(mediaItems.availableItemCount())}
+          </span>
+        </Button>
 
-          <For each={collections.collections()}>
-            {(collection) => (
-              <Show
-                when={renamingId() !== collection.id}
-                fallback={
-                  <input
-                    ref={renameInputRef}
-                    type="text"
-                    class="my-0.5 h-7 w-full rounded-md border style-border-active style-surface-input px-4xs type-body style-text outline-none"
-                    value={collection.name}
-                    onBlur={(e) => commitRename(collection.id, e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        commitRename(collection.id, e.currentTarget.value);
-                      } else if (e.key === "Escape") {
-                        setRenamingId(null);
-                      }
-                    }}
-                  />
-                }
-              >
-                <Button
-                  type="button"
-                  data-collection-drop-id={collection.id}
-                  class={`${SIDEBAR_ITEM_BASE} ${
-                    collections.selectedCollectionId() === collection.id
-                      ? SIDEBAR_ITEM_ACTIVE
-                      : SIDEBAR_ITEM_INACTIVE
-                  } ${
-                    collectionDrag.active() &&
-                    collectionDrag.hoveredCollectionId() === collection.id
-                      ? "ring-1 ring-(--style-border-active) style-surface-active"
-                      : ""
-                  }`}
-                  onClick={() => {
-                    collections.setSelectedCollectionId(collection.id);
-                    mediaUi.setCollectionsMobileSidebarOpen(false);
+        <For each={collections.collections()}>
+          {(collection) => (
+            <Show
+              when={renamingId() !== collection.id}
+              fallback={
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  class="my-0.5 h-7 w-full rounded-md border style-border-active style-surface-input px-4xs type-body style-text outline-none"
+                  value={collection.name}
+                  onBlur={(e) => commitRename(collection.id, e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      commitRename(collection.id, e.currentTarget.value);
+                    } else if (e.key === "Escape") {
+                      setRenamingId(null);
+                    }
                   }}
-                  onDblClick={() => startRename(collection.id)}
-                  onContextMenu={(e: MouseEvent) => handleContextMenu(e, collection.id)}
-                >
-                  <span class="flex min-w-0 items-center gap-1.5 truncate">
-                    <svg
-                      class="shrink-0 opacity-50"
-                      width="11"
-                      height="11"
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <rect
-                        x="0.5"
-                        y="2.5"
-                        width="11"
-                        height="9"
-                        rx="1.5"
-                        stroke="currentColor"
-                      />
-                      <path d="M0.5 5.5H11.5" stroke="currentColor" stroke-width="0.75" />
-                      <path
-                        d="M3 2.5V1.5C3 1 3.5 0.5 4 0.5H8C8.5 0.5 9 1 9 1.5V2.5"
-                        stroke="currentColor"
-                        stroke-width="0.75"
-                      />
-                    </svg>
-                    {collection.name}
-                  </span>
-                  <span class="shrink-0 type-caption style-text-faint">
-                    {collection.item_count}
-                  </span>
-                </Button>
-              </Show>
-            )}
-          </For>
-        </div>
-
-        <div class="px-1.5 pt-5xs">
-          <Button
-            type="button"
-            class={`${SIDEBAR_ITEM_BASE} ${SIDEBAR_ITEM_INACTIVE}`}
-            onClick={() => void collections.handleCreateCollection()}
-          >
-            + New Collection
-          </Button>
-        </div>
-
-        <Show when={contextMenuId()}>
-          {(menuId) => {
-            function onClickOutside(e: MouseEvent) {
-              if (!(e.target as HTMLElement)?.closest("[data-collection-menu]")) {
-                closeContextMenu();
+                />
               }
-            }
-            document.addEventListener("click", onClickOutside, { once: true });
+            >
+              <Button
+                type="button"
+                data-collection-drop-id={collection.id}
+                class={`${SIDEBAR_ITEM_BASE} ${
+                  collections.selectedCollectionId() === collection.id
+                    ? SIDEBAR_ITEM_ACTIVE
+                    : SIDEBAR_ITEM_INACTIVE
+                } ${
+                  collectionDrag.active() &&
+                  collectionDrag.hoveredCollectionId() === collection.id
+                    ? "ring-1 ring-(--style-border-active) style-surface-active"
+                    : ""
+                }`}
+                onClick={() => collections.setSelectedCollectionId(collection.id)}
+                onDblClick={() => startRename(collection.id)}
+                onContextMenu={(e: MouseEvent) => handleContextMenu(e, collection.id)}
+              >
+                <span class="flex min-w-0 items-center gap-1.5 truncate">
+                  <svg
+                    class="shrink-0 opacity-50"
+                    width="11"
+                    height="11"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <rect
+                      x="0.5"
+                      y="2.5"
+                      width="11"
+                      height="9"
+                      rx="1.5"
+                      stroke="currentColor"
+                    />
+                    <path d="M0.5 5.5H11.5" stroke="currentColor" stroke-width="0.75" />
+                    <path
+                      d="M3 2.5V1.5C3 1 3.5 0.5 4 0.5H8C8.5 0.5 9 1 9 1.5V2.5"
+                      stroke="currentColor"
+                      stroke-width="0.75"
+                    />
+                  </svg>
+                  {collection.name}
+                </span>
+                <span class="shrink-0 type-caption style-text-faint">
+                  {collection.item_count}
+                </span>
+              </Button>
+            </Show>
+          )}
+        </For>
+      </div>
 
-            return (
-              <div
-                data-collection-menu
-                class="fixed z-50 min-w-[120px] rounded-lg border style-border style-surface-header py-5xs shadow-floating"
-                style={{
-                  left: `${contextMenuPos().x}px`,
-                  top: `${contextMenuPos().y}px`,
+      <div class="px-1.5 pt-5xs">
+        <Button
+          type="button"
+          class={`${SIDEBAR_ITEM_BASE} ${SIDEBAR_ITEM_INACTIVE}`}
+          onClick={() => void collections.handleCreateCollection()}
+        >
+          + New Collection
+        </Button>
+      </div>
+
+      <Show when={contextMenuId()}>
+        {(menuId) => {
+          function onClickOutside(e: MouseEvent) {
+            if (!(e.target as HTMLElement)?.closest("[data-collection-menu]")) {
+              closeContextMenu();
+            }
+          }
+          document.addEventListener("click", onClickOutside, { once: true });
+
+          return (
+            <div
+              data-collection-menu
+              class="fixed z-50 min-w-[120px] rounded-lg border style-border style-surface-header py-5xs shadow-floating"
+              style={{
+                left: `${contextMenuPos().x}px`,
+                top: `${contextMenuPos().y}px`,
+              }}
+            >
+              <button
+                type="button"
+                class="flex h-7 w-full items-center px-3xs text-left type-control style-text-muted hover:style-surface-hover hover:style-text"
+                onClick={() => startRename(menuId())}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-text-danger) hover:style-surface-hover hover:text-(--style-text-danger-hover)"
+                onClick={() => {
+                  const id = menuId();
+                  closeContextMenu();
+                  void collections.handleDeleteCollection(id);
                 }}
               >
-                <button
-                  type="button"
-                  class="flex h-7 w-full items-center px-3xs text-left type-control style-text-muted hover:style-surface-hover hover:style-text"
-                  onClick={() => startRename(menuId())}
-                >
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  class="flex h-7 w-full items-center px-3xs text-left type-control text-(--style-text-danger) hover:style-surface-hover hover:text-(--style-text-danger-hover)"
-                  onClick={() => {
-                    const id = menuId();
-                    closeContextMenu();
-                    void collections.handleDeleteCollection(id);
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
-            );
-          }}
-        </Show>
-      </div>
-    </>
+                Delete
+              </button>
+            </div>
+          );
+        }}
+      </Show>
+    </div>
   );
 };

@@ -1,15 +1,9 @@
 /**
  * Bridge transport abstraction.
  *
- * The consumer of shade-ui (currently `shade-tauri/ui-src/main.tsx` and
- * `shade-web/src/main.tsx`) installs a `Transport` that carries the unified
- * message protocol — `MutationRequest`, `ReadRequest`, and `ChannelMessage`.
- *
- * On Tauri the transport wraps `invoke` + `@tauri-apps/api/core` Channel.
- * On the web it wraps a `Worker` + `postMessage` (or, initially, an in-process
- * adapter that delegates to the legacy `BrowserPlatform` code).
- *
- * shade-ui itself never knows which one is in use.
+ * The consumer of shade-ui (`shade-web/src/main.tsx`) installs a `Transport`
+ * that carries the unified message protocol — `MutationRequest`,
+ * `ReadRequest`, and `ChannelMessage` — to and from the engine worker.
  */
 
 import type { Transport } from "../types";
@@ -25,8 +19,4 @@ export function getTransport(): Transport {
     throw new Error("bridge transport not installed");
   }
   return _transport;
-}
-
-export function hasTransport(): boolean {
-  return _transport !== null;
 }

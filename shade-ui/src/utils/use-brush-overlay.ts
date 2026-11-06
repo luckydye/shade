@@ -1,6 +1,4 @@
 import { type Accessor, createEffect, createSignal } from "solid-js";
-import * as bridge from "../bridge/index";
-import type { MaskThumbnail } from "../types";
 import { state } from "./editor-store";
 
 // Lower bound for the overlay's long edge; the actual size tracks the
@@ -11,14 +9,6 @@ const OVERLAY_R = 220;
 const OVERLAY_G = 30;
 const OVERLAY_B = 30;
 const OVERLAY_ALPHA = 0.4;
-
-export function getMaskThumbnail(
-  layerIdx: number,
-  maxW: number,
-  maxH: number,
-): Promise<MaskThumbnail> {
-  return bridge.getMaskThumbnail(layerIdx, maxW, maxH);
-}
 
 export function useBrushOverlay(active: Accessor<boolean>): {
   stamp: (
@@ -33,21 +23,7 @@ export function useBrushOverlay(active: Accessor<boolean>): {
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement | null>(null);
   let pixels: Uint8Array | null = null;
 
-  const redraw = (c: HTMLCanvasElement) => {
-    if (!pixels) return;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    const imgData = ctx.createImageData(c.width, c.height);
-    for (let i = 0; i < pixels.length; i++) {
-      imgData.data[i * 4 + 0] = OVERLAY_R;
-      imgData.data[i * 4 + 1] = OVERLAY_G;
-      imgData.data[i * 4 + 2] = OVERLAY_B;
-      imgData.data[i * 4 + 3] = Math.round(pixels[i] * OVERLAY_ALPHA);
-    }
-    ctx.putImageData(imgData, 0, 0);
-  };
-
-  const init = async () => {
+  const init = () => {
     const w = state.canvasWidth;
     const h = state.canvasHeight;
     if (w === 0 || h === 0) return;
@@ -60,32 +36,13 @@ export function useBrushOverlay(active: Accessor<boolean>): {
       Math.round(Math.max(state.viewportScreenWidth, state.viewportScreenHeight) * dpr),
     );
     const scale = Math.min(1, maxLong / Math.max(w, h));
-    let tw = Math.max(1, Math.round(w * scale));
-    let th = Math.max(1, Math.round(h * scale));
-
-    // Restore any existing mask data, fetched at the overlay's own resolution
-    // so the thumbnail's dimensions line up exactly with the canvas.
-    const layerIdx = state.selectedLayerIdx;
-    let initial: Uint8Array | null = null;
-    if (state.layers[layerIdx]?.mask_params?.kind === "brush") {
-      try {
-        const thumb = await getMaskThumbnail(layerIdx, tw, th);
-        tw = thumb.width;
-        th = thumb.height;
-        initial = new Uint8Array(thumb.pixels);
-      } catch {
-        // mask has no data yet
-      }
-    }
+    const tw = Math.max(1, Math.round(w * scale));
+    const th = Math.max(1, Math.round(h * scale));
 
     const next = document.createElement("canvas");
     next.width = tw;
     next.height = th;
-    pixels = initial ?? new Uint8Array(tw * th);
-    // Paint the restored coverage before publishing the canvas: the signal
-    // triggers the viewport redraw, and later draws into the same canvas
-    // object would not re-fire it.
-    if (initial) redraw(next);
+    pixels = new Uint8Array(tw * th);
     setCanvas(next);
   };
 
@@ -95,7 +52,7 @@ export function useBrushOverlay(active: Accessor<boolean>): {
       setCanvas(null);
       return;
     }
-    void init();
+    init();
   });
 
   const stamp = (

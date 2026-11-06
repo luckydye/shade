@@ -6,7 +6,6 @@ import type {
   ArtboardBackgroundColor,
   ImageTransformValues,
   MaskParamsInfo,
-  SharedPicture,
   TextLayerValues,
 } from "../types";
 import type { CropAspectRatioPreset } from "./crop-aspect";
@@ -37,12 +36,7 @@ export interface FrameRect {
 
 export type ArtboardSource =
   | { kind: "path"; path: string }
-  | { kind: "file"; file: File }
-  | {
-      kind: "peer";
-      peerEndpointId: string;
-      picture: SharedPicture;
-    };
+  | { kind: "file"; file: File };
 
 export interface ArtboardState {
   id: string;
@@ -85,7 +79,6 @@ export interface EditorState {
   selectedLayerIdx: number;
   selectedLayerPart: "layer" | "mask";
   isLoading: boolean;
-  isDownloading: boolean;
   webgpuAvailable: boolean;
   webgpuReason: string | null;
   loadError: string | null;
@@ -117,7 +110,6 @@ export const [state, setState] = createStore<EditorState>({
   selectedLayerIdx: -1,
   selectedLayerPart: "layer",
   isLoading: false,
-  isDownloading: false,
   webgpuAvailable: true,
   webgpuReason: null,
   loadError: null,
@@ -130,7 +122,6 @@ export const [state, setState] = createStore<EditorState>({
   loadingMediaSrc: null,
 });
 
-export const [isDrawerOpen, setIsDrawerOpen] = createSignal(false);
 export const [isAdjustmentSliderActive, setIsAdjustmentSliderActive] =
   createSignal(false);
 export const [activeAdjustmentSliderId, setActiveAdjustmentSliderId] = createSignal<

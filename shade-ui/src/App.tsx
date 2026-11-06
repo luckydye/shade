@@ -20,10 +20,8 @@ import { Inspector } from "./components/Inspector";
 import { CollectionDragIndicator } from "./components/media-view/CollectionDragIndicator";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
-import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
 import { PictureGrid } from "./components/media-view/PictureGrid";
 import { SelectionBar } from "./components/media-view/SelectionBar";
-import { UploadDropOverlay } from "./components/media-view/UploadDropOverlay";
 import { StatusPanel } from "./components/StatusPanel";
 import { Toast } from "./components/Toast";
 import { Toolbar } from "./components/Toolbar";
@@ -35,7 +33,6 @@ import {
   type LibraryEntry,
   normalizeFilenameFilter,
 } from "./utils/media-utils";
-import { useEdgeSwipe } from "./utils/use-edge-swipe";
 import { useEditorActions } from "./utils/use-editor-actions";
 import { useKeybinds } from "./utils/use-keybinds";
 import { useMediaItemActions } from "./utils/use-media-item-actions";
@@ -55,7 +52,7 @@ const AddLibraryEmptyState: Component<{
   isSubmitting: boolean;
   onAddLibrary: () => void;
 }> = (props) => (
-  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-2xs touch-mobile:p-5xs">
+  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-2xs">
     <div class="mx-auto flex max-w-md flex-col items-center gap-3xs px-s py-m text-center">
       <div class="space-y-5xs">
         <p class="type-control style-text-faint">
@@ -82,46 +79,12 @@ const AddLibraryEmptyState: Component<{
   </div>
 );
 
-const OfflineLibraryState: Component = () => (
-  <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
-      <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border style-border style-surface style-text-muted">
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            class="h-7 w-7"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
-            <path d="M7.5 14.5 10 12l2 2 2-2 2.5 2.5" />
-            <path d="M8 9.5h.01" />
-            <path d="M5 19 19 5" />
-          </svg>
-        </div>
-        <div class="space-y-5xs">
-          <h2 class="text-sm font-semibold style-text">
-            This library is currently offline
-          </h2>
-          <p class="max-w-sm text-sm leading-6 style-text-faint">
-            Reconnect it to browse the images that are already cached.
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
 const LibraryScanState: Component<{
   availableItemCount: number;
   itemsLoading: boolean;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
       <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl style-text-muted">
           <div class="relative h-8 w-8 animate-spin rounded-full border-2 style-border border-t-(--style-text-muted)" />
@@ -148,7 +111,7 @@ const EmptyLibraryState: Component<{
   selectedLibrary: LibraryEntry | null;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
       <div class="px-3xs py-2xs text-sm style-text-faint @max-[140px]:mx-5xs @max-[140px]:text-xs">
         {(props.filenameFilter ?? "").trim().length > 0
           ? `No media match "${(props.filenameFilter ?? "").trim()}".`
@@ -168,9 +131,6 @@ const MediaLibraryView: Component<{
   const [filenameFilter, setFilenameFilter] = createSignal("");
   const { addMediaLibrary, pickDirectory } = useMediaLibraryList();
   const itemActions = useMediaItemActions();
-  const handleMediaEdgeSwipe = useEdgeSwipe({
-    onSwipe: () => mediaUi.setCollectionsMobileSidebarOpen(true),
-  });
   const normalizedFilenameFilter = createMemo(() =>
     normalizeFilenameFilter(filenameFilter()),
   );
@@ -206,14 +166,8 @@ const MediaLibraryView: Component<{
   }
 
   return (
-    <section
-      class={`mobile-slider-fade outline-none relative transition-opacity duration-150 flex flex-1 flex-col overflow-hidden pt-0 ${
-        state.artboards.length > 0
-          ? "touch-compact:pt-[calc(env(safe-area-inset-top)+3.5rem)]"
-          : "touch-compact:pt-[env(safe-area-inset-top)]"
-      }`}
-    >
-      <div class="flex border-b style-border px-2xs py-2xs touch-mobile:px-2xs">
+    <section class="outline-none relative flex flex-1 flex-col overflow-hidden">
+      <div class="flex border-b style-border px-2xs py-2xs">
         <LibrarySelector
           filenameFilter={filenameFilter()}
           setFilenameFilter={setFilenameFilter}
@@ -224,12 +178,11 @@ const MediaLibraryView: Component<{
         />
       </div>
 
-      <div class="relative flex-1 min-h-0 flex" onTouchStart={handleMediaEdgeSwipe}>
+      <div class="relative flex-1 min-h-0 flex">
         <Show when={props.selectedLibrary()}>
           <CollectionSidebar />
         </Show>
         <div class="relative flex-1 min-h-0 flex flex-col">
-          <UploadDropOverlay />
           <SelectionBar />
           <Show
             when={mediaLibrary.hasLibraries()}
@@ -244,23 +197,18 @@ const MediaLibraryView: Component<{
               when={visibleItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibrary.selectedLibraryIsOffline()}
-                  fallback={<OfflineLibraryState />}
-                >
-                  <Show
-                    when={!shouldShowLibraryScanState()}
-                    fallback={
-                      <LibraryScanState
-                        availableItemCount={mediaItems.availableItemCount()}
-                        itemsLoading={mediaItems.itemsLoading()}
-                      />
-                    }
-                  >
-                    <EmptyLibraryState
-                      filenameFilter={filenameFilter()}
-                      selectedLibrary={mediaLibrary.selectedLibrary()}
+                  when={!shouldShowLibraryScanState()}
+                  fallback={
+                    <LibraryScanState
+                      availableItemCount={mediaItems.availableItemCount()}
+                      itemsLoading={mediaItems.itemsLoading()}
                     />
-                  </Show>
+                  }
+                >
+                  <EmptyLibraryState
+                    filenameFilter={filenameFilter()}
+                    selectedLibrary={mediaLibrary.selectedLibrary()}
+                  />
                 </Show>
               }
             >
@@ -288,13 +236,6 @@ const MediaLibraryView: Component<{
           </Show>
         </div>
       </div>
-
-      <Show when={props.selectedLibrary()}>
-        <MobileMediaSearch
-          filenameFilter={filenameFilter()}
-          setFilenameFilter={setFilenameFilter}
-        />
-      </Show>
     </section>
   );
 };
@@ -309,7 +250,7 @@ const EditorMediaStrip: Component = () => {
   );
 
   return (
-    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r style-border style-surface-header touch-compact:hidden">
+    <section class="outline-none relative flex w-[112px] shrink-0 flex-col border-r style-border style-surface-header">
       <div class="px-4xs pt-4xs pb-5xs w-full flex">
         <ActionButton
           class="w-full"
@@ -335,20 +276,15 @@ const EditorMediaStrip: Component = () => {
               when={mediaItems.displayedItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibrary.selectedLibraryIsOffline()}
-                  fallback={<OfflineLibraryState />}
+                  when={!shouldShowLibraryScanState()}
+                  fallback={
+                    <LibraryScanState
+                      availableItemCount={mediaItems.availableItemCount()}
+                      itemsLoading={mediaItems.itemsLoading()}
+                    />
+                  }
                 >
-                  <Show
-                    when={!shouldShowLibraryScanState()}
-                    fallback={
-                      <LibraryScanState
-                        availableItemCount={mediaItems.availableItemCount()}
-                        itemsLoading={mediaItems.itemsLoading()}
-                      />
-                    }
-                  >
-                    <EmptyLibraryState selectedLibrary={mediaLibrary.selectedLibrary()} />
-                  </Show>
+                  <EmptyLibraryState selectedLibrary={mediaLibrary.selectedLibrary()} />
                 </Show>
               }
             >
@@ -385,9 +321,6 @@ const App: Component = () => {
   const mediaSelection = useMediaSelection();
   const mediaUi = useMediaUi();
   const displayedMediaViewError = createMemo(() => {
-    if (mediaLibrary.selectedLibraryIsOffline()) {
-      return null;
-    }
     const current = mediaItems.items();
     if (
       current &&
@@ -450,14 +383,6 @@ const App: Component = () => {
     });
   });
 
-  // TODO: should happen on mobile
-  // createEffect(() => {
-  //   document.documentElement.style.setProperty(
-  //     "--surface-opacity",
-  //     isAdjustmentSliderActive() ? "0" : "1",
-  //   );
-  // });
-
   return (
     <div class="style-surface-background relative flex h-screen w-screen select-none flex-col overflow-hidden style-text">
       <Toolbar />
@@ -470,7 +395,7 @@ const App: Component = () => {
         </Show>
 
         <Show when={state.currentView === "editor"}>
-          <div class="flex min-h-0 flex-1 flex-row touch-compact:flex-col">
+          <div class="flex min-h-0 flex-1 flex-row">
             <Viewport />
             <Inspector />
           </div>

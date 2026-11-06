@@ -9,7 +9,6 @@ import type {
   TextStylePatch,
   TextTransformValues,
 } from "../types";
-import { isTauriRuntime } from "../utils";
 import {
   type FrameRect,
   fullCanvasFrame,
@@ -64,19 +63,14 @@ function applyLayerStackInfo(info: LayerStackInfoLike) {
 }
 
 async function refresh(): Promise<void> {
-  if (isTauriRuntime()) {
-    // Rust broadcasts on every mutation and on initial channel registration —
-    // store is already kept in sync by the subscriber.
-    return;
-  }
   const info = await bridge.getLayerStack();
   applyLayerStackInfo(info as unknown as LayerStackInfoLike);
 }
 
 createRoot(() => {
-  // Subscribe to authoritative layer-stack pushes from Rust. Every Rust-side
-  // mutation site broadcasts a `LayerStackSnapshot` after persisting, so the
-  // store reflects the post-mutation state without callers needing to invoke
+  // Subscribe to authoritative layer-stack pushes from the engine. Every
+  // mutation broadcasts a `layer_stack_snapshot` after persisting, so the store
+  // reflects the post-mutation state without callers needing to invoke
   // `get_layer_stack`.
   onChannelMessage("layer_stack_snapshot", (msg) => {
     applyLayerStackInfo(msg.stack as LayerStackInfoLike);

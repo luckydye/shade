@@ -15,7 +15,7 @@ if (!(root instanceof HTMLElement)) {
 async function bootstrap() {
   setTransport(createWorkerTransport());
   setHostHooks(webHostHooks);
-  void installCoordinationChannelFromTransport();
+  installCoordinationChannelFromTransport();
 
   const { default: App } = await import("shade-ui/src/App");
   render(() => <App />, root);
