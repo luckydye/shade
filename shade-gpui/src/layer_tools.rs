@@ -4,10 +4,12 @@
 //! brush and text overlays in `overlays/` only read this and call these
 //! methods. The active tool is `canvas.tool`, the pointer `canvas.hover`.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{Context, PathPromptOptions, RenderImage};
+use gpui_component::notification::NotificationType;
 use image::{Frame, RgbaImage};
 use shade_app::editor::{
     AddFontParams, AddTextLayerParams, CreateBrushMaskParams, DeleteLayerParams, FontInfo,
@@ -235,6 +237,8 @@ pub struct LayerTools {
     /// field contents when this changes.
     pub text_edit_session: u64,
     pub fonts: Vec<FontInfo>,
+    /// Blob hashes of document fonts already loaded into GPUI's text system.
+    pub gpui_fonts: HashSet<String>,
 }
 
 impl Store {
@@ -816,7 +820,7 @@ impl Store {
         self.layer_tools.mask_selected = false;
         self.layer_tools.editing_text = Some(idx);
         self.layer_tools.text_edit_session += 1;
-        self.refresh_fonts();
+        self.refresh_fonts(cx);
         cx.notify();
     }
 
@@ -914,7 +918,7 @@ impl Store {
             return;
         }
         let at = view.to_artboard(local);
-        self.refresh_fonts();
+        self.refresh_fonts(cx);
         let font_id = self
             .layer_tools
             .fonts
@@ -947,8 +951,26 @@ impl Store {
         cx.notify();
     }
 
-    pub fn refresh_fonts(&mut self) {
-        self.layer_tools.fonts = self.core.app.editor().list_fonts();
+    /// Re-list the document's fonts and load new ones into GPUI, so the text
+    /// field's caret is laid out with the same font as the rendered layer.
+    pub fn refresh_fonts(&mut self, cx: &mut Context<Self>) {
+        let mut editor = self.core.app.editor();
+        self.layer_tools.fonts = editor.list_fonts();
+        let loaded = &mut self.layer_tools.gpui_fonts;
+        let new: Vec<Cow<'static, [u8]>> = editor
+            .stack
+            .fonts
+            .values()
+            .filter(|font| !font.blob.is_empty() && loaded.insert(font.blob_hash.to_string()))
+            .map(|font| Cow::Owned(font.blob.clone()))
+            .collect();
+        drop(editor);
+        if new.is_empty() {
+            return;
+        }
+        if let Err(error) = cx.text_system().add_fonts(new) {
+            self.notify(NotificationType::Error, format!("Could not load font for editing: {error}"), cx);
+        }
     }
 
     /// Pick a font file, register it and use it on text layer `layer_idx`.
@@ -993,7 +1015,7 @@ impl Store {
                         })
                         .await
                     },
-                    |s, (), _| s.refresh_fonts(),
+                    |s, (), cx| s.refresh_fonts(cx),
                     cx,
                 )
             })
@@ -1011,7 +1033,7 @@ impl Store {
                 }
                 Ok(())
             },
-            |s, (), _| s.refresh_fonts(),
+            |s, (), cx| s.refresh_fonts(cx),
             cx,
         );
     }

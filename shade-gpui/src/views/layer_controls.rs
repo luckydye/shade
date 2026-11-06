@@ -126,6 +126,14 @@ impl LayerControls {
         let layer = state.text_layer(idx)?;
         let font_size = (f64::from(layer.style.size_px) * view.transform.scale).max(1.0);
         let line_height = font_size * f64::from(layer.style.line_height);
+        let family = state
+            .layer_tools
+            .fonts
+            .iter()
+            .find(|f| f.font_id == layer.style.font_id)
+            .map(|f| gpui::SharedString::from(f.family.clone()));
+        let weight = gpui::FontWeight(f32::from(layer.style.weight));
+        let italic = layer.style.italic;
         Some(
             div()
                 .absolute()
@@ -139,6 +147,9 @@ impl LayerControls {
                 .border_color(hsla(0.55, 0.9, 0.6, 0.8))
                 .text_size(px(font_size as f32))
                 .line_height(px(line_height as f32))
+                .when_some(family, |field, family| field.font_family(family))
+                .font_weight(weight)
+                .when(italic, |field| field.italic())
                 .text_color(gpui::transparent_black())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(

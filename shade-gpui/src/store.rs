@@ -200,6 +200,8 @@ impl Store {
                 self.selected_layer = None;
                 self.white_balance_picker = None;
                 self.reset_layer_tools_for_document();
+                // The text style pickers need the document's fonts before any edit starts.
+                self.refresh_fonts(cx);
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
                 self.artboard_opened();

@@ -455,7 +455,7 @@ impl TextStyleEditor {
         let first = h_flex()
             .gap(spacing::XS4)
             .child(Select::new(&self.font).small().w(px(120.)))
-            .child(self.number(NumberField::Size).w(px(96.)))
+            .child(self.number(NumberField::Size).flex_none().w(px(96.)))
             .child(Select::new(&self.weight).small().w(px(76.)))
             .child(ColorPicker::new(&self.color).small())
             .child(
@@ -481,8 +481,8 @@ impl TextStyleEditor {
         let second = self.expanded.then(|| {
             h_flex()
                 .gap(spacing::XS4)
-                .child(self.number(NumberField::LineHeight).w(px(84.)))
-                .child(self.number(NumberField::LetterSpacing).w(px(84.)))
+                .child(self.number(NumberField::LineHeight).flex_none().w(px(84.)))
+                .child(self.number(NumberField::LetterSpacing).flex_none().w(px(84.)))
                 .child(
                     Checkbox::new("quick-auto-width")
                         .label("Auto")
@@ -492,7 +492,7 @@ impl TextStyleEditor {
                             width_store.update(cx, |s, cx| style_patch(s, cx, |p| p.max_width = Some(max_width)))
                         }),
                 )
-                .when(!auto_width, |row| row.child(self.number(NumberField::MaxWidth).w(px(84.))))
+                .when(!auto_width, |row| row.child(self.number(NumberField::MaxWidth).flex_none().w(px(84.))))
                 .child(self.align_buttons(idx, &shown.align))
         });
         v_flex().gap(spacing::XS4).child(first).children(second).into_any_element()
