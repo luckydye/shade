@@ -166,7 +166,12 @@ impl Inspector {
     pub fn drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let x = f32::from(event.position.x);
         let store = self.store.clone();
-        match self.drag.as_mut().expect("drag move without a drag") {
+        // The window listener lives until the next frame, so moves can still
+        // arrive after the mouse-up that ended the drag.
+        let Some(drag) = self.drag.as_mut() else {
+            return;
+        };
+        match drag {
             Drag::Slider { field, start_x, start_value, width, fine } => {
                 let field = *field;
                 if *fine != event.modifiers.alt {
