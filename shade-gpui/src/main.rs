@@ -20,12 +20,14 @@ fn main() {
     let (paths, remote_control_info) = app_paths_from_args();
     let (core, messages) = core::Core::start(paths);
     remote_control::start(&core, remote_control_info);
-    gpui_platform::application().run(move |cx| {
-        gpui_component::init(cx);
-        actions::init(cx);
-        app::ShadeApp::open_window(core, messages, cx);
-        cx.activate(true);
-    });
+    gpui_platform::application()
+        .with_assets(gpui_kit_assets::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            actions::init(cx);
+            app::ShadeApp::open_window(core, messages, cx);
+            cx.activate(true);
+        });
 }
 
 /// `shade-gpui [--data-dir <dir>]`: with `--data-dir`, config, databases and the
