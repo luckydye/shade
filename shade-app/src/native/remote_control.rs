@@ -46,7 +46,7 @@ pub struct RemoteControlServerInfo {
 }
 
 /// Where desktop builds publish the discovery file: the platform app-config
-/// directory of [`APP_IDENTIFIER`] (what Tauri's `app_config_dir` resolves to).
+/// directory of [`APP_IDENTIFIER`].
 pub fn desktop_server_info_path() -> Result<PathBuf, String> {
     let base = if cfg!(target_os = "macos") {
         crate::native::paths::home_dir()?.join("Library/Application Support")

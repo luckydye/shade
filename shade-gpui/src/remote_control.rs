@@ -1,5 +1,4 @@
-//! In-process remote control (replaces the Tauri → Solid forwarding of
-//! `utils/remote-control.ts`). Document tools run on the core's ordered job
+//! In-process remote control. Document tools run on the core's ordered job
 //! queue, so they serialize with the UI's own edits; UI tools travel as
 //! [`HostMessage::RemoteUi`] to the store, in order with core events.
 

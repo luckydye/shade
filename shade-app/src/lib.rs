@@ -1,8 +1,8 @@
-//! Tauri-free application core of Shade.
+//! Application core of Shade.
 //!
 //! * [`editor`] — pure document state and mutations (always available).
 //! * [`App`] (feature `native`) — the desktop application core a host
-//!   (Tauri shell, GPUI app) owns. Host → core is plain method calls; core →
+//!   (the GPUI app) owns. Host → core is plain method calls; core →
 //!   host is [`AppHost`]: typed [`AppEvent`]s, rendered [`PreviewFrame`]s and
 //!   the peer-pairing confirmation.
 

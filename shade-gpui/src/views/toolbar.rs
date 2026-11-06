@@ -11,7 +11,7 @@ use crate::theme::{self, spacing, Style};
 
 /// Height of `Toolbar.tsx`: 12px padding + 32px row + 12px padding.
 pub const TOOLBAR_HEIGHT: Pixels = px(56.);
-/// Tauri used `trafficLightPosition { x: 18, y: 26 }`; gpui centers the
+/// Traffic lights at x 18 on the toolbar row; gpui centers the
 /// buttons at `y + button_height / 2`, so this keeps them on the row's center.
 pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(21.));
 
