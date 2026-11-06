@@ -12,10 +12,6 @@ const mediaItemsStore = createRoot(() => {
     items,
     cached: cachedLibraryItems,
     refetch: refetchLibraryItems,
-    deleteMediaLibraryItem,
-    uploadMediaLibraryFile,
-    uploadMediaLibraryPath,
-    uploadMediaLibraryUrl,
   } = useLibraryItems(mediaLibrary.selectedLibraryId);
   const refetchItems = () => refetchLibraryItems();
 
@@ -38,7 +34,7 @@ const mediaItemsStore = createRoot(() => {
       return items;
     }
     return items.filter(
-      (item) => item.kind === "local" && fingerprints.has(item.fingerprint ?? item.path),
+      (item) => fingerprints.has(item.fingerprint ?? item.path),
     );
   });
   const flatItemIds = createMemo(() =>
@@ -50,7 +46,7 @@ const mediaItemsStore = createRoot(() => {
   const isLibraryScanComplete = createMemo(() => {
     const selectedLibraryId = mediaLibrary.selectedLibraryId();
     const current = items();
-    if (!selectedLibraryId || selectedLibraryId.startsWith("peer:")) {
+    if (!selectedLibraryId) {
       return true;
     }
     if (!current || current.libraryId !== selectedLibraryId) {
@@ -69,10 +65,6 @@ const mediaItemsStore = createRoot(() => {
     itemsLoading: () => items.loading,
     itemsById,
     refetchItems,
-    deleteMediaLibraryItem,
-    uploadMediaLibraryFile,
-    uploadMediaLibraryPath,
-    uploadMediaLibraryUrl,
   };
 });
 

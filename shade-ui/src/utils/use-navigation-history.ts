@@ -2,10 +2,10 @@ import { createEffect, onCleanup, onMount } from "solid-js";
 import { showEditorView, showMediaView, state } from "./editor-store";
 
 type AppView = "media" | "editor";
-type MobileHistoryState = { shadeView: AppView };
+type HistoryState = { shadeView: AppView };
 
-const MEDIA_HISTORY_STATE: MobileHistoryState = { shadeView: "media" };
-const EDITOR_HISTORY_STATE: MobileHistoryState = { shadeView: "editor" };
+const MEDIA_HISTORY_STATE: HistoryState = { shadeView: "media" };
+const EDITOR_HISTORY_STATE: HistoryState = { shadeView: "editor" };
 
 function historyView(value: unknown): AppView | null {
   if (!value || typeof value !== "object") {

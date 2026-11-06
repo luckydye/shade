@@ -4,9 +4,6 @@ import { Portal } from "solid-js/web";
 import { useCollectionDrag } from "../../utils/use-collection-drag";
 
 // Cursor-following badge shown while dragging media tiles onto collections.
-// In-app drags are pointer-based on every platform (the OS drag only kicks in
-// once the pointer leaves the window for a Finder/export handoff), so the
-// webview can render this for the whole in-app phase.
 export const CollectionDragIndicator: Component = () => {
   const collectionDrag = useCollectionDrag();
   const position = () => (collectionDrag.active() ? collectionDrag.dragPosition() : null);

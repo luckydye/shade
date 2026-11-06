@@ -2,22 +2,8 @@ import { releaseTileSurface } from "@shade/viewport/compositor";
 import { computeFitScale } from "@shade/viewport/transform";
 import type { FitReference, RenderedTile } from "@shade/viewport/types";
 import { type Accessor, createSignal } from "solid-js";
-import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
-import {
-  getArtboardTiles,
-  nextGeneration,
-  type RenderedTile as PushedRenderedTile,
-  subscribeTiles,
-} from "../bridge/preview";
-import { getTransport } from "../bridge/transport";
-import type {
-  ArtboardViewport,
-  PreviewFrame,
-  PreviewQuality,
-  SharedPicture,
-} from "../types";
-import { isTauriRuntime } from "../utils";
+import type { PreviewFrame } from "../types";
 import {
   type ArtboardSource,
   type ArtboardState,
@@ -37,8 +23,6 @@ import { useLayerStack } from "./use-layer-stack";
 const [previewTile, setPreviewTile] = createSignal<RenderedTile | null>(null);
 const [backdropTile, setBackdropTile] = createSignal<RenderedTile | null>(null);
 
-const PREVIEW_ARTBOARD_ID = "primary:preview";
-const BACKDROP_ARTBOARD_ID = "primary:backdrop";
 const INTERACTIVE_SCALE = 0.33;
 const MIN_ZOOM = 0.1;
 const MAX_IMAGE_SCALE = 8;
@@ -49,38 +33,25 @@ const SUPERSEDED_IMAGE_LOAD_ERROR = "image load superseded by newer request";
 
 let previewSuspended = false;
 let finalPreviewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-// Browser/wasm preview coalescing. The wasm worker renders serially, so a
-// refresh per wheel tick would queue one full render per intermediate zoom step
-// and visibly render every one of them. We keep at most one render in flight
-// plus the latest pending request, mirroring the generation-based coalescing the
-// Tauri push channel does on the backend.
-let browserRefreshInFlight = false;
-let browserRefreshPending: PreviewQuality | null = null;
-let tileSubscriberInstalled = false;
-let isTauriPlatform: boolean | null = null;
+// Preview coalescing. The wasm worker renders serially, so a refresh per wheel
+// tick would queue one full render per intermediate zoom step and visibly
+// render every one of them. We keep at most one render in flight plus the
+// latest pending request.
+let refreshInFlight = false;
+let refreshPending: PreviewQuality | null = null;
 let activeLoadToken = 0;
 const imageBridge = {
   renderPreview: bridge.renderPreview,
   openImage: bridge.openImage,
   prepareImageOpen: bridge.prepareImageOpen,
   openImageFile: bridge.openImageFile,
-  openPeerImage: bridge.openPeerImage,
   restoreCurrentBrowserSnapshot: bridge.restoreCurrentBrowserSnapshot,
   exportImage: bridge.exportImage,
   pickExportTarget: bridge.pickExportTarget,
   setMediaRating: bridge.setMediaRating,
-  onImageOpenPhase: (handler: (phase: string) => void) =>
-    onChannelMessage("image_open_phase", (msg) => handler(msg.phase)),
-  getArtboardTiles,
-  nextGeneration,
-  subscribeTiles,
-  sendPreviewViewports: (args: {
-    generation: number;
-    quality: PreviewQuality;
-    viewports: ArtboardViewport[];
-    use_float16: boolean;
-  }) => getTransport().sendPreviewViewports(args),
 };
+
+type PreviewQuality = "interactive" | "final";
 
 type OpenImageMode = "append" | "replace";
 
@@ -95,8 +66,6 @@ function mediaRatingId(artboard: ArtboardState | null): string | null {
   switch (artboard.source.kind) {
     case "path":
       return artboard.activeFingerprint ?? artboard.source.path;
-    case "peer":
-      return `peer:${artboard.source.peerEndpointId}:${artboard.source.picture.id}`;
     case "file":
       return artboard.activeFingerprint;
     default:
@@ -147,68 +116,30 @@ export function useArtboardRating(selectedArtboard: Accessor<ArtboardState | nul
   return { ratingId, rating, saving, setRating };
 }
 
-// ── Preview tile subscriber & application ───────────────────────────────────
+// ── Preview tile application ───────────────────────────────────────────────
 
-function ensurePlatformDetected(): boolean {
-  if (isTauriPlatform === null) {
-    isTauriPlatform = isTauriRuntime();
-  }
-  return isTauriPlatform;
-}
-
-function installTileSubscriber() {
-  if (tileSubscriberInstalled) return;
-  tileSubscriberInstalled = true;
-  imageBridge.subscribeTiles((artboardId) => {
-    if (previewSuspended) return;
-    const tiles = imageBridge.getArtboardTiles(artboardId);
-    if (!tiles) return;
-    const pick = tiles.final ?? tiles.interactive;
-    if (!pick) return;
-    if (artboardId === PREVIEW_ARTBOARD_ID) {
-      applyPreviewTile(pick);
-    } else if (artboardId === BACKDROP_ARTBOARD_ID) {
-      applyBackdropTile(pick);
-    }
-  });
-}
-
-function applyPreviewTile(pushed: PushedRenderedTile) {
-  const tile: RenderedTile = {
-    image: pushed.image,
-    x: pushed.x,
-    y: pushed.y,
-    width: pushed.width,
-    height: pushed.height,
-  };
+function applyPreviewTile(tile: RenderedTile) {
   releaseTileSurface(previewTile()?.image ?? null);
   setPreviewTile(tile);
   setSelectedArtboardPreviewTile(tile);
   setState({
     previewDisplayColorSpace:
-      pushed.image.colorSpace === "display-p3" ? "Display P3" : "sRGB",
-    previewRenderWidth: pushed.image.width,
-    previewRenderHeight: pushed.image.height,
+      tile.image.colorSpace === "display-p3" ? "Display P3" : "sRGB",
+    previewRenderWidth: tile.image.width,
+    previewRenderHeight: tile.image.height,
   });
   // If the preview already covers the full artboard, reuse it as the backdrop.
   if (
-    pushed.x <= 0 &&
-    pushed.y <= 0 &&
-    pushed.width >= state.canvasWidth &&
-    pushed.height >= state.canvasHeight
+    tile.x <= 0 &&
+    tile.y <= 0 &&
+    tile.width >= state.canvasWidth &&
+    tile.height >= state.canvasHeight
   ) {
-    applyBackdropTile(pushed);
+    applyBackdropTile(tile);
   }
 }
 
-function applyBackdropTile(pushed: PushedRenderedTile) {
-  const tile: RenderedTile = {
-    image: pushed.image,
-    x: pushed.x,
-    y: pushed.y,
-    width: pushed.width,
-    height: pushed.height,
-  };
+function applyBackdropTile(tile: RenderedTile) {
   releaseTileSurface(backdropTile()?.image ?? null);
   setBackdropTile(tile);
   setSelectedArtboardBackdropTile(tile);
@@ -219,8 +150,6 @@ function clearPreviewTiles() {
   releaseTileSurface(backdropTile()?.image ?? null);
   setPreviewTile(null);
   setBackdropTile(null);
-  // Bump generation so any in-flight pushed frames are discarded.
-  imageBridge.nextGeneration();
 }
 
 function suspendPreview() {
@@ -230,10 +159,6 @@ function suspendPreview() {
 
 function resumePreview() {
   previewSuspended = false;
-}
-
-function resetPreviewLatencyEstimate() {
-  // Retained for API compatibility — Rust now owns scheduling latency.
 }
 
 // ── Viewport math ───────────────────────────────────────────────────────────
@@ -363,27 +288,7 @@ function buildBackdropSpec(quality: PreviewQuality): ViewportSpec | null {
   };
 }
 
-function specToViewport(
-  artboardId: string,
-  spec: ViewportSpec,
-  priority: number,
-): ArtboardViewport {
-  return {
-    artboard_id: artboardId,
-    crop: spec.crop,
-    target_width: spec.target_width,
-    target_height: spec.target_height,
-    priority,
-  };
-}
-
 function previewFrameToImageData(frame: PreviewFrame): ImageData {
-  if (frame.kind === "rgba-float16") {
-    return new ImageData(frame.pixels as never, frame.width, frame.height, {
-      pixelFormat: "rgba-float16",
-      colorSpace: frame.colorSpace,
-    } as ImageDataSettings);
-  }
   const pixels = new Uint8ClampedArray(
     frame.pixels.buffer as ArrayBuffer,
     frame.pixels.byteOffset,
@@ -392,7 +297,7 @@ function previewFrameToImageData(frame: PreviewFrame): ImageData {
   return new ImageData(pixels, frame.width, frame.height);
 }
 
-async function browserRefresh(quality: PreviewQuality) {
+async function renderRefresh(quality: PreviewQuality) {
   const previewSpec = buildPreviewSpec(quality);
   const backdropSpec = buildBackdropSpec(quality);
   if (!previewSpec) return;
@@ -436,77 +341,25 @@ async function browserRefresh(quality: PreviewQuality) {
   });
 }
 
-async function tauriRefresh(quality: PreviewQuality) {
-  installTileSubscriber();
-  const previewSpec = buildPreviewSpec(quality);
-  const backdropSpec = buildBackdropSpec(quality);
-  const viewports: ArtboardViewport[] = [];
-  if (previewSpec) {
-    viewports.push(specToViewport(PREVIEW_ARTBOARD_ID, previewSpec, 0));
-  }
-  if (backdropSpec) {
-    viewports.push(specToViewport(BACKDROP_ARTBOARD_ID, backdropSpec, 1));
-  }
-  if (viewports.length === 0) return;
-  const generation = imageBridge.nextGeneration();
-  imageBridge.sendPreviewViewports({
-    generation,
-    quality,
-    viewports,
-    use_float16: supportsFloat16Preview(),
-  });
-}
-
-let float16PreviewSupport: boolean | null = null;
-function supportsFloat16Preview() {
-  if (float16PreviewSupport !== null) return float16PreviewSupport;
-  if (typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)) {
-    float16PreviewSupport = false;
-    return false;
-  }
-  const Float16 = (globalThis as { Float16Array?: unknown }).Float16Array;
-  if (typeof ImageData === "undefined" || !Float16) {
-    float16PreviewSupport = false;
-    return false;
-  }
-  try {
-    const probe = new (Float16 as new (b: ArrayBufferLike) => unknown)(
-      new Uint16Array(4).buffer,
-    );
-    new ImageData(probe as never, 1, 1, {
-      pixelFormat: "rgba-float16",
-      colorSpace: "display-p3",
-    } as ImageDataSettings);
-    float16PreviewSupport = true;
-  } catch {
-    float16PreviewSupport = false;
-  }
-  return float16PreviewSupport;
-}
-
 async function dispatchRefresh(quality: PreviewQuality) {
   if (previewSuspended) return;
-  if (ensurePlatformDetected()) {
-    await tauriRefresh(quality);
-    return;
-  }
-  // Coalesce browser refreshes: while one render is in flight, record only the
-  // latest request (keeping "final" sticky so the high-quality pass always
-  // lands) and run it once the current render completes. Intermediate zoom
-  // steps are skipped instead of each producing its own serial worker render.
-  if (browserRefreshInFlight) {
-    if (browserRefreshPending === null || quality === "final") {
-      browserRefreshPending = quality;
+  // Coalesce refreshes: while one render is in flight, record only the latest
+  // request (keeping "final" sticky so the high-quality pass always lands) and
+  // run it once the current render completes. Intermediate zoom steps are
+  // skipped instead of each producing its own serial worker render.
+  if (refreshInFlight) {
+    if (refreshPending === null || quality === "final") {
+      refreshPending = quality;
     }
     return;
   }
-  browserRefreshInFlight = true;
+  refreshInFlight = true;
   try {
-    await browserRefresh(quality);
+    await renderRefresh(quality);
   } finally {
-    browserRefreshInFlight = false;
-    const next = browserRefreshPending;
-    browserRefreshPending = null;
+    refreshInFlight = false;
+    const next = refreshPending;
+    refreshPending = null;
     if (next !== null) void dispatchRefresh(next);
   }
 }
@@ -667,8 +520,6 @@ function getArtboardTitle(source: ArtboardSource) {
     }
     case "file":
       return source.file.name;
-    case "peer":
-      return source.picture.name;
     default:
       throw new Error("unknown artboard source");
   }
@@ -735,12 +586,6 @@ function artboardSourceMatches(a: ArtboardSource, b: ArtboardSource) {
         a.file.lastModified === other.file.lastModified
       );
     }
-    case "peer": {
-      const other = b as ArtboardSource & { kind: "peer" };
-      return (
-        a.peerEndpointId === other.peerEndpointId && a.picture.id === other.picture.id
-      );
-    }
     default:
       throw new Error("unknown artboard source");
   }
@@ -790,7 +635,6 @@ function preserveAbsoluteZoom(targetAbsoluteScale: number) {
 
 function clearLoadedImageState() {
   resumePreview();
-  resetPreviewLatencyEstimate();
   clearPreviewTiles();
   setState({
     artboards: [],
@@ -855,8 +699,6 @@ async function loadArtboardSource(source: ArtboardSource) {
       return imageBridge.openImage(source.path);
     case "file":
       return imageBridge.openImageFile(source.file);
-    case "peer":
-      return imageBridge.openPeerImage(source.peerEndpointId, source.picture);
     default:
       throw new Error("unknown artboard source");
   }
@@ -903,7 +745,6 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
   try {
     const info = await loadArtboardSource(artboard.source);
     if (!isActiveLoadToken(loadToken)) return;
-    resetPreviewLatencyEstimate();
     clearPreviewTiles();
     setState("artboards", (candidate) => candidate.id === artboard.id, {
       ...artboard,
@@ -1043,7 +884,6 @@ async function openImageFrom(
     }
     const info = await load();
     if (!isActiveLoadToken(loadToken)) return;
-    resetPreviewLatencyEstimate();
     clearPreviewTiles();
     // Omit backend-owned document fields here: they are restored from persisted
     // edits and synced onto the artboard via applyLayerStackInfo.
@@ -1175,30 +1015,13 @@ async function openImage(
   } | null = null,
   mode: OpenImageMode = "replace",
 ) {
-  const isS3 = path.startsWith("s3://");
-  if (isS3) {
-    setState("isDownloading", true);
-  }
-  let unlistenPhase: (() => void) | null = null;
-  if (isS3) {
-    unlistenPhase = imageBridge.onImageOpenPhase((phase) => {
-      if (phase === "processing") {
-        setState("isDownloading", false);
-      }
-    });
-  }
-  try {
-    await openImageFrom(
-      () => imageBridge.openImage(path),
-      { kind: "path", path },
-      loadingMediaSrc,
-      activeMediaSelection,
-      mode,
-    );
-  } finally {
-    unlistenPhase?.();
-    setState("isDownloading", false);
-  }
+  await openImageFrom(
+    () => imageBridge.openImage(path),
+    { kind: "path", path },
+    loadingMediaSrc,
+    activeMediaSelection,
+    mode,
+  );
 }
 
 async function openImageFile(file: File, mode: OpenImageMode = "replace") {
@@ -1207,29 +1030,6 @@ async function openImageFile(file: File, mode: OpenImageMode = "replace") {
     { kind: "file", file },
     null,
     null,
-    mode,
-  );
-}
-
-async function openPeerImage(
-  peerEndpointId: string,
-  picture: SharedPicture,
-  loadingMediaSrc: string | null = null,
-  activeMediaSelection: {
-    libraryId: string;
-    itemId: string;
-    fingerprint: string | null;
-    rating: number | null;
-    modifiedAt: number | null;
-    baseRating: number | null;
-  } | null = null,
-  mode: OpenImageMode = "replace",
-) {
-  await openImageFrom(
-    () => imageBridge.openPeerImage(peerEndpointId, picture),
-    { kind: "peer", peerEndpointId, picture },
-    loadingMediaSrc,
-    activeMediaSelection,
     mode,
   );
 }
@@ -1263,7 +1063,6 @@ export function useOpenImage(): {
   backdropTile: Accessor<RenderedTile | null>;
   open: typeof openImage;
   openFile: typeof openImageFile;
-  openPeer: typeof openPeerImage;
   close: typeof closeImage;
   closeArtboard: typeof closeArtboard;
   selectArtboard: typeof selectArtboard;
@@ -1274,7 +1073,6 @@ export function useOpenImage(): {
   clearPreviewTiles: typeof clearPreviewTiles;
   suspendPreview: typeof suspendPreview;
   resumePreview: typeof resumePreview;
-  resetPreviewLatencyEstimate: typeof resetPreviewLatencyEstimate;
   setViewportScreenSize: typeof setViewportScreenSize;
   resetViewport: typeof resetViewport;
   zoomViewport: typeof zoomViewport;
@@ -1293,7 +1091,6 @@ export function useOpenImage(): {
     backdropTile,
     open: openImage,
     openFile: openImageFile,
-    openPeer: openPeerImage,
     close: closeImage,
     closeArtboard,
     selectArtboard,
@@ -1304,7 +1101,6 @@ export function useOpenImage(): {
     clearPreviewTiles,
     suspendPreview,
     resumePreview,
-    resetPreviewLatencyEstimate,
     setViewportScreenSize,
     resetViewport,
     zoomViewport,

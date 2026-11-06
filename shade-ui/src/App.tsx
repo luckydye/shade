@@ -23,7 +23,6 @@ import { LibrarySelector } from "./components/media-view/LibrarySelector";
 import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
 import { PictureGrid } from "./components/media-view/PictureGrid";
 import { SelectionBar } from "./components/media-view/SelectionBar";
-import { UploadDropOverlay } from "./components/media-view/UploadDropOverlay";
 import { StatusPanel } from "./components/StatusPanel";
 import { Toast } from "./components/Toast";
 import { Toolbar } from "./components/Toolbar";
@@ -78,40 +77,6 @@ const AddLibraryEmptyState: Component<{
       <p class="text-xs style-text-faint">
         You can also use the + button in the library bar.
       </p>
-    </div>
-  </div>
-);
-
-const OfflineLibraryState: Component = () => (
-  <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
-      <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl border style-border style-surface style-text-muted">
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            class="h-7 w-7"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
-            <path d="M7.5 14.5 10 12l2 2 2-2 2.5 2.5" />
-            <path d="M8 9.5h.01" />
-            <path d="M5 19 19 5" />
-          </svg>
-        </div>
-        <div class="space-y-5xs">
-          <h2 class="text-sm font-semibold style-text">
-            This library is currently offline
-          </h2>
-          <p class="max-w-sm text-sm leading-6 style-text-faint">
-            Reconnect it to browse the images that are already cached.
-          </p>
-        </div>
-      </div>
     </div>
   </div>
 );
@@ -229,7 +194,6 @@ const MediaLibraryView: Component<{
           <CollectionSidebar />
         </Show>
         <div class="relative flex-1 min-h-0 flex flex-col">
-          <UploadDropOverlay />
           <SelectionBar />
           <Show
             when={mediaLibrary.hasLibraries()}
@@ -244,23 +208,18 @@ const MediaLibraryView: Component<{
               when={visibleItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibrary.selectedLibraryIsOffline()}
-                  fallback={<OfflineLibraryState />}
-                >
-                  <Show
-                    when={!shouldShowLibraryScanState()}
-                    fallback={
-                      <LibraryScanState
-                        availableItemCount={mediaItems.availableItemCount()}
-                        itemsLoading={mediaItems.itemsLoading()}
-                      />
-                    }
-                  >
-                    <EmptyLibraryState
-                      filenameFilter={filenameFilter()}
-                      selectedLibrary={mediaLibrary.selectedLibrary()}
+                  when={!shouldShowLibraryScanState()}
+                  fallback={
+                    <LibraryScanState
+                      availableItemCount={mediaItems.availableItemCount()}
+                      itemsLoading={mediaItems.itemsLoading()}
                     />
-                  </Show>
+                  }
+                >
+                  <EmptyLibraryState
+                    filenameFilter={filenameFilter()}
+                    selectedLibrary={mediaLibrary.selectedLibrary()}
+                  />
                 </Show>
               }
             >
@@ -335,20 +294,15 @@ const EditorMediaStrip: Component = () => {
               when={mediaItems.displayedItems().length > 0}
               fallback={
                 <Show
-                  when={!mediaLibrary.selectedLibraryIsOffline()}
-                  fallback={<OfflineLibraryState />}
+                  when={!shouldShowLibraryScanState()}
+                  fallback={
+                    <LibraryScanState
+                      availableItemCount={mediaItems.availableItemCount()}
+                      itemsLoading={mediaItems.itemsLoading()}
+                    />
+                  }
                 >
-                  <Show
-                    when={!shouldShowLibraryScanState()}
-                    fallback={
-                      <LibraryScanState
-                        availableItemCount={mediaItems.availableItemCount()}
-                        itemsLoading={mediaItems.itemsLoading()}
-                      />
-                    }
-                  >
-                    <EmptyLibraryState selectedLibrary={mediaLibrary.selectedLibrary()} />
-                  </Show>
+                  <EmptyLibraryState selectedLibrary={mediaLibrary.selectedLibrary()} />
                 </Show>
               }
             >
@@ -385,9 +339,6 @@ const App: Component = () => {
   const mediaSelection = useMediaSelection();
   const mediaUi = useMediaUi();
   const displayedMediaViewError = createMemo(() => {
-    if (mediaLibrary.selectedLibraryIsOffline()) {
-      return null;
-    }
     const current = mediaItems.items();
     if (
       current &&
@@ -449,14 +400,6 @@ const App: Component = () => {
       webgpuReason: webgpu.available ? null : (webgpu.reason ?? "WebGPU unavailable"),
     });
   });
-
-  // TODO: should happen on mobile
-  // createEffect(() => {
-  //   document.documentElement.style.setProperty(
-  //     "--surface-opacity",
-  //     isAdjustmentSliderActive() ? "0" : "1",
-  //   );
-  // });
 
   return (
     <div class="style-surface-background relative flex h-screen w-screen select-none flex-col overflow-hidden style-text">

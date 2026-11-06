@@ -561,28 +561,6 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       await browserRatingsPlatform.setTags(request.fingerprint, request.tags);
       send({ type: "media_metadata_changed", fingerprints: [request.fingerprint] });
       return;
-    // ── Tauri-only ──────────────────────────────────────────────────────
-    case "set_media_library_order":
-    case "set_library_mode":
-    case "sync_library":
-    case "refresh_library_index":
-    case "delete_media_library_item":
-    case "remove_media_library":
-    case "upload_media_library_url":
-    case "upload_media_library_file":
-    case "upload_media_library_path":
-    case "add_media_library":
-    case "add_s3_media_library":
-    case "update_s3_media_library":
-    case "batch_apply_preset_snapshot":
-    case "batch_clear_edits":
-    case "batch_export_images":
-    case "apply_peer_metadata":
-    case "pair_peer_device":
-    case "set_local_awareness":
-      throw new Error(
-        `shade-web worker: ${request.type} is not supported in the web build`,
-      );
     default: {
       const exhaustive: never = request;
       void exhaustive;
@@ -596,23 +574,6 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
     let kind: string;
     let value: unknown;
     switch (request.type) {
-      case "list_pictures":
-        kind = "pictures";
-        value = [];
-        break;
-      case "list_media_libraries":
-        kind = "media_libraries";
-        value = [];
-        break;
-      case "list_library_images":
-        send({
-          type: "read_response",
-          read_id: readId,
-          kind: "library_images_chunk",
-          value: [],
-          done: true,
-        });
-        return;
       case "list_media_ratings":
         kind = "media_ratings";
         value = await browserRatingsPlatform.listRatings(request.fingerprints);
@@ -665,14 +626,6 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         value = JSON.parse(wasm.list_fonts_json());
         break;
       }
-      case "list_peer_pictures":
-      case "get_local_peer_discovery_snapshot":
-      case "get_s3_media_library":
-      case "get_peer_awareness":
-      case "sync_peer_snapshots":
-        throw new Error(
-          `shade-web worker: ${request.type} is not supported in the web build`,
-        );
       default: {
         const exhaustive: never = request;
         void exhaustive;

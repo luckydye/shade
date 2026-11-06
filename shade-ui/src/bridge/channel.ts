@@ -1,16 +1,11 @@
 /**
- * Coordination channel — metadata-only IPC plane.
- *
- * Rust → JS: incoming messages dispatched by tagged `type`.
- * JS → Rust: emitted via invoke (`update_preview_viewports` etc.) — see
- *   `bridge/preview.ts` for the JS→Rust send paths.
- *
- * The actual transport is provided by the platform (the Tauri runtime wires
- * `@tauri-apps/api/core` Channel; the browser runtime is a no-op).
+ * Coordination channel — metadata-only message plane between the UI and the
+ * engine behind the installed `Transport`. Incoming messages are dispatched by
+ * their tagged `type`.
  */
 
 import type { ChannelMessage, MutationRequest, ReadRequest } from "../types";
-import { isTauriRuntime } from "../utils";
+import { getTransport } from "./transport";
 
 type MessageType = ChannelMessage["type"];
 
@@ -53,77 +48,10 @@ export function onChannelMessage<T extends MessageType>(
   };
 }
 
-/**
- * Install the platform's coordination channel and route incoming messages
- * into the dispatcher. Idempotent.
- */
-export async function installCoordinationChannel(
-  register: (handler: (msg: ChannelMessage) => void) => Promise<void>,
-): Promise<void> {
-  if (dispatcherInstalled) return;
-  dispatcherInstalled = true;
-  await register(dispatch);
-}
-
-/**
- * Build URLs for thumbnails served by the Rust-side `shade` custom protocol
- * handler. WebView-backed Tauri targets such as Windows and Android expose
- * registered custom schemes as `http://<scheme>.localhost/...`; macOS accepts
- * the raw `scheme://localhost/...` form. The explicit host keeps Windows
- * drive-letter paths in the path segment instead of letting `thumb` become the
- * URL authority.
- *
- * The `editFingerprint` is part of the cache key — passing a new fingerprint
- * forces the browser image pipeline to re-fetch.
- */
-function shadeProtocolUrl(path: string) {
-  const normalized = path.startsWith("/") ? path : `/${path}`;
-  const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  if (isTauriRuntime() && /\b(?:Android|Windows)\b/i.test(userAgent)) {
-    return `http://shade.localhost${normalized}`;
-  }
-  return `shade://localhost${normalized}`;
-}
-
-export function shadeThumbnailUrl(path: string, editFingerprint?: string | null): string {
-  const encoded = encodeURIComponent(path);
-  const base = shadeProtocolUrl(`/thumb/${encoded}`);
-  if (!editFingerprint) return base;
-  return `${base}?edit=${encodeURIComponent(editFingerprint)}`;
-}
-
-export function shadeThumbnailCancelUrl(requestId: string): string {
-  return shadeProtocolUrl(`/thumb-cancel/${encodeURIComponent(requestId)}`);
-}
-
-export function shadePeerThumbnailUrl(
-  peerId: string,
-  path: string,
-  editFingerprint?: string | null,
-  modifiedAt?: number | null,
-): string {
-  const encoded = encodeURIComponent(path);
-  const base = shadeProtocolUrl(`/thumb/peer/${encodeURIComponent(peerId)}/${encoded}`);
-  const params = new URLSearchParams();
-  if (editFingerprint) params.set("edit", editFingerprint);
-  // `mt` busts the backend thumbnail cache when the peer's source image changes.
-  if (modifiedAt != null) params.set("mt", String(modifiedAt));
-  const query = params.toString();
-  return query ? `${base}?${query}` : base;
-}
-
-export function shadeCameraThumbnailUrl(host: string, path: string): string {
-  return shadeProtocolUrl(
-    `/thumb/camera/${encodeURIComponent(host)}/${encodeURIComponent(path)}`,
-  );
-}
-
 // ── Mutation protocol ────────────────────────────────────────────────────────
-// Editor-state mutations sent from JS to Rust. The Tauri transport is a single
-// invoke endpoint (`dispatch_mutation`); a future worker backend can carry the
-// same tagged payload over `postMessage`. Results land via channel
-// notifications (`LayerStackSnapshot`, and later `SnapshotSaved` etc.) — no
-// return value, fire-and-forget on the caller's side.
+// Editor-state mutations sent to the engine. Results land via channel
+// notifications (`layer_stack_snapshot`, `snapshot_saved`, ...) — no return
+// value, fire-and-forget on the caller's side.
 
 /**
  * Send an editor-state mutation. Fire-and-forget: the returned Promise
@@ -131,29 +59,25 @@ export function shadeCameraThumbnailUrl(host: string, path: string): string {
  * updates land via the `LayerStackSnapshot` channel message.
  */
 export async function sendMutation(request: MutationRequest): Promise<void> {
-  const { getTransport } = await import("./transport");
   await getTransport().sendMutation(request);
 }
 
 // ── Read protocol ────────────────────────────────────────────────────────────
-// Reads (list_*/get_*) ride the same bidirectional channel concept as
-// mutations: the consumer sends a request through `dispatch_read` and the
-// producer pushes the typed result back as a `read_response` channel message
-// keyed by `read_id`. Worker-portable: a future backend can ferry the same
-// request/result envelopes over `postMessage`.
+// Reads (list_*/get_*) ride the same channel as mutations: the request is sent
+// with a `read_id` and the engine pushes the typed result back as a
+// `read_response` channel message keyed by that id.
 
 let nextReadId = 1;
 
 /**
  * Send a read request and resolve with the typed payload value. Caller
- * supplies the expected `kind` discriminant — if Rust returns a different
+ * supplies the expected `kind` discriminant — if the engine returns a different
  * kind the Promise rejects.
  */
 export async function sendRead<T>(
   request: ReadRequest,
   expectedKind: string,
 ): Promise<T> {
-  const { getTransport } = await import("./transport");
   const transport = getTransport();
   const readId = nextReadId++;
   return new Promise<T>((resolve, reject) => {
@@ -192,71 +116,11 @@ export async function sendRead<T>(
 }
 
 /**
- * Send a streaming read request. The producer emits one or more
- * `read_response` messages with the same `read_id`; each carries a chunk of
- * `TItem[]` in `value`. The final message carries `done: true`. The promise
- * resolves with the accumulated items.
- *
- * `onChunk` (optional) fires per chunk for progressive UI updates.
- */
-export async function sendChunkedRead<TItem>(
-  request: ReadRequest,
-  expectedKind: string,
-  onChunk?: (chunk: TItem[]) => void,
-): Promise<TItem[]> {
-  const { getTransport } = await import("./transport");
-  const transport = getTransport();
-  const readId = nextReadId++;
-  const items: TItem[] = [];
-  return new Promise<TItem[]>((resolve, reject) => {
-    let settled = false;
-    const unsubResponse = onChannelMessage("read_response", (msg) => {
-      if (msg.read_id !== readId || settled) return;
-      if (msg.kind !== expectedKind) {
-        settled = true;
-        unsubResponse();
-        unsubFailed();
-        reject(
-          new Error(
-            `read_response kind mismatch: expected ${expectedKind}, got ${msg.kind}`,
-          ),
-        );
-        return;
-      }
-      const chunk = (msg.value as TItem[]) ?? [];
-      items.push(...chunk);
-      onChunk?.(chunk);
-      if (msg.done) {
-        settled = true;
-        unsubResponse();
-        unsubFailed();
-        resolve(items);
-      }
-    });
-    const unsubFailed = onChannelMessage("read_failed", (msg) => {
-      if (msg.read_id !== readId || settled) return;
-      settled = true;
-      unsubResponse();
-      unsubFailed();
-      reject(new Error(msg.message));
-    });
-    transport.sendRead(readId, request).catch((err) => {
-      if (settled) return;
-      settled = true;
-      unsubResponse();
-      unsubFailed();
-      reject(err);
-    });
-  });
-}
-
-/**
  * Install the transport's coordination-channel handler. Idempotent — only
  * the first call registers; subsequent calls are no-ops.
  */
-export async function installCoordinationChannelFromTransport(): Promise<void> {
+export function installCoordinationChannelFromTransport(): void {
   if (dispatcherInstalled) return;
   dispatcherInstalled = true;
-  const { getTransport } = await import("./transport");
   getTransport().onMessage(dispatch);
 }

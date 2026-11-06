@@ -1,8 +1,6 @@
 import type {
   BrowserPresetLayer,
-  DragPositionEvent,
   HostHooks,
-  NativeDragDropPayload,
   PreviewFrame,
   PreviewRequest,
 } from "shade-ui/src/types";
@@ -13,9 +11,9 @@ import { browserMediaPlatform } from "./media";
 import { getSharedWorker } from "./worker-transport";
 
 // ── Legacy workerCall infrastructure ─────────────────────────────────────────
-// Pre-unified-protocol JS↔worker request/response messaging. The Tauri side
-// has nothing equivalent — these power the lifecycle ops (open, render, etc.)
-// on the web until they migrate to the unified MutationRequest protocol.
+// Pre-unified-protocol JS↔worker request/response messaging. These power the
+// lifecycle ops (open, render, etc.) until they migrate to the unified
+// MutationRequest protocol.
 
 let nextWorkerRequestId = 1;
 let workerReadyResolve: (() => void) | null = null;
@@ -88,12 +86,6 @@ async function ensureWorkerReady() {
 // ── DOM helpers used by exportImage ──────────────────────────────────────────
 
 function previewFrameToImageData(frame: PreviewFrame): ImageData {
-  if (frame.kind === "rgba-float16") {
-    return new ImageData(frame.pixels as never, frame.width, frame.height, {
-      pixelFormat: "rgba-float16",
-      colorSpace: frame.colorSpace,
-    } as ImageDataSettings);
-  }
   return new ImageData(
     new Uint8ClampedArray(
       frame.pixels.buffer as ArrayBuffer,
@@ -172,7 +164,6 @@ export const webHostHooks: HostHooks = {
     return browserMediaPlatform.pickDirectory();
   },
   listMediaLibraries: browserMediaPlatform.listMediaLibraries,
-  listLibraryImages: browserMediaPlatform.listLibraryImages,
   addMediaLibrary: browserMediaPlatform.addMediaLibrary,
   removeMediaLibrary: browserMediaPlatform.removeMediaLibrary,
   async pickExportTarget() {
@@ -190,76 +181,6 @@ export const webHostHooks: HostHooks = {
     });
     return handle.name;
   },
-  async listenNativeDragDrop(listener) {
-    const drag = (type: NativeDragDropPayload["type"]) => (event: DragEvent) => {
-      event.preventDefault();
-      const paths: string[] = [];
-      if (event.dataTransfer) {
-        for (const item of Array.from(event.dataTransfer.files)) {
-          paths.push(item.name);
-        }
-      }
-      listener({ type, paths });
-    };
-    const onEnter = drag("enter");
-    const onOver = drag("over");
-    const onDrop = drag("drop");
-    const onLeave = drag("leave");
-    window.addEventListener("dragenter", onEnter);
-    window.addEventListener("dragover", onOver);
-    window.addEventListener("drop", onDrop);
-    window.addEventListener("dragleave", onLeave);
-    return () => {
-      window.removeEventListener("dragenter", onEnter);
-      window.removeEventListener("dragover", onOver);
-      window.removeEventListener("drop", onDrop);
-      window.removeEventListener("dragleave", onLeave);
-    };
-  },
-  async startTileDragOut(items, onPosition) {
-    // Web fallback for native OS drag-out. Browsers can't push files to Finder
-    // or stream cursor positions from an OS drag, so we drive the same
-    // DragPositionEvent contract from pointer events instead. This only supports
-    // dropping onto in-app sidebar collections (the meaningful web target) — the
-    // caller (use-collection-drag) resolves the collection under (x, y) itself.
-    void items;
-    await new Promise<void>((resolve) => {
-      let settled = false;
-
-      const emit = (x: number, y: number, phase: DragPositionEvent["phase"]) => {
-        onPosition({ phase, x, y, dropped: phase === "end" });
-      };
-
-      const onMove = (event: PointerEvent) => {
-        emit(event.clientX, event.clientY, "move");
-      };
-
-      const finish = (event: PointerEvent) => {
-        if (settled) return;
-        settled = true;
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", onCancel);
-        emit(event.clientX, event.clientY, "end");
-        resolve();
-      };
-
-      const onCancel = (event: PointerEvent) => {
-        // A cancelled drag drops nowhere: report the end without a drop.
-        if (settled) return;
-        settled = true;
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", finish);
-        window.removeEventListener("pointercancel", onCancel);
-        onPosition({ phase: "end", x: event.clientX, y: event.clientY, dropped: false });
-        resolve();
-      };
-
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", finish);
-      window.addEventListener("pointercancel", onCancel);
-    });
-  },
 
   // ── Image lifecycle ─────────────────────────────────────────────────
   async openImage(path) {
@@ -271,9 +192,6 @@ export const webHostHooks: HostHooks = {
   async openImageFile(file) {
     const source = await browserMediaPlatform.getImageFileSource(file, file.name);
     return loadEncodedBytes(source.bytes, source.fileName ?? file.name);
-  },
-  async openPeerImage() {
-    throw new Error("peer image loading requires the Tauri runtime");
   },
   async prepareImageOpen(path) {
     return browserMediaPlatform.prepareImageOpen(path);
@@ -316,7 +234,6 @@ export const webHostHooks: HostHooks = {
       throw new Error("preview worker returned pixels in an unexpected format");
     }
     return {
-      kind: "rgba",
       pixels: result.pixels,
       width: result.width,
       height: result.height,
@@ -326,9 +243,6 @@ export const webHostHooks: HostHooks = {
     await ensureWorkerReady();
     const result = await workerCall<{ data: string }>({ type: "get_stack" }, "stack");
     return JSON.parse(result.data);
-  },
-  async getMaskThumbnail() {
-    throw new Error("getMaskThumbnail is only implemented for Tauri");
   },
   async restoreCurrentBrowserSnapshot(fingerprint) {
     const snapshot = await browserSnapshotsPlatform.getCurrentSnapshot(fingerprint);

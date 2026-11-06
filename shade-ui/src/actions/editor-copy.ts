@@ -15,7 +15,7 @@ export const EditorCopy = {
     const presets = usePresets();
     let json: string | null;
     if (ctx.currentView === "media") {
-      const item = mediaSelection.focusedBatchItem();
+      const item = mediaSelection.focusedItem();
       if (!item) return;
       json = await presets.getSnapshotPresetJson(item.fingerprint);
       if (!json) {
