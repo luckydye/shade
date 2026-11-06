@@ -134,7 +134,9 @@ pub struct FontEntry {
     /// Human-readable family/style label. Used to match a stripped system font
     /// back to its source bytes on re-hydration.
     pub family: String,
-    pub blob: Vec<u8>,
+    /// Shared so cloning a stack (undo history, render snapshots) never copies
+    /// multi-MB font bytes.
+    pub blob: std::sync::Arc<Vec<u8>>,
     /// FNV-1a 64-bit hash of `blob`, used as a stable dedup key.
     pub blob_hash: FontBlobHash,
     /// True for bundled/platform fonts (Inter, Noto). Their bytes are not
@@ -147,7 +149,7 @@ impl FontEntry {
         let blob_hash = fnv1a_64(&blob);
         Self {
             family: family.into(),
-            blob,
+            blob: blob.into(),
             blob_hash,
             system: false,
         }
@@ -164,7 +166,7 @@ impl Serialize for FontEntry {
         let encoded = if self.system {
             String::new()
         } else {
-            base64::engine::general_purpose::STANDARD.encode(&self.blob)
+            base64::engine::general_purpose::STANDARD.encode(self.blob.as_slice())
         };
         st.serialize_field("blob", &encoded)?;
         st.serialize_field("blob_hash", &self.blob_hash)?;
@@ -194,7 +196,7 @@ impl<'de> Deserialize<'de> for FontEntry {
         };
         Ok(FontEntry {
             family: r.family,
-            blob,
+            blob: blob.into(),
             blob_hash: r.blob_hash,
             system: r.system,
         })
@@ -347,7 +349,7 @@ mod tests {
         let json = serde_json::to_string(&entry).unwrap();
         let back: FontEntry = serde_json::from_str(&json).unwrap();
         assert_eq!(back.family, "Test");
-        assert_eq!(back.blob, bytes);
+        assert_eq!(*back.blob, bytes);
         assert_eq!(back.blob_hash, entry.blob_hash);
     }
 }

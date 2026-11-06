@@ -962,7 +962,7 @@ impl Store {
             .fonts
             .values()
             .filter(|font| !font.blob.is_empty() && loaded.insert(font.blob_hash.to_string()))
-            .map(|font| Cow::Owned(font.blob.clone()))
+            .map(|font| Cow::Owned(font.blob.to_vec()))
             .collect();
         drop(editor);
         if new.is_empty() {

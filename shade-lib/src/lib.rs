@@ -832,11 +832,11 @@ impl LayerStack {
         if !self.fonts.values().any(|e| e.system && e.blob.is_empty()) {
             return;
         }
-        let mut sources: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut sources: HashMap<String, Arc<Vec<u8>>> = HashMap::new();
         for (family, bytes) in text::embedded_system_fonts() {
             sources
                 .entry(family.to_string())
-                .or_insert_with(|| bytes.to_vec());
+                .or_insert_with(|| Arc::new(bytes.to_vec()));
         }
         for entry in self.fonts.values() {
             if !entry.blob.is_empty() {
@@ -1606,7 +1606,7 @@ mod tests {
         loaded.rehydrate_system_fonts();
         let entry = loaded.fonts.get(&id).expect("font entry");
         assert_eq!(
-            entry.blob, bytes,
+            *entry.blob, bytes,
             "system font re-hydrated from same-family source"
         );
     }
@@ -1779,7 +1779,7 @@ mod tests {
             }
             other => panic!("expected text layer, got {other:?}"),
         }
-        assert_eq!(back.fonts[&font_id].blob, b"abc");
+        assert_eq!(back.fonts[&font_id].blob.as_slice(), b"abc");
     }
 
     #[test]

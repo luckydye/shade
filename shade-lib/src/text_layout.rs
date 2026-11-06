@@ -58,7 +58,7 @@ impl TextLayoutEngine {
             if entry.blob.is_empty() {
                 continue;
             }
-            let source = fontdb::Source::Binary(Arc::new(entry.blob.clone()));
+            let source = fontdb::Source::Binary(entry.blob.clone());
             let ids = db.load_font_source(source);
             if ids.is_empty() {
                 log::warn!(
