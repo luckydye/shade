@@ -184,7 +184,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                             s.open_item(index, cx);
                         })))
                         .child(bar_button("export-selected", "Export Selected").disabled(busy).on_click(act(store, |s, cx| s.export_selected(cx))))
-                        .child(bar_button("apply-preset", "Apply Preset").disabled(busy).dropdown_menu(move |mut menu, _, cx| {
+                        .child(bar_button("apply-preset", "Apply Preset").disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, cx| {
                             let presets = presets_store.read(cx).core.app.list_presets();
                             match presets {
                                 Ok(presets) if presets.is_empty() => menu = menu.label("No presets saved"),
@@ -202,7 +202,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                                 PopupMenuItem::new("Clear Edits").on_click(act(&presets_store, |s, cx| s.clear_edits_of_selected(cx))),
                             )
                         }))
-                        .child(bar_button("add-to-collection", "Add to Collection").dropdown_menu(move |mut menu, _, _| {
+                        .child(bar_button("add-to-collection", "Add to Collection").dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
                             for (id, name) in &collections {
                                 let id = id.clone();
                                 menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&collection_store, move |s, cx| {
@@ -216,7 +216,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                             })))
                         }))
                         .when(!copy_targets.is_empty(), |bar| {
-                            bar.child(bar_button("copy-to-library", "Copy to Library").disabled(busy).dropdown_menu(move |mut menu, _, _| {
+                            bar.child(bar_button("copy-to-library", "Copy to Library").disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
                                 for (id, name) in &copy_targets {
                                     let id = id.clone();
                                     menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&copy_store, move |s, cx| {
