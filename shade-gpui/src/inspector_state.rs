@@ -8,7 +8,6 @@ use std::sync::{Arc, OnceLock};
 use gpui::{Context, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
-use shade_app::PreviewColorSpace;
 use shade_canvas::curve::{
     build_luminance_histogram, ControlPoint, LuminanceHistogram, DEFAULT_HISTOGRAM_BIN_COUNT,
 };
@@ -96,7 +95,7 @@ impl Store {
     pub fn pick_white_balance(&mut self, position: Point, cx: &mut Context<Self>) {
         let layer_idx = self.white_balance_picker.take().expect("white balance picker is armed");
         cx.notify();
-        let Some((rgb, display_p3)) = self.sample_preview(position) else {
+        let Some(rgb) = self.sample_preview(position) else {
             return;
         };
         let Some(values) = self
@@ -107,7 +106,7 @@ impl Store {
         else {
             return;
         };
-        let (temperature, tint) = white_balance_correction(rgb, display_p3);
+        let (temperature, tint) = white_balance_correction(rgb, false);
         for (field, delta) in [
             (AdjustmentField::Temperature, temperature),
             (AdjustmentField::Tint, tint),
@@ -119,8 +118,8 @@ impl Store {
     }
 
     /// Display color (0..=1) of the preview pixel under viewport-local
-    /// `position`, and whether it is Display P3.
-    pub fn sample_preview(&self, position: Point) -> Option<([f64; 3], bool)> {
+    /// `position` (sRGB).
+    pub fn sample_preview(&self, position: Point) -> Option<[f64; 3]> {
         let preview = self.preview.as_ref()?;
         let rect = self.overlay_view()?.rect_to_screen(preview.region);
         let fx = (position.x - rect.x) / rect.width;
@@ -134,10 +133,7 @@ impl Store {
         let y = ((fy * height as f64) as usize).min(height - 1);
         let bytes = preview.image.as_bytes(0).expect("preview has one frame");
         let bgra = &bytes[(y * width + x) * 4..][..4];
-        Some((
-            [bgra[2], bgra[1], bgra[0]].map(|c| f64::from(c) / 255.0),
-            matches!(preview.color_space, PreviewColorSpace::DisplayP3),
-        ))
+        Some([bgra[2], bgra[1], bgra[0]].map(|c| f64::from(c) / 255.0))
     }
 
     /// Artboard background; `None` is transparent.
@@ -173,10 +169,7 @@ impl Store {
             ("Bit Depth", Some(info.source_bit_depth.clone())),
             (
                 "Color Space",
-                self.preview.as_ref().map(|p| match p.color_space {
-                    PreviewColorSpace::Srgb => "srgb".to_string(),
-                    PreviewColorSpace::DisplayP3 => "display-p3".to_string(),
-                }),
+                self.preview.as_ref().map(|_| "srgb".to_string()),
             ),
             ("Fingerprint", info.fingerprint.clone()),
             (

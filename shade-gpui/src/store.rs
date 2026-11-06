@@ -12,7 +12,7 @@ use image::{Frame, RgbaImage};
 use shade_app::editor::{LayerInfoResponse, LayerStackInfo};
 use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
-use shade_app::{AppEvent, PreviewFrame, PreviewFrameKind, SUPERSEDED_IMAGE_LOAD_ERROR};
+use shade_app::{AppEvent, PreviewFrame, SUPERSEDED_IMAGE_LOAD_ERROR};
 use shade_canvas::types::{Point, Rect, Size, ViewportCamera};
 use smallvec::SmallVec;
 
@@ -42,7 +42,6 @@ pub struct Preview {
     pub image: Arc<RenderImage>,
     pub region: Rect,
     pub generation: u64,
-    pub color_space: shade_app::PreviewColorSpace,
 }
 
 /// Editor viewport: element bounds in window pixels, device scale and camera.
@@ -533,10 +532,6 @@ pub fn display_name(path: &str) -> &str {
 
 /// Wrap a BGRA8 frame as a gpui image without copying or swizzling.
 pub fn preview_from_frame(frame: PreviewFrame) -> Preview {
-    assert!(
-        matches!(frame.kind, PreviewFrameKind::Bgra8),
-        "gpui requests BGRA8 preview frames"
-    );
     let buffer = RgbaImage::from_raw(frame.width, frame.height, frame.pixels)
         .expect("preview frame size does not match its pixels");
     Preview {
@@ -548,6 +543,5 @@ pub fn preview_from_frame(frame: PreviewFrame) -> Preview {
             height: frame.crop_height,
         },
         generation: frame.generation,
-        color_space: frame.color_space,
     }
 }

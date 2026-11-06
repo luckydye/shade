@@ -201,68 +201,6 @@ impl Renderer {
         }
     }
 
-    /// Apply tone adjustments to raw RGBA8 pixels and return the processed RGBA8 result.
-    ///
-    /// Kept for backwards compatibility — wraps `render_with_ops`.
-    #[deprecated(note = "use `set_preview_source` + `render_preview`")]
-    #[allow(deprecated)]
-    pub async fn render(
-        &self,
-        input_data: &[u8],
-        width: u32,
-        height: u32,
-        params: ToneParams,
-    ) -> Result<Vec<u8>> {
-        let op = AdjustmentOp::Tone {
-            exposure: params.exposure,
-            contrast: params.contrast,
-            blacks: params.blacks,
-            whites: params.whites,
-            highlights: params.highlights,
-            shadows: params.shadows,
-            gamma: params.gamma,
-        };
-        self.render_with_ops(input_data, width, height, &[op]).await
-    }
-
-    /// Apply a sequence of `AdjustmentOp`s to raw RGBA8 pixels, ping-ponging between textures,
-    /// and return the final RGBA8 result.
-    ///
-    /// Optimisation: when a `Tone` op is immediately followed by a `Color` op, they are fused
-    /// into a single `BasicAdjustPipeline` pass. `Sharpen` always uses the two-pass separable
-    /// Gaussian pipeline.
-    ///
-    /// Treats the u8 input as ACEScct code values (no sRGB decode) and re-uploads it
-    /// on every call.
-    #[deprecated(note = "use `set_preview_source` + `render_preview`")]
-    pub async fn render_with_ops(
-        &self,
-        input_data: &[u8],
-        width: u32,
-        height: u32,
-        ops: &[AdjustmentOp],
-    ) -> Result<Vec<u8>> {
-        let input_tex = self.upload_float_texture(
-            &u8_rgba_to_f32(input_data),
-            width,
-            height,
-            "input texture",
-        );
-        let final_tex = self.render_texture_with_ops(
-            &input_tex,
-            ops,
-            (0.0, 0.0),
-            (1.0, 1.0),
-            full_texture_effect_space(&input_tex),
-            None,
-        )?;
-        let result = self
-            .readback_work_texture_to_u8(&final_tex, width, height)
-            .await;
-        self.ctx.release_work_texture(final_tex);
-        result
-    }
-
     pub async fn render_with_ops_f32(
         &self,
         input_data: &[f32],
@@ -506,33 +444,6 @@ impl Renderer {
             .await;
         self.ctx.release_work_texture(final_accum);
         result
-    }
-
-    pub async fn render_stack_preview_f16(
-        &self,
-        stack: &LayerStack,
-        image_sources: &HashMap<TextureId, FloatImage>,
-        canvas_width: u32,
-        canvas_height: u32,
-        target_width: u32,
-        target_height: u32,
-        crop: Option<PreviewCrop>,
-    ) -> Result<Vec<u16>> {
-        let final_accum = self.render_stack_preview_texture(
-            stack,
-            image_sources,
-            canvas_width,
-            canvas_height,
-            target_width,
-            target_height,
-            crop,
-        )?;
-        let mut pixels = self
-            .readback_work_texture_to_f32(&final_accum, target_width, target_height)
-            .await?;
-        self.ctx.release_work_texture(final_accum);
-        encode_preview_pixels(&mut pixels, &ColorSpace::DisplayP3);
-        Ok(rgba_f32_to_f16_words(&pixels))
     }
 
     /// Upload a layer source (ACEScct working space, as produced by shade-io) once
@@ -1836,37 +1747,12 @@ fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
     }
 }
 
-fn u8_rgba_to_f32(pixels: &[u8]) -> Vec<f32> {
-    pixels
-        .iter()
-        .map(|channel| *channel as f32 / 255.0)
-        .collect()
-}
-
 fn rgba_f32_to_f16_bytes(pixels: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(pixels.len() * 2);
     for channel in pixels {
         bytes.extend_from_slice(&f16::from_f32(*channel).to_bits().to_ne_bytes());
     }
     bytes
-}
-
-fn rgba_f32_to_f16_words(pixels: &[f32]) -> Vec<u16> {
-    pixels
-        .iter()
-        .map(|channel| f16::from_f32(*channel).to_bits())
-        .collect()
-}
-
-fn encode_preview_pixels(pixels: &mut [f32], dst: &ColorSpace) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        let rgb = [pixel[0].max(0.0), pixel[1].max(0.0), pixel[2].max(0.0)];
-        let encoded = encode_preview_rgb(rgb, dst);
-        pixel[0] = encoded[0];
-        pixel[1] = encoded[1];
-        pixel[2] = encoded[2];
-        pixel[3] = pixel[3].clamp(0.0, 1.0);
-    }
 }
 
 fn stack_background_clear_color(color: Option<[f32; 4]>) -> wgpu::Color {
@@ -1892,35 +1778,6 @@ fn acescct_to_linear_f32(v: f32) -> f32 {
     } else {
         f32::powf(2.0, v * 17.52 - 9.72)
     }
-}
-
-fn encode_preview_rgb(rgb: [f32; 3], dst: &ColorSpace) -> [f32; 3] {
-    // Input is ACEScct (working space). Decode to linear AP1 then to linear sRGB first.
-    let (r, g, b) = ColorMatrix3x3::AP1_TO_LINEAR_SRGB.apply(
-        acescct_to_linear_f32(rgb[0]),
-        acescct_to_linear_f32(rgb[1]),
-        acescct_to_linear_f32(rgb[2]),
-    );
-    match dst {
-        ColorSpace::DisplayP3 => encode_linear_rgb_to_display_p3(
-            [r, g, b],
-            &ColorMatrix3x3::LINEAR_SRGB_TO_DISPLAY_P3,
-        ),
-        _ => [
-            linear_to_srgb_display(r),
-            linear_to_srgb_display(g),
-            linear_to_srgb_display(b),
-        ],
-    }
-}
-
-fn encode_linear_rgb_to_display_p3(rgb: [f32; 3], matrix: &ColorMatrix3x3) -> [f32; 3] {
-    let (r, g, b) = matrix.apply(rgb[0], rgb[1], rgb[2]);
-    [
-        linear_to_srgb_display(r),
-        linear_to_srgb_display(g),
-        linear_to_srgb_display(b),
-    ]
 }
 
 fn linear_to_srgb_display(value: f32) -> f32 {
@@ -1978,19 +1835,10 @@ fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
 }
 
 #[cfg(test)]
-fn rgba_display_f32_to_u8(pixels: &[f32]) -> Vec<u8> {
-    pixels
-        .iter()
-        .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
-        .collect()
-}
-
-#[cfg(test)]
 mod tests {
     use super::{
-        acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, encode_preview_pixels,
-        normalize_preview_crop, rgba_display_f32_to_u8, view_uv_mapping, FloatImage,
-        PreviewCrop, Renderer,
+        acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, normalize_preview_crop,
+        view_uv_mapping, FloatImage, PreviewCrop, Renderer,
     };
     use shade_lib::{
         AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams, LayerStack,
@@ -2036,36 +1884,6 @@ mod tests {
 
         assert_eq!(offset, (0.125, 0.2));
         assert_eq!(scale, (0.25, 0.3));
-    }
-
-    #[test]
-    fn display_preview_float_path_preserves_exposure_order() {
-        let mut bright = [4.0, 4.0, 4.0, 1.0];
-        let mut dimmer = [1.0, 1.0, 1.0, 1.0];
-        encode_preview_pixels(&mut bright, &ColorSpace::DisplayP3);
-        encode_preview_pixels(&mut dimmer, &ColorSpace::DisplayP3);
-
-        assert!(bright[0] > dimmer[0]);
-        assert!(bright[1] > dimmer[1]);
-        assert!(bright[2] > dimmer[2]);
-    }
-
-    #[test]
-    fn display_preview_u8_path_only_clamps_at_quantization() {
-        // Input is ACEScct-encoded. 18% grey (linear 0.18) encodes to ~0.4136 in ACEScct.
-        // After decode + AP1→sRGB matrix + sRGB OETF, 18% grey maps to ~0.461 sRGB.
-        let acescct_midgrey = 0.4136_f32;
-        let mut pixel = [acescct_midgrey, acescct_midgrey, acescct_midgrey, 1.0];
-        encode_preview_pixels(&mut pixel, &ColorSpace::Srgb);
-        let encoded = rgba_display_f32_to_u8(&pixel);
-
-        // sRGB-encoded 18% grey should be around 0.46 — meaningfully brighter than linear 0.18.
-        assert!(
-            pixel[0] > 0.40 && pixel[0] < 0.55,
-            "18% grey sRGB display value out of range: {}",
-            pixel[0]
-        );
-        assert_eq!(encoded[3], 255);
     }
 
     async fn renderer_or_skip() -> Option<Renderer> {

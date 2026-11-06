@@ -1,5 +1,3 @@
-#![allow(deprecated)]
-
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerStack, MaskData,
     PixelRect, PreviewCrop, PreviewQuality, PreviewViewport, Renderer, TextureId,
@@ -24,11 +22,6 @@ fn main() -> anyhow::Result<()> {
 fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
     let renderer = rt.block_on(Renderer::new())?;
     let image = make_image(WIDTH, HEIGHT);
-    let rgba8: Vec<u8> = image
-        .pixels
-        .iter()
-        .map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
-        .collect();
     let sources = HashMap::from([(TEXTURE_ID, image.clone())]);
     renderer.set_preview_source(TEXTURE_ID, &image);
     let viewport = PreviewViewport {
@@ -77,13 +70,6 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
     println!("{{\"phase\":\"color_parity\",\"max_channel_diff\":{max_diff}}}");
 
     let mut checksum = 0usize;
-    bench("old_render_with_ops", |i| {
-        let ops = slider_ops(i as f32);
-        let pixels = rt
-            .block_on(renderer.render_with_ops(&rgba8, WIDTH, HEIGHT, &ops))
-            .unwrap();
-        checksum ^= black_box(pixels[i as usize % pixels.len()] as usize);
-    });
     bench("old_render_stack_preview", |i| {
         let stack = slider_stack(i as f32);
         let pixels = rt

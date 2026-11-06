@@ -3,10 +3,8 @@ use crate::editor::{
 };
 use crate::native::app::App;
 use crate::native::events::{
-    AppHost, PreviewColorSpace, PreviewFrame, PreviewFrameKind, PreviewPixelRect,
-    PreviewQuality,
+    AppHost, PreviewFrame, PreviewPixelRect, PreviewQuality,
 };
-use serde::{Deserialize, Serialize};
 use shade_lib::{
     ColorSpace, FloatImage, LayerStack, PixelRect, PreviewCrop as GpuPreviewCrop,
     PreviewViewport, Renderer,
@@ -26,7 +24,6 @@ pub enum RenderJob {
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
-        kind: PreviewFrameKind,
         dirty: Option<PreviewPixelRect>,
     },
     Export {
@@ -84,9 +81,9 @@ pub fn gpu_crop(crop: &PreviewCrop) -> GpuPreviewCrop {
     }
 }
 
-/// Render one viewport preview to `kind`-encoded pixels. Returns the pixels
-/// and, when only part of the output was rendered (`dirty`, BGRA8 only), the
-/// rect they cover.
+/// Render one viewport preview to sRGB BGRA8 from the resident sources.
+/// Returns the pixels and, when only part of the output was rendered
+/// (`dirty`), the rect they cover.
 #[allow(clippy::too_many_arguments)]
 pub fn render_viewport_pixels(
     runtime: &tokio::runtime::Runtime,
@@ -98,7 +95,6 @@ pub fn render_viewport_pixels(
     canvas_height: u32,
     quality: PreviewQuality,
     request: &PreviewRenderRequest,
-    kind: PreviewFrameKind,
     dirty: Option<PreviewPixelRect>,
 ) -> Result<(Vec<u8>, Option<PreviewPixelRect>), String> {
     let crop = gpu_crop(
@@ -108,74 +104,42 @@ pub fn render_viewport_pixels(
             .expect("viewport preview jobs always carry a crop"),
     );
     let (width, height) = (request.target_width, request.target_height);
-    assert!(
-        dirty.is_none() || matches!(kind, PreviewFrameKind::Bgra8),
-        "dirty preview regions need BGRA8 frames"
-    );
-    match kind {
-        PreviewFrameKind::Rgba => runtime
-            .block_on(renderer.render_stack_preview(
-                stack,
-                sources,
-                canvas_width,
-                canvas_height,
+    sync_resident_sources(renderer, resident, sources);
+    let quality = match quality {
+        PreviewQuality::Interactive => shade_lib::PreviewQuality::Interactive,
+        PreviewQuality::Final => shade_lib::PreviewQuality::Final,
+    };
+    runtime
+        .block_on(renderer.render_preview(
+            stack,
+            canvas_width,
+            canvas_height,
+            &PreviewViewport {
+                region: crop,
                 width,
                 height,
-                Some(crop),
-            ))
-            .map(|pixels| (pixels, None))
-            .map_err(|e| e.to_string()),
-        PreviewFrameKind::RgbaFloat16 => runtime
-            .block_on(renderer.render_stack_preview_f16(
-                stack,
-                sources,
-                canvas_width,
-                canvas_height,
-                width,
-                height,
-                Some(crop),
-            ))
-            .map(|words| (words.into_iter().flat_map(u16::to_le_bytes).collect(), None))
-            .map_err(|e| e.to_string()),
-        PreviewFrameKind::Bgra8 => {
-            sync_resident_sources(renderer, resident, sources);
-            let quality = match quality {
-                PreviewQuality::Interactive => shade_lib::PreviewQuality::Interactive,
-                PreviewQuality::Final => shade_lib::PreviewQuality::Final,
-            };
-            runtime
-                .block_on(renderer.render_preview(
-                    stack,
-                    canvas_width,
-                    canvas_height,
-                    &PreviewViewport {
-                        region: crop,
-                        width,
-                        height,
-                    },
-                    &ColorSpace::Srgb,
-                    quality,
-                    dirty.map(|rect| PixelRect {
-                        x: rect.x,
-                        y: rect.y,
-                        width: rect.width,
-                        height: rect.height,
-                    }),
-                ))
-                .map(|pixels| {
-                    let rect = pixels.rect;
-                    let full = rect.width == width && rect.height == height;
-                    let dirty = (!full).then_some(PreviewPixelRect {
-                        x: rect.x,
-                        y: rect.y,
-                        width: rect.width,
-                        height: rect.height,
-                    });
-                    (pixels.bgra, dirty)
-                })
-                .map_err(|e| e.to_string())
-        }
-    }
+            },
+            &ColorSpace::Srgb,
+            quality,
+            dirty.map(|rect| PixelRect {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            }),
+        ))
+        .map(|pixels| {
+            let rect = pixels.rect;
+            let full = rect.width == width && rect.height == height;
+            let dirty = (!full).then_some(PreviewPixelRect {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            });
+            (pixels.bgra, dirty)
+        })
+        .map_err(|e| e.to_string())
 }
 
 /// Keep only the newest preview job per artboard (jobs arrive in generation
@@ -276,7 +240,6 @@ pub fn spawn_render_worker(
                         canvas_width,
                         canvas_height,
                         request,
-                        kind,
                         dirty,
                     } => {
                         let result =
@@ -291,7 +254,6 @@ pub fn spawn_render_worker(
                                     canvas_height,
                                     quality,
                                     &request,
-                                    kind,
                                     dirty,
                                 )
                             }))
@@ -316,13 +278,6 @@ pub fn spawn_render_worker(
                             crop_y: crop.y as f64,
                             crop_width: crop.width as f64,
                             crop_height: crop.height as f64,
-                            kind,
-                            color_space: match kind {
-                                PreviewFrameKind::RgbaFloat16 => PreviewColorSpace::DisplayP3,
-                                PreviewFrameKind::Rgba | PreviewFrameKind::Bgra8 => {
-                                    PreviewColorSpace::Srgb
-                                }
-                            },
                             dirty,
                             pixels,
                         });
@@ -414,14 +369,14 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
         .expect("failed to spawn thumbnail render worker thread");
     sender
 }
-#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct PreviewCrop {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Debug)]
 pub struct PreviewRenderRequest {
     pub target_width: u32,
     pub target_height: u32,

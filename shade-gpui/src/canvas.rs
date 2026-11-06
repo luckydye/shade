@@ -14,7 +14,7 @@ use std::time::Duration;
 use gpui::{Context, Modifiers, MouseButton, SharedString, Task};
 use shade_app::editor::{FrameValues, ImageTransformValues, SetFrameParams, SetImageTransformParams};
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
-use shade_app::{PreviewFrame, PreviewFrameKind, PreviewPixelRect, PreviewQuality};
+use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
 use shade_canvas::controls::{pan_camera_by_screen_delta, zoom_camera_at_point};
 use shade_canvas::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
@@ -581,7 +581,6 @@ impl Store {
             self.preview_generation,
             quality,
             viewports,
-            PreviewFrameKind::Bgra8,
         );
         if let Err(error) = result {
             self.status = Some(format!("Preview failed: {error}").into());
@@ -820,7 +819,7 @@ impl Store {
         self.canvas.hover = Some(pointer.position);
         self.tone_sample = self
             .sample_preview(pointer.position)
-            .map(|(rgb, _)| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
+            .map(|rgb| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
         let Some(view) = self.overlay_view() else {
             return;
         };

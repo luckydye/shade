@@ -1,12 +1,9 @@
-//! Core → host notifications. Serializes with `type` tags in snake_case so a
-//! JS frontend can consume them directly.
+//! Core → host notifications.
 
 use crate::editor::{LayerInfoResponse, LayerStackInfo};
 use crate::native::media_libraries::MediaLibrary;
-use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Debug)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug)]
 pub enum AppEvent {
     LibraryScanProgress {
         library_id: String,
@@ -96,29 +93,13 @@ pub enum PairingRequest {
     Inbound { peer_endpoint_id: String },
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug)]
 pub enum PreviewQuality {
     Interactive,
     Final,
 }
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "snake_case")]
-pub enum PreviewFrameKind {
-    Rgba,
-    RgbaFloat16,
-    /// Display-encoded BGRA8 (straight alpha) from the resident-source
-    /// `Renderer::render_preview` path; ready to hand to a native image.
-    Bgra8,
-}
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "snake_case")]
-pub enum PreviewColorSpace {
-    Srgb,
-    DisplayP3,
-}
 /// Rectangle in output (preview target) pixels.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreviewPixelRect {
     pub x: u32,
     pub y: u32,
@@ -139,8 +120,8 @@ impl PreviewPixelRect {
     }
 }
 
-/// A rendered viewport preview, `width`×`height` pixels laid out per `kind`
-/// (RGBA8, little-endian RGBA f16 or BGRA8). `crop_*` is the rendered region
+/// A rendered viewport preview: `width`×`height` sRGB display-encoded BGRA8
+/// (straight alpha), ready to hand to a native image. `crop_*` is the rendered region
 /// in source-image coordinates. With `dirty` set, `pixels` hold only that
 /// sub-rect of the `width`×`height` output; the host patches it into the
 /// frame it shows for the same region.
@@ -155,8 +136,6 @@ pub struct PreviewFrame {
     pub crop_y: f64,
     pub crop_width: f64,
     pub crop_height: f64,
-    pub kind: PreviewFrameKind,
-    pub color_space: PreviewColorSpace,
     pub dirty: Option<PreviewPixelRect>,
     pub pixels: Vec<u8>,
 }
