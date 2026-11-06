@@ -42,8 +42,11 @@ pub fn grid_area(
         .child(
             canvas(
                 move |bounds, _, cx| {
+                    // Deferred: re-flowing the rows mid-frame would desync them from the
+                    // virtual list's row sizes, which were computed in this frame's render.
                     let width = f32::from(bounds.size.width) - GRID_PADDING * 2.;
-                    width_sink.update(cx, |s, cx| s.set_grid_width(width, cx));
+                    let width_sink = width_sink.clone();
+                    cx.defer(move |cx| width_sink.update(cx, |s, cx| s.set_grid_width(width, cx)));
                 },
                 |_, _, _, _| {},
             )
