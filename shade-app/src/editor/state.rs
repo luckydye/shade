@@ -302,7 +302,14 @@ impl EditorState {
     ) -> LayerInfoResponse {
         let texture_id = self.next_texture_id;
         self.next_texture_id += 1;
+        // System fonts are host-registered (the web fetches its default font at
+        // runtime), not document data: they survive opening another image.
+        let system_fonts = std::mem::take(&mut self.stack.fonts)
+            .into_iter()
+            .filter(|(_, font)| font.system)
+            .collect();
         self.stack = LayerStack::new();
+        self.stack.fonts = system_fonts;
         self.image_sources = Arc::new(HashMap::from([(
             texture_id,
             FloatImage {
@@ -392,16 +399,25 @@ impl EditorState {
         let Some(persisted) = persisted else {
             return Ok(());
         };
-        ensure_non_image_layers(&persisted.data.layers)?;
-        self.replace_non_image_layers(
-            persisted.data.layers,
-            &persisted.data.mask_params,
+        self.replace_document(
+            persisted.data,
             "cannot restore persisted edits without an image layer",
-        )?;
-        restore_fonts_into_stack(&mut self.stack, &persisted.data.fonts);
-        self.stack.frame = persisted.data.frame;
-        self.stack.background_color = persisted.data.background_color;
-        if let Some(transform) = persisted.data.image_transform {
+        )
+    }
+
+    /// Replace every non-image part of the document (layers, masks, fonts,
+    /// frame, background, image transform) with persisted edit data.
+    pub fn replace_document(
+        &mut self,
+        data: PersistedLayerData,
+        missing_image_error: &str,
+    ) -> Result<(), String> {
+        ensure_non_image_layers(&data.layers)?;
+        self.replace_non_image_layers(data.layers, &data.mask_params, missing_image_error)?;
+        restore_fonts_into_stack(&mut self.stack, &data.fonts);
+        self.stack.frame = data.frame;
+        self.stack.background_color = data.background_color;
+        if let Some(transform) = data.image_transform {
             set_base_image_transform(&mut self.stack, transform);
         }
         self.stack.generation += 1;

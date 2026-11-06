@@ -87,10 +87,12 @@ impl EditorState {
     ) -> Result<(), String> {
         self.layer_mut(params.layer_idx)?;
         let (w, h) = (self.canvas_width, self.canvas_height);
+        // Pixels live in the mask store; params get them synced on snapshot
+        // (`synced_mask_params`), so history clones stay small.
         let mp = MaskParams::Brush {
             width: w,
             height: h,
-            pixels: vec![0u8; (w * h) as usize],
+            pixels: Vec::new(),
         };
         self.stack
             .set_mask_with_params(params.layer_idx, MaskData::new_empty(w, h), mp);

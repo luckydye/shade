@@ -363,13 +363,8 @@ impl App {
         let snapshot = self.load_snapshot_by_id(&fingerprint, &params.id).await?;
         {
             let mut st = self.editor();
-            // Snapshots carry their own font blobs; restore them (and backfill
-            // the bundled default for any still-missing reference) so text
-            // layers don't get skipped after a snapshot load.
-            st.replace_edit_layers(
-                snapshot.data.layers,
-                &snapshot.data.mask_params,
-                &snapshot.data.fonts,
+            st.replace_document(
+                snapshot.data,
                 "cannot load a snapshot without a loaded image",
             )?;
             st.current_snapshot_id = Some(snapshot.id);

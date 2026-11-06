@@ -1,10 +1,7 @@
-use super::state::{
-    base_image_transform, set_base_image_transform, synced_mask_params, EditorState,
-};
+use super::state::{non_image_layer_data, EditorState};
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
 use shade_lib::{linear_lut, AdjustmentOp, CurveControlPoint, MaskParams};
-use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetImageTransformParams {
@@ -50,22 +47,6 @@ pub struct MoveLayerParams {
     pub from_idx: usize,
     pub to_idx: usize,
 }
-/// Serialized non-image part of the stack, exchanged with the frontend for
-/// undo/redo (`get_stack_snapshot` / `replace_stack`).
-#[derive(Serialize, Deserialize)]
-pub struct StackSnapshot {
-    pub layers: Vec<shade_lib::LayerEntry>,
-    pub mask_params: HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
-    #[serde(default)]
-    pub frame: Option<shade_lib::Frame>,
-    #[serde(default)]
-    pub background_color: Option<[f32; 4]>,
-    /// Transform of the (excluded) base image layer, persisted separately since
-    /// the image layer itself is preserved/rebuilt from the source on load.
-    #[serde(default)]
-    pub image_transform: Option<shade_lib::AffineTransform>,
-}
-
 impl EditorState {
     pub fn add_layer(&mut self, kind: &str) -> Result<usize, String> {
         Ok(match kind {
@@ -179,6 +160,7 @@ impl EditorState {
     pub fn delete_layer(&mut self, params: DeleteLayerParams) -> Result<(), String> {
         if let Some(mask_id) = self.layer_mut(params.layer_idx)?.mask {
             self.stack.masks.remove(&mask_id);
+            self.stack.mask_params.remove(&mask_id);
         }
         self.stack.layers.remove(params.layer_idx);
         self.stack.generation += 1;
@@ -212,49 +194,15 @@ impl EditorState {
         Ok(Some(insert_idx))
     }
 
+    /// The document's edits (everything but the image layer) as JSON:
+    /// the persisted edit-version / snapshot shape.
     pub fn stack_snapshot_json(&self) -> Result<String, String> {
-        let non_image: Vec<_> = self
-            .stack
-            .layers
-            .iter()
-            .filter(|l| !matches!(l.layer, shade_lib::Layer::Image { .. }))
-            .cloned()
-            .collect();
-        let mut mp = HashMap::new();
-        for layer in &non_image {
-            if let Some(mask_id) = layer.mask {
-                if self.stack.mask_params.contains_key(&mask_id) {
-                    let params = synced_mask_params(&self.stack, mask_id)
-                        .ok_or_else(|| "brush mask data missing".to_string())?;
-                    mp.insert(mask_id, params);
-                }
-            }
-        }
-        serde_json::to_string(&StackSnapshot {
-            layers: non_image,
-            mask_params: mp,
-            frame: self.stack.frame,
-            background_color: self.stack.background_color,
-            image_transform: base_image_transform(&self.stack),
-        })
-        .map_err(|e| e.to_string())
+        serde_json::to_string(&non_image_layer_data(&self.stack)).map_err(|e| e.to_string())
     }
 
     pub fn replace_stack(&mut self, layers_json: &str) -> Result<(), String> {
-        let snap: StackSnapshot =
-            serde_json::from_str(layers_json).map_err(|e| e.to_string())?;
-        self.replace_non_image_layers(
-            snap.layers,
-            &snap.mask_params,
-            "no image layers to preserve",
-        )?;
-        self.stack.frame = snap.frame;
-        self.stack.background_color = snap.background_color;
-        if let Some(transform) = snap.image_transform {
-            set_base_image_transform(&mut self.stack, transform);
-        }
-        self.stack.generation += 1;
-        Ok(())
+        let data = serde_json::from_str(layers_json).map_err(|e| e.to_string())?;
+        self.replace_document(data, "no image layers to preserve")
     }
 }
 #[derive(Serialize, Deserialize, Debug)]
