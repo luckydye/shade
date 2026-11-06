@@ -8,6 +8,7 @@ import hslSvg from "../../assets/icons/hsl.svg?raw";
 import sparkSvg from "../../assets/icons/spark.svg?raw";
 import toneSvg from "../../assets/icons/tone.svg?raw";
 import trashSvg from "../../assets/icons/trash.svg?raw";
+import type { MobileLayerFocus } from "./inspector-constants";
 
 export {
   circleSvg,
@@ -20,4 +21,19 @@ export {
   sparkSvg,
   toneSvg,
   trashSvg,
+};
+
+export const focusGlyphs: Record<MobileLayerFocus, string> = {
+  light: sparkSvg,
+  levels: toneSvg,
+  color: dropletSvg,
+  wb: toneSvg,
+  curves: curveSvg,
+  ls_curve: curveSvg,
+  grain: grainSvg,
+  glow: sparkSvg,
+  vignette: circleSvg,
+  sharpen: dropletSvg,
+  hsl: hslSvg,
+  denoise: denoiseSvg,
 };

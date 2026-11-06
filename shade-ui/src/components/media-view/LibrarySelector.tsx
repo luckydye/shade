@@ -110,7 +110,7 @@ export const LibrarySelector: Component<{
         </For>
         <Button
           type="button"
-          class="inline-flex h-7 shrink-0 items-center rounded-full border w-auto border-dashed style-border style-surface-subtle px-3xs type-icon leading-none style-text-muted transition-colors hover:style-border-active hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
+          class="inline-flex h-7 shrink-0 items-center rounded-full border w-auto border-dashed style-border style-surface-subtle px-3xs type-icon leading-none style-text-muted transition-colors hover:style-border-active hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:hidden"
           disabled={mediaUi.isSubmitting()}
           onClick={() => void handleAddLibrary()}
           aria-label="Add library"
@@ -120,17 +120,17 @@ export const LibrarySelector: Component<{
       </div>
       <div class="relative flex items-center gap-4xs" ref={libraryActionsRef}>
         <Show when={mediaLibrary.selectedLibrary()}>
-          <label class="block w-full w-56">
+          <label class="block w-full w-56 touch-mobile:hidden">
             <input
               type="text"
               value={props.filenameFilter}
               onInput={(event) => props.setFilenameFilter(event.currentTarget.value)}
-              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
+              class="h-8 w-full rounded-md border style-border style-surface-input px-4xs type-input style-text outline-none transition-colors placeholder:style-text-faint focus-visible:ring-1 focus-visible:ring-(--style-border-active) touch-mobile:h-10 touch-mobile:rounded-full touch-mobile:px-2xs touch-mobile:text-base"
               placeholder="Search names or tags"
               aria-label="Search names or tags"
             />
           </label>
-          <div class="flex items-center gap-0.5">
+          <div class="flex items-center gap-0.5 touch-mobile:hidden">
             <Button
               type="button"
               class="h-8 rounded-md px-3xs type-control style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) disabled:opacity-40 min-w-7 px-1.5 type-input leading-none"

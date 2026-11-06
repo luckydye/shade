@@ -122,6 +122,7 @@ export const [state, setState] = createStore<EditorState>({
   loadingMediaSrc: null,
 });
 
+export const [isDrawerOpen, setIsDrawerOpen] = createSignal(false);
 export const [isAdjustmentSliderActive, setIsAdjustmentSliderActive] =
   createSignal(false);
 export const [activeAdjustmentSliderId, setActiveAdjustmentSliderId] = createSignal<

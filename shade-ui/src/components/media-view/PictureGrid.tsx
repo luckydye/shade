@@ -516,7 +516,7 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
     <div class="@container relative flex-1 min-h-0">
       <div
         ref={setScrollRef}
-        class="media-scroll absolute inset-0 overflow-y-auto p-2xs @max-[140px]:px-4xs @max-[140px]:py-3xs outline-none"
+        class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs outline-none"
         style={{ "overflow-anchor": "none" }}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}

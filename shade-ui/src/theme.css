@@ -113,6 +113,9 @@
   --drop-shadow-label:     0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
+@custom-variant touch-mobile (@media (max-width: 767px) and (hover: none) and (pointer: coarse));
+@custom-variant touch-compact (@media (max-width: 1023px) and (hover: none) and (pointer: coarse));
+
 @utility type-micro {
   font-size: 9px;
   font-weight: 600;
@@ -410,6 +413,11 @@
     --scrollbar-track:       rgba(0, 0, 0, 0.06);
     --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   }
+}
+
+.mobile-slider-fade,
+.mobile-slider-fade-row {
+  opacity: var(--surface-opacity, 1);
 }
 
 .media-scroll {

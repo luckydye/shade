@@ -305,7 +305,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
 
   return (
     <div
-      class={`${props.parameterRowClass} gap-y-1.5`}
+      class={`${props.parameterRowClass} mobile-slider-fade gap-y-1.5 transition-opacity duration-150`}
     >
       <span
         class="flex h-4 w-4 items-center justify-center style-text-faint [&>svg]:h-4 [&>svg]:w-4"

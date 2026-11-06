@@ -2,6 +2,7 @@ import { type Component, createSignal, createUniqueId, onCleanup, Show } from "s
 import {
   activeAdjustmentSliderId,
   clamp,
+  isAdjustmentSliderActive,
   setActiveAdjustmentSliderId,
   setIsAdjustmentSliderActive,
 } from "../utils/editor-store";
@@ -149,7 +150,11 @@ export const Slider: Component<{
   });
   return (
     <div
-      class={`${props.containerClass ?? PARAMETER_ROW_CLASS} ${props.class ?? ""} pr-4xs`}
+      data-mobile-slider-active={isAdjustmentSliderActive() ? "true" : undefined}
+      data-mobile-slider-current={
+        activeAdjustmentSliderId() === sliderId ? "true" : undefined
+      }
+      class={`${props.containerClass ?? PARAMETER_ROW_CLASS} ${props.class ?? ""} mobile-slider-fade-row transition-opacity duration-150 pr-4xs`}
     >
       <Show when={props.icon !== undefined}>
         <span

@@ -5,8 +5,10 @@ import {
   createSignal,
   For,
   type JSX,
+  Match,
   on,
   Show,
+  Switch,
 } from "solid-js";
 import type { ArtboardBackgroundColor, ImageTransformValues } from "../types";
 import {
@@ -23,8 +25,11 @@ import {
   getLayerDisplayName,
   getSelectedArtboard,
   getSelectedFrame,
+  isAdjustmentSliderActive,
+  isDrawerOpen,
   type LayerInfo,
   setCropAspectRatioPreset,
+  setIsDrawerOpen,
   setWhiteBalancePickerLayerIdx,
   state,
   whiteBalancePickerLayerIdx,
@@ -46,6 +51,7 @@ import {
   valueLabel,
 } from "./inspector/curve-utils";
 import {
+  ADD_LAYER_FOCI,
   DEFAULT_COLOR,
   DEFAULT_CURVES,
   DEFAULT_DENOISE,
@@ -55,12 +61,16 @@ import {
   DEFAULT_SHARPEN,
   DEFAULT_TONE,
   DEFAULT_VIGNETTE,
+  focusLabels,
   HSL_TAB_STYLES,
+  inferFocus,
+  type MobileLayerFocus,
 } from "./inspector/inspector-constants";
 import {
   circleSvg,
   denoiseSvg,
   dropletSvg,
+  focusGlyphs,
   grainSvg,
   hslSvg,
   sparkSvg,
@@ -153,7 +163,7 @@ const LayerTypeIcon: Component<{ layer: LayerInfo }> = (props) => {
 const SectionHeader: Component<{ title: string; detail?: string | (() => string) }> = (
   props,
 ) => (
-  <div class="mb-4xs flex items-center justify-between gap-3xs py-1.5 uppercase">
+  <div class="mobile-slider-fade mb-4xs flex items-center justify-between gap-3xs py-1.5 transition-opacity duration-150 uppercase">
     <div class="type-heading style-text opacity-50">{props.title}</div>
     <Show when={props.detail}>
       {(detail) => {
@@ -259,6 +269,9 @@ function formatRating(value: number | null | undefined) {
 
 export const Inspector: Component = () => {
   const layers = useLayerStack();
+  const [layerFocusOverrides, setLayerFocusOverrides] = createSignal(
+    new Map<number, MobileLayerFocus>(),
+  );
   const [curvePointCache, setCurvePointCache] = createSignal(
     new Map<number, ControlPoint[]>(),
   );
@@ -276,6 +289,9 @@ export const Inspector: Component = () => {
       },
     ),
   );
+  const [pendingAddedLayerFocus, setPendingAddedLayerFocus] =
+    createSignal<MobileLayerFocus | null>(null);
+  const [isPickerOpen, setIsPickerOpen] = createSignal(false);
   const [hslTab, setHslTab] = createSignal<"red" | "green" | "blue">("red");
   const [hslControlMode, setHslControlMode] = createSignal<"sliders" | "scope">(
     "sliders",
@@ -643,7 +659,7 @@ export const Inspector: Component = () => {
     };
     return (
       <div class="space-y-3xs">
-        <div class="flex gap-4xs">
+        <div class="mobile-slider-fade flex gap-4xs">
           <div class="flex justify-end transition-opacity duration-150">
             <Button
               type="button"
@@ -850,7 +866,7 @@ export const Inspector: Component = () => {
 
   const WhiteBalanceSliders: Component = () => (
     <>
-      <div class="mb-4xs flex justify-end">
+      <div class="mobile-slider-fade mb-4xs flex justify-end transition-opacity duration-150">
         <Button
           type="button"
           onClick={() => {
@@ -1044,6 +1060,19 @@ export const Inspector: Component = () => {
     </>
   );
 
+  const adjustmentLayers = () =>
+    state.layers
+      .map((layer, idx) => ({ layer, idx }))
+      .filter(({ layer }) => layer.kind === "adjustment");
+
+  const resolvedLayerFocus = (idx: number): MobileLayerFocus =>
+    idx === state.selectedLayerIdx && pendingAddedLayerFocus() !== null
+      ? pendingAddedLayerFocus()!
+      : (layerFocusOverrides().get(idx) ?? inferFocus(state.layers[idx]));
+
+  const selectedFocus = (): MobileLayerFocus =>
+    resolvedLayerFocus(state.selectedLayerIdx);
+
   const selectedFrameAspectRatio = () =>
     resolveCropAspectRatio(
       cropAspectRatioPreset(),
@@ -1134,8 +1163,36 @@ export const Inspector: Component = () => {
     void layers.setFrame(fitFrameToAspectRatio(getSelectedFrame(), ratio));
   };
 
+  const handleAddLayer = async (focus: MobileLayerFocus) => {
+    setIsPickerOpen(false);
+    setPendingAddedLayerFocus(focus);
+    try {
+      const newIdx =
+        focus === "curves"
+          ? await layers.addLayer("curves", state.layers.length)
+          : focus === "ls_curve"
+            ? await layers.addLayer("ls_curve", state.layers.length)
+            : await layers.addLayer("adjustment", state.layers.length);
+      setLayerFocusOverrides((prev) => new Map(prev).set(newIdx, focus));
+      layers.select(newIdx);
+      setIsDrawerOpen(true);
+    } finally {
+      setPendingAddedLayerFocus(null);
+    }
+  };
+
   const handleRemoveMask = async (idx: number) => {
     await layers.removeMask(idx);
+  };
+
+  const handleDeleteSelectedLayer = async () => {
+    if (state.selectedLayerIdx < 0) {
+      throw new Error("cannot delete without a selected layer");
+    }
+    if (state.layers[state.selectedLayerIdx]?.kind === "image") {
+      throw new Error("cannot delete the image layer");
+    }
+    await layers.deleteLayer(state.selectedLayerIdx);
   };
 
   const topLayerInsertPosition = () => state.layers.length;
@@ -1233,6 +1290,59 @@ export const Inspector: Component = () => {
       await saveSnapshot();
       setPresetStatus(`Saved snapshot`);
     });
+  };
+
+  const MobileLayerBody: Component = () => {
+    return (
+      <Switch>
+        <Match when={selectedFocus() === "light"}>
+          <LightSliders />
+        </Match>
+        <Match when={selectedFocus() === "levels"}>
+          <LevelSliders />
+        </Match>
+        <Match when={selectedFocus() === "color"}>
+          <SaturationSliders />
+        </Match>
+        <Match when={selectedFocus() === "wb"}>
+          <WhiteBalanceSliders />
+        </Match>
+        <Match when={selectedFocus() === "curves"}>
+          <CurvesEditor
+            curvePointCache={curvePointCache}
+            defaultCurvePoints={defaultCurvePoints}
+            onApplyCurves={applyCurves}
+            parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-4xs gap-y-0.5 py-0.5"
+          />
+        </Match>
+        <Match when={selectedFocus() === "ls_curve"}>
+          <LsCurveEditor
+            lsCurvePointCache={lsCurvePointCache}
+            defaultLsCurvePoints={defaultLsCurvePoints}
+            onApplyLsCurve={applyLsCurve}
+            parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-4xs gap-y-0.5 py-0.5"
+          />
+        </Match>
+        <Match when={selectedFocus() === "grain"}>
+          <GrainSliders />
+        </Match>
+        <Match when={selectedFocus() === "glow"}>
+          <GlowSlider />
+        </Match>
+        <Match when={selectedFocus() === "vignette"}>
+          <VignetteSlider />
+        </Match>
+        <Match when={selectedFocus() === "sharpen"}>
+          <SharpenSlider />
+        </Match>
+        <Match when={selectedFocus() === "hsl"}>
+          <HslSection />
+        </Match>
+        <Match when={selectedFocus() === "denoise"}>
+          <DenoiseSliders />
+        </Match>
+      </Switch>
+    );
   };
 
   const startInlineLayerRename = (idx: number) => {
@@ -1614,7 +1724,7 @@ export const Inspector: Component = () => {
   );
 
   const DesktopLayerList: Component = () => (
-    <div class="flex flex-col gap-5xs">
+    <div class="mobile-slider-fade flex flex-col gap-5xs transition-opacity duration-150">
       <div
         ref={desktopLayerListRef}
         class="relative flex flex-col gap-5xs rounded-sm px-4xs pt-4xs"
@@ -1877,9 +1987,125 @@ export const Inspector: Component = () => {
     </Show>
   );
 
+  const MobileSelectedLayerPanel: Component = () => (
+    <Show
+      when={state.selectedLayerIdx >= 0}
+      fallback={<EmptyState>Open an image and select a layer to edit.</EmptyState>}
+    >
+      <div class="px-5xs flex flex-col gap-3xs">
+        <Show
+          when={selectedTextLayer()}
+          fallback={
+            <Show
+              when={selectedAdjustmentLayer()}
+              fallback={
+                <Show when={selectedImageLayer()}>
+                  <ArtboardPanel />
+                  <ImageTransformPanel />
+                  <ImageInfoPanel />
+                </Show>
+              }
+            >
+              <div>
+                <MobileLayerBody />
+              </div>
+            </Show>
+          }
+        >
+          {(layer) => (
+            <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+          )}
+        </Show>
+      </div>
+
+      <Show when={selectedAdjustmentLayer()}>
+        <div class="mobile-slider-fade mt-3xs flex flex-col gap-3xs border-t style-border pt-3xs transition-opacity duration-150">
+          <Show when={isPickerOpen()}>
+            <div class="flex gap-4xs overflow-x-auto">
+              {ADD_LAYER_FOCI.map((focus) => (
+                <Button
+                  type="button"
+                  onClick={() => void handleAddLayer(focus)}
+                  class="flex min-w-[5.5rem] flex-shrink-0 flex-col items-center gap-5xs rounded-lg border style-border style-surface px-3xs py-4xs type-control-xs style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
+                >
+                  <span class="[&>svg]:h-5 [&>svg]:w-5" innerHTML={focusGlyphs[focus]} />
+                  <span>{focusLabels[focus]}</span>
+                </Button>
+              ))}
+            </div>
+          </Show>
+
+          <div class="flex items-center gap-5xs overflow-x-auto">
+            <div class="media-scroll min-w-0 flex-1 overflow-x-auto">
+              <div class="flex items-center gap-5xs">
+                {adjustmentLayers().map(({ idx }) => {
+                  const focus = () => resolvedLayerFocus(idx);
+                  const isActive = () => state.selectedLayerIdx === idx && isDrawerOpen();
+                  return (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        layers.select(idx);
+                        setIsDrawerOpen(true);
+                        setIsPickerOpen(false);
+                      }}
+                      class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
+                        isActive() ? "style-text" : "style-text-muted"
+                      }`}
+                    >
+                      <span
+                        class="[&>svg]:h-5 [&>svg]:w-5"
+                        innerHTML={focusGlyphs[focus()]}
+                      />
+                      <span>{focusLabels[focus()]}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-5xs">
+              <Button
+                type="button"
+                onClick={() => setIsPickerOpen((v) => !v)}
+                class={`flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) min-w-[2.75rem] ${
+                  isPickerOpen() ? "style-text" : "style-text-muted"
+                }`}
+              >
+                <span class="flex h-5 w-5 items-center justify-center text-lg leading-none">
+                  +
+                </span>
+                <span>Add</span>
+              </Button>
+
+              <Show
+                when={
+                  state.selectedLayerIdx >= 0 &&
+                  state.layers[state.selectedLayerIdx]?.kind !== "image"
+                }
+              >
+                <Button
+                  type="button"
+                  onClick={() => void handleDeleteSelectedLayer()}
+                  class="flex min-w-[3.5rem] flex-col items-center gap-5xs px-4xs py-4xs type-control-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) min-w-[2.75rem] [&>svg]:h-5 [&>svg]:w-5"
+                >
+                  <span
+                    class="flex h-5 w-5 items-center justify-center [&>svg]:h-5 [&>svg]:w-5"
+                    innerHTML={trashSvg}
+                  />
+                  <span>Delete</span>
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </Show>
+    </Show>
+  );
+
   return (
-    <aside class="flex w-[350px] flex-none">
-      <div class="flex mt-1 w-full h-full min-h-0 flex-col rounded-sm style-surface-header">
+    <aside class="flex w-[350px] flex-none touch-compact:w-auto">
+      <div class="flex mt-1 w-full h-full min-h-0 flex-col touch-compact:hidden rounded-sm style-surface-header">
         <div class="media-scroll min-h-0 flex-1 overflow-y-auto">
           <div class="flex flex-col gap-4xs px-4xs">
             <DesktopLayerList />
@@ -1902,6 +2128,27 @@ export const Inspector: Component = () => {
             <PresetsPanel />
           </div>
         </div>
+      </div>
+
+      {/* Touch compact: drawer overlay */}
+      <div
+        data-mobile-slider-active={isAdjustmentSliderActive() ? "true" : undefined}
+        class={`mobile-slider-drawer fixed bottom-0 left-0 right-0 z-30 hidden border-t style-border style-surface-header transition-transform duration-300 ease-out touch-compact:block ${
+          isDrawerOpen() ? "translate-y-0" : "translate-y-[calc(100%-4.5rem)]"
+        }`}
+      >
+        <div
+          class="mobile-slider-fade flex cursor-pointer flex-col items-center px-2xs pt-3xs pb-5xs transition-opacity duration-150"
+          onClick={() => setIsDrawerOpen((v) => !v)}
+        >
+          <div class="mb-4xs h-1.5 w-14 rounded-full style-surface-active" />
+        </div>
+
+        <div class="px-2xs pt-3xs pb-4xs">
+          <MobileSelectedLayerPanel />
+        </div>
+
+        <div class="mobile-slider-fade pb-[env(safe-area-inset-bottom)] transition-opacity duration-150"></div>
       </div>
     </aside>
   );

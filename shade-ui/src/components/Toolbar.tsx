@@ -1,10 +1,11 @@
-import { type Component, onCleanup, onMount } from "solid-js";
+import { type Component, onCleanup, onMount, Show } from "solid-js";
 import { ToolbarExport } from "../actions/toolbar-export";
 import { ToolbarOpen } from "../actions/toolbar-open";
+import backSvg from "../assets/icons/back.svg?raw";
 import saveSvg from "../assets/icons/save.svg?raw";
 import uploadSvg from "../assets/icons/upload.svg?raw";
 import { actions, buildActionContext } from "../utils/actions";
-import { showEditorView, state } from "../utils/editor-store";
+import { showEditorView, showMediaView, state } from "../utils/editor-store";
 import { ActionButton } from "./ActionButton";
 import { Button } from "./Button";
 
@@ -38,6 +39,7 @@ export const Toolbar: Component = () => {
     state.canvasWidth > 0 &&
     state.canvasHeight > 0;
   const canExport = () => hasLoadedImage();
+  const showMobileLibraryButton = () => state.currentView === "editor";
   const runAction = (id: string) => actions.run(id, buildActionContext());
 
   const statusText = () => {
@@ -68,8 +70,23 @@ export const Toolbar: Component = () => {
   });
 
   return (
-    <header class="static z-40 grid w-full select-none grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3xs border-b style-border style-surface-header px-2xs pb-3xs pt-3xs backdrop-blur-[18px]">
-      <div class="flex h-8 items-center gap-4xs" />
+    <header
+      class={`mobile-slider-fade static z-40 grid w-full select-none grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-3xs border-b style-border style-surface-header px-2xs pb-3xs pt-3xs backdrop-blur-[18px] transition-opacity duration-150 touch-compact:fixed touch-compact:inset-x-0 touch-compact:top-0 touch-compact:pt-[calc(env(safe-area-inset-top)+0.75rem)] touch-mobile:grid-cols-[40px_minmax(0,1fr)_auto] ${
+        hasLoadedImage() ? "" : "touch-compact:hidden"
+      }`}
+    >
+      <div class="flex h-8 items-center gap-4xs">
+        <Show when={showMobileLibraryButton()}>
+          <Button
+            type="button"
+            class="hidden h-8 w-8 items-center justify-center rounded-md border style-border style-surface style-text-muted transition-colors hover:style-border-active hover:style-surface-hover hover:style-text touch-compact:flex"
+            aria-label="Back to library"
+            onClick={() => showMediaView()}
+          >
+            <span innerHTML={backSvg}></span>
+          </Button>
+        </Show>
+      </div>
 
       <div class="min-w-0 flex justify-center text-center pointer-events-none">
         <Button

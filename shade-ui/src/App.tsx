@@ -20,6 +20,7 @@ import { Inspector } from "./components/Inspector";
 import { CollectionDragIndicator } from "./components/media-view/CollectionDragIndicator";
 import { CollectionSidebar } from "./components/media-view/CollectionSidebar";
 import { LibrarySelector } from "./components/media-view/LibrarySelector";
+import { MobileMediaSearch } from "./components/media-view/MobileMediaSearch";
 import { PictureGrid } from "./components/media-view/PictureGrid";
 import { SelectionBar } from "./components/media-view/SelectionBar";
 import { StatusPanel } from "./components/StatusPanel";
@@ -33,6 +34,7 @@ import {
   type LibraryEntry,
   normalizeFilenameFilter,
 } from "./utils/media-utils";
+import { useEdgeSwipe } from "./utils/use-edge-swipe";
 import { useEditorActions } from "./utils/use-editor-actions";
 import { useKeybinds } from "./utils/use-keybinds";
 import { useMediaItemActions } from "./utils/use-media-item-actions";
@@ -52,7 +54,7 @@ const AddLibraryEmptyState: Component<{
   isSubmitting: boolean;
   onAddLibrary: () => void;
 }> = (props) => (
-  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-2xs">
+  <div class="media-scroll relative flex-1 min-h-0 overflow-y-auto p-2xs touch-mobile:p-5xs">
     <div class="mx-auto flex max-w-md flex-col items-center gap-3xs px-s py-m text-center">
       <div class="space-y-5xs">
         <p class="type-control style-text-faint">
@@ -84,7 +86,7 @@ const LibraryScanState: Component<{
   itemsLoading: boolean;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
       <div class="mx-auto flex max-w-md flex-col items-center gap-2xs rounded-xl px-s py-m text-center text-sm @max-[140px]:mx-5xs @max-[140px]:text-xs">
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl style-text-muted">
           <div class="relative h-8 w-8 animate-spin rounded-full border-2 style-border border-t-(--style-text-muted)" />
@@ -111,7 +113,7 @@ const EmptyLibraryState: Component<{
   selectedLibrary: LibraryEntry | null;
 }> = (props) => (
   <div class="@container relative flex-1 min-h-0">
-    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
+    <div class="media-scroll absolute inset-0 overflow-y-auto p-2xs touch-mobile:p-5xs @max-[140px]:px-4xs @max-[140px]:py-3xs">
       <div class="px-3xs py-2xs text-sm style-text-faint @max-[140px]:mx-5xs @max-[140px]:text-xs">
         {(props.filenameFilter ?? "").trim().length > 0
           ? `No media match "${(props.filenameFilter ?? "").trim()}".`
@@ -131,6 +133,9 @@ const MediaLibraryView: Component<{
   const [filenameFilter, setFilenameFilter] = createSignal("");
   const { addMediaLibrary, pickDirectory } = useMediaLibraryList();
   const itemActions = useMediaItemActions();
+  const handleMediaEdgeSwipe = useEdgeSwipe({
+    onSwipe: () => mediaUi.setCollectionsMobileSidebarOpen(true),
+  });
   const normalizedFilenameFilter = createMemo(() =>
     normalizeFilenameFilter(filenameFilter()),
   );
@@ -166,8 +171,14 @@ const MediaLibraryView: Component<{
   }
 
   return (
-    <section class="outline-none relative flex flex-1 flex-col overflow-hidden">
-      <div class="flex border-b style-border px-2xs py-2xs">
+    <section
+      class={`mobile-slider-fade outline-none relative transition-opacity duration-150 flex flex-1 flex-col overflow-hidden pt-0 ${
+        state.artboards.length > 0
+          ? "touch-compact:pt-[calc(env(safe-area-inset-top)+3.5rem)]"
+          : "touch-compact:pt-[env(safe-area-inset-top)]"
+      }`}
+    >
+      <div class="flex border-b style-border px-2xs py-2xs touch-mobile:px-2xs">
         <LibrarySelector
           filenameFilter={filenameFilter()}
           setFilenameFilter={setFilenameFilter}
@@ -178,7 +189,7 @@ const MediaLibraryView: Component<{
         />
       </div>
 
-      <div class="relative flex-1 min-h-0 flex">
+      <div class="relative flex-1 min-h-0 flex" onTouchStart={handleMediaEdgeSwipe}>
         <Show when={props.selectedLibrary()}>
           <CollectionSidebar />
         </Show>
@@ -236,6 +247,13 @@ const MediaLibraryView: Component<{
           </Show>
         </div>
       </div>
+
+      <Show when={props.selectedLibrary()}>
+        <MobileMediaSearch
+          filenameFilter={filenameFilter()}
+          setFilenameFilter={setFilenameFilter}
+        />
+      </Show>
     </section>
   );
 };
@@ -250,7 +268,7 @@ const EditorMediaStrip: Component = () => {
   );
 
   return (
-    <section class="outline-none relative flex w-[112px] shrink-0 flex-col border-r style-border style-surface-header">
+    <section class="mobile-slider-fade outline-none relative transition-opacity duration-150 flex w-[112px] shrink-0 flex-col border-r style-border style-surface-header touch-compact:hidden">
       <div class="px-4xs pt-4xs pb-5xs w-full flex">
         <ActionButton
           class="w-full"
@@ -395,7 +413,7 @@ const App: Component = () => {
         </Show>
 
         <Show when={state.currentView === "editor"}>
-          <div class="flex min-h-0 flex-1 flex-row">
+          <div class="flex min-h-0 flex-1 flex-row touch-compact:flex-col">
             <Viewport />
             <Inspector />
           </div>
