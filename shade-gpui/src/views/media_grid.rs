@@ -141,7 +141,15 @@ pub fn grid_body(
                     .into_any_element(),
             })
             .collect();
-        store.update(cx, |s, cx| s.set_visible_thumbnails(visible, cx));
+        // The list also renders a single row to measure it; only the last render
+        // of a frame (the visible range) may reach the store, else loads of the
+        // other rows would be aborted and restarted every frame.
+        this.rendered_thumbnails = visible;
+        let view = cx.entity();
+        cx.defer(move |cx| {
+            let visible = view.read(cx).rendered_thumbnails.clone();
+            store.update(cx, |s, cx| s.set_visible_thumbnails(visible, cx));
+        });
         rows
     })
     .track_scroll(&view.scroll)

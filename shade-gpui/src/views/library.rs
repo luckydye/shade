@@ -39,6 +39,9 @@ pub struct LibraryView {
     pub search: Entity<InputState>,
     pub scroll: VirtualListScrollHandle,
     pub last_focused: Option<String>,
+    /// Thumbnails of the rows the grid rendered last; committed to the store
+    /// after the frame (see `media_grid::grid_body`).
+    pub rendered_thumbnails: Vec<String>,
     pub s3: Option<S3Inputs>,
     /// Collection being renamed inline.
     pub rename: Option<(String, Entity<InputState>, Subscription)>,
@@ -63,6 +66,7 @@ impl LibraryView {
             search,
             scroll: VirtualListScrollHandle::new(),
             last_focused: None,
+            rendered_thumbnails: Vec::new(),
             s3: None,
             rename: None,
             _subscriptions: subscriptions,
