@@ -42,11 +42,9 @@ tasks:
       - mv ../web/dist dist/app
 
   dev:
-    desc: Start the Tauri dev environment
-    dir: shade-tauri
-    cmd: cargo tauri dev
+    desc: Run the desktop app (shade-gpui)
+    cmd: cargo run -p shade-gpui
 
   build:
-    desc: Start the Tauri dev environment
-    dir: shade-tauri
-    cmd: cargo tauri build
+    desc: Build the macOS desktop bundle (target/release/bundle/Shade.app)
+    cmd: bash scripts/bundle-macos.sh
