@@ -134,6 +134,7 @@ impl LayerControls {
             .map(|f| gpui::SharedString::from(f.family.clone()));
         let weight = gpui::FontWeight(f32::from(layer.style.weight));
         let italic = layer.style.italic;
+        let store = self.store.clone();
         Some(
             div()
                 .absolute()
@@ -152,6 +153,12 @@ impl LayerControls {
                 .when(italic, |field| field.italic())
                 .text_color(gpui::transparent_black())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_key_down(move |event, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        store.update(cx, |s, cx| s.finish_text_editing(cx));
+                    }
+                })
                 .child(
                     Textarea::new(&self.text)
                         .appearance(false)

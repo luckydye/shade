@@ -751,6 +751,7 @@ impl Store {
     /// selected layer's gradient mask, creating one if needed; any other
     /// switch deselects the mask.
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.finish_text_editing(cx);
         if tool == Tool::Gradient {
             let Some(idx) = self.selected_layer else {
                 return;
