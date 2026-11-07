@@ -212,9 +212,6 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
                 .px(spacing::XS5)
                 .flex()
                 .items_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
                 .rounded(radius::SM)
                 .border_1()
                 .border_color(style.border)
@@ -222,7 +219,8 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
                 .text_color(fg)
                 .text_size(px(11.))
                 .cursor(CursorStyle::OpenHand)
-                .child(artboard.title.clone())
+                // `min_w_0` lets the text shrink to the chip so it ellipsizes.
+                .child(div().min_w_0().truncate().child(artboard.title.clone()))
                 .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
                     cx.stop_propagation();
                     target.update(cx, |s, _| s.begin_artboard_drag(id, point(event.position)));
