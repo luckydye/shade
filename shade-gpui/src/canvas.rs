@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{Context, Modifiers, MouseButton, SharedString, Task};
+use shade_app::media::media_source_name;
 use shade_app::editor::{FrameValues, ImageTransformValues, SetFrameParams, SetImageTransformParams};
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
@@ -69,6 +70,7 @@ pub enum OpenMode {
 pub struct Artboard {
     pub id: u64,
     pub title: SharedString,
+    /// Media locator, reopened when the artboard is selected.
     pub path: String,
     pub world: Point,
     pub width: f64,
@@ -151,7 +153,7 @@ pub struct CanvasState {
     pub artboards: Vec<Artboard>,
     pub selected_artboard: Option<u64>,
     pub next_artboard_id: u64,
-    /// Placement of pending opens, by path.
+    /// Placement of pending opens, by media locator.
     pub open_modes: HashMap<String, OpenMode>,
     pub gesture: Option<Gesture>,
     /// Pointer position over the viewport (viewport-local), for hover chrome.
@@ -214,24 +216,33 @@ impl Store {
         )
     }
 
-    /// Open `paths`: the first replaces the selected artboard, the rest are
-    /// appended (`toolbar-open.ts` / multi-select open). Opens run one after
-    /// another; each finishes before the next starts.
+    /// Open media locators `paths` (filesystem, `s3://`, `ccapi://` or
+    /// `peer://`): the first replaces the selected artboard, the rest are
+    /// appended (`toolbar-open.ts` / multi-select open).
     pub fn open_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
-        for (index, path) in paths.iter().enumerate() {
-            let mode = if index == 0 {
-                OpenMode::Replace
-            } else {
-                OpenMode::Append
-            };
-            self.canvas.open_modes.insert(path.clone(), mode);
-        }
+        let opens = paths
+            .into_iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let mode = if index == 0 { OpenMode::Replace } else { OpenMode::Append };
+                (path, mode)
+            })
+            .collect();
+        self.open_media(opens, cx);
+    }
+
+    /// Open each `(locator, placement)` in turn; each finishes before the
+    /// next starts, and a failure drops the rest.
+    pub fn open_media(&mut self, opens: Vec<(String, OpenMode)>, cx: &mut Context<Self>) {
+        self.canvas.open_modes.extend(opens.iter().cloned());
+        let mut paths: Vec<String> = opens.into_iter().map(|(path, _)| path).collect();
         self.opening = true;
+        self.status = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            for path in paths {
+            while !paths.is_empty() {
                 let Ok(opened) = this.read_with(cx, |s, _| {
-                    let path = path.clone();
+                    let path = paths[0].clone();
                     s.core
                         .spawn(move |app| async move { app.open_image(&path).await })
                 }) else {
@@ -241,7 +252,9 @@ impl Store {
                 let failed = this
                     .update(cx, |s, cx| {
                         let Err(error) = result else { return false };
-                        s.canvas.open_modes.remove(&path);
+                        for path in &paths {
+                            s.canvas.open_modes.remove(path);
+                        }
                         s.opening = false;
                         if error != shade_app::SUPERSEDED_IMAGE_LOAD_ERROR {
                             s.set_status(format!("Open failed: {error}"), cx);
@@ -252,6 +265,7 @@ impl Store {
                 if failed {
                     return;
                 }
+                paths.remove(0);
             }
         })
         .detach();
@@ -270,8 +284,7 @@ impl Store {
             .expect("selected an unknown artboard")
             .path
             .clone();
-        self.canvas.open_modes.insert(path.clone(), OpenMode::Select);
-        self.open_path(path, cx);
+        self.open_media(vec![(path, OpenMode::Select)], cx);
     }
 
     pub fn close_artboard(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -314,11 +327,19 @@ impl Store {
     /// Place the document announced by `ImageOpened` on an artboard and frame it.
     pub fn artboard_opened(&mut self) {
         let doc = self.document.as_ref().expect("artboard_opened without a document");
-        let path = doc.source_name.clone().unwrap_or_default();
+        let source_name = doc.source_name.clone().unwrap_or_default();
         let (width, height) = (
             f64::from(doc.info.canvas_width),
             f64::from(doc.info.canvas_height),
         );
+        // Opens are placed by media locator; a peer picture reports its id.
+        let path = self
+            .canvas
+            .open_modes
+            .keys()
+            .find(|locator| media_source_name(locator) == source_name)
+            .cloned()
+            .unwrap_or(source_name);
         let mode = self
             .canvas
             .open_modes

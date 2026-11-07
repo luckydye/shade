@@ -257,13 +257,22 @@ pub fn optional_boolean(args: &Args, key: &str) -> Result<Option<bool>, String> 
     }
 }
 
-/// Validate the optional `mode` (`replace` | `append`). The desktop editor
-/// shows one document, so both replace it.
-pub fn open_mode(args: &Args) -> Result<(), String> {
+/// The optional `mode`: `append` (true) adds an artboard, `replace` (false,
+/// the default) replaces the selected one.
+pub fn open_mode(args: &Args) -> Result<bool, String> {
     match optional_string(args, "mode")?.as_deref() {
-        None | Some("replace") | Some("append") => Ok(()),
+        None | Some("replace") => Ok(false),
+        Some("append") => Ok(true),
         Some(_) => Err("mode must be replace or append".into()),
     }
+}
+
+/// An `open_library_image` / `open_image_path` call resolved to the media
+/// locator to open. The host places the artboard, then opens `path`.
+#[derive(Debug)]
+pub struct OpenRequest {
+    pub path: String,
+    pub append: bool,
 }
 
 // ── UI tools ─────────────────────────────────────────────────────────────
@@ -281,6 +290,8 @@ pub enum UiRequest {
     SetViewport { center_x: Option<f64>, center_y: Option<f64>, zoom: Option<f64> },
     /// Image-space (`screen: false`) or screen-space delta.
     PanViewport { delta_x: f64, delta_y: f64, screen: bool },
+    /// Place the next open of `path` (sent before an [`OpenRequest`] runs).
+    PlaceOpen { path: String, append: bool },
 }
 
 impl UiRequest {
@@ -367,6 +378,42 @@ pub fn edit_value_fields(op: &str) -> Result<&'static [(&'static str, &'static s
 }
 
 impl App {
+    /// The open request of an open tool, `None` for other tools.
+    pub async fn resolve_open_tool(
+        &self,
+        name: &str,
+        arguments: &Value,
+    ) -> Result<Option<OpenRequest>, String> {
+        let args = tool_args(name, arguments.clone())?;
+        let path = match name {
+            "open_image_path" => string(&args, "path")?,
+            "open_library_image" => {
+                let library_id = string(&args, "libraryId")?;
+                let media_id = optional_string(&args, "mediaId")?;
+                let path = optional_string(&args, "path")?;
+                let file_name = optional_string(&args, "name")?;
+                let fingerprint = optional_string(&args, "fingerprint")?;
+                let items = self.list_library_images(&library_id).await?.items;
+                let mut matches = items.into_iter().filter(|item| {
+                    media_id.as_ref() == Some(&item.path)
+                        || path.as_ref() == Some(&item.path)
+                        || file_name.as_ref() == Some(&item.name)
+                        || fingerprint.is_some() && fingerprint == item.fingerprint
+                });
+                let item = matches.next().ok_or("library item not found")?;
+                if matches.next().is_some() {
+                    return Err("library item selector is ambiguous".into());
+                }
+                item.path
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(OpenRequest {
+            path,
+            append: open_mode(&args)?,
+        }))
+    }
+
     /// Run a document tool against the open document / libraries.
     pub async fn call_document_tool(&self, name: &str, arguments: Value) -> Result<Value, String> {
         let args = tool_args(name, arguments)?;
@@ -396,33 +443,6 @@ impl App {
                     "isComplete": listing.is_complete,
                     "items": items,
                 }))
-            }
-            "open_library_image" => {
-                open_mode(&args)?;
-                let library_id = string(&args, "libraryId")?;
-                let media_id = optional_string(&args, "mediaId")?;
-                let path = optional_string(&args, "path")?;
-                let file_name = optional_string(&args, "name")?;
-                let fingerprint = optional_string(&args, "fingerprint")?;
-                let items = self.list_library_images(&library_id).await?.items;
-                let mut matches = items.into_iter().filter(|item| {
-                    media_id.as_ref() == Some(&item.path)
-                        || path.as_ref() == Some(&item.path)
-                        || file_name.as_ref() == Some(&item.name)
-                        || fingerprint.is_some() && fingerprint == item.fingerprint
-                });
-                let item = matches.next().ok_or("library item not found")?;
-                if matches.next().is_some() {
-                    return Err("library item selector is ambiguous".into());
-                }
-                self.open_image(&item.path).await?;
-                Ok(json!({ "opened": item.path }))
-            }
-            "open_image_path" => {
-                open_mode(&args)?;
-                let path = string(&args, "path")?;
-                self.open_image(&path).await?;
-                Ok(json!({ "path": path }))
             }
             "add_layer" => {
                 let kind = string(&args, "kind")?;

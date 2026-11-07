@@ -8,11 +8,12 @@ use std::sync::Arc;
 use gpui::Context;
 use serde_json::{json, Value};
 use shade_app::remote_control::{
-    start_remote_control_server, RemoteControlHandler, ToolFuture, UiRequest,
+    start_remote_control_server, OpenRequest, RemoteControlHandler, ToolFuture, UiRequest,
 };
 use shade_canvas::controls::pan_camera_by_screen_delta;
 use shade_canvas::view::viewport_zoom_percent;
 
+use crate::canvas::OpenMode;
 use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 
@@ -49,6 +50,19 @@ impl RemoteControlHandler for RemoteTools {
                     },
                 )
                 .await?;
+            }
+            let open = core
+                .run_ordered({
+                    let (name, arguments) = (name.clone(), arguments.clone());
+                    move |app| async move { app.resolve_open_tool(&name, &arguments).await }
+                })
+                .await?;
+            if let Some(OpenRequest { path, append }) = open {
+                ask_ui(&core, UiRequest::PlaceOpen { path: path.clone(), append }).await?;
+                let opened = path.clone();
+                core.run_ordered(move |app| async move { app.open_image(&opened).await })
+                    .await?;
+                return Ok(json!({ "opened": path }));
             }
             core.run_ordered(move |app| async move { app.call_document_tool(&name, arguments).await })
                 .await
@@ -137,6 +151,10 @@ impl Store {
                     camera.center_y += delta_y;
                 }
                 self.request_preview();
+            }
+            UiRequest::PlaceOpen { path, append } => {
+                let mode = if append { OpenMode::Append } else { OpenMode::Replace };
+                self.canvas.open_modes.insert(path, mode);
             }
         }
         cx.notify();

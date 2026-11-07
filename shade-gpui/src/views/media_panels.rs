@@ -153,7 +153,6 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
         .map(|l| (l.id.clone(), l.name.clone()))
         .collect();
     let copy_store = store.clone();
-    let first_selected = state.media.selection.selected.first().cloned();
     div()
         .absolute()
         .left_0()
@@ -176,13 +175,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                 .child(
                     h_flex()
                         .gap(spacing::XS4)
-                        .child(bar_button("open-selected", "Open Selected").on_click(act(store, move |s, cx| {
-                            // The GPUI editor shows one image: open the first selected.
-                            let key = first_selected.clone().expect("selection is not empty");
-                            let index = s.images.iter().position(|item| item.key == key).expect("listed");
-                            s.media.selection.clear();
-                            s.open_item(index, cx);
-                        })))
+                        .child(bar_button("open-selected", "Open Selected").on_click(act(store, |s, cx| s.open_selected(cx))))
                         .child(bar_button("export-selected", "Export Selected").disabled(busy).on_click(act(store, |s, cx| s.export_selected(cx))))
                         .child(bar_button("apply-preset", "Apply Preset").disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, cx| {
                             let presets = presets_store.read(cx).core.app.list_presets();

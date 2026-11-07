@@ -1,4 +1,4 @@
-use crate::editor::{LayerInfoResponse, PersistedLayerData};
+use crate::editor::PersistedLayerData;
 use crate::native::app::App;
 use crate::native::events::{AppEvent, PairingRequest};
 use crate::native::image_loaders::peer_thumbnail_cache_path;
@@ -522,50 +522,6 @@ impl App {
             ratings_updated,
             tags_added,
         })
-    }
-    pub async fn open_peer_image(
-        &self,
-        peer_endpoint_id: &str,
-        picture_id: String,
-        file_name: Option<String>,
-    ) -> Result<LayerInfoResponse, String> {
-        let open_request_id = self.editor().begin_open_request();
-        let peer = self.require_p2p()?;
-        let bytes = peer
-            .get_peer_image_bytes(peer_endpoint_id, &picture_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        let fingerprint = shade_io::fingerprint_from_bytes(&bytes).to_hex();
-        let _ = self
-            .sync_peer_snapshots_for_fingerprint(
-                peer_endpoint_id,
-                &fingerprint,
-                &peer,
-                Some(&picture_id),
-            )
-            .await;
-        self.register_image_source(&fingerprint, Some(&picture_id))
-            .await?;
-        let persisted = self.load_latest_edit_version(&fingerprint).await?;
-        let (image, info) = tokio::task::spawn_blocking(move || {
-            shade_io::decode_image_bytes_with_info(&bytes, file_name.as_deref())
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        self.install_opened_image(
-            open_request_id,
-            fingerprint,
-            Some(picture_id),
-            persisted,
-            |st| {
-                st.replace_with_linear_image(
-                    image.pixels.to_vec(),
-                    image.width,
-                    image.height,
-                    info.bit_depth,
-                )
-            },
-        )
     }
 }
 
