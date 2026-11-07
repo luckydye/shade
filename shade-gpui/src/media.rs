@@ -74,7 +74,6 @@ pub struct S3Draft {
 #[derive(Clone)]
 pub struct DraggedMedia {
     pub keys: Vec<String>,
-    pub local_paths: Vec<PathBuf>,
 }
 
 /// Value carried while reordering library tabs.

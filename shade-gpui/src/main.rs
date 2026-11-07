@@ -3,6 +3,7 @@ mod adjustments;
 mod app;
 mod canvas;
 mod core;
+mod drag_out;
 mod media;
 mod presets;
 mod remote_control;

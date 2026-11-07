@@ -222,6 +222,13 @@ impl App {
         )
         .await
     }
+    /// Original bytes of any grid item: local file, `s3://`, `ccapi://` or peer picture.
+    pub async fn load_media_bytes(&self, item: &crate::media::MediaItem) -> Result<Vec<u8>, String> {
+        match &item.peer {
+            Some(peer) => self.get_peer_image_bytes(&peer.peer_id, &peer.id).await,
+            None => self.load_picture_bytes(&item.path).await,
+        }
+    }
     /// Images of the built-in pictures library, as shared with peers.
     pub fn load_picture_entries(
         &self,
