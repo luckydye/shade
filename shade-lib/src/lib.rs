@@ -366,7 +366,7 @@ pub(crate) mod base64_serde {
 
 /// Parameters that define how a mask was generated.
 /// For gradient masks, stored so the UI can draw interactive handles.
-/// For brush masks, stores the serialized pixel data for persistence.
+/// For brush masks, stores the encoded mask for persistence.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum MaskParams {
     Linear {
@@ -383,6 +383,8 @@ pub enum MaskParams {
     Brush {
         width: u32,
         height: u32,
+        /// The mask as a lossless 8-bit grayscale PNG ([`MaskData::encode_png`]).
+        /// Empty while editing: the live pixels are in [`LayerStack::masks`].
         #[serde(with = "base64_serde")]
         pixels: Vec<u8>,
     },
@@ -501,6 +503,48 @@ impl MaskData {
                 }
             }
         }
+    }
+
+    /// Lossless 8-bit grayscale PNG of the mask: masks are mostly flat, so
+    /// this is orders of magnitude smaller than the raw pixels.
+    pub fn encode_png(&self) -> Vec<u8> {
+        use image::ImageEncoder;
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut png,
+            image::codecs::png::CompressionType::Default,
+            image::codecs::png::FilterType::Adaptive,
+        )
+        .write_image(
+            &self.pixels,
+            self.width,
+            self.height,
+            image::ExtendedColorType::L8,
+        )
+        .expect("encoding a mask as PNG into memory cannot fail");
+        png
+    }
+
+    /// Decode a mask written by [`Self::encode_png`]; errors unless it is an
+    /// 8-bit grayscale PNG of `width` × `height`.
+    pub fn decode_png(png: &[u8], width: u32, height: u32) -> Result<Self, String> {
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .map_err(|e| format!("mask is not a PNG: {e}"))?;
+        let image::DynamicImage::ImageLuma8(gray) = image else {
+            return Err("mask PNG is not 8-bit grayscale".into());
+        };
+        if gray.dimensions() != (width, height) {
+            return Err(format!(
+                "mask PNG is {}x{}, expected {width}x{height}",
+                gray.width(),
+                gray.height()
+            ));
+        }
+        Ok(Self {
+            width,
+            height,
+            pixels: gray.into_raw().into(),
+        })
     }
 
     /// Returns a downscaled copy of the mask, fitting within max_w × max_h

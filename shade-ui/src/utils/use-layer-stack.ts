@@ -513,6 +513,7 @@ export function useLayerStack() {
     removeMask,
     createBrushMask,
     stampBrushMask,
+    endBrushStroke: bridge.endBrushStroke,
     updateTextContent,
     updateTextStyle,
     setTextTransform,

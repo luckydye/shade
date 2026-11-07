@@ -201,7 +201,7 @@ impl EditorState {
             .map_err(|e| e.to_string())
     }
 
-    pub fn replace_stack(&mut self, layers_json: &str) -> Result<(), String> {
+    pub fn replace_stack(&mut self, layers_json: &str) -> Result<Vec<String>, String> {
         let data = serde_json::from_str(layers_json).map_err(|e| e.to_string())?;
         self.replace_document(data, "no image layers to preserve")
     }

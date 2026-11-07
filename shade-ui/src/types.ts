@@ -508,7 +508,9 @@ export type MutationRequest =
       collection_id: string;
       fingerprints: string[];
     }
-  | { type: "save_snapshot" };
+  | { type: "save_snapshot" }
+  /** Persist the document after the brush stroke's stamps. */
+  | { type: "end_brush_stroke" };
 
 export type ReadRequest =
   | { type: "list_media_ratings"; fingerprints: string[] }

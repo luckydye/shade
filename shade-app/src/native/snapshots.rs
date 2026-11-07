@@ -1,5 +1,5 @@
 use crate::editor::{
-    ensure_non_image_layers, non_image_layer_data, parse_layer_data,
+    ensure_masks_restored, ensure_non_image_layers, non_image_layer_data, parse_layer_data,
     PersistedEditVersion, PersistedLayerData,
 };
 use crate::native::app::App;
@@ -361,15 +361,16 @@ impl App {
                 "cannot load a snapshot without a loaded image".to_string()
             })?;
         let snapshot = self.load_snapshot_by_id(&fingerprint, &params.id).await?;
-        {
+        let mask_errors = {
             let mut st = self.editor();
-            st.replace_document(
+            let mask_errors = st.replace_document(
                 snapshot.data,
                 "cannot load a snapshot without a loaded image",
             )?;
             st.current_snapshot_id = Some(snapshot.id);
-        }
+            mask_errors
+        };
         self.broadcast_layer_stack();
-        Ok(())
+        ensure_masks_restored(mask_errors)
     }
 }

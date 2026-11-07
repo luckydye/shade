@@ -1,4 +1,6 @@
-use crate::editor::{EditorState, LayerInfoResponse, PersistedEditVersion};
+use crate::editor::{
+    ensure_masks_restored, EditorState, LayerInfoResponse, PersistedEditVersion,
+};
 use crate::native::app::{App, SUPERSEDED_IMAGE_LOAD_ERROR};
 use crate::native::events::AppEvent;
 use std::path::PathBuf;
@@ -14,13 +16,13 @@ impl App {
         persisted: Option<PersistedEditVersion>,
         replace: impl FnOnce(&mut EditorState) -> LayerInfoResponse,
     ) -> Result<LayerInfoResponse, String> {
-        let response = {
+        let (response, mask_errors) = {
             let mut st = self.editor();
             if !st.is_current_open_request(open_request_id) {
                 return Err(SUPERSEDED_IMAGE_LOAD_ERROR.into());
             }
             let mut response = replace(&mut st);
-            st.restore_persisted_layers(
+            let mask_errors = st.restore_persisted_layers(
                 fingerprint.clone(),
                 source_name.clone(),
                 persisted,
@@ -28,13 +30,14 @@ impl App {
             let st = &mut *st;
             st.history.reset(&st.stack);
             response.fingerprint = Some(fingerprint);
-            response
+            (response, mask_errors)
         };
         self.emit(AppEvent::ImageOpened {
             info: response.clone(),
             source_name,
         });
         self.broadcast_layer_stack();
+        ensure_masks_restored(mask_errors)?;
         Ok(response)
     }
 
