@@ -446,6 +446,69 @@ impl Renderer {
         result
     }
 
+    /// Render `stack` from GPU-resident sources ([`Self::set_preview_source`]) to
+    /// premultiplied RGBA half floats (`f16` bits) in linear light, unclamped.
+    /// `crop` is the region of the document frame to render (`None`: all of it);
+    /// `primaries` takes linear AP1 to the output primaries, e.g.
+    /// [`ColorMatrix3x3::AP1_TO_DISPLAY_P3`].
+    pub async fn render_stack_linear_f16(
+        &self,
+        stack: &LayerStack,
+        canvas_width: u32,
+        canvas_height: u32,
+        target_width: u32,
+        target_height: u32,
+        crop: Option<PreviewCrop>,
+        quality: PreviewQuality,
+        primaries: &ColorMatrix3x3,
+    ) -> Result<Vec<u16>> {
+        for entry in stack.layers.iter().filter(|e| e.visible) {
+            if let Layer::Image { texture_id, .. } = &entry.layer {
+                if !self.preview_sources.borrow().contains_key(texture_id) {
+                    anyhow::bail!("preview source {texture_id} was not uploaded");
+                }
+            }
+        }
+        let accum = self.render_stack_texture(
+            stack,
+            &|id| self.preview_sources.borrow().get(&id).cloned(),
+            canvas_width,
+            canvas_height,
+            target_width,
+            target_height,
+            crop,
+            quality,
+        )?;
+        let linear = self.apply_color_transform(
+            &accum,
+            ColorTransformUniform::acescct_to_linear(primaries),
+        );
+        self.ctx.release_work_texture(accum);
+        self.readback_texture(
+            &linear,
+            target_width,
+            target_height,
+            target_width * 8,
+            "readback linear f16 encoder",
+            (target_width * target_height * 4) as usize,
+            |row, out| {
+                for pixel in row.chunks_exact(8) {
+                    let c = |i: usize| u16::from_ne_bytes([pixel[i], pixel[i + 1]]);
+                    let a = f16::from_bits(c(6)).to_f32();
+                    for i in [0, 2, 4] {
+                        out.push(if a == 1.0 {
+                            c(i)
+                        } else {
+                            f16::from_f32(f16::from_bits(c(i)).to_f32() * a).to_bits()
+                        });
+                    }
+                    out.push(c(6));
+                }
+            },
+        )
+        .await
+    }
+
     /// Upload a layer source (ACEScct working space, as produced by shade-io) once
     /// and keep it GPU-resident for `render_preview`. Replaces any previous source
     /// with the same id.
