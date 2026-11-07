@@ -1,16 +1,6 @@
 version: "3"
 
 tasks:
-  ui:dev:
-    desc: Start the UI dev server
-    dir: shade-ui
-    cmd: bun run dev
-
-  ui:build:
-    desc: Build the UI for production
-    dir: shade-ui
-    cmd: bun run build
-
   web:dev:
     desc: Start the web-only wasm UI
     dir: shade-web
@@ -23,8 +13,7 @@ tasks:
 
   web:wasm:
     desc: Build the wasm bundle consumed by the web UI
-    dir: shade-wasm
-    cmd: bun run build
+    cmd: bash scripts/build-wasm.sh
 
   website:dev:
     desc: Dev the website
@@ -39,7 +28,7 @@ tasks:
       - task: web:wasm
       - task: web:build
       - bun run build
-      - mv ../web/dist dist/app
+      - mv ../shade-web/dist/shade dist/app
 
   dev:
     desc: Run the desktop app (shade-gpui)

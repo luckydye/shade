@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 wasm-pack build shade-wasm \
   --target web \
-  --out-dir pkg \
+  --out-dir ../shade-web/src/wasm \
+  --no-pack \
   --dev
-echo "WASM dev build complete -> shade-wasm/pkg/"
+echo "WASM dev build complete -> shade-web/src/wasm/"

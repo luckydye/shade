@@ -39,10 +39,6 @@ jobs:
       - name: Build WASM
         run: bash scripts/build-wasm.sh
 
-      - name: Install shade-ui dependencies
-        run: bun install
-        working-directory: shade-ui
-
       - name: Install shade-web dependencies
         run: bun install
         working-directory: shade-web

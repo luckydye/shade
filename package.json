@@ -2,10 +2,7 @@
   "name": "shade-workspace",
   "private": true,
   "workspaces": [
-    "shade-ui",
-    "shade-wasm",
-    "shade-web",
-    "shade-viewport"
+    "shade-web"
   ],
   "dependencies": {
     "@biomejs/biome": "^2.4.7",

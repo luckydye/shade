@@ -14,3 +14,4 @@ models
 .idea
 .worktree
 .deepsec
+shade-web/src/wasm
