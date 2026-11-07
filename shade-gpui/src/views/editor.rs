@@ -142,7 +142,8 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
         )
 }
 
-/// "Zoom N%" at the top right while not at fit; click to fit.
+/// "Zoom N%" chip at the top right while not at fit; click to fit. A dark
+/// translucent backdrop keeps it readable over bright images (`Viewport.tsx`).
 pub fn zoom_pill(entity: &Entity<Store>, state: &Store) -> Option<impl IntoElement> {
     let zoom = state.viewport.camera.zoom;
     if state.overlay_view().is_none() || (zoom - 1.0).abs() < 0.001 {
@@ -150,16 +151,30 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store) -> Option<impl IntoEleme
     }
     let percent = state.zoom_percent()?;
     let target = entity.clone();
+    let white = |alpha| gpui::hsla(0., 0., 1., alpha);
+    let black = |alpha| gpui::hsla(0., 0., 0., alpha);
     Some(
-        div().absolute().top(spacing::XS2).right(spacing::XS2).child(
-            Button::new("zoom-indicator")
-                .small()
-                .ghost()
-                .occlude()
-                .rounded(radius::FULL)
-                .label(format!("Zoom  {percent}%"))
-                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.fit_view(cx))),
-        ),
+        h_flex()
+            .id("zoom-indicator")
+            .occlude()
+            .absolute()
+            .top(spacing::XS2)
+            .right(spacing::XS2)
+            .gap(spacing::XS4)
+            .px(spacing::XS3)
+            .py(spacing::XS4)
+            .rounded(radius::FULL)
+            .border_1()
+            .border_color(white(0.1))
+            .bg(black(0.5))
+            .hover(|s| s.border_color(white(0.2)).bg(black(0.6)))
+            .cursor_pointer()
+            .text_size(px(11.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(white(0.75))
+            .child("ZOOM")
+            .child(div().text_color(white(0.35)).child(format!("{percent}%")))
+            .on_click(move |_, _, cx| target.update(cx, |s, cx| s.fit_view(cx))),
     )
 }
 
