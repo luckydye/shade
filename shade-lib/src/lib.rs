@@ -236,8 +236,13 @@ pub struct CurveControlPoint {
     pub y: f32,
 }
 
-/// Tone curve LUT; the math lives in `shade_canvas::curve` (shared with the UI).
-pub fn build_curve_lut_from_points(points: &[CurveControlPoint]) -> Vec<f32> {
+pub use shade_canvas::curve::CurveRange;
+
+/// Curve LUT in `range`; the math lives in `shade_canvas::curve` (shared with the UI).
+pub fn build_curve_lut_from_points(
+    points: &[CurveControlPoint],
+    range: CurveRange,
+) -> Vec<f32> {
     let points: Vec<_> = points
         .iter()
         .map(|p| shade_canvas::curve::ControlPoint {
@@ -245,7 +250,7 @@ pub fn build_curve_lut_from_points(points: &[CurveControlPoint]) -> Vec<f32> {
             y: p.y as f64,
         })
         .collect();
-    shade_canvas::curve::build_lut(&points, shade_canvas::curve::CurveRange::Tone)
+    shade_canvas::curve::build_lut(&points, range)
         .iter()
         .map(|&v| v as f32)
         .collect()
@@ -1799,13 +1804,16 @@ mod tests {
 
     #[test]
     fn curve_lut_respects_endpoint_clamps() {
-        let lut = build_curve_lut_from_points(&[
-            CurveControlPoint { x: 0.0, y: 0.2 },
-            CurveControlPoint { x: 64.0, y: 0.25 },
-            CurveControlPoint { x: 128.0, y: 0.5 },
-            CurveControlPoint { x: 192.0, y: 0.75 },
-            CurveControlPoint { x: 255.0, y: 0.8 },
-        ]);
+        let lut = build_curve_lut_from_points(
+            &[
+                CurveControlPoint { x: 0.0, y: 0.2 },
+                CurveControlPoint { x: 64.0, y: 0.25 },
+                CurveControlPoint { x: 128.0, y: 0.5 },
+                CurveControlPoint { x: 192.0, y: 0.75 },
+                CurveControlPoint { x: 255.0, y: 0.8 },
+            ],
+            CurveRange::Tone,
+        );
         assert!(
             (lut[0] - 0.2).abs() < 0.0001,
             "left clamp should drive lut[0]"
