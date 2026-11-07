@@ -176,7 +176,7 @@ export const Slider: Component<{
           step={props.step ?? 0.01}
           value={currentValue()}
           aria-label={props.label}
-          class="shade-slider absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+          class="shade-slider absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 touch-compact:touch-none"
           style={{ "--slider-accent": accent() }}
           onInput={(event) => {
             if (activePointer) return;
