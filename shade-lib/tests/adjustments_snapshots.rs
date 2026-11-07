@@ -1,7 +1,7 @@
 use shade_lib::{
     build_curve_lut_from_points, AdjustmentOp, ColorParams, ColorSpace,
-    CurveControlPoint, DenoiseParams, FloatImage, GlowParams, GrainParams, HslParams,
-    LayerStack, Renderer, SharpenParams, VignetteParams,
+    CurveControlPoint, CurveRange, DenoiseParams, FloatImage, GlowParams, GrainParams,
+    HslParams, LayerStack, Renderer, SharpenParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -159,30 +159,42 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
         SnapshotCase {
             name: "curves",
             ops: vec![AdjustmentOp::Curves {
-                lut_r: build_curve_lut_from_points(&[
-                    CurveControlPoint { x: 0.0, y: 0.0 },
-                    CurveControlPoint { x: 72.0, y: 0.2 },
-                    CurveControlPoint { x: 188.0, y: 0.86 },
-                    CurveControlPoint { x: 255.0, y: 1.0 },
-                ]),
-                lut_g: build_curve_lut_from_points(&[
-                    CurveControlPoint { x: 0.0, y: 0.0 },
-                    CurveControlPoint { x: 96.0, y: 0.28 },
-                    CurveControlPoint { x: 176.0, y: 0.74 },
-                    CurveControlPoint { x: 255.0, y: 1.0 },
-                ]),
-                lut_b: build_curve_lut_from_points(&[
-                    CurveControlPoint { x: 0.0, y: 0.0 },
-                    CurveControlPoint { x: 64.0, y: 0.1 },
-                    CurveControlPoint { x: 200.0, y: 0.84 },
-                    CurveControlPoint { x: 255.0, y: 1.0 },
-                ]),
-                lut_master: build_curve_lut_from_points(&[
-                    CurveControlPoint { x: 0.0, y: 0.0 },
-                    CurveControlPoint { x: 80.0, y: 0.18 },
-                    CurveControlPoint { x: 200.0, y: 0.88 },
-                    CurveControlPoint { x: 255.0, y: 1.0 },
-                ]),
+                lut_r: build_curve_lut_from_points(
+                    &[
+                        CurveControlPoint { x: 0.0, y: 0.0 },
+                        CurveControlPoint { x: 72.0, y: 0.2 },
+                        CurveControlPoint { x: 188.0, y: 0.86 },
+                        CurveControlPoint { x: 255.0, y: 1.0 },
+                    ],
+                    CurveRange::Tone,
+                ),
+                lut_g: build_curve_lut_from_points(
+                    &[
+                        CurveControlPoint { x: 0.0, y: 0.0 },
+                        CurveControlPoint { x: 96.0, y: 0.28 },
+                        CurveControlPoint { x: 176.0, y: 0.74 },
+                        CurveControlPoint { x: 255.0, y: 1.0 },
+                    ],
+                    CurveRange::Tone,
+                ),
+                lut_b: build_curve_lut_from_points(
+                    &[
+                        CurveControlPoint { x: 0.0, y: 0.0 },
+                        CurveControlPoint { x: 64.0, y: 0.1 },
+                        CurveControlPoint { x: 200.0, y: 0.84 },
+                        CurveControlPoint { x: 255.0, y: 1.0 },
+                    ],
+                    CurveRange::Tone,
+                ),
+                lut_master: build_curve_lut_from_points(
+                    &[
+                        CurveControlPoint { x: 0.0, y: 0.0 },
+                        CurveControlPoint { x: 80.0, y: 0.18 },
+                        CurveControlPoint { x: 200.0, y: 0.88 },
+                        CurveControlPoint { x: 255.0, y: 1.0 },
+                    ],
+                    CurveRange::Tone,
+                ),
                 per_channel: true,
                 control_points: None,
             }],
@@ -191,12 +203,15 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
         SnapshotCase {
             name: "lscurve",
             ops: vec![AdjustmentOp::LsCurve {
-                lut: build_curve_lut_from_points(&[
-                    CurveControlPoint { x: 0.0, y: 0.0 },
-                    CurveControlPoint { x: 64.0, y: 0.14 },
-                    CurveControlPoint { x: 184.0, y: 0.82 },
-                    CurveControlPoint { x: 255.0, y: 1.0 },
-                ]),
+                lut: build_curve_lut_from_points(
+                    &[
+                        CurveControlPoint { x: 0.0, y: 0.0 },
+                        CurveControlPoint { x: 64.0, y: 0.14 },
+                        CurveControlPoint { x: 184.0, y: 0.82 },
+                        CurveControlPoint { x: 255.0, y: 1.0 },
+                    ],
+                    CurveRange::Ls,
+                ),
                 control_points: None,
             }],
             compare_to_original: false,

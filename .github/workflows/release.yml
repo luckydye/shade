@@ -20,6 +20,9 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
 
+      - name: Install Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
       - name: Build Shade.app
         run: bash scripts/bundle-macos.sh
 

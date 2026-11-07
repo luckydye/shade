@@ -426,7 +426,7 @@ impl CurveKind {
                 y: p.y as f32,
             })
             .collect();
-        let lut = shade_lib::build_curve_lut_from_points(&points);
+        let lut = shade_lib::build_curve_lut_from_points(&points, self.range());
         match self {
             CurveKind::Tone => {
                 values.curves = Some(CurvesValues {

@@ -2,8 +2,8 @@ use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::{
     build_curve_lut_from_points, linear_lut, AdjustmentOp, ColorParams,
-    CurveControlPoint, DenoiseParams, GlowParams, GrainParams, HslParams, SharpenParams,
-    VignetteParams,
+    CurveControlPoint, CurveRange, DenoiseParams, GlowParams, GrainParams, HslParams,
+    SharpenParams, VignetteParams,
 };
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -97,7 +97,10 @@ impl EditorState {
                             lut_r: linear_lut(),
                             lut_g: linear_lut(),
                             lut_b: linear_lut(),
-                            lut_master: build_curve_lut_from_points(&curve_points),
+                            lut_master: build_curve_lut_from_points(
+                                &curve_points,
+                                CurveRange::Tone,
+                            ),
                             per_channel: false,
                             control_points: Some(curve_points),
                         };
@@ -114,7 +117,10 @@ impl EditorState {
                         let curve_points =
                             params.curve_points.ok_or("missing curve_points")?;
                         let next = AdjustmentOp::LsCurve {
-                            lut: build_curve_lut_from_points(&curve_points),
+                            lut: build_curve_lut_from_points(
+                                &curve_points,
+                                CurveRange::Ls,
+                            ),
                             control_points: Some(curve_points),
                         };
                         if let Some(op) = ops
