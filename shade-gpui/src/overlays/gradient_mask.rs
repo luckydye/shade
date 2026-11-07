@@ -1,4 +1,4 @@
-//! Gradient mask handles (shade-ui Viewport.tsx `drawMaskOverlay`) and the
+//! Gradient mask handles (shade-web Viewport.tsx `drawMaskOverlay`) and the
 //! linear / radial switch, while the selected layer's gradient mask is
 //! selected.
 

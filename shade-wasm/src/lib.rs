@@ -39,7 +39,7 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue>
     serde_wasm_bindgen::from_value(value).map_err(js_err)
 }
 
-/// Editor mutations sent by the web worker (`MutationRequest` in shade-ui).
+/// Editor mutations sent by the web worker (`MutationRequest` in shade-web).
 /// Persisted-document payloads travel as JSON strings: their maps are keyed
 /// by integer ids, which serde cannot read back through an internally tagged
 /// enum.
@@ -345,7 +345,7 @@ pub async fn render_preview_rgba(request: JsValue) -> Result<JsValue, JsValue> {
     rendered_frame(&pixels, request.target_width, request.target_height)
 }
 
-// ── Pure canvas math for the main-thread UI (`CoreMath` in shade-ui) ────────
+// ── Pure canvas math for the main-thread UI (`CoreMath` in shade-web) ────────
 
 #[wasm_bindgen]
 pub fn curve_normalize_interior_point(

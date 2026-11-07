@@ -6,7 +6,7 @@ This document defines the default UI system for Shade.
 
 The target is dense professional software that still feels legible to a first-time user. Density is allowed. Visual drift is not. Every new panel, list, toolbar, and inspector should align to the same spacing, columns, typography, and state rules unless there is a clear reason not to.
 
-This version is tailored for the current `shade-ui` stack:
+This version is tailored for the current web UI stack (`shade-web/src/ui`):
 
 - Tailwind v4 for layout, spacing, sizing, and typography.
 - CSS custom properties for semantic colors and surfaces.

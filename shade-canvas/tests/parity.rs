@@ -1,5 +1,5 @@
 //! Parity with the TypeScript originals. `parity_expected.json` was produced by
-//! running the TS modules (shade-viewport, curve-utils.ts, crop-aspect.ts and
+//! running the TS modules (shade-web/src/viewport, curve-utils.ts, crop-aspect.ts and
 //! the use-open-image.ts viewport math) under bun on the same inputs as below.
 
 use serde_json::Value;

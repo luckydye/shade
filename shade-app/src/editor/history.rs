@@ -1,5 +1,5 @@
 //! Undo / redo over whole layer-stack snapshots (port of
-//! `shade-ui/src/utils/history.ts`). Changes recorded within
+//! `shade-web/src/ui/utils/history.ts`). Changes recorded within
 //! [`HISTORY_MERGE_MS`] of the previous change merge into one step, so a
 //! slider drag undoes as a unit. Pure: the caller supplies the clock.
 

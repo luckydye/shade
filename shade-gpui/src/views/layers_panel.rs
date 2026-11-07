@@ -1,4 +1,4 @@
-//! Layer list at the top of the inspector (shade-ui Inspector.tsx
+//! Layer list at the top of the inspector (shade-web Inspector.tsx
 //! `DesktopLayerList`): add, select, rename, reorder by drag, show/hide,
 //! delete, mask rows with thumbnail + remove, and the selected layer's
 //! opacity. Text layers get the text style editor below the list.

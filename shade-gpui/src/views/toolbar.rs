@@ -1,4 +1,4 @@
-//! Window toolbar (port of `shade-ui/src/components/Toolbar.tsx`), drawn in
+//! Window toolbar (port of `shade-web/src/ui/components/Toolbar.tsx`), drawn in
 //! the transparent macOS titlebar via gpui-component's `TitleBar`.
 
 use gpui::{div, point, prelude::*, px, Action, App, Pixels, Point};

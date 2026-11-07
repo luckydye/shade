@@ -1,5 +1,5 @@
 //! Pin GPUI elements to artboard coordinates (port of
-//! `shade-viewport/src/overlay-anchor.ts`). Elements keep their screen size
+//! `shade-web/src/viewport/overlay-anchor.ts`). Elements keep their screen size
 //! and only follow the anchor's position — right for control chrome such as
 //! the artboard title or text quick controls.
 //!

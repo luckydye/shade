@@ -228,7 +228,7 @@ impl LayerControls {
     }
 }
 
-/// Floating pill at the viewport's top left (shade-ui mask controls).
+/// Floating pill at the viewport's top left (shade-web mask controls).
 pub fn pill(cx: &App) -> Div {
     let style = cx.global::<Style>();
     div()

@@ -1,4 +1,4 @@
-//! Text layers on the canvas (shade-ui Viewport.tsx text tool): the text
+//! Text layers on the canvas (shade-web Viewport.tsx text tool): the text
 //! tool adds a layer at the click or edits the one under it, a double click
 //! edits a text layer, a press elsewhere ends editing. The text field and the
 //! quick controls live in `views/layer_controls.rs` (they own input state).

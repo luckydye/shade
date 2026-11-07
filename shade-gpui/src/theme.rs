@@ -1,4 +1,4 @@
-//! Shade design tokens (ported from `shade-ui/src/theme.css`) applied onto
+//! Shade design tokens (ported from `shade-web/src/ui/theme.css`) applied onto
 //! gpui-component's theme. Dark is the primary appearance; light mirrors the
 //! `prefers-color-scheme: light` overrides.
 

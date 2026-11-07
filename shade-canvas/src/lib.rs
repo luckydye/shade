@@ -1,5 +1,5 @@
 //! Pure canvas / viewport geometry shared by the GPUI app and the web build.
-//! Ported from `shade-viewport` and the pure math parts of `shade-ui`.
+//! Ported from `shade-web/src/viewport` and the pure math parts of `shade-web`.
 
 pub mod controls;
 pub mod crop;

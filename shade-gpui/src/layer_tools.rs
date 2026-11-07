@@ -31,7 +31,7 @@ use crate::overlays::OverlayView;
 use crate::store::Store;
 
 pub const BRUSH_RADIUS_RANGE: (f32, f32) = (5.0, 500.0);
-/// Brush mask painting overlay colour (shade-ui `use-brush-overlay.ts`).
+/// Brush mask painting overlay colour (shade-web `use-brush-overlay.ts`).
 pub const MASK_OVERLAY_BGRA: [u8; 3] = [30, 30, 220];
 pub const MASK_OVERLAY_ALPHA: f32 = 0.4;
 /// Screen distance (px) at which a gradient handle is grabbed.
@@ -151,7 +151,7 @@ impl GradientShape {
         }
     }
 
-    /// Switch kind, keeping the geometry roughly in place (shade-ui
+    /// Switch kind, keeping the geometry roughly in place (shade-web
     /// `setGradientMaskKind`).
     pub fn converted(self, radial: bool) -> Self {
         match (self, radial) {
@@ -489,7 +489,7 @@ impl Store {
     // ── Gradient masks ──────────────────────────────────────────────────
 
     /// Give layer `idx` a top-to-bottom linear gradient mask unless it has
-    /// a gradient already (shade-ui `activateGradientMaskTool`).
+    /// a gradient already (shade-web `activateGradientMaskTool`).
     pub fn ensure_gradient_mask(&mut self, idx: usize, cx: &mut Context<Self>) {
         let existing = self
             .layer_info(idx)
@@ -624,7 +624,7 @@ impl Store {
     }
 
     /// Extend the stroke to `local`, stamping at fixed spacing along the way
-    /// (shade-ui `brush_paint` gesture).
+    /// (shade-web `brush_paint` gesture).
     pub fn extend_stroke(&mut self, view: &OverlayView, local: Point, cx: &mut Context<Self>) {
         let spacing = f64::from(self.layer_tools.brush.radius * 0.3).max(1.0);
         let stroke = self.layer_tools.stroke.as_mut().expect("no stroke in progress");
@@ -774,7 +774,7 @@ impl Store {
         Some((idx, self.text_layer(idx)?))
     }
 
-    /// Topmost visible text layer under `local` (shade-ui
+    /// Topmost visible text layer under `local` (shade-web
     /// `textLayerAtImagePoint`).
     pub fn text_layer_at(&self, view: &OverlayView, local: Point) -> Option<usize> {
         let at = view.to_artboard(local);
@@ -908,7 +908,7 @@ impl Store {
     }
 
     /// Text tool click: edit the text layer under the pointer, or add a new
-    /// one there and edit it (shade-ui `createTextLayerAtScreenPoint`).
+    /// one there and edit it (shade-web `createTextLayerAtScreenPoint`).
     pub fn text_tool_click(&mut self, view: &OverlayView, local: Point, cx: &mut Context<Self>) {
         self.put_tool(Tool::Select);
         if let Some(idx) = self.text_layer_at(view, local) {
@@ -1045,7 +1045,7 @@ pub fn freehand_point(at: Point) -> FreehandPoint {
     }
 }
 
-/// Best-effort family name from a font file name (shade-ui
+/// Best-effort family name from a font file name (shade-web
 /// `deriveFamilyFromFilename`).
 pub fn font_family_from_file_name(file_name: &str) -> String {
     let stem = file_name
