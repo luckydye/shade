@@ -414,6 +414,10 @@ export async function stampBrushMask(
   });
   return;
 }
+
+export async function endBrushStroke(): Promise<void> {
+  await sendMutation({ type: "end_brush_stroke" });
+}
 // ── Collections ──────────────────────────────────────────────────────────────
 
 export function listCollections(libraryId: string): Promise<Collection[]> {

@@ -51,7 +51,7 @@ pub fn synced_mask_params(
             shade_lib::MaskParams::Brush {
                 width: data.width,
                 height: data.height,
-                pixels: data.pixels.to_vec(),
+                pixels: data.encode_png(),
             }
         }
         _ => params.clone(),
@@ -138,13 +138,18 @@ pub fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String> {
         image_transform: None,
     })
 }
+/// Rebuild the masks of `stack.layers[base_idx..]` from persisted params.
+/// Returns one error per brush mask that cannot be decoded (e.g. one saved in
+/// the old raw-pixel format); that layer gets an empty brush mask, so its
+/// adjustment is hidden rather than applied to the whole image.
 pub fn restore_masks_from_params(
     stack: &mut LayerStack,
     base_idx: usize,
     saved_params: &HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
     width: u32,
     height: u32,
-) {
+) -> Vec<String> {
+    let mut errors = Vec::new();
     for i in base_idx..stack.layers.len() {
         let Some(old_id) = stack.layers[i].mask else {
             continue;
@@ -168,14 +173,22 @@ pub fn restore_masks_from_params(
                 width: bw,
                 height: bh,
                 pixels,
-            } => shade_lib::MaskData {
-                width: *bw,
-                height: *bh,
-                pixels: pixels.clone().into(),
-            },
+            } => shade_lib::MaskData::decode_png(pixels, *bw, *bh).unwrap_or_else(|e| {
+                errors.push(format!("layer {i}: brush mask could not be restored: {e}"));
+                shade_lib::MaskData::new_empty(*bw, *bh)
+            }),
         };
         stack.set_mask_with_params(i, mask, params.clone());
     }
+    errors
+}
+/// Fail with the per-layer mask errors of [`restore_masks_from_params`]; called
+/// once the rest of the document load is committed, so it surfaces loudly.
+pub fn ensure_masks_restored(mask_errors: Vec<String>) -> Result<(), String> {
+    if mask_errors.is_empty() {
+        return Ok(());
+    }
+    Err(mask_errors.join("; "))
 }
 /// Re-register persisted fonts on the stack so text layers can lay out after
 /// reload. `LayerStack::restore_fonts` migrates legacy ids onto deterministic
@@ -201,13 +214,13 @@ pub fn build_persisted_layer_stack(
     stack.add_image_layer(texture_id, width, height);
     let base_idx = stack.layers.len();
     stack.layers.extend(persisted.data.layers.clone());
-    restore_masks_from_params(
+    ensure_masks_restored(restore_masks_from_params(
         &mut stack,
         base_idx,
         &persisted.data.mask_params,
         width,
         height,
-    );
+    ))?;
     restore_fonts_into_stack(&mut stack, &persisted.data.fonts);
     stack.frame = persisted.data.frame;
     stack.background_color = persisted.data.background_color;
@@ -356,12 +369,13 @@ impl EditorState {
     /// Keep the image layers and replace everything above them with `layers`,
     /// rebuilding their masks from `mask_params` at canvas size. Callers bump
     /// `stack.generation` after applying any further document fields.
+    /// `Ok` holds the per-layer mask errors of [`restore_masks_from_params`].
     pub fn replace_non_image_layers(
         &mut self,
         layers: Vec<shade_lib::LayerEntry>,
         mask_params: &HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
         missing_image_error: &str,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
         let image_layers: Vec<_> = self
             .stack
             .layers
@@ -378,8 +392,7 @@ impl EditorState {
         let base_idx = self.stack.layers.len();
         self.stack.layers.extend(layers);
         let (w, h) = (self.canvas_width, self.canvas_height);
-        restore_masks_from_params(&mut self.stack, base_idx, mask_params, w, h);
-        Ok(())
+        Ok(restore_masks_from_params(&mut self.stack, base_idx, mask_params, w, h))
     }
 
     /// [`Self::replace_non_image_layers`] plus the layers' fonts; bumps the
@@ -390,11 +403,12 @@ impl EditorState {
         mask_params: &HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
         fonts: &HashMap<FontId, FontEntry>,
         missing_image_error: &str,
-    ) -> Result<(), String> {
-        self.replace_non_image_layers(layers, mask_params, missing_image_error)?;
+    ) -> Result<Vec<String>, String> {
+        let mask_errors =
+            self.replace_non_image_layers(layers, mask_params, missing_image_error)?;
         restore_fonts_into_stack(&mut self.stack, fonts);
         self.stack.generation += 1;
-        Ok(())
+        Ok(mask_errors)
     }
 
     pub fn restore_persisted_layers(
@@ -402,12 +416,12 @@ impl EditorState {
         fingerprint: String,
         source_name: Option<String>,
         persisted: Option<PersistedEditVersion>,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
         self.current_image_hash = Some(fingerprint);
         self.current_image_source = source_name;
         self.current_snapshot_id = persisted.as_ref().map(|v| v.id.clone());
         let Some(persisted) = persisted else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         self.replace_document(
             persisted.data,
@@ -417,13 +431,14 @@ impl EditorState {
 
     /// Replace every non-image part of the document (layers, masks, fonts,
     /// frame, background, image transform) with persisted edit data.
+    /// `Ok` holds the per-layer mask errors of [`restore_masks_from_params`].
     pub fn replace_document(
         &mut self,
         data: PersistedLayerData,
         missing_image_error: &str,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
         ensure_non_image_layers(&data.layers)?;
-        self.replace_non_image_layers(
+        let mask_errors = self.replace_non_image_layers(
             data.layers,
             &data.mask_params,
             missing_image_error,
@@ -435,7 +450,7 @@ impl EditorState {
             set_base_image_transform(&mut self.stack, transform);
         }
         self.stack.generation += 1;
-        Ok(())
+        Ok(mask_errors)
     }
 
     /// Clone what a render worker needs. Errors when no image is loaded.

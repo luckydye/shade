@@ -85,7 +85,10 @@ enum Mutation {
     ResetHistory,
 }
 
-fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<(), String> {
+/// `Ok` holds the per-layer mask errors of a document load
+/// (`restore_masks_from_params`); every other mutation has none.
+fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String>, String> {
+    let mut mask_errors = Vec::new();
     match mutation {
         Mutation::AddLayer { kind } => st.add_layer(&kind).map(drop),
         Mutation::DeleteLayer(p) => st.delete_layer(p),
@@ -93,7 +96,9 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<(), String
         Mutation::SetLayerVisible(p) => st.set_layer_visible(p),
         Mutation::SetLayerOpacity(p) => st.set_layer_opacity(p),
         Mutation::RenameLayer(p) => st.rename_layer(p),
-        Mutation::ReplaceStack { layers_json } => st.replace_stack(&layers_json),
+        Mutation::ReplaceStack { layers_json } => {
+            st.replace_stack(&layers_json).map(|e| mask_errors = e)
+        }
         Mutation::ApplyEdit(p) => st.apply_edit(p),
         Mutation::ApplyGradientMask(p) => st.apply_gradient_mask(p),
         Mutation::RemoveMask(p) => st.remove_mask(p),
@@ -125,11 +130,14 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<(), String
                 &file.fonts,
                 "cannot load a preset without a loaded image",
             )
+            .map(|e| mask_errors = e)
         }
-        Mutation::LoadEditVersion { json } => st.replace_document(
-            serde_json::from_str(&json).map_err(|e| e.to_string())?,
-            "cannot load a snapshot without a loaded image",
-        ),
+        Mutation::LoadEditVersion { json } => st
+            .replace_document(
+                serde_json::from_str(&json).map_err(|e| e.to_string())?,
+                "cannot load a snapshot without a loaded image",
+            )
+            .map(|e| mask_errors = e),
         Mutation::Undo => {
             st.history.undo(&mut st.stack);
             Ok(())
@@ -142,20 +150,22 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<(), String
             st.history.reset(&st.stack);
             Ok(())
         }
-    }
+    }?;
+    Ok(mask_errors)
 }
 
 /// Apply one editor mutation (`MutationRequest` JSON) and record the result
 /// in the undo history — the web counterpart of the native `App::edit`. The
-/// worker persists and broadcasts afterwards.
+/// worker persists and broadcasts afterwards, then throws the returned
+/// per-layer mask errors of a document load, if any.
 #[wasm_bindgen]
-pub fn mutate(request_json: &str) -> Result<(), JsValue> {
+pub fn mutate(request_json: &str) -> Result<Vec<String>, JsValue> {
     let mutation: Mutation = serde_json::from_str(request_json).map_err(js_err)?;
     EDITOR.with(|editor| {
         let st = &mut *editor.borrow_mut();
-        apply_mutation(st, mutation).map_err(js_err)?;
+        let mask_errors = apply_mutation(st, mutation).map_err(js_err)?;
         st.history.record(&st.stack, js_sys::Date::now());
-        Ok(())
+        Ok(mask_errors)
     })
 }
 

@@ -140,10 +140,8 @@ function currentEditVersion(): BrowserEditVersion {
   return JSON.parse(wasm.stack_snapshot_json()) as BrowserEditVersion;
 }
 
-/** Apply an editor mutation in the shared Rust core (which records undo
- * history), persist the document and broadcast the new stack. */
-async function edit(request: object) {
-  wasm.mutate(JSON.stringify(request));
+/** Persist the document and broadcast the new stack. */
+async function commitEditorChange() {
   if (currentFingerprint) {
     await browserSnapshotsPlatform.persistCurrentSnapshot(
       currentEditVersion(),
@@ -153,13 +151,30 @@ async function edit(request: object) {
   broadcastLayerStack();
 }
 
+/** A document load applied everything except the masks it reports, which
+ * are left empty; fail loudly once the document is committed. */
+function throwMaskErrors(maskErrors: string[]) {
+  if (maskErrors.length > 0) throw new Error(maskErrors.join("; "));
+}
+
+/** Apply an editor mutation in the shared Rust core (which records undo
+ * history), then commit it. */
+async function edit(request: object) {
+  const maskErrors = wasm.mutate(JSON.stringify(request));
+  await commitEditorChange();
+  throwMaskErrors(maskErrors);
+}
+
 async function handleMutation(request: MutationRequest): Promise<void> {
   await ensureWasmReady();
   switch (request.type) {
     case "stamp_brush_mask":
       // Brush dabs only change mask pixels: no snapshot broadcast or persist
-      // per dab; the next mutation persists the stroke.
+      // per dab; `end_brush_stroke` commits the stroke.
       wasm.mutate(JSON.stringify(request));
+      return;
+    case "end_brush_stroke":
+      await commitEditorChange();
       return;
     // ── Presets / snapshots (IndexedDB + core) ──────────────────────────
     case "save_preset":
@@ -191,12 +206,15 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     }
     case "apply_preset_snapshot": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
-      wasm.mutate(JSON.stringify({ type: "apply_preset", json: JSON.stringify(preset) }));
+      const maskErrors = wasm.mutate(
+        JSON.stringify({ type: "apply_preset", json: JSON.stringify(preset) }),
+      );
       await browserSnapshotsPlatform.saveSnapshot(
         currentEditVersion(),
         currentFingerprint,
       );
       broadcastLayerStack();
+      throwMaskErrors(maskErrors);
       return;
     }
     case "save_snapshot": {
@@ -216,11 +234,12 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       if (record.fingerprint !== currentFingerprint) {
         throw new Error(`unknown snapshot id: ${request.id}`);
       }
-      wasm.mutate(
+      const maskErrors = wasm.mutate(
         JSON.stringify({ type: "load_edit_version", json: JSON.stringify(record) }),
       );
       await browserSnapshotsPlatform.markSnapshotCurrent(request.id);
       broadcastLayerStack();
+      throwMaskErrors(maskErrors);
       return;
     }
     // ── Collections (IndexedDB) ─────────────────────────────────────────

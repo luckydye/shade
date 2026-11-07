@@ -728,6 +728,7 @@ export const Viewport: Component = () => {
     const pending = pendingBrushStampPromises;
     pendingBrushStampPromises = [];
     await Promise.allSettled(pending);
+    await layers.endBrushStroke();
     await image.refreshPreview();
   }
 

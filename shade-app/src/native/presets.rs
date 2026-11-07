@@ -1,6 +1,7 @@
 use crate::editor::presets::bundled_preset_json;
 use crate::editor::{
-    non_image_layer_data, PersistedLayerData, PresetFile, BUNDLED_PRESETS,
+    ensure_masks_restored, non_image_layer_data, PersistedLayerData, PresetFile,
+    BUNDLED_PRESETS,
 };
 use crate::native::app::App;
 use crate::native::events::AppEvent;
@@ -199,15 +200,17 @@ impl App {
         self.apply_preset_file(PresetFile::parse(json)?).await
     }
     pub async fn apply_preset_file(&self, file: PresetFile) -> Result<(), String> {
-        self.edit(|st| {
-            st.replace_edit_layers(
-                file.layers,
-                &file.mask_params,
-                &file.fonts,
-                "cannot load a preset without a loaded image",
-            )
-        })
-        .await
+        let mask_errors = self
+            .edit(|st| {
+                st.replace_edit_layers(
+                    file.layers,
+                    &file.mask_params,
+                    &file.fonts,
+                    "cannot load a preset without a loaded image",
+                )
+            })
+            .await?;
+        ensure_masks_restored(mask_errors)
     }
     /// Apply the preset to the open document as a new snapshot.
     pub async fn apply_preset_snapshot(
@@ -215,7 +218,7 @@ impl App {
         name: &str,
     ) -> Result<EditSnapshotInfo, String> {
         let file = self.read_preset_file(name)?;
-        self.editor().replace_edit_layers(
+        let mask_errors = self.editor().replace_edit_layers(
             file.layers,
             &file.mask_params,
             &file.fonts,
@@ -223,6 +226,7 @@ impl App {
         )?;
         let id = self.save_new_snapshot().await?;
         self.broadcast_layer_stack();
+        ensure_masks_restored(mask_errors)?;
         Ok(EditSnapshotInfo { id })
     }
     /// Persist the preset as a new snapshot for each item. Returns the count.
