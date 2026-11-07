@@ -69,27 +69,27 @@ export async function applyEdit(params: Record<string, unknown>): Promise<void> 
 }
 
 export async function setLayerVisible(idx: number, visible: boolean): Promise<void> {
-  await sendMutation({ type: "set_layer_visible", idx, visible });
+  await sendMutation({ type: "set_layer_visible", layer_idx: idx, visible });
   return;
 }
 
 export async function setLayerOpacity(idx: number, opacity: number): Promise<void> {
-  await sendMutation({ type: "set_layer_opacity", idx, opacity });
+  await sendMutation({ type: "set_layer_opacity", layer_idx: idx, opacity });
   return;
 }
 
 export async function renameLayer(idx: number, name: string | null): Promise<void> {
-  await sendMutation({ type: "rename_layer", idx, name });
+  await sendMutation({ type: "rename_layer", layer_idx: idx, name });
   return;
 }
 
 export async function deleteLayer(idx: number): Promise<void> {
-  await sendMutation({ type: "delete_layer", idx });
+  await sendMutation({ type: "delete_layer", layer_idx: idx });
   return;
 }
 
 export async function moveLayer(fromIdx: number, toIdx: number): Promise<number> {
-  await sendMutation({ type: "move_layer", from: fromIdx, to: toIdx });
+  await sendMutation({ type: "move_layer", from_idx: fromIdx, to_idx: toIdx });
   // New idx is derivable from from/to; callers use getMovedLayerIndex().
   return toIdx > fromIdx ? toIdx - 1 : toIdx;
 }
@@ -233,8 +233,17 @@ export async function loadSnapshot(id: string): Promise<void> {
   return;
 }
 
-export async function getStackSnapshot(): Promise<string> {
-  return sendRead<string>({ type: "get_stack_snapshot" }, "stack_snapshot");
+export async function undo(): Promise<void> {
+  await sendMutation({ type: "undo" });
+}
+
+export async function redo(): Promise<void> {
+  await sendMutation({ type: "redo" });
+}
+
+/** Make the current document the undo baseline (after opening an image). */
+export async function resetHistory(): Promise<void> {
+  await sendMutation({ type: "reset_history" });
 }
 
 export async function replaceStack(layersJson: string): Promise<void> {
@@ -377,12 +386,12 @@ export async function applyGradientMask(params: GradientMaskParams): Promise<voi
 }
 
 export async function removeMask(idx: number): Promise<void> {
-  await sendMutation({ type: "remove_mask", idx });
+  await sendMutation({ type: "remove_mask", layer_idx: idx });
   return;
 }
 
 export async function createBrushMask(layerIdx: number): Promise<void> {
-  await sendMutation({ type: "create_brush_mask", idx: layerIdx });
+  await sendMutation({ type: "create_brush_mask", layer_idx: layerIdx });
   return;
 }
 

@@ -12,7 +12,6 @@ import type {
 import {
   type FrameRect,
   fullCanvasFrame,
-  isAdjustmentSliderActive,
   type LayerInfo,
   resolveSelectedLayerIdx,
   resolveSelectedLayerPart,
@@ -21,7 +20,6 @@ import {
   setState,
   state,
 } from "./editor-store";
-import { onRestore, recordSnapshot } from "./history";
 import { useOpenImage } from "./use-open-image";
 
 // ── Reactive stack sync ─────────────────────────────────────────────────────
@@ -69,42 +67,15 @@ async function refresh(): Promise<void> {
 
 createRoot(() => {
   // Subscribe to authoritative layer-stack pushes from the engine. Every
-  // mutation broadcasts a `layer_stack_snapshot` after persisting, so the store
-  // reflects the post-mutation state without callers needing to invoke
-  // `get_layer_stack`.
+  // mutation broadcasts a `layer_stack_snapshot` after it is applied, so the
+  // store and preview reflect the post-mutation state even when the worker
+  // finishes a mutation (e.g. one that awaits IndexedDB) after the caller's
+  // own refresh.
   onChannelMessage("layer_stack_snapshot", (msg) => {
     applyLayerStackInfo(msg.stack as LayerStackInfoLike);
-  });
-
-  onRestore(async (data) => {
-    await bridge.replaceStack(data);
-    await refresh();
-    await useOpenImage().refreshPreview();
+    void useOpenImage().refreshPreview();
   });
 });
-
-// ── History snapshot queue ─────────────────────────────────────────────────
-
-async function captureAndRecordSnapshot() {
-  const data = await bridge.getStackSnapshot();
-  recordSnapshot(data);
-}
-
-let deferredHistorySnapshot = false;
-
-function queueHistorySnapshot(): Promise<void> {
-  if (isAdjustmentSliderActive()) {
-    deferredHistorySnapshot = true;
-    return Promise.resolve();
-  }
-  return captureAndRecordSnapshot();
-}
-
-async function flushDeferredHistorySnapshot() {
-  if (!deferredHistorySnapshot) return;
-  deferredHistorySnapshot = false;
-  await captureAndRecordSnapshot();
-}
 
 // ── Edit batching ──────────────────────────────────────────────────────────
 
@@ -141,8 +112,6 @@ async function flushPendingEdits() {
   await useOpenImage().refreshPreview();
   if (pendingEdits.size > 0) {
     await flushPendingEdits();
-  } else {
-    await queueHistorySnapshot();
   }
 }
 
@@ -188,16 +157,10 @@ function getEmptyAdjustments(): NonNullable<LayerInfo["adjustments"]> {
   };
 }
 
-async function runLayerMutation(
-  work: () => Promise<unknown>,
-  options: { recordHistory?: boolean } = {},
-) {
+async function runLayerMutation(work: () => Promise<unknown>) {
   await work();
   await refresh();
   await useOpenImage().refreshPreview();
-  if (options.recordHistory !== false) {
-    await queueHistorySnapshot();
-  }
 }
 
 function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unknown>) {
@@ -344,7 +307,6 @@ async function renameLayer(idx: number, name: string | null) {
   }
   await bridge.renameLayer(idx, name);
   await refresh();
-  await queueHistorySnapshot();
 }
 
 async function deleteLayer(idx: number) {
@@ -358,7 +320,6 @@ async function deleteLayer(idx: number) {
     useOpenImage().clearPreviewTiles();
   }
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
 }
 
 async function applyEdit(params: Record<string, unknown>) {
@@ -407,10 +368,6 @@ async function stampBrushMask(
   await bridge.stampBrushMask(layerIdx, cx, cy, radius, softness, erase);
 }
 
-function commitBrushStroke() {
-  return queueHistorySnapshot();
-}
-
 async function addLayer(kind: string, position: number) {
   await bridge.addLayer(kind);
   // Rust always appends the new layer, then broadcasts the new stack via
@@ -432,7 +389,6 @@ async function addLayer(kind: string, position: number) {
   setState("selectedLayerIdx", idx);
   setState("selectedLayerPart", "layer");
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
   return idx;
 }
 
@@ -455,21 +411,18 @@ async function moveLayer(fromIdx: number, toIdx: number) {
     setState({ selectedLayerIdx: nextSelectedIdx, selectedLayerPart });
   }
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
 }
 
 async function loadPreset(name: string) {
   await bridge.loadPreset(name);
   await refresh();
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
 }
 
 async function applyPresetSnapshot(name: string) {
   const snapshot = await bridge.applyPresetSnapshot(name);
   await refresh();
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
   return snapshot;
 }
 
@@ -477,7 +430,6 @@ async function loadSnapshot(id: string) {
   await bridge.loadSnapshot(id);
   await refresh();
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
 }
 
 async function addTextLayer(
@@ -502,7 +454,6 @@ async function addTextLayer(
   }
   setState("selectedLayerIdx", idx);
   await useOpenImage().refreshPreview();
-  await queueHistorySnapshot();
   return idx;
 }
 
@@ -518,12 +469,16 @@ async function setTextTransform(layerIdx: number, transform: TextTransformValues
   await runLayerMutation(() => bridge.setTextTransform(layerIdx, transform));
 }
 
-async function setImageTransform(
-  layerIdx: number,
-  transform: ImageTransformValues,
-  options: { recordHistory?: boolean } = {},
-) {
-  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform), options);
+async function setImageTransform(layerIdx: number, transform: ImageTransformValues) {
+  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform));
+}
+
+async function undo() {
+  await runLayerMutation(() => bridge.undo());
+}
+
+async function redo() {
+  await runLayerMutation(() => bridge.redo());
 }
 
 /** Commit the document output frame (crop / canvas bounds). */
@@ -558,7 +513,6 @@ export function useLayerStack() {
     removeMask,
     createBrushMask,
     stampBrushMask,
-    commitBrushStroke,
     updateTextContent,
     updateTextStyle,
     setTextTransform,
@@ -568,7 +522,7 @@ export function useLayerStack() {
     loadPreset,
     applyPresetSnapshot,
     loadSnapshot,
-    queueHistorySnapshot,
-    flushDeferredHistorySnapshot,
+    undo,
+    redo,
   };
 }

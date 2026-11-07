@@ -289,14 +289,19 @@ export interface BrowserPresetLayer {
 
 export type BrowserStackLayer = Record<string, unknown>;
 
-export interface BrowserPresetFile {
-  version: number;
+/** Persisted edits of one image (shade-app `PersistedLayerData`). */
+export interface BrowserEditVersion {
   layers: BrowserStackLayer[];
   mask_params?: Record<string, unknown>;
   fonts?: Record<string, unknown>;
   frame?: unknown | null;
   background_color?: ArtboardBackgroundColor | null;
   image_transform?: unknown | null;
+}
+
+/** shade-app `PresetFile`. */
+export interface BrowserPresetFile extends BrowserEditVersion {
+  version: number;
 }
 
 export interface BrowserMediaPlatform {
@@ -348,11 +353,11 @@ export interface BrowserSnapshotsPlatform {
   getCurrentSnapshot(fingerprint: string | null): Promise<BrowserSnapshotData | null>;
   getLatestSnapshot(fingerprint: string | null): Promise<BrowserSnapshotData | null>;
   saveSnapshot(
-    file: BrowserPresetFile,
+    file: BrowserEditVersion,
     fingerprint: string | null,
   ): Promise<EditSnapshotInfo>;
   persistCurrentSnapshot(
-    file: BrowserPresetFile,
+    file: BrowserEditVersion,
     fingerprint: string | null,
   ): Promise<EditSnapshotInfo>;
   markSnapshotCurrent(id: string): Promise<void>;
@@ -438,22 +443,21 @@ export type ApplyEditPayload = Record<string, unknown>;
 export type ApplyGradientMaskPayload = Record<string, unknown>;
 export type StampBrushMaskPayload = Record<string, unknown>;
 
-export type MutationRequest =
+/** Pure document mutations, applied by the shared Rust editor core
+ * (shade-wasm `Mutation`), which also records the undo history. */
+export type EditorMutationRequest =
   | { type: "add_layer"; kind: string }
-  | { type: "delete_layer"; idx: number }
-  | { type: "move_layer"; from: number; to: number }
-  | { type: "set_layer_visible"; idx: number; visible: boolean }
-  | { type: "set_layer_opacity"; idx: number; opacity: number }
-  | { type: "rename_layer"; idx: number; name: string | null }
+  | { type: "delete_layer"; layer_idx: number }
+  | { type: "move_layer"; from_idx: number; to_idx: number }
+  | { type: "set_layer_visible"; layer_idx: number; visible: boolean }
+  | { type: "set_layer_opacity"; layer_idx: number; opacity: number }
+  | { type: "rename_layer"; layer_idx: number; name: string | null }
   | { type: "replace_stack"; layers_json: string }
   | ({ type: "apply_edit" } & ApplyEditPayload)
   | ({ type: "apply_gradient_mask" } & ApplyGradientMaskPayload)
-  | { type: "remove_mask"; idx: number }
-  | { type: "create_brush_mask"; idx: number }
+  | { type: "remove_mask"; layer_idx: number }
+  | { type: "create_brush_mask"; layer_idx: number }
   | ({ type: "stamp_brush_mask" } & StampBrushMaskPayload)
-  | { type: "load_snapshot"; id: string }
-  | { type: "load_preset"; name: string }
-  | { type: "apply_preset_snapshot"; name: string }
   | { type: "add_text_layer"; content: string; font_id: number; size_px: number }
   | { type: "update_text_content"; layer_idx: number; content: string }
   | ({ type: "update_text_style" } & Record<string, unknown>)
@@ -479,6 +483,15 @@ export type MutationRequest =
   | { type: "set_artboard_background"; color: ArtboardBackgroundColor | null }
   | { type: "add_font"; family: string; bytes: number[] }
   | { type: "prune_unused_fonts" }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "reset_history" };
+
+export type MutationRequest =
+  | EditorMutationRequest
+  | { type: "load_snapshot"; id: string }
+  | { type: "load_preset"; name: string }
+  | { type: "apply_preset_snapshot"; name: string }
   | { type: "set_media_rating"; fingerprint: string; rating: number | null }
   | { type: "set_media_tags"; fingerprint: string; tags: string[] }
   | { type: "save_preset"; name: string }
@@ -505,7 +518,6 @@ export type ReadRequest =
   | { type: "list_collection_items"; collection_id: string }
   | { type: "get_preset_json"; name: string }
   | { type: "get_snapshot_preset_json"; fingerprint: string }
-  | { type: "get_stack_snapshot" }
   | { type: "list_fonts" };
 
 export interface Transport {

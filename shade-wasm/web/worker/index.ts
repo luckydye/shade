@@ -6,7 +6,7 @@
  *   * Legacy `{ type, requestId, ... }` messages — emitted by the existing
  *     `workerCall` path in shade-ui/bridge/index.ts for the few lifecycle
  *     calls that haven't joined the unified protocol yet (open_image,
- *     export_image, render_preview, render_snapshot_thumbnail, get_stack).
+ *     render_preview, get_stack).
  *   * Unified `{ kind: "mutation" | "read", request, ... }` envelopes — the
  *     web equivalent of Rust's dispatch_mutation / dispatch_read endpoints.
  *
@@ -17,8 +17,9 @@
  */
 
 import type {
-  BrowserPresetFile,
+  BrowserEditVersion,
   ChannelMessage,
+  EditorMutationRequest,
   MutationRequest,
   ReadRequest,
 } from "shade-ui/src/types";
@@ -31,7 +32,7 @@ import notoFontUrl from "../../../shade-lib/assets/NotoSansKR.ttf?url";
 import { browserCollectionsPlatform } from "./collections";
 import { browserPresetsPlatform } from "./presets";
 import { browserRatingsPlatform } from "./ratings";
-import { browserSnapshotRecordToPresetFile, browserSnapshotsPlatform } from "./snapshots";
+import { browserSnapshotsPlatform } from "./snapshots";
 
 declare const self: {
   postMessage(msg: unknown, transferOrOptions?: unknown): void;
@@ -64,9 +65,9 @@ let defaultFontPromise: Promise<void> | null = null;
  * Fetch the bundled-but-not-embedded default font (Noto Sans KR), register it as
  * the preferred default, and announce it via `fonts_changed` so the picker and
  * new-text seed pick it up. Runs once at worker startup. Non-blocking: text uses
- * the embedded Inter fallback until this resolves. The engine retains the bytes
- * (see `reapply_default_font`), so even if this `fonts_changed` is missed, the
- * font reappears on the next `list_fonts`.
+ * the embedded Inter fallback until this resolves. The core keeps system fonts
+ * across opened images, so even if this `fonts_changed` is missed, the font
+ * reappears on the next `list_fonts`.
  */
 function ensureDefaultFontLoaded(): Promise<void> {
   if (defaultFontPromise) return defaultFontPromise;
@@ -77,11 +78,7 @@ function ensureDefaultFontLoaded(): Promise<void> {
       throw new Error(`failed to fetch default font: ${response.status}`);
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
-    (
-      wasm as unknown as {
-        set_default_font: (family: string, blob: Uint8Array) => bigint;
-      }
-    ).set_default_font("Noto Sans KR", bytes);
+    wasm.set_default_font("Noto Sans KR", bytes);
     broadcastLayerStack();
     send({ type: "fonts_changed" });
   })().catch((error: unknown) => {
@@ -135,328 +132,50 @@ function send(msg: ChannelMessage) {
   self.postMessage(msg);
 }
 
-function toWasmU64(value: number): bigint {
-  return BigInt(value);
-}
-
 function broadcastLayerStack() {
-  try {
-    const json = wasm.get_stack_json();
-    const stack = JSON.parse(json);
-    send({ type: "layer_stack_snapshot", stack });
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error("[shade-web worker] failed to broadcast stack", err);
-  }
+  send({ type: "layer_stack_snapshot", stack: JSON.parse(wasm.layer_stack_info_json()) });
 }
 
-async function finalizeLayerStackMutation() {
+function currentEditVersion(): BrowserEditVersion {
+  return JSON.parse(wasm.stack_snapshot_json()) as BrowserEditVersion;
+}
+
+/** Apply an editor mutation in the shared Rust core (which records undo
+ * history), persist the document and broadcast the new stack. */
+async function edit(request: object) {
+  wasm.mutate(JSON.stringify(request));
   if (currentFingerprint) {
     await browserSnapshotsPlatform.persistCurrentSnapshot(
-      currentPresetFile(true),
+      currentEditVersion(),
       currentFingerprint,
     );
   }
   broadcastLayerStack();
 }
 
-function currentPresetFile(includeFrame = false): BrowserPresetFile {
-  const snapshot = JSON.parse(wasm.get_stack_snapshot_json()) as Omit<
-    BrowserPresetFile,
-    "version"
-  >;
-  const file: BrowserPresetFile = {
-    version: 1,
-    layers: snapshot.layers,
-    mask_params: snapshot.mask_params,
-    fonts: snapshot.fonts,
-  };
-  if (includeFrame) {
-    file.frame = snapshot.frame ?? null;
-    file.background_color = snapshot.background_color ?? null;
-    file.image_transform = snapshot.image_transform ?? null;
-  }
-  return file;
-}
-
-function replaceWithPresetFile(file: BrowserPresetFile) {
-  const current = JSON.parse(wasm.get_stack_snapshot_json()) as Pick<
-    BrowserPresetFile,
-    "background_color" | "frame"
-  >;
-  wasm.replace_stack_json(
-    JSON.stringify({
-      ...file,
-      frame: Object.hasOwn(file, "frame") ? file.frame : (current.frame ?? null),
-      background_color: Object.hasOwn(file, "background_color")
-        ? file.background_color
-        : (current.background_color ?? null),
-    }),
-  );
-}
-
-function presetFileOnly(file: BrowserPresetFile): BrowserPresetFile {
-  return {
-    version: file.version,
-    layers: file.layers,
-    mask_params: file.mask_params ?? {},
-    fonts: file.fonts ?? {},
-  };
-}
-
-function applyEditOp(
-  params: Record<string, unknown> & { layer_idx: number; op: string },
-) {
-  const idx = params.layer_idx;
-  switch (params.op) {
-    case "tone":
-      wasm.apply_tone(
-        idx,
-        params.exposure as number,
-        params.contrast as number,
-        params.blacks as number,
-        (params.whites as number | undefined) ?? 0,
-        params.highlights as number,
-        params.shadows as number,
-        (params.gamma as number | undefined) ?? 1,
-      );
-      return;
-    case "color":
-      wasm.apply_color(
-        idx,
-        params.saturation as number,
-        params.vibrancy as number,
-        params.temperature as number,
-        params.tint as number,
-      );
-      return;
-    case "hsl":
-      wasm.apply_hsl(
-        idx,
-        (params.red_hue as number | undefined) ?? 0,
-        (params.red_sat as number | undefined) ?? 0,
-        (params.red_lum as number | undefined) ?? 0,
-        (params.green_hue as number | undefined) ?? 0,
-        (params.green_sat as number | undefined) ?? 0,
-        (params.green_lum as number | undefined) ?? 0,
-        (params.blue_hue as number | undefined) ?? 0,
-        (params.blue_sat as number | undefined) ?? 0,
-        (params.blue_lum as number | undefined) ?? 0,
-      );
-      return;
-    case "curves":
-      wasm.apply_curves(idx, (params.curve_points as unknown[] | undefined) ?? []);
-      return;
-    case "ls_curve":
-      wasm.apply_ls_curve(idx, (params.curve_points as unknown[] | undefined) ?? []);
-      return;
-    case "vignette":
-      wasm.apply_vignette(idx, (params.vignette_amount as number | undefined) ?? 0);
-      return;
-    case "sharpen":
-      wasm.apply_sharpen(idx, (params.sharpen_amount as number | undefined) ?? 0);
-      return;
-    case "grain":
-      wasm.apply_grain(
-        idx,
-        (params.grain_amount as number | undefined) ?? 0,
-        (params.grain_size as number | undefined) ?? 1,
-      );
-      return;
-    case "glow":
-      wasm.apply_glow(idx, (params.glow_amount as number | undefined) ?? 0);
-      return;
-    case "denoise":
-      wasm.apply_denoise(
-        idx,
-        (params.denoise_luma_strength as number | undefined) ?? 0,
-        (params.denoise_chroma_strength as number | undefined) ?? 0,
-        (params.denoise_mode as number | undefined) ?? 0,
-      );
-      return;
-    default:
-      throw new Error(`unsupported edit op: ${String(params.op)}`);
-  }
-}
-
 async function handleMutation(request: MutationRequest): Promise<void> {
   await ensureWasmReady();
   switch (request.type) {
-    // ── Layer structure (wasm) ──────────────────────────────────────────
-    case "add_layer":
-      wasm.add_layer(request.kind);
-      await finalizeLayerStackMutation();
+    case "stamp_brush_mask":
+      // Brush dabs only change mask pixels: no snapshot broadcast or persist
+      // per dab; the next mutation persists the stroke.
+      wasm.mutate(JSON.stringify(request));
       return;
-    case "delete_layer":
-      wasm.delete_layer(request.idx);
-      await finalizeLayerStackMutation();
-      return;
-    case "move_layer":
-      wasm.move_layer(request.from, request.to);
-      await finalizeLayerStackMutation();
-      return;
-    case "set_layer_visible":
-      wasm.set_layer_visible(request.idx, request.visible);
-      await finalizeLayerStackMutation();
-      return;
-    case "set_layer_opacity":
-      wasm.set_layer_opacity(request.idx, request.opacity);
-      await finalizeLayerStackMutation();
-      return;
-    case "rename_layer":
-      wasm.rename_layer(request.idx, request.name);
-      await finalizeLayerStackMutation();
-      return;
-    case "replace_stack":
-      wasm.replace_stack_json(request.layers_json);
-      await finalizeLayerStackMutation();
-      return;
-    // ── Adjustments (wasm) ──────────────────────────────────────────────
-    case "apply_edit":
-      applyEditOp(
-        request as unknown as Record<string, unknown> & {
-          layer_idx: number;
-          op: string;
-        },
+    // ── Presets / snapshots (IndexedDB + core) ──────────────────────────
+    case "save_preset":
+      await browserPresetsPlatform.savePreset(
+        request.name,
+        JSON.parse(wasm.current_preset_json()),
       );
-      await finalizeLayerStackMutation();
-      return;
-    // ── Document frame / image transform (wasm) ─────────────────────────
-    case "set_frame": {
-      const p = request as unknown as {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-      };
-      wasm.set_frame(p.x, p.y, p.width, p.height);
-      await finalizeLayerStackMutation();
-      return;
-    }
-    case "set_artboard_background": {
-      const p = request as unknown as { color: [number, number, number, number] | null };
-      if (p.color) {
-        wasm.set_background_color(p.color[0], p.color[1], p.color[2], p.color[3]);
-      } else {
-        wasm.clear_background_color();
-      }
-      await finalizeLayerStackMutation();
-      return;
-    }
-    case "set_image_transform": {
-      const p = request as unknown as {
-        layer_idx: number;
-        tx: number;
-        ty: number;
-        scale_x: number;
-        scale_y: number;
-        rotation: number;
-      };
-      wasm.set_image_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
-      await finalizeLayerStackMutation();
-      return;
-    }
-    // ── Text layers & fonts (wasm) ─────────────────────────────────────
-    case "add_text_layer":
-      wasm.add_text_layer(request.content, toWasmU64(request.font_id), request.size_px);
-      await finalizeLayerStackMutation();
-      return;
-    case "update_text_content":
-      wasm.update_text_content(request.layer_idx, request.content);
-      await finalizeLayerStackMutation();
-      return;
-    case "update_text_style": {
-      const {
-        type: _type,
-        layer_idx,
-        ...patch
-      } = request as Record<string, unknown> & {
-        layer_idx: number;
-      };
-      void _type;
-      wasm.update_text_style_json(layer_idx, JSON.stringify(patch));
-      await finalizeLayerStackMutation();
-      return;
-    }
-    case "set_text_transform": {
-      const p = request as unknown as {
-        layer_idx: number;
-        tx: number;
-        ty: number;
-        scale_x: number;
-        scale_y: number;
-        rotation: number;
-      };
-      wasm.set_text_transform(p.layer_idx, p.tx, p.ty, p.scale_x, p.scale_y, p.rotation);
-      await finalizeLayerStackMutation();
-      return;
-    }
-    case "add_font":
-      wasm.add_font(request.family, Uint8Array.from(request.bytes));
-      await finalizeLayerStackMutation();
-      return;
-    case "prune_unused_fonts":
-      wasm.prune_unused_fonts();
-      await finalizeLayerStackMutation();
-      return;
-    // ── Masks (wasm) ────────────────────────────────────────────────────
-    case "apply_gradient_mask": {
-      const p = request as unknown as Record<string, unknown> & {
-        layer_idx: number;
-        kind: string;
-      };
-      if (p.kind === "linear") {
-        wasm.apply_linear_gradient_mask(
-          p.layer_idx,
-          p.x1 as number,
-          p.y1 as number,
-          p.x2 as number,
-          p.y2 as number,
-        );
-      } else {
-        wasm.apply_radial_gradient_mask(
-          p.layer_idx,
-          p.cx as number,
-          p.cy as number,
-          p.radius as number,
-        );
-      }
-      await finalizeLayerStackMutation();
-      return;
-    }
-    case "remove_mask":
-      wasm.remove_mask(request.idx);
-      await finalizeLayerStackMutation();
-      return;
-    case "create_brush_mask":
-      wasm.create_brush_mask(request.idx);
-      await finalizeLayerStackMutation();
-      return;
-    case "stamp_brush_mask": {
-      const p = request as unknown as Record<string, unknown> & {
-        layer_idx: number;
-        cx: number;
-        cy: number;
-        radius: number;
-        softness: number;
-        erase: boolean;
-      };
-      wasm.stamp_brush_mask(p.layer_idx, p.cx, p.cy, p.radius, p.softness, p.erase);
-      // Mask params don't change shape — no snapshot broadcast.
-      return;
-    }
-    // ── Presets / snapshots (combine IndexedDB + wasm) ─────────────────
-    case "save_preset": {
-      await browserPresetsPlatform.savePreset(request.name, currentPresetFile());
       send({ type: "preset_list_changed" });
       return;
-    }
-    case "save_preset_from_json": {
-      const data = JSON.parse(request.json);
-      await browserPresetsPlatform.savePreset(request.name, data);
+    case "save_preset_from_json":
+      await browserPresetsPlatform.savePreset(
+        request.name,
+        JSON.parse(wasm.parse_preset_json(request.json)),
+      );
       send({ type: "preset_list_changed" });
       return;
-    }
     case "rename_preset":
       await browserPresetsPlatform.renamePreset(request.old_name, request.new_name);
       send({ type: "preset_list_changed" });
@@ -467,15 +186,14 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       return;
     case "load_preset": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
-      replaceWithPresetFile(preset);
-      await finalizeLayerStackMutation();
+      await edit({ type: "apply_preset", json: JSON.stringify(preset) });
       return;
     }
     case "apply_preset_snapshot": {
       const preset = await browserPresetsPlatform.loadPreset(request.name);
-      replaceWithPresetFile(preset);
+      wasm.mutate(JSON.stringify({ type: "apply_preset", json: JSON.stringify(preset) }));
       await browserSnapshotsPlatform.saveSnapshot(
-        currentPresetFile(true),
+        currentEditVersion(),
         currentFingerprint,
       );
       broadcastLayerStack();
@@ -483,7 +201,7 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     }
     case "save_snapshot": {
       const info = await browserSnapshotsPlatform.saveSnapshot(
-        currentPresetFile(true),
+        currentEditVersion(),
         currentFingerprint,
       );
       send({
@@ -495,17 +213,12 @@ async function handleMutation(request: MutationRequest): Promise<void> {
     }
     case "load_snapshot": {
       const record = await browserSnapshotsPlatform.getSnapshot(request.id);
-      if (!record) throw new Error(`snapshot not found: ${request.id}`);
       if (record.fingerprint !== currentFingerprint) {
         throw new Error(`unknown snapshot id: ${request.id}`);
       }
-      const file = browserSnapshotRecordToPresetFile(record);
-      if (!file) {
-        throw new Error(
-          `snapshot uses an unsupported legacy browser format: ${request.id}`,
-        );
-      }
-      replaceWithPresetFile(file);
+      wasm.mutate(
+        JSON.stringify({ type: "load_edit_version", json: JSON.stringify(record) }),
+      );
       await browserSnapshotsPlatform.markSnapshotCurrent(request.id);
       broadcastLayerStack();
       return;
@@ -561,16 +274,15 @@ async function handleMutation(request: MutationRequest): Promise<void> {
       await browserRatingsPlatform.setTags(request.fingerprint, request.tags);
       send({ type: "media_metadata_changed", fingerprints: [request.fingerprint] });
       return;
-    default: {
-      const exhaustive: never = request;
-      void exhaustive;
-      throw new Error(`shade-web worker: unhandled mutation type`);
-    }
+    // ── Every other mutation is a pure editor mutation of the Rust core ─
+    default:
+      await edit(request satisfies EditorMutationRequest);
   }
 }
 
 async function handleRead(readId: number, request: ReadRequest): Promise<void> {
   try {
+    await ensureWasmReady();
     let kind: string;
     let value: unknown;
     switch (request.type) {
@@ -597,7 +309,6 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         );
         break;
       case "get_preset_json": {
-        await ensureWasmReady();
         const preset = await browserPresetsPlatform.loadPreset(request.name);
         kind = "preset_json";
         value = JSON.stringify(preset);
@@ -610,18 +321,11 @@ async function handleRead(readId: number, request: ReadRequest): Promise<void> {
         kind = "snapshot_preset_json";
         value =
           snapshot && "file" in snapshot
-            ? JSON.stringify(presetFileOnly(snapshot.file))
+            ? wasm.edit_version_preset_json(JSON.stringify(snapshot.file))
             : null;
         break;
       }
-      case "get_stack_snapshot": {
-        await ensureWasmReady();
-        kind = "stack_snapshot";
-        value = wasm.get_stack_snapshot_json();
-        break;
-      }
       case "list_fonts": {
-        await ensureWasmReady();
         kind = "fonts";
         value = JSON.parse(wasm.list_fonts_json());
         break;
@@ -679,52 +383,11 @@ async function handleLegacy(msg: Record<string, unknown>): Promise<void> {
       }
       case "get_stack": {
         await ensureWasmReady();
-        self.postMessage({ type: "stack", requestId, data: wasm.get_stack_json() });
-        break;
-      }
-      case "render_snapshot_thumbnail": {
-        await ensureWasmReady();
-        if (!(msg.bytes instanceof ArrayBuffer)) {
-          throw new Error("render_snapshot_thumbnail expects ArrayBuffer");
-        }
-        const frame = await retryWithFreshRenderer(async () => {
-          await ensureRendererReady();
-          return (
-            wasm as unknown as {
-              render_snapshot_thumbnail: (
-                bytes: Uint8Array,
-                fileName: string | null,
-                layersJson: string,
-                targetWidth: number,
-                targetHeight: number,
-              ) => Promise<{
-                pixels: Uint8Array | number[];
-                width: number;
-                height: number;
-              }>;
-            }
-          ).render_snapshot_thumbnail(
-            new Uint8Array(msg.bytes as ArrayBuffer),
-            (msg.fileName as string | null) ?? null,
-            (msg.layersJson as string) ?? '{"layers":[]}',
-            (msg.targetWidth as number) ?? 320,
-            (msg.targetHeight as number) ?? 320,
-          );
+        self.postMessage({
+          type: "stack",
+          requestId,
+          data: wasm.layer_stack_info_json(),
         });
-        const pixels =
-          frame.pixels instanceof Uint8Array
-            ? frame.pixels
-            : Uint8Array.from(frame.pixels);
-        self.postMessage(
-          {
-            type: "snapshot_thumbnail_rendered",
-            requestId,
-            pixels,
-            width: frame.width,
-            height: frame.height,
-          },
-          { transfer: [pixels.buffer] },
-        );
         break;
       }
       case "render_preview": {

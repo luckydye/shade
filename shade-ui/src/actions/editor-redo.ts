@@ -1,10 +1,10 @@
 import type { ActionDef } from "../utils/actions";
-import { redo } from "../utils/history";
+import { useLayerStack } from "../utils/use-layer-stack";
 
 export const EditorRedo = {
   id: "editor.redo",
   title: "Redo",
   group: "Editor",
   when: (ctx) => ctx.hasImage,
-  run: () => redo(),
+  run: () => useLayerStack().redo(),
 } satisfies ActionDef;

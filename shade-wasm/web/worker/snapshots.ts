@@ -1,4 +1,5 @@
 import type {
+  BrowserEditVersion,
   BrowserPresetFile,
   BrowserPresetLayer,
   BrowserSnapshotData,
@@ -167,7 +168,7 @@ function snapshotDataFromRecord(
 }
 
 async function saveBrowserSnapshot(
-  file: BrowserPresetFile,
+  file: BrowserEditVersion,
   fingerprint: string | null,
 ): Promise<EditSnapshotInfo> {
   if (!fingerprint) {
@@ -228,7 +229,7 @@ async function saveBrowserSnapshot(
 }
 
 async function persistCurrentBrowserSnapshot(
-  file: BrowserPresetFile,
+  file: BrowserEditVersion,
   fingerprint: string | null,
 ): Promise<EditSnapshotInfo> {
   if (!fingerprint) {

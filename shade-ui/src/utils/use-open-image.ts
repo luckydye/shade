@@ -15,7 +15,6 @@ import {
   setState,
   state,
 } from "./editor-store";
-import { resetHistory } from "./history";
 import { useLayerStack } from "./use-layer-stack";
 
 // ── Module state ────────────────────────────────────────────────────────────
@@ -772,7 +771,7 @@ async function loadArtboardIntoEditor(artboard: ArtboardState) {
         await useLayerStack().refresh();
       }
     }
-    resetHistory(await bridge.getStackSnapshot());
+    await bridge.resetHistory();
     resumePreview();
     await refreshPreview();
   } catch (error) {
@@ -917,7 +916,7 @@ async function openImageFrom(
         await useLayerStack().refresh();
       }
     }
-    resetHistory(await bridge.getStackSnapshot());
+    await bridge.resetHistory();
     resumePreview();
     await refreshPreview();
   } catch (error) {
