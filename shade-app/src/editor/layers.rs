@@ -197,7 +197,8 @@ impl EditorState {
     /// The document's edits (everything but the image layer) as JSON:
     /// the persisted edit-version / snapshot shape.
     pub fn stack_snapshot_json(&self) -> Result<String, String> {
-        serde_json::to_string(&non_image_layer_data(&self.stack)).map_err(|e| e.to_string())
+        serde_json::to_string(&non_image_layer_data(&self.stack))
+            .map_err(|e| e.to_string())
     }
 
     pub fn replace_stack(&mut self, layers_json: &str) -> Result<(), String> {

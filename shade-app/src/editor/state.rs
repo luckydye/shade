@@ -300,6 +300,23 @@ impl EditorState {
         height: u32,
         source_bit_depth: String,
     ) -> LayerInfoResponse {
+        self.replace_with_working_image(
+            FloatImage {
+                pixels: pixels.into(),
+                width,
+                height,
+            },
+            source_bit_depth,
+        )
+    }
+
+    /// Replace the document with an image already in the working space.
+    pub fn replace_with_working_image(
+        &mut self,
+        image: FloatImage,
+        source_bit_depth: String,
+    ) -> LayerInfoResponse {
+        let (width, height) = (image.width, image.height);
         let texture_id = self.next_texture_id;
         self.next_texture_id += 1;
         // System fonts are host-registered (the web fetches its default font at
@@ -310,14 +327,7 @@ impl EditorState {
             .collect();
         self.stack = LayerStack::new();
         self.stack.fonts = system_fonts;
-        self.image_sources = Arc::new(HashMap::from([(
-            texture_id,
-            FloatImage {
-                pixels: pixels.into(),
-                width,
-                height,
-            },
-        )]));
+        self.image_sources = Arc::new(HashMap::from([(texture_id, image)]));
         self.canvas_width = width;
         self.canvas_height = height;
         self.source_bit_depth = source_bit_depth.clone();
@@ -413,7 +423,11 @@ impl EditorState {
         missing_image_error: &str,
     ) -> Result<(), String> {
         ensure_non_image_layers(&data.layers)?;
-        self.replace_non_image_layers(data.layers, &data.mask_params, missing_image_error)?;
+        self.replace_non_image_layers(
+            data.layers,
+            &data.mask_params,
+            missing_image_error,
+        )?;
         restore_fonts_into_stack(&mut self.stack, &data.fonts);
         self.stack.frame = data.frame;
         self.stack.background_color = data.background_color;
