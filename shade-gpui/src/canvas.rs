@@ -366,7 +366,10 @@ impl Store {
         }
         self.canvas.selected_artboard = Some(artboard.id);
         self.canvas.frame_drag = None;
-        self.canvas.image_drag = None;
+        if self.canvas.image_drag.take().is_some() {
+            // The cancelled drag never sees its pointer up.
+            self.live_edits = None;
+        }
         self.canvas.gesture = None;
         self.canvas.backdrop_key = None;
         let fit = artboard.to_world(artboard.frame);
@@ -1005,22 +1008,7 @@ impl Store {
         Some((idx, transform))
     }
 
-    /// Show `transform` live without recording history (drag in progress):
-    /// the editor state is updated in place and re-rendered.
-    pub fn preview_image_transform(&mut self, layer_idx: usize, transform: ImageTransform, cx: &mut Context<Self>) {
-        let result = self
-            .core
-            .app
-            .editor()
-            .set_image_transform(image_transform_params(layer_idx, transform));
-        if let Err(error) = result {
-            self.set_status(format!("Transform failed: {error}"), cx);
-            return;
-        }
-        self.request_interactive_preview(cx);
-    }
-
-    /// Commit an image layer transform as one undoable edit.
+    /// Set an image layer transform; optimistic like `set_adjustment`.
     pub fn set_image_transform(&mut self, layer_idx: usize, transform: ImageTransform, cx: &mut Context<Self>) {
         let stack = self.stack.as_mut().expect("a transform edit needs a layer stack");
         stack.layers[layer_idx].transform = Some(ImageTransformValues {
@@ -1031,7 +1019,7 @@ impl Store {
             rotation: transform.rotation as f32,
         });
         let params = image_transform_params(layer_idx, transform);
-        self.queue(move |app| async move { app.edit(|st| st.set_image_transform(params)).await });
+        self.queue_edit(move |st| st.set_image_transform(params));
         cx.notify();
     }
 }

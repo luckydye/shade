@@ -382,9 +382,7 @@ impl Store {
             return;
         }
         self.layer_info_mut(layer_idx).opacity = opacity;
-        self.queue(move |app| async move {
-            app.edit(|st| st.set_layer_opacity(LayerOpacityParams { layer_idx, opacity })).await
-        });
+        self.queue_edit(move |st| st.set_layer_opacity(LayerOpacityParams { layer_idx, opacity }));
         cx.notify();
     }
 

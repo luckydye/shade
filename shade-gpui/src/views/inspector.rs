@@ -231,11 +231,19 @@ impl Inspector {
         cx.notify();
     }
 
+    /// Start `drag`; its edits apply live and persist once at `drag_end`.
+    pub fn start_drag(&mut self, drag: Drag, cx: &mut Context<Self>) {
+        self.store.update(cx, |s, _| s.begin_live_edits());
+        self.drag = Some(drag);
+        cx.notify();
+    }
+
     pub fn drag_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Drag::Scrub { field, scrubbing: false, .. }) = self.drag {
             self.start_editing(field, window, cx);
         }
         self.drag = None;
+        self.store.update(cx, |s, _| s.end_live_edits());
         cx.notify();
     }
 
@@ -253,14 +261,13 @@ impl Inspector {
             self.set_field(field, field.default_value(), cx);
             return;
         }
-        self.drag = Some(Drag::Slider {
+        self.start_drag(Drag::Slider {
             field,
             start_x: f32::from(event.position.x),
             start_value: self.field_value(field, cx),
             width: width.max(1.),
             fine: event.modifiers.alt,
-        });
-        cx.notify();
+        }, cx);
     }
 
     pub fn curve_down(
@@ -291,6 +298,7 @@ impl Inspector {
             }
             Some(index) => points.remove(index),
             None => {
+                self.store.update(cx, |s, _| s.begin_live_edits());
                 let local = event.position - bounds.origin;
                 let max_y = kind.range().max_y();
                 let new = normalize_interior_point(
@@ -306,15 +314,14 @@ impl Inspector {
                 new
             }
         };
-        self.drag = Some(Drag::Curve {
+        self.start_drag(Drag::Curve {
             kind,
             others: points,
             start,
             current: start,
             pointer: event.position,
             size: bounds.size,
-        });
-        cx.notify();
+        }, cx);
     }
 
     pub fn wheel_down(&mut self, event: &MouseDownEvent, bounds: gpui::Bounds<Pixels>, cx: &mut Context<Self>) {
@@ -348,14 +355,13 @@ impl Inspector {
         }
         let point = points[channel.index()];
         let pos = g.point_position(point);
-        self.drag = Some(Drag::Wheel {
+        self.start_drag(Drag::Wheel {
             channel,
             start: (pos.x, pos.y),
             angle: point.angle,
             pointer: event.position,
             constrained: event.modifiers.shift,
-        });
-        cx.notify();
+        }, cx);
     }
 
     // ── Typed values ─────────────────────────────────────────────────────
@@ -570,13 +576,12 @@ impl Inspector {
                     .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                         cx.stop_propagation();
                         scrub.update(cx, |this, cx| {
-                            this.drag = Some(Drag::Scrub {
+                            this.start_drag(Drag::Scrub {
                                 field,
                                 start_x: f32::from(event.position.x),
                                 start_value: this.field_value(field, cx),
                                 scrubbing: false,
-                            });
-                            cx.notify();
+                            }, cx);
                         });
                     })
                     .into_any_element()

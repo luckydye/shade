@@ -70,6 +70,7 @@ impl Overlay for ImageTransformOverlay {
             origin,
             transform: origin,
         });
+        store.begin_live_edits();
         true
     }
 
@@ -111,14 +112,13 @@ impl Overlay for ImageTransformOverlay {
             .as_mut()
             .expect("transform gesture without a drag")
             .transform = transform;
-        store.preview_image_transform(layer_idx, transform, cx);
+        store.defer_final_preview(cx);
+        store.set_image_transform(layer_idx, transform, cx);
     }
 
-    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, cx: &mut Context<Store>) {
-        let drag = store.canvas.image_drag.take().expect("transform gesture without a drag");
-        if drag.transform != drag.origin {
-            store.set_image_transform(drag.layer_idx, drag.transform, cx);
-        }
+    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, _: &mut Context<Store>) {
+        store.canvas.image_drag.take().expect("transform gesture without a drag");
+        store.end_live_edits();
     }
 
     fn cursor(&self, store: &Store, view: &OverlayView, position: Point) -> Option<CursorStyle> {

@@ -159,12 +159,17 @@ impl App {
     /// Record the current layer stack in the undo history and push its
     /// snapshot to the host.
     pub fn broadcast_layer_stack(&self) {
-        let stack = {
+        {
             let mut st = self.editor();
             let st = &mut *st;
             st.history.record(&st.stack, now_ms());
-            st.layer_stack_info()
-        };
+        }
+        self.emit_layer_stack();
+    }
+
+    /// Push the current layer stack snapshot to the host.
+    pub fn emit_layer_stack(&self) {
+        let stack = self.editor().layer_stack_info();
         self.emit(AppEvent::LayerStackSnapshot { stack });
     }
 
@@ -207,6 +212,18 @@ impl App {
     ) -> Result<T, String> {
         let result = mutate(&mut self.editor())?;
         self.commit_editor_change().await?;
+        Ok(result)
+    }
+
+    /// Run a pure editor mutation and push the result to the host without
+    /// persisting it or recording history (a drag tick); a later
+    /// [`App::commit_editor_change`] does both for the whole drag.
+    pub fn edit_live<T>(
+        &self,
+        mutate: impl FnOnce(&mut EditorState) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let result = mutate(&mut self.editor())?;
+        self.emit_layer_stack();
         Ok(result)
     }
 }

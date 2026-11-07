@@ -59,7 +59,7 @@ impl Store {
             .as_mut()
             .expect("adjustment layer has values");
         let params = mutate(values, layer_idx);
-        self.queue(move |app| async move { app.edit(|st| st.apply_edit(params)).await });
+        self.queue_edit(move |st| st.apply_edit(params));
         cx.notify();
     }
 

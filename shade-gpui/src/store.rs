@@ -72,6 +72,10 @@ pub struct Store {
     /// adopted once the queue drains, so in-flight edits never flicker back.
     pub pending_stack: Option<LayerStackInfo>,
     pub jobs_in_flight: usize,
+    /// `Some` while a drag gesture runs: its edits apply and render live but
+    /// are persisted (as one undo step) by `end_live_edits`. `Some(true)`
+    /// once the drag has applied an edit.
+    pub live_edits: Option<bool>,
     /// Layer targeted by layer actions (delete); set by the layers panel.
     pub selected_layer: Option<usize>,
     /// Adjustment layer whose white balance the next viewport click picks
@@ -119,6 +123,7 @@ impl Store {
             stack: None,
             pending_stack: None,
             jobs_in_flight: 0,
+            live_edits: None,
             selected_layer: None,
             white_balance_picker: None,
             tone_sample: None,
@@ -279,6 +284,33 @@ impl Store {
         self.core.queue(job);
     }
 
+    /// Queue a document mutation: persisted right away, or applied live
+    /// while a drag gesture runs (see `live_edits`).
+    pub fn queue_edit<T: Send + 'static>(
+        &mut self,
+        mutate: impl FnOnce(&mut shade_app::editor::EditorState) -> Result<T, String> + Send + 'static,
+    ) {
+        match &mut self.live_edits {
+            Some(applied) => {
+                *applied = true;
+                self.queue(move |app| async move { app.edit_live(mutate).map(|_| ()) });
+            }
+            None => self.queue(move |app| async move { app.edit(mutate).await.map(|_| ()) }),
+        }
+    }
+
+    /// A drag gesture starts: its edits apply live until `end_live_edits`.
+    pub fn begin_live_edits(&mut self) {
+        self.live_edits.get_or_insert(false);
+    }
+
+    /// The drag gesture ended: persist what it applied, after its last tick.
+    pub fn end_live_edits(&mut self) {
+        if self.live_edits.take().expect("no drag gesture to end") {
+            self.queue(|app| async move { app.commit_editor_change().await.map(|_| ()) });
+        }
+    }
+
     /// The adjustment layer the inspector edits: the inspected layer when it
     /// is an adjustment layer (see `inspected_layer`).
     pub fn adjustment_layer(&self) -> Option<(usize, &shade_app::editor::AdjustmentValues)> {
@@ -299,7 +331,7 @@ impl Store {
             return;
         }
         let params = field.apply(values, value, layer_idx);
-        self.queue(move |app| async move { app.edit(|st| st.apply_edit(params)).await });
+        self.queue_edit(move |st| st.apply_edit(params));
         cx.notify();
     }
 
