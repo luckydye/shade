@@ -24,6 +24,8 @@ pub mod file_fingerprint;
 #[cfg(feature = "native")]
 pub mod app_config;
 #[cfg(feature = "native")]
+pub mod camera_discovery;
+#[cfg(feature = "native")]
 pub mod camera_services;
 #[cfg(feature = "native")]
 pub mod ccapi;
@@ -44,6 +46,8 @@ pub mod library_scan_service;
 #[cfg(feature = "native")]
 pub mod library_source;
 #[cfg(feature = "native")]
+pub mod media_metadata;
+#[cfg(feature = "native")]
 pub mod p2p;
 #[cfg(feature = "native")]
 pub mod s3_library_scan_service;
@@ -63,9 +67,11 @@ pub use file_fingerprint::{fingerprint_from_bytes, fingerprint_local};
 #[cfg(feature = "native")]
 pub use app_config::{
     append_library_order_id, is_peer_paired, load_app_config, normalize_library_order,
-    pair_peer, remove_library_order_id, save_app_config, upsert_library_config,
-    AppConfig,
+    pair_peer, remove_library_order_id, save_app_config, set_library_order,
+    sync_persisted_peer_names, upsert_library_config, AppConfig,
 };
+#[cfg(feature = "native")]
+pub use camera_discovery::{ccapi_host_is_online, scan_ccapi_hosts_on_local_subnets};
 #[cfg(feature = "native")]
 pub use camera_services::{CameraDiscoveryService, CameraThumbnailService};
 #[cfg(feature = "native")]
@@ -75,7 +81,10 @@ pub use collections::{
     rename_collection, reorder_collection, Collection, CollectionItem,
 };
 #[cfg(feature = "native")]
-pub use image_loader::{load_picture_bytes, open_image, OpenedImage};
+pub use image_loader::{
+    decode_image_bytes_with_info, load_picture_bytes, open_image, open_local_image,
+    OpenedImage,
+};
 #[cfg(feature = "native")]
 pub use library_db::{init_library_db, LibraryDb};
 #[cfg(feature = "native")]

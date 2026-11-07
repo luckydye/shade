@@ -1,13 +1,11 @@
 /**
- * Unified bridge: uses Tauri IPC when running as a desktop app,
- * falls back to a browser worker when running on the web.
+ * Bridge between the UI and its host: editor mutations/reads go through the
+ * worker transport (`./channel`), DOM-gated and main-thread work goes through
+ * the host hooks (`./host`).
  */
 
 import type {
   ArtboardBackgroundColor,
-  AwarenessState,
-  BatchExportItem,
-  BatchExportProgress,
   BrowserDirectoryHandle,
   Collection,
   CollectionItem,
@@ -18,205 +16,50 @@ import type {
   ImageTransformValues,
   LibraryImage,
   LibraryImageListing,
-  LibraryMode,
-  LibraryScanProgress,
-  LibrarySyncProgress,
-  LocalPeerDiscoverySnapshot,
-  MaskThumbnail,
   MediaLibrary,
   MediaRatingParams,
-  NativeDragDropPayload,
   OpenImageInfo,
   PresetInfo,
   PreviewFrame,
   PreviewRequest,
-  S3MediaLibraryInput,
-  SharedPicture,
   SnapshotInfo,
   StackInfo,
-  SyncPeerSnapshotsResult,
-  SyncPeerThumbnailsResult,
   TextStylePatch,
   TextTransformValues,
-  ThumbnailProgress,
 } from "../types";
-import { isTauriRuntime } from "../utils";
-import { onChannelMessage, sendChunkedRead, sendMutation, sendRead } from "./channel";
+import { onChannelMessage, sendMutation, sendRead } from "./channel";
 import { getHostHooks } from "./host";
-// ── Public API ───────────────────────────────────────────────────────────────
 
-/**
- * Browser-only synchronous preview render. The Tauri runtime uses the
- * push-based preview channel (`bridge/preview.ts` + `update_preview_viewports`)
- * and does not go through this path.
- */
-export async function renderPreview(request?: PreviewRequest): Promise<PreviewFrame> {
-  const { getHostHooks } = await import("./host");
+export function renderPreview(request?: PreviewRequest): Promise<PreviewFrame> {
   return getHostHooks().renderPreview(request);
 }
 
-export async function openImage(path: string): Promise<OpenImageInfo> {
-  const { getHostHooks } = await import("./host");
+export function openImage(path: string): Promise<OpenImageInfo> {
   return getHostHooks().openImage(path);
 }
 
-export async function prepareImageOpen(path: string): Promise<void> {
-  const { getHostHooks } = await import("./host");
+export function prepareImageOpen(path: string): Promise<void> {
   return getHostHooks().prepareImageOpen(path);
 }
 
-export async function exportImage(path: string): Promise<void> {
-  const { getHostHooks } = await import("./host");
+export function exportImage(path: string): Promise<void> {
   return getHostHooks().exportImage(path);
 }
 
-export async function pickDirectory(): Promise<string | BrowserDirectoryHandle | null> {
-  const { getHostHooks } = await import("./host");
+export function pickDirectory(): Promise<BrowserDirectoryHandle | null> {
   return getHostHooks().pickDirectory();
 }
 
-export async function pickExportTarget(): Promise<string | null> {
-  const { getHostHooks } = await import("./host");
+export function pickExportTarget(): Promise<string | null> {
   return getHostHooks().pickExportTarget();
 }
 
-export async function listenNativeDragDrop(
-  listener: (payload: NativeDragDropPayload) => void,
-): Promise<() => void> {
-  const { getHostHooks } = await import("./host");
-  return getHostHooks().listenNativeDragDrop(listener);
-}
-
-export async function supportsTileDragOut(): Promise<boolean> {
-  const { getHostHooks } = await import("./host");
-  return typeof getHostHooks().startTileDragOut === "function";
-}
-
-export async function startTileDragOut(
-  items: { path: string; filename: string }[],
-  onPosition: (event: import("../types").DragPositionEvent) => void,
-): Promise<void> {
-  const { getHostHooks } = await import("./host");
-  const hooks = getHostHooks();
-  if (!hooks.startTileDragOut) {
-    throw new Error("native tile drag-out is not supported on this host");
-  }
-  return hooks.startTileDragOut(items, onPosition);
-}
-
-export function listenPeerPaired(listener: () => void): () => void {
-  return onChannelMessage("peer_paired", () => listener());
-}
-
-export function listenLibraryScanComplete(
-  listener: (libraryId: string) => void,
-): () => void {
-  return onChannelMessage("library_scan_complete", (msg) => {
-    listener(msg.library_id);
-  });
-}
-
-export function listenLibraryScanProgress(
-  listener: (payload: LibraryScanProgress) => void,
-): () => void {
-  return onChannelMessage("library_scan_progress", (msg) => {
-    listener({
-      library_id: msg.library_id,
-      scanned: msg.scanned,
-      total: msg.total,
-    });
-  });
-}
-
-export function listenThumbnailProgress(
-  listener: (payload: ThumbnailProgress) => void,
-): () => void {
-  return onChannelMessage("thumbnail_progress", (msg) => {
-    listener({
-      completed: msg.completed,
-      total: msg.total,
-      seq: msg.seq,
-    });
-  });
-}
-
-export function listenBatchExportProgress(
-  listener: (payload: BatchExportProgress) => void,
-): () => void {
-  return onChannelMessage("batch_export_progress", (msg) => {
-    listener({
-      total: msg.total,
-      completed: msg.current,
-      current_name: msg.name || null,
-    });
-  });
-}
-
-export function listenLibrarySyncProgress(
-  listener: (payload: LibrarySyncProgress) => void,
-): () => void {
-  return onChannelMessage("library_sync_progress", (msg) => {
-    listener({
-      library_id: msg.library_id,
-      total: msg.total,
-      completed: msg.completed,
-      current_name: msg.current_name ?? null,
-    });
-  });
-}
-
-export async function getLocalPeerDiscoverySnapshot(): Promise<LocalPeerDiscoverySnapshot> {
-  if (!isTauriRuntime()) {
-    return {
-      local_endpoint_id: "browser-runtime",
-      local_direct_addresses: [],
-      peers: [],
-    };
-  }
-  return sendRead<LocalPeerDiscoverySnapshot>(
-    { type: "get_local_peer_discovery_snapshot" },
-    "local_peer_discovery_snapshot",
-  );
-}
-
-export async function pairPeerDevice(peer_endpoint_id: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    return;
-  }
-  await sendMutation({
-    type: "pair_peer_device",
-    peer_endpoint_id,
-  });
-}
-
-export async function listPeerPictures(
-  peer_endpoint_id: string,
-): Promise<SharedPicture[]> {
-  if (!isTauriRuntime()) {
-    return [];
-  }
-  return sendRead<SharedPicture[]>(
-    { type: "list_peer_pictures", peer_endpoint_id },
-    "peer_pictures",
-  );
-}
-
-export async function openPeerImage(
-  peer_endpoint_id: string,
-  picture: SharedPicture,
-): Promise<OpenImageInfo> {
-  const { getHostHooks } = await import("./host");
-  return getHostHooks().openPeerImage(peer_endpoint_id, picture);
-}
-
 /** Open an image from a File object — works for both file picker and drag-and-drop. */
-export async function openImageFile(file: File): Promise<OpenImageInfo> {
-  const { getHostHooks } = await import("./host");
+export function openImageFile(file: File): Promise<OpenImageInfo> {
   return getHostHooks().openImageFile(file);
 }
 
-export async function getLayerStack(): Promise<StackInfo> {
-  const { getHostHooks } = await import("./host");
+export function getLayerStack(): Promise<StackInfo> {
   return getHostHooks().getLayerStack();
 }
 
@@ -226,241 +69,41 @@ export async function applyEdit(params: Record<string, unknown>): Promise<void> 
 }
 
 export async function setLayerVisible(idx: number, visible: boolean): Promise<void> {
-  await sendMutation({ type: "set_layer_visible", idx, visible });
+  await sendMutation({ type: "set_layer_visible", layer_idx: idx, visible });
   return;
 }
 
 export async function setLayerOpacity(idx: number, opacity: number): Promise<void> {
-  await sendMutation({ type: "set_layer_opacity", idx, opacity });
+  await sendMutation({ type: "set_layer_opacity", layer_idx: idx, opacity });
   return;
 }
 
 export async function renameLayer(idx: number, name: string | null): Promise<void> {
-  await sendMutation({ type: "rename_layer", idx, name });
+  await sendMutation({ type: "rename_layer", layer_idx: idx, name });
   return;
 }
 
 export async function deleteLayer(idx: number): Promise<void> {
-  await sendMutation({ type: "delete_layer", idx });
+  await sendMutation({ type: "delete_layer", layer_idx: idx });
   return;
 }
 
 export async function moveLayer(fromIdx: number, toIdx: number): Promise<number> {
-  await sendMutation({ type: "move_layer", from: fromIdx, to: toIdx });
+  await sendMutation({ type: "move_layer", from_idx: fromIdx, to_idx: toIdx });
   // New idx is derivable from from/to; callers use getMovedLayerIndex().
   return toIdx > fromIdx ? toIdx - 1 : toIdx;
 }
 
-export async function listPictures(): Promise<string[]> {
-  return sendRead<string[]>({ type: "list_pictures" }, "pictures");
+export function listMediaLibraries(): Promise<MediaLibrary[]> {
+  return getHostHooks().listMediaLibraries();
 }
 
-export async function listMediaLibraries(): Promise<MediaLibrary[]> {
-  if (!isTauriRuntime()) {
-    const host = getHostHooks();
-    if (!host.listMediaLibraries) {
-      throw new Error("browser media library listing is unavailable");
-    }
-    return host.listMediaLibraries();
-  }
-  return sendRead<MediaLibrary[]>({ type: "list_media_libraries" }, "media_libraries");
+export function addMediaLibrary(handle: BrowserDirectoryHandle): Promise<MediaLibrary> {
+  return getHostHooks().addMediaLibrary(handle);
 }
 
-interface RawLibraryImage {
-  path: string;
-  name: string;
-  modified_at?: number | null;
-  fingerprint?: string | null;
-  metadata?: {
-    has_snapshots?: boolean;
-    latest_snapshot_id?: string | null;
-    latest_snapshot_created_at?: number | null;
-    rating?: number | null;
-    tags?: string[];
-  };
-}
-
-function normalizeLibraryImage(raw: RawLibraryImage): LibraryImage {
-  const meta = raw.metadata ?? {};
-  return {
-    path: raw.path,
-    name: raw.name,
-    modified_at: raw.modified_at ?? null,
-    fingerprint: raw.fingerprint ?? null,
-    metadata: {
-      has_snapshots: meta.has_snapshots ?? false,
-      latest_snapshot_id: meta.latest_snapshot_id ?? null,
-      latest_snapshot_created_at: meta.latest_snapshot_created_at ?? null,
-      rating: meta.rating ?? null,
-      tags: meta.tags ?? [],
-    },
-  };
-}
-
-export async function listLibraryImages(libraryId: string): Promise<LibraryImageListing> {
-  if (!isTauriRuntime()) {
-    const host = getHostHooks();
-    if (!host.listLibraryImages) {
-      throw new Error("browser library image listing is unavailable");
-    }
-    return host.listLibraryImages(libraryId);
-  }
-  const raws = await sendChunkedRead<RawLibraryImage>(
-    { type: "list_library_images", library_id: libraryId },
-    "library_images_chunk",
-  );
-  return { items: raws.map(normalizeLibraryImage), is_complete: true };
-}
-
-async function awaitMediaLibraryUpserted(): Promise<MediaLibrary> {
-  return new Promise<MediaLibrary>((resolve) => {
-    const unsub = onChannelMessage("media_library_upserted", (msg) => {
-      unsub();
-      resolve(msg.library as MediaLibrary);
-    });
-  });
-}
-
-export async function addMediaLibrary(
-  path: string | BrowserDirectoryHandle,
-): Promise<MediaLibrary> {
-  if (!isTauriRuntime()) {
-    if (typeof path === "string") {
-      throw new Error("expected a browser directory handle");
-    }
-    const host = getHostHooks();
-    if (!host.addMediaLibrary) {
-      throw new Error("browser media library mounting is unavailable");
-    }
-    return host.addMediaLibrary(path);
-  }
-  if (typeof path !== "string") {
-    throw new Error("expected a filesystem path in the Tauri runtime");
-  }
-  const upserted = awaitMediaLibraryUpserted();
-  await sendMutation({ type: "add_media_library", path });
-  return upserted;
-}
-
-export async function addS3MediaLibrary(
-  params: S3MediaLibraryInput,
-): Promise<MediaLibrary> {
-  if (!isTauriRuntime()) {
-    throw new Error("S3 media libraries are only implemented for Tauri");
-  }
-  const upserted = awaitMediaLibraryUpserted();
-  await sendMutation({ type: "add_s3_media_library", params });
-  return upserted;
-}
-
-export async function getS3MediaLibrary(libraryId: string): Promise<S3MediaLibraryInput> {
-  if (!isTauriRuntime()) {
-    throw new Error("S3 media libraries are only implemented for Tauri");
-  }
-  return sendRead<S3MediaLibraryInput>(
-    { type: "get_s3_media_library", library_id: libraryId },
-    "s3_media_library",
-  );
-}
-
-export async function updateS3MediaLibrary(
-  libraryId: string,
-  params: S3MediaLibraryInput,
-): Promise<MediaLibrary> {
-  if (!isTauriRuntime()) {
-    throw new Error("S3 media libraries are only implemented for Tauri");
-  }
-  const upserted = awaitMediaLibraryUpserted();
-  await sendMutation({
-    type: "update_s3_media_library",
-    library_id: libraryId,
-    params,
-  });
-  return upserted;
-}
-
-export async function uploadMediaLibraryUrl(
-  libraryId: string,
-  url: string,
-  fileName: string,
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("URL image uploads are only implemented for Tauri");
-  }
-  await sendMutation({
-    type: "upload_media_library_url",
-    library_id: libraryId,
-    url,
-    file_name: fileName,
-  });
-}
-
-export async function uploadMediaLibraryFile(
-  libraryId: string,
-  file: File,
-  appendTimestampOnConflict = false,
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("library uploads are only implemented for Tauri");
-  }
-  const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
-  await sendMutation({
-    type: "upload_media_library_file",
-    library_id: libraryId,
-    file_name: file.name,
-    bytes,
-    modified_at: file.lastModified,
-    append_timestamp_on_conflict: appendTimestampOnConflict,
-  });
-}
-
-export async function copyMediaToLibrary(
-  targetLibraryId: string,
-  sourcePath: string,
-  fileName: string,
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("copying between libraries is only implemented for Tauri");
-  }
-  await sendMutation({
-    type: "copy_media_to_library",
-    target_library_id: targetLibraryId,
-    source_path: sourcePath,
-    file_name: fileName,
-  });
-}
-
-export async function uploadMediaLibraryPath(
-  libraryId: string,
-  path: string,
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("library uploads from paths are only implemented for Tauri");
-  }
-  await sendMutation({
-    type: "upload_media_library_path",
-    library_id: libraryId,
-    path,
-  });
-}
-
-export async function deleteMediaLibraryItem(path: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("media item deletion is only implemented for Tauri");
-  }
-  await sendMutation({ type: "delete_media_library_item", path });
-}
-
-export async function removeMediaLibrary(id: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    const host = getHostHooks();
-    if (!host.removeMediaLibrary) {
-      throw new Error("browser media library removal is unavailable");
-    }
-    return host.removeMediaLibrary(id);
-  }
-  await sendMutation({ type: "remove_media_library", id });
-  return;
+export function removeMediaLibrary(id: string): Promise<void> {
+  return getHostHooks().removeMediaLibrary(id);
 }
 
 export function getCachedLocalLibraryItems(libraryId: string): Promise<LibraryImage[]> {
@@ -473,30 +116,6 @@ export function loadLocalLibraryItemsCachedOrRemote(
   return getHostHooks().loadLocalLibraryItemsCachedOrRemote(libraryId);
 }
 
-export function getCachedCameraLibraryItems(host: string): Promise<LibraryImage[]> {
-  return getHostHooks().getCachedCameraLibraryItems(host);
-}
-
-export function loadCameraLibraryItemsCachedOrRemote(
-  host: string,
-): Promise<LibraryImage[]> {
-  return getHostHooks().loadCameraLibraryItemsCachedOrRemote(host);
-}
-
-export function getCachedPeerLibraryItems(peerId: string): Promise<SharedPicture[]> {
-  return getHostHooks().getCachedPeerLibraryItems(peerId);
-}
-
-export function loadPeerLibraryItemsCachedOrRemote(
-  peerId: string,
-): Promise<SharedPicture[]> {
-  return getHostHooks().loadPeerLibraryItemsCachedOrRemote(peerId);
-}
-
-export function removePeerLibrary(peerId: string): Promise<void> {
-  return getHostHooks().removePeerLibrary(peerId);
-}
-
 export function resolveLocalThumbnailSrc(
   path: string,
   latestSnapshotId: string | null,
@@ -505,63 +124,8 @@ export function resolveLocalThumbnailSrc(
   return getHostHooks().resolveLocalThumbnailSrc(path, latestSnapshotId, signal);
 }
 
-export function resolveCameraThumbnailSrc(
-  path: string,
-  latestSnapshotId: string | null,
-  signal: AbortSignal,
-): Promise<string> {
-  return getHostHooks().resolveCameraThumbnailSrc(path, latestSnapshotId, signal);
-}
-
-export function resolvePeerThumbnailSrc(
-  peerId: string,
-  pictureId: string,
-  signal: AbortSignal,
-  modifiedAt?: number | null,
-): Promise<string> {
-  return getHostHooks().resolvePeerThumbnailSrc(peerId, pictureId, signal, modifiedAt);
-}
-
 export function resetLocalThumbnailFailure(path: string): void {
   getHostHooks().resetLocalThumbnailFailure(path);
-}
-
-export function resetCameraThumbnailFailure(path: string): void {
-  getHostHooks().resetCameraThumbnailFailure(path);
-}
-
-export async function setLibraryMode(
-  libraryId: string,
-  mode: LibraryMode,
-  syncTarget?: string | null,
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("setLibraryMode is only implemented for Tauri");
-  }
-  await sendMutation({
-    type: "set_library_mode",
-    library_id: libraryId,
-    mode,
-    sync_target: syncTarget ?? null,
-  });
-}
-
-export async function setMediaLibraryOrder(libraryOrder: string[]): Promise<void> {
-  await sendMutation({
-    type: "set_media_library_order",
-    library_order: libraryOrder,
-  });
-  return;
-}
-
-export async function refreshLibraryIndex(libraryId: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    return;
-  }
-  await sendMutation({
-    type: "refresh_library_index",
-    library_id: libraryId,
-  });
 }
 
 export async function listPresets(): Promise<PresetInfo[]> {
@@ -625,47 +189,6 @@ export async function applyPresetSnapshot(
   return;
 }
 
-async function awaitBatchCompleted(kind: string): Promise<number> {
-  return new Promise<number>((resolve) => {
-    const unsub = onChannelMessage("batch_completed", (msg) => {
-      if (msg.kind !== kind) return;
-      unsub();
-      resolve(msg.count);
-    });
-  });
-}
-
-export async function batchApplyPresetSnapshot(
-  items: { path: string; fingerprint: string | null }[],
-  name: string,
-): Promise<number> {
-  const completed = awaitBatchCompleted("apply_preset_snapshot");
-  await sendMutation({
-    type: "batch_apply_preset_snapshot",
-    items,
-    name,
-  });
-  return completed;
-}
-
-export async function batchClearEdits(paths: string[]): Promise<number> {
-  const completed = awaitBatchCompleted("clear_edits");
-  await sendMutation({ type: "batch_clear_edits", paths });
-  return completed;
-}
-export async function batchExportImages(
-  items: BatchExportItem[],
-  targetDir: string,
-): Promise<number> {
-  const completed = awaitBatchCompleted("export_images");
-  await sendMutation({
-    type: "batch_export_images",
-    items,
-    target_dir: targetDir,
-  });
-  return completed;
-}
-
 export async function saveSnapshot(): Promise<EditSnapshotInfo | undefined> {
   await sendMutation({ type: "save_snapshot" });
   // Snapshot id surfaces through the SnapshotSaved channel notification.
@@ -700,12 +223,8 @@ export async function setMediaRating(params: MediaRatingParams): Promise<void> {
 /**
  * Applies the current snapshot for the given fingerprint to the already-loaded image.
  * Returns true if a snapshot was applied, false if there was nothing to restore.
- * No-op on Tauri (the native runtime restores edit state automatically).
  */
-export async function restoreCurrentBrowserSnapshot(
-  fingerprint: string,
-): Promise<boolean> {
-  const { getHostHooks } = await import("./host");
+export function restoreCurrentBrowserSnapshot(fingerprint: string): Promise<boolean> {
   return getHostHooks().restoreCurrentBrowserSnapshot(fingerprint);
 }
 
@@ -714,8 +233,17 @@ export async function loadSnapshot(id: string): Promise<void> {
   return;
 }
 
-export async function getStackSnapshot(): Promise<string> {
-  return sendRead<string>({ type: "get_stack_snapshot" }, "stack_snapshot");
+export async function undo(): Promise<void> {
+  await sendMutation({ type: "undo" });
+}
+
+export async function redo(): Promise<void> {
+  await sendMutation({ type: "redo" });
+}
+
+/** Make the current document the undo baseline (after opening an image). */
+export async function resetHistory(): Promise<void> {
+  await sendMutation({ type: "reset_history" });
 }
 
 export async function replaceStack(layersJson: string): Promise<void> {
@@ -857,74 +385,13 @@ export async function applyGradientMask(params: GradientMaskParams): Promise<voi
   return;
 }
 
-// ── P2P Awareness & Sync ──────────────────────────────────────────────────────
-
-export async function setLocalAwareness(
-  displayName: string | null,
-  fingerprint: string | null,
-  snapshotId: string | null,
-): Promise<void> {
-  await sendMutation({
-    type: "set_local_awareness",
-    display_name: displayName,
-    fingerprint,
-    snapshot_id: snapshotId,
-  });
-  return;
-}
-
-export async function getPeerAwareness(peerEndpointId: string): Promise<AwarenessState> {
-  return sendRead<AwarenessState>(
-    { type: "get_peer_awareness", peer_endpoint_id: peerEndpointId },
-    "peer_awareness",
-  );
-}
-
-export async function syncPeerSnapshots(
-  peerEndpointId: string,
-  fingerprint: string,
-): Promise<SyncPeerSnapshotsResult> {
-  return sendRead<SyncPeerSnapshotsResult>(
-    {
-      type: "sync_peer_snapshots",
-      peer_endpoint_id: peerEndpointId,
-      fingerprint,
-    },
-    "sync_peer_snapshots_result",
-  );
-}
-
-export async function syncPeerThumbnails(
-  peerEndpointId: string,
-): Promise<SyncPeerThumbnailsResult> {
-  return sendRead<SyncPeerThumbnailsResult>(
-    {
-      type: "sync_peer_thumbnails",
-      peer_endpoint_id: peerEndpointId,
-    },
-    "sync_peer_thumbnails_result",
-  );
-}
-
-export async function applyPeerMetadata(
-  peerEndpointId: string,
-  fingerprints: string[],
-): Promise<void> {
-  await sendMutation({
-    type: "apply_peer_metadata",
-    peer_endpoint_id: peerEndpointId,
-    fingerprints,
-  });
-  return;
-}
-
 export async function removeMask(idx: number): Promise<void> {
-  await sendMutation({ type: "remove_mask", idx });
+  await sendMutation({ type: "remove_mask", layer_idx: idx });
   return;
 }
 
 export async function createBrushMask(layerIdx: number): Promise<void> {
-  await sendMutation({ type: "create_brush_mask", idx: layerIdx });
+  await sendMutation({ type: "create_brush_mask", layer_idx: layerIdx });
   return;
 }
 
@@ -947,15 +414,6 @@ export async function stampBrushMask(
   });
   return;
 }
-export async function getMaskThumbnail(
-  layerIdx: number,
-  maxW: number,
-  maxH: number,
-): Promise<MaskThumbnail> {
-  const { getHostHooks } = await import("./host");
-  return getHostHooks().getMaskThumbnail(layerIdx, maxW, maxH);
-}
-
 // ── Collections ──────────────────────────────────────────────────────────────
 
 export function listCollections(libraryId: string): Promise<Collection[]> {

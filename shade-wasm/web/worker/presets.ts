@@ -3,8 +3,7 @@ import type {
   BrowserPresetsPlatform,
   PresetInfo,
 } from "shade-ui/src/types";
-import cleanWarmPresetJson from "../../../shade-ui/src/bundled-presets/clean-warm.json?raw";
-import filmPresetJson from "../../../shade-ui/src/bundled-presets/film.json?raw";
+import { bundled_presets } from "shade-wasm";
 import { requestToPromise } from "../indexed-db";
 
 const DB_NAME = "shade-browser-presets";
@@ -16,17 +15,6 @@ type BrowserPresetRecord = {
   file: BrowserPresetFile;
   created_at?: number;
 };
-
-const BUNDLED_PRESETS = [
-  {
-    name: "Clean Warm",
-    json: cleanWarmPresetJson,
-  },
-  {
-    name: "Film",
-    json: filmPresetJson,
-  },
-] as const;
 
 function openDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") {
@@ -76,20 +64,14 @@ function normalizePresetName(name: string) {
   return trimmed;
 }
 
-function assertPresetFile(file: BrowserPresetFile, name: string): BrowserPresetFile {
-  if (file.version !== 1) {
-    throw new Error(`unsupported preset version: ${file.version}`);
-  }
-  if (!Array.isArray(file.layers)) {
-    throw new Error(`invalid preset file: ${name}`);
-  }
-  return file;
+/** Presets shipped with the core (shade-app `BUNDLED_PRESETS`). */
+function bundledPresets(): { name: string; json: string }[] {
+  return bundled_presets();
 }
 
 function bundledPresetFile(name: string): BrowserPresetFile | null {
-  const entry = BUNDLED_PRESETS.find((preset) => preset.name === name);
-  if (!entry) return null;
-  return assertPresetFile(JSON.parse(entry.json) as BrowserPresetFile, name);
+  const entry = bundledPresets().find((preset) => preset.name === name);
+  return entry ? (JSON.parse(entry.json) as BrowserPresetFile) : null;
 }
 
 async function listBrowserPresets(): Promise<PresetInfo[]> {
@@ -107,15 +89,15 @@ async function listBrowserPresets(): Promise<PresetInfo[]> {
     read_only: false,
   }));
   const userNames = new Set(userPresets.map((preset) => preset.name));
-  const bundledPresets = BUNDLED_PRESETS.filter(
-    (preset) => !userNames.has(preset.name),
-  ).map((preset) => ({
-    name: preset.name,
-    created_at: 0,
-    source: "bundled" as const,
-    read_only: true,
-  }));
-  return [...bundledPresets, ...userPresets].sort((left, right) =>
+  const bundled = bundledPresets()
+    .filter((preset) => !userNames.has(preset.name))
+    .map((preset) => ({
+      name: preset.name,
+      created_at: 0,
+      source: "bundled" as const,
+      read_only: true,
+    }));
+  return [...bundled, ...userPresets].sort((left, right) =>
     left.name.localeCompare(right.name),
   );
 }
@@ -125,7 +107,6 @@ async function saveBrowserPreset(
   file: BrowserPresetFile,
 ): Promise<PresetInfo> {
   const normalizedName = normalizePresetName(name);
-  assertPresetFile(file, normalizedName);
   await withStore("readwrite", async (store) => {
     await requestToPromise(
       store.put(
@@ -210,7 +191,7 @@ async function loadBrowserPreset(name: string): Promise<BrowserPresetFile> {
   if (record.name !== normalizedName || typeof record.file !== "object" || !record.file) {
     throw new Error(`invalid preset file: ${normalizedName}`);
   }
-  return assertPresetFile(record.file, normalizedName);
+  return record.file;
 }
 
 async function deleteBrowserPreset(name: string): Promise<void> {

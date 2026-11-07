@@ -7,8 +7,9 @@ use shade_lib::{
     TextContent, TextLayoutEngine, TextStyle, TextureId, ToneParams,
     DEFAULT_BANDS_PER_AXIS,
 };
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use wgpu::{
     BufferDescriptor, BufferUsages, Extent3d, ImageCopyBuffer, ImageCopyTexture,
     ImageDataLayout, MapMode, Origin3d, TextureAspect, TextureDescriptor,
@@ -27,6 +28,10 @@ use crate::{
         ColorPipeline, CropPipeline, CropUniform, CurvesPipeline, EffectSpace,
         GlowPipeline, GrainPipeline, HslPipeline, LsCurvePipeline, SharpenPipeline,
         VignettePipeline,
+    },
+    preview::{
+        PixelRect, PreviewEncodePipeline, PreviewPixels, PreviewQuality, PreviewReadback,
+        PreviewViewport,
     },
     sharpen2::SharpenTwoPassPipeline,
     text_pipeline::TextPipeline,
@@ -91,6 +96,15 @@ pub struct Renderer {
     pub texture_cache: TextureCache,
     pub color_transform_pipeline: ColorTransformPipeline,
     pub text_pipeline: TextPipeline,
+    pub preview_encode_pipeline: PreviewEncodePipeline,
+    /// GPU-resident source textures for `render_preview`, keyed by layer texture id.
+    pub preview_sources: RefCell<HashMap<TextureId, Arc<wgpu::Texture>>>,
+    pub preview_readback: RefCell<Option<PreviewReadback>>,
+    /// GPU mask textures keyed by mask id, with the pixel buffer each was
+    /// uploaded from. Holding the `Arc` makes every later `Arc::make_mut` on
+    /// those pixels (brush stamps) reallocate, so pointer identity is a
+    /// reliable version check.
+    pub mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
     readback_buffer_pool: Mutex<ReadbackBufferPool>,
 }
 
@@ -123,6 +137,7 @@ impl Renderer {
         let texture_cache = TextureCache::new();
         let color_transform_pipeline = ColorTransformPipeline::new(&ctx);
         let text_pipeline = TextPipeline::new(&ctx)?;
+        let preview_encode_pipeline = PreviewEncodePipeline::new(&ctx);
         Ok(Self {
             ctx,
             tone_pipeline,
@@ -142,6 +157,10 @@ impl Renderer {
             texture_cache,
             color_transform_pipeline,
             text_pipeline,
+            preview_encode_pipeline,
+            preview_sources: RefCell::new(HashMap::new()),
+            preview_readback: RefCell::new(None),
+            mask_textures: RefCell::new(HashMap::new()),
             readback_buffer_pool: Mutex::new(ReadbackBufferPool::new()),
         })
     }
@@ -152,6 +171,7 @@ impl Renderer {
 
     pub fn trim_memory(&self) {
         self.texture_cache.clear();
+        self.preview_readback.replace(None);
         self.ctx.clear_work_texture_pool();
         self.clear_readback_buffer_pool();
     }
@@ -179,62 +199,6 @@ impl Renderer {
                 .map(Vec::len)
                 .sum(),
         }
-    }
-
-    /// Apply tone adjustments to raw RGBA8 pixels and return the processed RGBA8 result.
-    ///
-    /// Kept for backwards compatibility — wraps `render_with_ops`.
-    pub async fn render(
-        &self,
-        input_data: &[u8],
-        width: u32,
-        height: u32,
-        params: ToneParams,
-    ) -> Result<Vec<u8>> {
-        let op = AdjustmentOp::Tone {
-            exposure: params.exposure,
-            contrast: params.contrast,
-            blacks: params.blacks,
-            whites: params.whites,
-            highlights: params.highlights,
-            shadows: params.shadows,
-            gamma: params.gamma,
-        };
-        self.render_with_ops(input_data, width, height, &[op]).await
-    }
-
-    /// Apply a sequence of `AdjustmentOp`s to raw RGBA8 pixels, ping-ponging between textures,
-    /// and return the final RGBA8 result.
-    ///
-    /// Optimisation: when a `Tone` op is immediately followed by a `Color` op, they are fused
-    /// into a single `BasicAdjustPipeline` pass. `Sharpen` always uses the two-pass separable
-    /// Gaussian pipeline.
-    pub async fn render_with_ops(
-        &self,
-        input_data: &[u8],
-        width: u32,
-        height: u32,
-        ops: &[AdjustmentOp],
-    ) -> Result<Vec<u8>> {
-        let input_tex = self.upload_float_texture(
-            &u8_rgba_to_f32(input_data),
-            width,
-            height,
-            "input texture",
-        );
-        let final_tex = self.render_texture_with_ops(
-            &input_tex,
-            ops,
-            (0.0, 0.0),
-            (1.0, 1.0),
-            full_texture_effect_space(&input_tex),
-            None,
-        )?;
-        let result = self
-            .readback_work_texture_to_u8(&final_tex, width, height)
-            .await;
-        self.ctx.release_work_texture(final_tex);
-        result
     }
 
     pub async fn render_with_ops_f32(
@@ -395,7 +359,8 @@ impl Renderer {
                         pipeline.process(&self.ctx, current_tex, *params, effect_space)
                     } else {
                         let (w, h) = (current_tex.width(), current_tex.height());
-                        let output = self.ctx.acquire_work_texture(w, h, "denoise_passthrough");
+                        let output =
+                            self.ctx.acquire_work_texture(w, h, "denoise_passthrough");
                         let mut encoder = self.ctx.device.create_command_encoder(
                             &wgpu::CommandEncoderDescriptor {
                                 label: Some("denoise_passthrough"),
@@ -481,31 +446,138 @@ impl Renderer {
         result
     }
 
-    pub async fn render_stack_preview_f16(
+    /// Upload a layer source (ACEScct working space, as produced by shade-io) once
+    /// and keep it GPU-resident for `render_preview`. Replaces any previous source
+    /// with the same id.
+    pub fn set_preview_source(&self, id: TextureId, image: &FloatImage) {
+        let texture = self.upload_float_texture(
+            &image.pixels,
+            image.width,
+            image.height,
+            "preview source texture",
+        );
+        self.preview_sources
+            .borrow_mut()
+            .insert(id, Arc::new(texture));
+    }
+
+    pub fn remove_preview_source(&self, id: TextureId) {
+        self.preview_sources.borrow_mut().remove(&id);
+    }
+
+    /// Render `stack` for `viewport` from GPU-resident sources (`set_preview_source`)
+    /// and return display-encoded BGRA8 (`display`: `Srgb` or `DisplayP3`).
+    ///
+    /// `dirty`: output-pixel rect that changed (e.g. brush stroke bounds). It is
+    /// snapped to the `PREVIEW_TILE_SIZE` grid and only that rect is encoded and read
+    /// back; `None` returns the full viewport.
+    pub async fn render_preview(
         &self,
         stack: &LayerStack,
-        image_sources: &HashMap<TextureId, FloatImage>,
         canvas_width: u32,
         canvas_height: u32,
-        target_width: u32,
-        target_height: u32,
-        crop: Option<PreviewCrop>,
-    ) -> Result<Vec<u16>> {
-        let final_accum = self.render_stack_preview_texture(
+        viewport: &PreviewViewport,
+        display: &ColorSpace,
+        quality: PreviewQuality,
+        dirty: Option<PixelRect>,
+    ) -> Result<PreviewPixels> {
+        for entry in stack.layers.iter().filter(|e| e.visible) {
+            if let Layer::Image { texture_id, .. } = &entry.layer {
+                if !self.preview_sources.borrow().contains_key(texture_id) {
+                    anyhow::bail!("preview source {texture_id} was not uploaded");
+                }
+            }
+        }
+        self.mask_textures
+            .borrow_mut()
+            .retain(|id, _| stack.masks.contains_key(id));
+        let rect = match dirty {
+            Some(rect) => rect.snap_to_tiles(viewport.width, viewport.height),
+            None => PixelRect {
+                x: 0,
+                y: 0,
+                width: viewport.width,
+                height: viewport.height,
+            },
+        };
+        let final_accum = self.render_stack_texture(
             stack,
-            image_sources,
+            &|id| self.preview_sources.borrow().get(&id).cloned(),
             canvas_width,
             canvas_height,
-            target_width,
-            target_height,
-            crop,
+            viewport.width,
+            viewport.height,
+            Some(viewport.region.clone()),
+            quality,
         )?;
-        let mut pixels = self
-            .readback_work_texture_to_f32(&final_accum, target_width, target_height)
-            .await?;
+        let bytes = u64::from(rect.width) * u64::from(rect.height) * 4;
+        let readback = match self.preview_readback.take() {
+            Some(readback) if readback.capacity >= bytes => readback,
+            _ => PreviewReadback::new(&self.ctx.device, bytes),
+        };
+        self.preview_encode_pipeline.encode(
+            &self.ctx,
+            &final_accum,
+            rect,
+            display,
+            &readback,
+        );
         self.ctx.release_work_texture(final_accum);
-        encode_preview_pixels(&mut pixels, &ColorSpace::DisplayP3);
-        Ok(rgba_f32_to_f16_words(&pixels))
+        let slice = readback.map.slice(..bytes);
+        let (tx, rx) = oneshot::channel();
+        slice.map_async(MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        self.ctx.device.poll(wgpu::Maintain::Wait);
+        rx.await??;
+        let bgra = slice.get_mapped_range().to_vec();
+        readback.map.unmap();
+        self.preview_readback.replace(Some(readback));
+        Ok(PreviewPixels { rect, bgra })
+    }
+
+    /// The GPU texture of `mask`, uploaded only when its pixels changed.
+    /// Masks of other stacks (other documents, exports) replace entries with
+    /// the same id, so the cache holds at most one texture per id.
+    pub fn cached_mask_texture(
+        &self,
+        mask_id: shade_lib::MaskId,
+        mask: &shade_lib::MaskData,
+    ) -> Arc<wgpu::Texture> {
+        let mut cache = self.mask_textures.borrow_mut();
+        if let Some((pixels, texture)) = cache.get(&mask_id) {
+            if Arc::ptr_eq(pixels, &mask.pixels) {
+                return texture.clone();
+            }
+        }
+        let texture = Arc::new(upload_mask_texture(
+            &self.ctx.device,
+            &self.ctx.queue,
+            &mask.pixels,
+            mask.width,
+            mask.height,
+        ));
+        cache.insert(mask_id, (mask.pixels.clone(), texture.clone()));
+        texture
+    }
+
+    fn cached_source_texture(
+        &self,
+        image_sources: &HashMap<TextureId, FloatImage>,
+        id: TextureId,
+    ) -> Option<Arc<wgpu::Texture>> {
+        let image = image_sources.get(&id)?;
+        Some(self.texture_cache.get_or_insert_with(
+            TextureCacheKey::from_image(id, image),
+            || {
+                self.upload_float_texture(
+                    &image.pixels,
+                    image.width,
+                    image.height,
+                    "cached image layer texture",
+                )
+            },
+        ))
     }
 
     fn render_stack_preview_texture(
@@ -518,8 +590,29 @@ impl Renderer {
         target_height: u32,
         crop: Option<PreviewCrop>,
     ) -> Result<wgpu::Texture> {
-        let device = &self.ctx.device;
-        let queue = &self.ctx.queue;
+        self.render_stack_texture(
+            stack,
+            &|id| self.cached_source_texture(image_sources, id),
+            canvas_width,
+            canvas_height,
+            target_width,
+            target_height,
+            crop,
+            PreviewQuality::Final,
+        )
+    }
+
+    fn render_stack_texture(
+        &self,
+        stack: &LayerStack,
+        source_texture: &dyn Fn(TextureId) -> Option<Arc<wgpu::Texture>>,
+        canvas_width: u32,
+        canvas_height: u32,
+        target_width: u32,
+        target_height: u32,
+        crop: Option<PreviewCrop>,
+        quality: PreviewQuality,
+    ) -> Result<wgpu::Texture> {
         assert!(target_width > 0, "preview target_width must be > 0");
         assert!(target_height > 0, "preview target_height must be > 0");
         let crop = normalize_preview_crop(crop, canvas_width, canvas_height);
@@ -585,19 +678,7 @@ impl Renderer {
                     texture_id,
                     transform,
                 } => {
-                    if let Some(image) = image_sources.get(texture_id) {
-                        let source_texture = self.texture_cache.get_or_insert_with(
-                            TextureCacheKey::from_image(*texture_id, image),
-                            || {
-                                self.upload_float_texture(
-                                    &image.pixels,
-                                    image.width,
-                                    image.height,
-                                    "cached image layer texture",
-                                )
-                            },
-                        );
-
+                    if let Some(source_texture) = source_texture(*texture_id) {
                         // Pre-apply the longest ordered prefix of ops that is safe to run on
                         // the full-resolution source before crop/downscale. This preserves the
                         // relative order of Tone/Color/Curves/HSL with Glow/Sharpen/Denoise,
@@ -607,7 +688,8 @@ impl Renderer {
                             .iter()
                             .enumerate()
                             .find(|(_, e)| {
-                                e.visible
+                                quality == PreviewQuality::Final
+                                    && e.visible
                                     && e.mask.is_none()
                                     && e.opacity == 1.0
                                     && e.blend_mode == shade_lib::BlendMode::Normal
@@ -690,12 +772,17 @@ impl Renderer {
                                                         canvas_width,
                                                         canvas_height,
                                                     );
-                                                Some(self.denoise_pipeline.as_ref().unwrap().process(
-                                                    &self.ctx,
-                                                    tex_in,
-                                                    *params,
-                                                    effect_space,
-                                                ))
+                                                Some(
+                                                    self.denoise_pipeline
+                                                        .as_ref()
+                                                        .unwrap()
+                                                        .process(
+                                                            &self.ctx,
+                                                            tex_in,
+                                                            *params,
+                                                            effect_space,
+                                                        ),
+                                                )
                                             } else {
                                                 None
                                             }
@@ -875,19 +962,12 @@ impl Renderer {
             // resolution. The composite shader projects each output texel through
             // `crop` into mask space and bilinearly samples it, so the mask is no
             // longer pre-resampled to the preview size with nearest-neighbour.
-            let mask_tex_opt: Option<wgpu::Texture> = if let Some(mask_id) = entry.mask {
-                stack.masks.get(&mask_id).map(|mask_data| {
-                    upload_mask_texture(
-                        device,
-                        queue,
-                        &mask_data.pixels,
-                        mask_data.width,
-                        mask_data.height,
-                    )
-                })
-            } else {
-                None
-            };
+            let mask_tex_opt = entry.mask.and_then(|mask_id| {
+                stack
+                    .masks
+                    .get(&mask_id)
+                    .map(|mask_data| self.cached_mask_texture(mask_id, mask_data))
+            });
 
             // 2c. Build composite params.
             let has_mask = if mask_tex_opt.is_some() { 1u32 } else { 0u32 };
@@ -907,13 +987,10 @@ impl Renderer {
                 &self.ctx,
                 current_accum,
                 &layer_result,
-                mask_tex_opt.as_ref(),
+                mask_tex_opt.as_deref(),
                 composite_params,
             )?;
             self.ctx.release_work_texture(layer_result);
-            if let Some(mask_tex) = mask_tex_opt {
-                mask_tex.destroy();
-            }
             if let Some(previous_accum) = accum_owned.pop() {
                 self.ctx.release_work_texture(previous_accum);
             }
@@ -1670,37 +1747,12 @@ fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
     }
 }
 
-fn u8_rgba_to_f32(pixels: &[u8]) -> Vec<f32> {
-    pixels
-        .iter()
-        .map(|channel| *channel as f32 / 255.0)
-        .collect()
-}
-
 fn rgba_f32_to_f16_bytes(pixels: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(pixels.len() * 2);
     for channel in pixels {
         bytes.extend_from_slice(&f16::from_f32(*channel).to_bits().to_ne_bytes());
     }
     bytes
-}
-
-fn rgba_f32_to_f16_words(pixels: &[f32]) -> Vec<u16> {
-    pixels
-        .iter()
-        .map(|channel| f16::from_f32(*channel).to_bits())
-        .collect()
-}
-
-fn encode_preview_pixels(pixels: &mut [f32], dst: &ColorSpace) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        let rgb = [pixel[0].max(0.0), pixel[1].max(0.0), pixel[2].max(0.0)];
-        let encoded = encode_preview_rgb(rgb, dst);
-        pixel[0] = encoded[0];
-        pixel[1] = encoded[1];
-        pixel[2] = encoded[2];
-        pixel[3] = pixel[3].clamp(0.0, 1.0);
-    }
 }
 
 fn stack_background_clear_color(color: Option<[f32; 4]>) -> wgpu::Color {
@@ -1726,35 +1778,6 @@ fn acescct_to_linear_f32(v: f32) -> f32 {
     } else {
         f32::powf(2.0, v * 17.52 - 9.72)
     }
-}
-
-fn encode_preview_rgb(rgb: [f32; 3], dst: &ColorSpace) -> [f32; 3] {
-    // Input is ACEScct (working space). Decode to linear AP1 then to linear sRGB first.
-    let (r, g, b) = ColorMatrix3x3::AP1_TO_LINEAR_SRGB.apply(
-        acescct_to_linear_f32(rgb[0]),
-        acescct_to_linear_f32(rgb[1]),
-        acescct_to_linear_f32(rgb[2]),
-    );
-    match dst {
-        ColorSpace::DisplayP3 => encode_linear_rgb_to_display_p3(
-            [r, g, b],
-            &ColorMatrix3x3::LINEAR_SRGB_TO_DISPLAY_P3,
-        ),
-        _ => [
-            linear_to_srgb_display(r),
-            linear_to_srgb_display(g),
-            linear_to_srgb_display(b),
-        ],
-    }
-}
-
-fn encode_linear_rgb_to_display_p3(rgb: [f32; 3], matrix: &ColorMatrix3x3) -> [f32; 3] {
-    let (r, g, b) = matrix.apply(rgb[0], rgb[1], rgb[2]);
-    [
-        linear_to_srgb_display(r),
-        linear_to_srgb_display(g),
-        linear_to_srgb_display(b),
-    ]
 }
 
 fn linear_to_srgb_display(value: f32) -> f32 {
@@ -1812,19 +1835,10 @@ fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
 }
 
 #[cfg(test)]
-fn rgba_display_f32_to_u8(pixels: &[f32]) -> Vec<u8> {
-    pixels
-        .iter()
-        .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
-        .collect()
-}
-
-#[cfg(test)]
 mod tests {
     use super::{
-        acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, encode_preview_pixels,
-        normalize_preview_crop, rgba_display_f32_to_u8, view_uv_mapping, FloatImage,
-        PreviewCrop, Renderer,
+        acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, normalize_preview_crop,
+        view_uv_mapping, FloatImage, PreviewCrop, Renderer,
     };
     use shade_lib::{
         AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams, LayerStack,
@@ -1870,36 +1884,6 @@ mod tests {
 
         assert_eq!(offset, (0.125, 0.2));
         assert_eq!(scale, (0.25, 0.3));
-    }
-
-    #[test]
-    fn display_preview_float_path_preserves_exposure_order() {
-        let mut bright = [4.0, 4.0, 4.0, 1.0];
-        let mut dimmer = [1.0, 1.0, 1.0, 1.0];
-        encode_preview_pixels(&mut bright, &ColorSpace::DisplayP3);
-        encode_preview_pixels(&mut dimmer, &ColorSpace::DisplayP3);
-
-        assert!(bright[0] > dimmer[0]);
-        assert!(bright[1] > dimmer[1]);
-        assert!(bright[2] > dimmer[2]);
-    }
-
-    #[test]
-    fn display_preview_u8_path_only_clamps_at_quantization() {
-        // Input is ACEScct-encoded. 18% grey (linear 0.18) encodes to ~0.4136 in ACEScct.
-        // After decode + AP1→sRGB matrix + sRGB OETF, 18% grey maps to ~0.461 sRGB.
-        let acescct_midgrey = 0.4136_f32;
-        let mut pixel = [acescct_midgrey, acescct_midgrey, acescct_midgrey, 1.0];
-        encode_preview_pixels(&mut pixel, &ColorSpace::Srgb);
-        let encoded = rgba_display_f32_to_u8(&pixel);
-
-        // sRGB-encoded 18% grey should be around 0.46 — meaningfully brighter than linear 0.18.
-        assert!(
-            pixel[0] > 0.40 && pixel[0] < 0.55,
-            "18% grey sRGB display value out of range: {}",
-            pixel[0]
-        );
-        assert_eq!(encoded[3], 255);
     }
 
     async fn renderer_or_skip() -> Option<Renderer> {

@@ -6,7 +6,6 @@ import {
   setActiveAdjustmentSliderId,
   setIsAdjustmentSliderActive,
 } from "../utils/editor-store";
-import { useLayerStack } from "../utils/use-layer-stack";
 import { useOpenImage } from "../utils/use-open-image";
 
 const PARAMETER_ROW_CLASS =
@@ -81,7 +80,6 @@ export const Slider: Component<{
     clearSliderDragListeners?.();
     clearSliderDragListeners = null;
     setSliderDragging(false);
-    void useLayerStack().flushDeferredHistorySnapshot();
     void useOpenImage().refreshFinalPreview();
     if (event) {
       maybeResetToDefault(event);
@@ -162,9 +160,7 @@ export const Slider: Component<{
           innerHTML={props.icon}
         />
       </Show>
-      <span class="self-center type-body style-text-strong">
-        {props.label}
-      </span>
+      <span class="self-center type-body style-text-strong">{props.label}</span>
       <Show when={!props.tooltip}>
         <span class="self-center text-right type-value style-text-muted">
           {props.valueLabel ?? currentValue().toFixed(2)}

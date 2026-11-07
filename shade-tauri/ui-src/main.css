@@ -1,5 +1,0 @@
-@import "tailwindcss";
-@import "../../shade-ui/src/theme.css";
-
-@source "./";
-@source "../../shade-ui/src/**";

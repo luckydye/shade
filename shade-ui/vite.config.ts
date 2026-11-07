@@ -16,7 +16,6 @@ export default defineConfig({
     fs: {
       allow: [resolve(__dirname, ".")],
     },
-    watch: { ignored: ["**/src-tauri/**"] },
     headers: {
       // Required for SharedArrayBuffer (used by wgpu/WASM threading)
       "Cross-Origin-Opener-Policy": "same-origin",
@@ -26,8 +25,6 @@ export default defineConfig({
   build: {
     outDir: "dist",
     target: ["es2021", "chrome100", "safari13"],
-    minify: !process.env.TAURI_DEBUG,
-    sourcemap: !!process.env.TAURI_DEBUG,
   },
   optimizeDeps: {
     exclude: [],

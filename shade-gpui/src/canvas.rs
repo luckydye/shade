@@ -1,0 +1,1097 @@
+//! Editor viewport state and logic (port of `Viewport.tsx` /
+//! `use-open-image.ts`): artboards laid out in world space, the camera,
+//! preview scheduling (interactive while moving, final when idle), pointer
+//! routing to the overlays in `crate::overlays`, and the crop frame / image
+//! transform document edits. Nothing in here renders.
+//!
+//! Coordinates: the camera lives in world space; every artboard sits at
+//! `Artboard::world`; frames, layer transforms and preview regions are
+//! artboard-local (source-image pixels); pointers are viewport-local pixels.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui::{Context, Modifiers, MouseButton, SharedString, Task};
+use shade_app::editor::{FrameValues, ImageTransformValues, SetFrameParams, SetImageTransformParams};
+use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
+use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
+use shade_canvas::controls::{pan_camera_by_screen_delta, zoom_camera_at_point};
+use shade_canvas::crop::{
+    fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
+    resolve_crop_aspect_ratio, CropAspectRatioPreset,
+};
+use shade_canvas::layer_transform::ImageTransform;
+use shade_canvas::snap::SnapGuide;
+use shade_canvas::transform::{build_transform, compute_fit_scale};
+use shade_canvas::types::{Point, Rect, WorldTransform};
+use shade_canvas::view::{
+    backdrop_spec, next_artboard_world_x, preview_spec_in, rect_union, reset_viewport_camera,
+    viewport_zoom_limits, viewport_zoom_percent, zoom_for_absolute_scale, zoom_viewport,
+    PreviewQuality as ViewQuality, ViewportSpec,
+};
+
+use crate::overlays::{OverlayView, Pointer, OVERLAYS};
+use crate::store::{preview_from_frame, Preview, Store, View};
+
+/// Core artboard id of the high-resolution render of the visible region.
+pub const PREVIEW_SLOT: &str = "preview";
+/// Core artboard id of the low-resolution render of the whole output frame.
+pub const BACKDROP_SLOT: &str = "backdrop";
+/// Idle time after the last camera move before the final-quality render.
+pub const FINAL_PREVIEW_DELAY: Duration = Duration::from_millis(120);
+/// Screen pixels a press must travel before it counts as a drag.
+pub const DRAG_THRESHOLD: f64 = 6.0;
+/// Zoom factor of one zoom-in / zoom-out step.
+pub const ZOOM_STEP: f64 = 1.25;
+
+/// Active viewport tool; overlays check it to decide whether they react.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Select,
+    Crop,
+    Transform,
+    Text,
+    Brush,
+    Gradient,
+}
+
+/// How an `ImageOpened` for a path places its artboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpenMode {
+    /// Replace the selected artboard (or create the first one); fit the view.
+    Replace,
+    /// Add a new artboard right of the others; fit the view.
+    Append,
+    /// Switch to an existing artboard, keeping the on-screen scale.
+    Select,
+}
+
+pub struct Artboard {
+    pub id: u64,
+    pub title: SharedString,
+    pub path: String,
+    pub world: Point,
+    pub width: f64,
+    pub height: f64,
+    /// Committed output frame (artboard-local).
+    pub frame: Rect,
+    /// Low-resolution render of the frame; kept while another artboard is selected.
+    pub backdrop: Option<Preview>,
+}
+
+impl Artboard {
+    pub fn to_world(&self, rect: Rect) -> Rect {
+        Rect {
+            x: rect.x + self.world.x,
+            y: rect.y + self.world.y,
+            ..rect
+        }
+    }
+
+    pub fn world_rect(&self) -> Rect {
+        self.to_world(full_canvas_frame(self.width, self.height))
+    }
+
+    pub fn shape(&self) -> shade_canvas::types::Artboard {
+        shade_canvas::types::Artboard {
+            world_x: self.world.x,
+            world_y: self.world.y,
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
+/// Pointer gesture owned by the viewport itself (overlay gestures are
+/// tracked by the overlay's own state).
+pub enum Gesture {
+    Pan {
+        last: Point,
+        start: Point,
+        moved: bool,
+        /// Artboard under a left press; selected on release without a drag.
+        tap: Option<u64>,
+    },
+    /// Dragging an artboard by its title chip.
+    MoveArtboard {
+        id: u64,
+        last: Point,
+        start: Point,
+        moved: bool,
+    },
+    /// `OVERLAYS[index]` captured the press.
+    Overlay(usize),
+}
+
+/// In-progress crop frame drag (see `overlays::frame`).
+pub struct FrameDrag {
+    pub handle: shade_canvas::crop::FrameResizeHandle,
+    pub start: Point,
+    pub start_frame: Rect,
+    pub frame: Rect,
+}
+
+#[derive(Clone, Copy)]
+pub enum ImageDragKind {
+    Move { start: Point },
+    Resize(shade_canvas::layer_transform::CornerHandle),
+    Rotate { center: Point, start_angle: f64 },
+}
+
+/// In-progress image layer transform drag (see `overlays::transform`).
+pub struct ImageDrag {
+    pub layer_idx: usize,
+    pub kind: ImageDragKind,
+    pub origin: ImageTransform,
+    pub transform: ImageTransform,
+}
+
+pub struct CanvasState {
+    pub tool: Tool,
+    pub artboards: Vec<Artboard>,
+    pub selected_artboard: Option<u64>,
+    pub next_artboard_id: u64,
+    /// Placement of pending opens, by path.
+    pub open_modes: HashMap<String, OpenMode>,
+    pub gesture: Option<Gesture>,
+    /// Pointer position over the viewport (viewport-local), for hover chrome.
+    pub hover: Option<Point>,
+    pub crop_aspect: CropAspectRatioPreset,
+    pub frame_drag: Option<FrameDrag>,
+    pub image_drag: Option<ImageDrag>,
+    pub snap_guides: Vec<SnapGuide>,
+    /// Fit reference the camera zoom currently refers to.
+    pub fit: Option<Rect>,
+    /// Pending final-quality render; replacing it cancels the previous one.
+    pub final_preview: Option<Task<()>>,
+    /// Stack generation and spec of the last final backdrop request.
+    pub backdrop_key: Option<(u64, ViewportSpec)>,
+}
+
+impl CanvasState {
+    pub fn new() -> Self {
+        Self {
+            tool: Tool::Select,
+            artboards: Vec::new(),
+            selected_artboard: None,
+            next_artboard_id: 1,
+            open_modes: HashMap::new(),
+            gesture: None,
+            hover: None,
+            crop_aspect: CropAspectRatioPreset::Free,
+            frame_drag: None,
+            image_drag: None,
+            snap_guides: Vec::new(),
+            fit: None,
+            final_preview: None,
+            backdrop_key: None,
+        }
+    }
+}
+
+impl Store {
+    // ── Artboards ────────────────────────────────────────────────────────
+
+    pub fn selected_artboard(&self) -> Option<&Artboard> {
+        let id = self.canvas.selected_artboard?;
+        Some(
+            self.canvas
+                .artboards
+                .iter()
+                .find(|artboard| artboard.id == id)
+                .expect("selected artboard exists"),
+        )
+    }
+
+    pub fn selected_artboard_mut(&mut self) -> Option<&mut Artboard> {
+        let id = self.canvas.selected_artboard?;
+        Some(
+            self.canvas
+                .artboards
+                .iter_mut()
+                .find(|artboard| artboard.id == id)
+                .expect("selected artboard exists"),
+        )
+    }
+
+    /// Open `paths`: the first replaces the selected artboard, the rest are
+    /// appended (`toolbar-open.ts` / multi-select open). Opens run one after
+    /// another; each finishes before the next starts.
+    pub fn open_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        for (index, path) in paths.iter().enumerate() {
+            let mode = if index == 0 {
+                OpenMode::Replace
+            } else {
+                OpenMode::Append
+            };
+            self.canvas.open_modes.insert(path.clone(), mode);
+        }
+        self.opening = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            for path in paths {
+                let Ok(opened) = this.read_with(cx, |s, _| {
+                    let path = path.clone();
+                    s.core
+                        .spawn(move |app| async move { app.open_image(&path).await })
+                }) else {
+                    return;
+                };
+                let result = opened.await;
+                let failed = this
+                    .update(cx, |s, cx| {
+                        let Err(error) = result else { return false };
+                        s.canvas.open_modes.remove(&path);
+                        s.opening = false;
+                        if error != shade_app::SUPERSEDED_IMAGE_LOAD_ERROR {
+                            s.set_status(format!("Open failed: {error}"), cx);
+                        }
+                        true
+                    })
+                    .unwrap_or(true);
+                if failed {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Switch the editor to artboard `id` by reopening its source.
+    pub fn select_artboard(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.canvas.selected_artboard == Some(id) {
+            return;
+        }
+        let path = self
+            .canvas
+            .artboards
+            .iter()
+            .find(|artboard| artboard.id == id)
+            .expect("selected an unknown artboard")
+            .path
+            .clone();
+        self.canvas.open_modes.insert(path.clone(), OpenMode::Select);
+        self.open_path(path, cx);
+    }
+
+    pub fn close_artboard(&mut self, id: u64, cx: &mut Context<Self>) {
+        let index = self
+            .canvas
+            .artboards
+            .iter()
+            .position(|artboard| artboard.id == id)
+            .expect("closed an unknown artboard");
+        let closed = self.canvas.artboards.remove(index);
+        if let Some(backdrop) = closed.backdrop {
+            self.pending_drops.push(backdrop.image);
+        }
+        if self.canvas.selected_artboard != Some(id) {
+            cx.notify();
+            return;
+        }
+        self.canvas.selected_artboard = None;
+        self.set_preview(None);
+        // Frames still in flight belong to the closed artboard.
+        self.min_preview_generation = self.preview_generation + 1;
+        match self.canvas.artboards.get(index.min(self.canvas.artboards.len().saturating_sub(1))) {
+            Some(next) => {
+                let next = next.id;
+                self.select_artboard(next, cx);
+            }
+            None => {
+                self.document = None;
+                self.stack = None;
+                self.pending_stack = None;
+                self.selected_layer = None;
+                self.reset_layer_tools_for_document();
+                self.canvas.fit = None;
+                self.view = View::Library;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Place the document announced by `ImageOpened` on an artboard and frame it.
+    pub fn artboard_opened(&mut self) {
+        let doc = self.document.as_ref().expect("artboard_opened without a document");
+        let path = doc.source_name.clone().unwrap_or_default();
+        let (width, height) = (
+            f64::from(doc.info.canvas_width),
+            f64::from(doc.info.canvas_height),
+        );
+        let mode = self
+            .canvas
+            .open_modes
+            .remove(&path)
+            .unwrap_or(OpenMode::Replace);
+        let title: SharedString = crate::store::display_name(&path).to_string().into();
+        let previous_fit = self.canvas.fit;
+        let existing = self.canvas.artboards.iter().position(|a| a.path == path);
+        let index = match (existing, mode) {
+            (Some(index), _) => index,
+            (None, OpenMode::Replace) if self.canvas.selected_artboard.is_some() => self
+                .canvas
+                .artboards
+                .iter()
+                .position(|a| Some(a.id) == self.canvas.selected_artboard)
+                .expect("selected artboard exists"),
+            (None, _) => {
+                let shapes: Vec<_> = self.canvas.artboards.iter().map(Artboard::shape).collect();
+                let id = self.canvas.next_artboard_id;
+                self.canvas.next_artboard_id += 1;
+                self.canvas.artboards.push(Artboard {
+                    id,
+                    title: title.clone(),
+                    path: path.clone(),
+                    world: Point {
+                        x: next_artboard_world_x(&shapes),
+                        y: 0.0,
+                    },
+                    width,
+                    height,
+                    frame: full_canvas_frame(width, height),
+                    backdrop: None,
+                });
+                self.canvas.artboards.len() - 1
+            }
+        };
+        let artboard = &mut self.canvas.artboards[index];
+        artboard.title = title;
+        artboard.path = path;
+        artboard.width = width;
+        artboard.height = height;
+        artboard.frame = full_canvas_frame(width, height);
+        if let Some(old) = artboard.backdrop.take() {
+            self.pending_drops.push(old.image);
+        }
+        self.canvas.selected_artboard = Some(artboard.id);
+        self.canvas.frame_drag = None;
+        self.canvas.image_drag = None;
+        self.canvas.gesture = None;
+        self.canvas.backdrop_key = None;
+        let fit = artboard.to_world(artboard.frame);
+        self.canvas.fit = Some(fit);
+        match (mode, previous_fit) {
+            (OpenMode::Select, Some(previous)) => self.refit(previous, fit),
+            _ => self.viewport.camera = reset_viewport_camera(fit),
+        }
+    }
+
+    /// Bring artboard and camera in line with the current document state
+    /// (called after every core message): adopt the committed frame and keep
+    /// the on-screen scale when the fit reference changed.
+    pub fn sync_canvas(&mut self) {
+        let Some(frame) = self.committed_frame() else {
+            return;
+        };
+        let artboard = self.selected_artboard_mut().expect("committed frame implies an artboard");
+        artboard.frame = frame;
+        let fit = artboard.to_world(frame);
+        let previous = self.canvas.fit.replace(fit).expect("an artboard always has a fit");
+        if previous != fit {
+            self.refit(previous, fit);
+            self.request_preview();
+        }
+    }
+
+    /// Keep the absolute on-screen scale when the fit reference changes.
+    pub fn refit(&mut self, previous: Rect, fit: Rect) {
+        let screen = self.viewport.screen;
+        if screen.width <= 0.0 || screen.height <= 0.0 {
+            return;
+        }
+        let scale = compute_fit_scale(screen, previous) * self.viewport.camera.zoom;
+        self.viewport.camera.zoom = zoom_for_absolute_scale(screen, fit, scale);
+    }
+
+    /// Committed output frame of the open document (artboard-local).
+    pub fn committed_frame(&self) -> Option<Rect> {
+        self.selected_artboard()?;
+        let doc = self.document.as_ref()?;
+        let frame = self.stack.as_ref().and_then(|stack| stack.frame.as_ref());
+        Some(match frame {
+            Some(frame) => Rect {
+                x: f64::from(frame.x),
+                y: f64::from(frame.y),
+                width: f64::from(frame.width),
+                height: f64::from(frame.height),
+            },
+            None => full_canvas_frame(
+                f64::from(doc.info.canvas_width),
+                f64::from(doc.info.canvas_height),
+            ),
+        })
+    }
+
+    /// Frame shown for the selected artboard: the drag draft or the committed one.
+    pub fn draft_frame(&self) -> Option<Rect> {
+        match &self.canvas.frame_drag {
+            Some(drag) => Some(drag.frame),
+            None => self.committed_frame(),
+        }
+    }
+
+    /// Fit reference of the camera (world): the selected artboard's committed frame.
+    pub fn fit(&self) -> Option<Rect> {
+        self.canvas.fit
+    }
+
+    pub fn world_transform(&self) -> Option<WorldTransform> {
+        Some(build_transform(
+            self.viewport.camera,
+            self.viewport.screen,
+            self.fit()?,
+        ))
+    }
+
+    pub fn overlay_view(&self) -> Option<OverlayView> {
+        Some(OverlayView {
+            transform: self.world_transform()?,
+            screen: self.viewport.screen,
+            origin: self.viewport.origin,
+            artboard: self.selected_artboard()?.world,
+        })
+    }
+
+    pub fn zoom_percent(&self) -> Option<f64> {
+        viewport_zoom_percent(self.viewport.screen, self.fit()?, self.viewport.camera.zoom)
+    }
+
+    // ── Preview scheduling ───────────────────────────────────────────────
+
+    /// Render the visible region at final quality.
+    pub fn request_preview(&mut self) {
+        self.request_preview_with(PreviewQuality::Final, None);
+    }
+
+    /// Render at interactive quality now and at final quality once the
+    /// camera has been idle for [`FINAL_PREVIEW_DELAY`].
+    pub fn request_interactive_preview(&mut self, cx: &mut Context<Self>) {
+        self.request_preview_with(PreviewQuality::Interactive, None);
+        self.defer_final_preview(cx);
+    }
+
+    /// An interaction (camera move, inspector drag) is running: renders until
+    /// it has been idle for [`FINAL_PREVIEW_DELAY`] use interactive quality
+    /// (see the `LayerStackSnapshot` handler), then one final render follows.
+    pub fn defer_final_preview(&mut self, cx: &mut Context<Self>) {
+        let timer = cx.background_executor().timer(FINAL_PREVIEW_DELAY);
+        self.canvas.final_preview = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |s, _| {
+                s.canvas.final_preview = None;
+                s.request_preview();
+            })
+            .ok();
+        }));
+    }
+
+    /// Re-render only `dirty` (artboard-local) at final quality, e.g. after a
+    /// brush stamp. Renders everything when the shown preview is not of the
+    /// current viewport.
+    pub fn request_dirty_preview(&mut self, dirty: Rect) {
+        self.request_preview_with(PreviewQuality::Final, Some(dirty));
+    }
+
+    pub fn request_preview_with(&mut self, quality: PreviewQuality, dirty: Option<Rect>) {
+        let (Some(artboard), Some(fit), Some(frame), Some(generation)) = (
+            self.selected_artboard().map(Artboard::shape),
+            self.fit(),
+            self.committed_frame(),
+            self.stack.as_ref().map(|stack| stack.generation),
+        ) else {
+            return;
+        };
+        let to_world = |rect: Rect| Rect {
+            x: rect.x + artboard.world_x,
+            y: rect.y + artboard.world_y,
+            ..rect
+        };
+        let view_quality = match quality {
+            PreviewQuality::Interactive => ViewQuality::Interactive,
+            PreviewQuality::Final => ViewQuality::Final,
+        };
+        let source = full_canvas_frame(artboard.width, artboard.height);
+        // The crop tool shows what lies outside the frame (dimmed), so render
+        // everything; otherwise only the frame is ever visible.
+        let bounds = if self.canvas.tool == Tool::Crop {
+            rect_union(source, frame)
+        } else {
+            frame
+        };
+        let viewport = self.viewport;
+        let shown = self.preview.as_ref();
+        let local = |spec: ViewportSpec, id: &str, priority: u32, dirty: Option<Rect>| {
+            let crop = Rect {
+                x: spec.crop.x - artboard.world_x,
+                y: spec.crop.y - artboard.world_y,
+                ..spec.crop
+            };
+            let target = (spec.target_width, spec.target_height);
+            ArtboardViewport {
+                artboard_id: id.into(),
+                crop: PreviewCropMessage {
+                    x: crop.x,
+                    y: crop.y,
+                    width: crop.width,
+                    height: crop.height,
+                },
+                target_width: spec.target_width,
+                target_height: spec.target_height,
+                priority,
+                ignore_frame: false,
+                dirty: dirty.and_then(|dirty| dirty_pixels(crop, target, dirty, shown?)),
+            }
+        };
+        let mut viewports = Vec::new();
+        if let Some(spec) = preview_spec_in(
+            viewport.camera,
+            viewport.screen,
+            fit,
+            to_world(bounds),
+            viewport.scale_factor,
+            view_quality,
+        ) {
+            viewports.push(local(spec, PREVIEW_SLOT, 0, dirty));
+        }
+        let backdrop = backdrop_spec(
+            to_world(bounds),
+            viewport.screen,
+            shade_canvas::types::Size {
+                width: artboard.width,
+                height: artboard.height,
+            },
+            viewport.scale_factor,
+            view_quality,
+        );
+        if let Some(spec) = backdrop {
+            let key = (generation, spec);
+            if dirty.is_none() && self.canvas.backdrop_key != Some(key) {
+                viewports.push(local(spec, BACKDROP_SLOT, 1, None));
+                if matches!(quality, PreviewQuality::Final) {
+                    self.canvas.backdrop_key = Some(key);
+                }
+            }
+        }
+        if viewports.is_empty() {
+            return;
+        }
+        self.preview_generation += 1;
+        let result = self.core.app.update_preview_viewports(
+            self.preview_generation,
+            quality,
+            viewports,
+        );
+        if let Err(error) = result {
+            self.status = Some(format!("Preview failed: {error}").into());
+        }
+    }
+
+    /// Take the newest frames from the bridge, dropping stale generations.
+    pub fn adopt_frames(&mut self) {
+        for frame in self.core.bridge.take_frames() {
+            if frame.generation < self.min_preview_generation {
+                continue;
+            }
+            match frame.artboard_id.as_str() {
+                PREVIEW_SLOT => self.adopt_preview(frame),
+                BACKDROP_SLOT => {
+                    let artboard = self
+                        .selected_artboard_mut()
+                        .expect("backdrop frame without a selected artboard");
+                    let stale = artboard
+                        .backdrop
+                        .as_ref()
+                        .is_some_and(|shown| shown.generation >= frame.generation);
+                    if !stale {
+                        let old = artboard.backdrop.replace(preview_from_frame(frame));
+                        self.pending_drops.extend(old.map(|old| old.image));
+                    }
+                }
+                other => panic!("frame for unknown preview slot {other}"),
+            }
+        }
+    }
+
+    pub fn adopt_preview(&mut self, frame: PreviewFrame) {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|shown| shown.generation >= frame.generation)
+        {
+            return;
+        }
+        let Some(dirty) = frame.dirty else {
+            self.set_preview(Some(preview_from_frame(frame)));
+            return;
+        };
+        let shown = self.preview.as_ref().filter(|shown| {
+            shown.region.x == frame.crop_x
+                && shown.region.y == frame.crop_y
+                && shown.region.width == frame.crop_width
+                && shown.region.height == frame.crop_height
+                && shown.image.size(0).width.0 as u32 == frame.width
+                && shown.image.size(0).height.0 as u32 == frame.height
+        });
+        // The shown frame is not the base this patch was rendered against
+        // (the camera moved meanwhile): render the whole region again.
+        let Some(shown) = shown else {
+            self.request_preview();
+            return;
+        };
+        let mut pixels = shown
+            .image
+            .as_bytes(0)
+            .expect("preview images have one frame")
+            .to_vec();
+        let row = frame.width as usize * 4;
+        let patch_row = dirty.width as usize * 4;
+        for y in 0..dirty.height as usize {
+            let dst = (dirty.y as usize + y) * row + dirty.x as usize * 4;
+            pixels[dst..dst + patch_row]
+                .copy_from_slice(&frame.pixels[y * patch_row..(y + 1) * patch_row]);
+        }
+        self.set_preview(Some(preview_from_frame(PreviewFrame {
+            dirty: None,
+            pixels,
+            ..frame
+        })));
+    }
+
+    // ── Camera ───────────────────────────────────────────────────────────
+
+    /// Wheel / trackpad scroll: a precise (trackpad) scroll pans, a wheel
+    /// notch or a cmd/ctrl scroll zooms about the pointer. `position` is in
+    /// window pixels; `delta` follows the platform's natural direction.
+    pub fn scroll(
+        &mut self,
+        position: Point,
+        delta: Point,
+        precise: bool,
+        zoom_modifier: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(fit) = self.fit() else {
+            return;
+        };
+        let screen = self.viewport.screen;
+        let camera = self.viewport.camera;
+        let next = if precise && !zoom_modifier {
+            Some(pan_camera_by_screen_delta(camera, screen, fit, -delta.x, -delta.y))
+        } else {
+            // `zoomViewport` takes DOM deltas (positive = zoom out).
+            zoom_viewport(camera, screen, fit, -delta.y, false, self.local(position))
+        };
+        if let Some(next) = next {
+            self.set_camera(next, cx);
+        }
+    }
+
+    /// Trackpad pinch: `delta` 0.1 zooms in by 10%.
+    pub fn pinch(&mut self, position: Point, delta: f64, cx: &mut Context<Self>) {
+        let Some(fit) = self.fit() else {
+            return;
+        };
+        let camera = self.viewport.camera;
+        let screen = self.viewport.screen;
+        let next = zoom_camera_at_point(
+            camera,
+            screen,
+            fit,
+            self.local(position),
+            camera.zoom * (1.0 + delta),
+            viewport_zoom_limits(screen, fit),
+        );
+        self.set_camera(next, cx);
+    }
+
+    /// Zoom about the viewport center by `steps` [`ZOOM_STEP`]s.
+    pub fn zoom_view(&mut self, steps: i32, cx: &mut Context<Self>) {
+        let Some(fit) = self.fit() else {
+            return;
+        };
+        let camera = self.viewport.camera;
+        let screen = self.viewport.screen;
+        let center = Point {
+            x: screen.width * 0.5,
+            y: screen.height * 0.5,
+        };
+        let next = zoom_camera_at_point(
+            camera,
+            screen,
+            fit,
+            center,
+            camera.zoom * ZOOM_STEP.powi(steps),
+            viewport_zoom_limits(screen, fit),
+        );
+        self.set_camera(next, cx);
+    }
+
+    /// Fit the selected artboard's frame to the viewport.
+    pub fn fit_view(&mut self, cx: &mut Context<Self>) {
+        let Some(fit) = self.fit() else {
+            return;
+        };
+        self.viewport.camera = reset_viewport_camera(fit);
+        self.request_preview();
+        cx.notify();
+    }
+
+    pub fn set_camera(&mut self, camera: shade_canvas::types::ViewportCamera, cx: &mut Context<Self>) {
+        if camera == self.viewport.camera {
+            return;
+        }
+        self.viewport.camera = camera;
+        self.request_interactive_preview(cx);
+        cx.notify();
+    }
+
+    /// Tool bar / layers panel tool switch. The gradient tool selects the
+    /// selected layer's gradient mask, creating one if needed; any other
+    /// switch deselects the mask.
+    pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.finish_text_editing(cx);
+        if tool == Tool::Gradient {
+            let Some(idx) = self.selected_layer else {
+                return;
+            };
+            self.ensure_gradient_mask(idx, cx);
+            self.layer_tools.mask_selected = true;
+        } else if self.canvas.tool != tool || tool == Tool::Brush {
+            self.layer_tools.mask_selected = false;
+        }
+        self.put_tool(tool);
+        cx.notify();
+    }
+
+    /// Switch the tool; the crop tool renders a larger region.
+    pub fn put_tool(&mut self, tool: Tool) {
+        let crop = Tool::Crop;
+        let rerender = self.canvas.tool != tool && (tool == crop || self.canvas.tool == crop);
+        self.canvas.tool = tool;
+        if rerender {
+            self.request_preview();
+        }
+    }
+
+    // ── Pointer routing ──────────────────────────────────────────────────
+
+    pub fn pointer_down(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
+        self.canvas.snap_guides.clear();
+        let Some(view) = self.overlay_view() else {
+            return;
+        };
+        if pointer.button == MouseButton::Left {
+            for (index, overlay) in OVERLAYS.iter().enumerate() {
+                if overlay.pointer_down(self, &view, &pointer, cx) {
+                    self.canvas.gesture = Some(Gesture::Overlay(index));
+                    cx.notify();
+                    return;
+                }
+            }
+            if pointer.click_count == 2 {
+                self.fit_view(cx);
+                return;
+            }
+        }
+        let tap = (pointer.button == MouseButton::Left)
+            .then(|| self.artboard_at(pointer.position, view.transform))
+            .flatten();
+        self.canvas.gesture = Some(Gesture::Pan {
+            last: pointer.position,
+            start: pointer.position,
+            moved: false,
+            tap,
+        });
+    }
+
+    pub fn begin_artboard_drag(&mut self, id: u64, position: Point) {
+        let position = self.local(position);
+        self.canvas.gesture = Some(Gesture::MoveArtboard {
+            id,
+            last: position,
+            start: position,
+            moved: false,
+        });
+    }
+
+    pub fn pointer_move(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
+        self.canvas.hover = Some(pointer.position);
+        self.tone_sample = self
+            .sample_preview(pointer.position)
+            .map(|rgb| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
+        let Some(view) = self.overlay_view() else {
+            return;
+        };
+        match self.canvas.gesture.as_mut() {
+            None => {}
+            Some(Gesture::Overlay(index)) => {
+                let index = *index;
+                OVERLAYS[index].pointer_move(self, &view, &pointer, cx);
+            }
+            Some(Gesture::Pan {
+                last,
+                start,
+                moved,
+                tap,
+            }) => {
+                let travelled = distance(pointer.position, *start) >= DRAG_THRESHOLD;
+                if tap.is_some() && !*moved && !travelled {
+                    return;
+                }
+                *moved = true;
+                let delta = Point {
+                    x: last.x - pointer.position.x,
+                    y: last.y - pointer.position.y,
+                };
+                *last = pointer.position;
+                let next = pan_camera_by_screen_delta(
+                    self.viewport.camera,
+                    self.viewport.screen,
+                    self.fit().expect("overlay view implies a fit"),
+                    delta.x,
+                    delta.y,
+                );
+                self.set_camera(next, cx);
+            }
+            Some(Gesture::MoveArtboard {
+                id,
+                last,
+                start,
+                moved,
+            }) => {
+                if !*moved && distance(pointer.position, *start) < DRAG_THRESHOLD {
+                    return;
+                }
+                *moved = true;
+                let delta = Point {
+                    x: (pointer.position.x - last.x) / view.transform.scale,
+                    y: (pointer.position.y - last.y) / view.transform.scale,
+                };
+                *last = pointer.position;
+                let id = *id;
+                let artboard = self
+                    .canvas
+                    .artboards
+                    .iter_mut()
+                    .find(|artboard| artboard.id == id)
+                    .expect("dragged artboard exists");
+                artboard.world.x += delta.x;
+                artboard.world.y += delta.y;
+                if self.canvas.selected_artboard == Some(id) {
+                    // The camera follows the selected artboard, so it stays put on screen
+                    // relative to the others moving underneath.
+                    let fit = self.canvas.fit.as_mut().expect("selected artboard has a fit");
+                    fit.x += delta.x;
+                    fit.y += delta.y;
+                    self.viewport.camera.center_x += delta.x;
+                    self.viewport.camera.center_y += delta.y;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn pointer_up(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
+        let Some(gesture) = self.canvas.gesture.take() else {
+            return;
+        };
+        self.canvas.snap_guides.clear();
+        match gesture {
+            Gesture::Overlay(index) => {
+                let view = self.overlay_view().expect("overlay gesture implies a view");
+                OVERLAYS[index].pointer_up(self, &view, &pointer, cx);
+            }
+            Gesture::Pan { moved, tap, .. } => {
+                if let (false, Some(id)) = (moved, tap) {
+                    self.select_artboard(id, cx);
+                }
+            }
+            Gesture::MoveArtboard { id, moved, .. } => {
+                if !moved {
+                    self.select_artboard(id, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        self.tone_sample = None;
+        if self.canvas.hover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Topmost artboard under a viewport-local point.
+    pub fn artboard_at(&self, position: Point, transform: WorldTransform) -> Option<u64> {
+        let world = transform.screen_to_world(position);
+        self.canvas
+            .artboards
+            .iter()
+            .rev()
+            .find(|artboard| contains(artboard.world_rect(), world))
+            .map(|artboard| artboard.id)
+    }
+
+    // ── Crop frame ───────────────────────────────────────────────────────
+
+    /// Commit a new output frame (artboard-local); optimistic like
+    /// `set_adjustment`.
+    pub fn set_frame(&mut self, frame: Rect, cx: &mut Context<Self>) {
+        let frame = normalize_frame_rect(frame);
+        if self.committed_frame() == Some(frame) {
+            return;
+        }
+        let stack = self.stack.as_mut().expect("a frame edit needs a layer stack");
+        stack.frame = Some(FrameValues {
+            x: frame.x as f32,
+            y: frame.y as f32,
+            width: frame.width as f32,
+            height: frame.height as f32,
+        });
+        let params = SetFrameParams {
+            x: frame.x as f32,
+            y: frame.y as f32,
+            width: frame.width as f32,
+            height: frame.height as f32,
+        };
+        self.queue(move |app| async move { app.edit(|st| st.set_frame(params)).await });
+        self.sync_canvas();
+        cx.notify();
+    }
+
+    /// Pick an aspect preset and fit the current frame to it (`crop-aspect.ts`).
+    pub fn set_crop_aspect(&mut self, preset: CropAspectRatioPreset, cx: &mut Context<Self>) {
+        self.canvas.crop_aspect = preset;
+        if let (Some(ratio), Some(frame)) = (self.crop_aspect_ratio(), self.committed_frame()) {
+            self.set_frame(fit_frame_to_aspect_ratio(frame, ratio), cx);
+        }
+        cx.notify();
+    }
+
+    pub fn crop_aspect_ratio(&self) -> Option<f64> {
+        let artboard = self.selected_artboard()?;
+        resolve_crop_aspect_ratio(self.canvas.crop_aspect, artboard.width, artboard.height)
+    }
+
+    pub fn reset_frame(&mut self, cx: &mut Context<Self>) {
+        if let Some(artboard) = self.selected_artboard() {
+            let frame = full_canvas_frame(artboard.width, artboard.height);
+            self.set_frame(frame, cx);
+        }
+    }
+
+    // ── Image transform ──────────────────────────────────────────────────
+
+    /// Image layer the transform tool edits: the selected layer when it is an
+    /// image layer, else the base image layer.
+    pub fn transform_target(&self) -> Option<(usize, ImageTransform)> {
+        let layers = &self.stack.as_ref()?.layers;
+        let idx = self
+            .selected_layer
+            .filter(|&idx| layers.get(idx).is_some_and(|layer| layer.kind == "image"))
+            .or_else(|| layers.iter().position(|layer| layer.kind == "image"))?;
+        let transform = match &layers[idx].transform {
+            Some(t) => ImageTransform {
+                tx: f64::from(t.tx),
+                ty: f64::from(t.ty),
+                scale_x: f64::from(t.scale_x),
+                scale_y: f64::from(t.scale_y),
+                rotation: f64::from(t.rotation),
+            },
+            None => ImageTransform::IDENTITY,
+        };
+        Some((idx, transform))
+    }
+
+    /// Show `transform` live without recording history (drag in progress):
+    /// the editor state is updated in place and re-rendered.
+    pub fn preview_image_transform(&mut self, layer_idx: usize, transform: ImageTransform, cx: &mut Context<Self>) {
+        let result = self
+            .core
+            .app
+            .editor()
+            .set_image_transform(image_transform_params(layer_idx, transform));
+        if let Err(error) = result {
+            self.set_status(format!("Transform failed: {error}"), cx);
+            return;
+        }
+        self.request_interactive_preview(cx);
+    }
+
+    /// Commit an image layer transform as one undoable edit.
+    pub fn set_image_transform(&mut self, layer_idx: usize, transform: ImageTransform, cx: &mut Context<Self>) {
+        let stack = self.stack.as_mut().expect("a transform edit needs a layer stack");
+        stack.layers[layer_idx].transform = Some(ImageTransformValues {
+            tx: transform.tx as f32,
+            ty: transform.ty as f32,
+            scale_x: transform.scale_x as f32,
+            scale_y: transform.scale_y as f32,
+            rotation: transform.rotation as f32,
+        });
+        let params = image_transform_params(layer_idx, transform);
+        self.queue(move |app| async move { app.edit(|st| st.set_image_transform(params)).await });
+        cx.notify();
+    }
+}
+
+/// Output pixels of a `crop` (artboard-local) render at `target` size
+/// covering `dirty` (artboard-local), when `shown` is a frame of exactly that
+/// viewport (else the whole frame must render).
+pub fn dirty_pixels(crop: Rect, target: (u32, u32), dirty: Rect, shown: &Preview) -> Option<PreviewPixelRect> {
+    let size = shown.image.size(0);
+    if shown.region != crop || (size.width.0 as u32, size.height.0 as u32) != target {
+        return None;
+    }
+    let (tw, th) = (f64::from(target.0), f64::from(target.1));
+    let (sx, sy) = (tw / crop.width, th / crop.height);
+    let x0 = ((dirty.x - crop.x) * sx).floor().max(0.0);
+    let y0 = ((dirty.y - crop.y) * sy).floor().max(0.0);
+    let x1 = ((dirty.x + dirty.width - crop.x) * sx).ceil().min(tw);
+    let y1 = ((dirty.y + dirty.height - crop.y) * sy).ceil().min(th);
+    (x1 > x0 && y1 > y0).then(|| PreviewPixelRect {
+        x: x0 as u32,
+        y: y0 as u32,
+        width: (x1 - x0) as u32,
+        height: (y1 - y0) as u32,
+    })
+}
+
+pub fn image_transform_params(layer_idx: usize, t: ImageTransform) -> SetImageTransformParams {
+    SetImageTransformParams {
+        layer_idx,
+        tx: t.tx as f32,
+        ty: t.ty as f32,
+        scale_x: t.scale_x as f32,
+        scale_y: t.scale_y as f32,
+        rotation: t.rotation as f32,
+    }
+}
+
+pub fn distance(a: Point, b: Point) -> f64 {
+    (a.x - b.x).hypot(a.y - b.y)
+}
+
+pub fn contains(rect: Rect, point: Point) -> bool {
+    point.x >= rect.x
+        && point.x <= rect.x + rect.width
+        && point.y >= rect.y
+        && point.y <= rect.y + rect.height
+}
+
+/// Pointer fields shared by mouse events, in viewport-local pixels.
+pub fn pointer(
+    store: &Store,
+    position: gpui::Point<gpui::Pixels>,
+    button: MouseButton,
+    modifiers: Modifiers,
+    click_count: usize,
+) -> Pointer {
+    Pointer {
+        position: store.local(crate::views::editor::point(position)),
+        button,
+        modifiers,
+        click_count,
+    }
+}

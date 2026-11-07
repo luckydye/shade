@@ -239,15 +239,6 @@ function imageSourceDetail(source: ArtboardSource) {
         size: source.file.size,
         fileType: source.file.type || "Unknown",
       };
-    case "peer":
-      return {
-        filename: source.picture.name,
-        location: source.peerEndpointId,
-        source: "Peer",
-        date: source.picture.modified_at,
-        size: null,
-        fileType: null,
-      };
     default:
       throw new Error("unsupported artboard source");
   }

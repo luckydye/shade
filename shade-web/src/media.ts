@@ -173,11 +173,6 @@ function toMediaLibrary(record: BrowserMediaLibraryRecord): MediaLibrary {
   return {
     id: record.id,
     name: record.name,
-    kind: "directory",
-    mode: "browse",
-    path: record.path,
-    removable: true,
-    readonly: true,
   };
 }
 

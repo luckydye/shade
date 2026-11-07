@@ -1,0 +1,1229 @@
+//! Media view state and intents on [`Store`]: libraries, the item listing,
+//! search, grid layout, selection, collections, batch operations, uploads,
+//! peer discovery and the thumbnail scheduler/cache. Nothing in here renders.
+
+use gpui_component::notification::NotificationType;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage, SharedString};
+use image::{Frame, RgbaImage};
+use shade_app::media::{
+    filename_from_url, format_month, media_grid_rows, modification_month, move_id_in_order,
+    normalize_filename_filter, pasted_image_file_name, transform_image_url, MediaGridRow,
+    MediaItem, MediaSelection,
+};
+use shade_app::media_libraries::MediaLibrary;
+use shade_app::media_view::local_utc_offset_seconds;
+use shade_app::presets::BatchPresetItem;
+use shade_app::{App, AppEvent};
+use shade_io::p2p::LocalPeer;
+use shade_io::{AddS3LibraryParams, Collection};
+use smallvec::SmallVec;
+
+use crate::store::Store;
+
+/// Minimum tile widths per zoom step (`PICTURE_GRID_ZOOM_LEVELS`).
+pub const ZOOM_LEVELS: [f32; 7] = [80., 100., 120., 160., 200., 260., 320.];
+pub const DEFAULT_ZOOM_INDEX: usize = 3;
+pub const GRID_GAP: f32 = 6.;
+pub const GRID_PADDING: f32 = 16.;
+pub const TILE_LABEL_HEIGHT: f32 = 24.;
+pub const MONTH_ROW_HEIGHT: f32 = 40.;
+pub const MAX_ACTIVE_THUMBNAIL_LOADS: usize = 6;
+/// Decoded thumbnails kept beyond the visible ones.
+pub const THUMBNAIL_CACHE_SIZE: usize = 192;
+pub const PEER_POLL_INTERVAL: Duration = Duration::from_millis(1500);
+
+pub enum Thumbnail {
+    Ready { image: Arc<RenderImage>, used: u64 },
+    Failed(SharedString),
+}
+
+/// LRU cache of decoded thumbnails keyed by [`MediaItem::thumbnail_id`], fed
+/// by a scheduler that loads only what is visible (newest request first) and
+/// aborts loads that scrolled out of view.
+#[derive(Default)]
+pub struct Thumbnails {
+    pub entries: HashMap<String, Thumbnail>,
+    /// In-flight loads: generation and abort handle.
+    pub active: HashMap<String, (u64, tokio::task::AbortHandle)>,
+    pub visible: Vec<String>,
+    pub tick: u64,
+    pub generation: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Progress {
+    pub label: SharedString,
+    pub completed: u64,
+    pub total: u64,
+}
+
+#[derive(Clone)]
+pub struct S3Draft {
+    /// Library being edited; `None` adds a new one.
+    pub library_id: Option<String>,
+    pub params: AddS3LibraryParams,
+}
+
+/// Value carried while dragging grid tiles (onto collections / libraries / out).
+#[derive(Clone)]
+pub struct DraggedMedia {
+    pub keys: Vec<String>,
+    pub local_paths: Vec<PathBuf>,
+}
+
+/// Value carried while reordering library tabs.
+#[derive(Clone)]
+pub struct DraggedLibrary {
+    pub index: usize,
+    pub name: SharedString,
+}
+
+/// Value carried while reordering collections.
+#[derive(Clone)]
+pub struct DraggedCollection {
+    pub id: String,
+    pub name: SharedString,
+}
+
+#[derive(Default)]
+pub struct MediaState {
+    pub listing_complete: bool,
+    pub loading_items: bool,
+    /// A reload was requested while one was in flight.
+    pub reload_pending: bool,
+    pub filters: Vec<String>,
+    /// Indices into `Store::images` after collection + search filtering.
+    pub displayed: Vec<usize>,
+    pub displayed_keys: Vec<String>,
+    pub rows: Vec<MediaGridRow>,
+    pub row_labels: HashMap<usize, SharedString>,
+    pub columns: usize,
+    pub grid_width: f32,
+    pub utc_offset: i64,
+    pub selection: MediaSelection,
+    pub collections: Vec<Collection>,
+    pub selected_collection: Option<String>,
+    pub collection_members: Option<HashSet<String>>,
+    pub peers: Vec<LocalPeer>,
+    pub synced_peers: HashSet<String>,
+    pub busy: bool,
+    pub scan: Option<Progress>,
+    pub sync: Option<Progress>,
+    pub batch: Option<Progress>,
+    pub upload: Option<Progress>,
+    /// Number of external files hovering the grid.
+    pub upload_drag: Option<usize>,
+    pub s3_draft: Option<S3Draft>,
+}
+
+impl Store {
+    pub fn start_media(&mut self, cx: &mut Context<Self>) {
+        self.media.utc_offset = local_utc_offset_seconds();
+        self.load_libraries(cx);
+        self.poll_peers(cx);
+    }
+
+    pub fn handle_media_event(&mut self, event: AppEvent, cx: &mut Context<Self>) {
+        let active = |s: &Self, id: &str| s.active_library.as_deref() == Some(id);
+        match event {
+            AppEvent::MediaLibrariesChanged
+            | AppEvent::MediaLibraryUpserted { .. }
+            | AppEvent::PeerPaired { .. }
+            | AppEvent::CameraHostsChanged { .. } => self.load_libraries(cx),
+            AppEvent::LibraryScanProgress { library_id, scanned, total } => {
+                self.media.scan = Some(Progress {
+                    label: "Scanning library".into(),
+                    completed: scanned,
+                    total,
+                });
+                if active(self, &library_id) {
+                    self.load_images(cx);
+                }
+            }
+            AppEvent::LibraryScanComplete { library_id } => {
+                self.media.scan = None;
+                if active(self, &library_id) {
+                    self.load_images(cx);
+                }
+            }
+            AppEvent::LibrarySyncProgress { total, completed, current_name, .. } => {
+                self.media.sync = (completed < total).then(|| Progress {
+                    label: current_name.map_or("Syncing".into(), |name| format!("Syncing {name}").into()),
+                    completed,
+                    total,
+                });
+            }
+            AppEvent::BatchExportProgress { current, total, name, .. } => {
+                self.media.batch = (current < total).then(|| Progress {
+                    label: format!("Exporting {name}").into(),
+                    completed: u64::from(current),
+                    total: u64::from(total),
+                });
+            }
+            AppEvent::MediaMetadataChanged { .. } | AppEvent::SnapshotSaved { .. } => {
+                if self.active_library.is_some() {
+                    self.load_images(cx);
+                }
+            }
+            AppEvent::CollectionListChanged | AppEvent::CollectionCreated { .. } => {
+                self.load_collections(cx)
+            }
+            AppEvent::CollectionChanged { collection_id } => {
+                self.load_collections(cx);
+                if self.media.selected_collection.as_ref() == Some(&collection_id) {
+                    self.load_collection_members(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ── Background work ─────────────────────────────────────────────────
+
+    /// Run `job` on the core; report errors as status. `exclusive` jobs are
+    /// refused while another exclusive job runs (the Solid `isSubmitting`).
+    pub fn media_job<T, Fut>(
+        &mut self,
+        exclusive: bool,
+        job: impl FnOnce(Arc<App>) -> Fut + 'static,
+        done: impl FnOnce(&mut Store, T, &mut Context<Store>) + 'static,
+        cx: &mut Context<Self>,
+    ) where
+        T: Send + 'static,
+        Fut: Future<Output = Result<T, String>> + Send + 'static,
+    {
+        if exclusive {
+            if self.media.busy {
+                self.notify(NotificationType::Warning, "A media library operation is already in progress", cx);
+                return;
+            }
+            self.media.busy = true;
+        }
+        let result = self.core.spawn(job);
+        cx.spawn(async move |this, cx| {
+            let result = result.await;
+            this.update(cx, |s, cx| {
+                if exclusive {
+                    s.media.busy = false;
+                }
+                match result {
+                    Ok(value) => done(s, value, cx),
+                    Err(error) => s.set_status(error, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn poll_peers(&mut self, cx: &mut Context<Self>) {
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| loop {
+            let snapshot = core
+                .spawn(|app| async move { app.get_local_peer_discovery_snapshot().await })
+                .await;
+            let Ok(snapshot) = snapshot else {
+                // Peer-to-peer is not running in this session.
+                return;
+            };
+            let alive = this.update(cx, |s, cx| {
+                let online = |peers: &[LocalPeer]| {
+                    peers.iter().map(|peer| peer.endpoint_id.clone()).collect::<HashSet<_>>()
+                };
+                if online(&s.media.peers) != online(&snapshot.peers) {
+                    s.media.peers = snapshot.peers;
+                    s.load_libraries(cx);
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                return;
+            }
+            cx.background_executor().timer(PEER_POLL_INTERVAL).await;
+        })
+        .detach();
+    }
+
+    // ── Libraries ────────────────────────────────────────────────────────
+
+    pub fn load_libraries(&mut self, cx: &mut Context<Self>) {
+        self.media_job(
+            false,
+            |app| async move { app.list_media_libraries().await },
+            |s, libraries, cx| {
+                s.libraries = libraries;
+                let active_exists = s
+                    .active_library
+                    .as_ref()
+                    .is_some_and(|id| s.libraries.iter().any(|l| &l.id == id));
+                if !active_exists {
+                    match s.libraries.iter().find(|l| !l.is_peer()) {
+                        Some(first) => s.select_library(first.id.clone(), cx),
+                        None => s.active_library = None,
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn active_library_entry(&self) -> Option<&MediaLibrary> {
+        let id = self.active_library.as_ref()?;
+        self.libraries.iter().find(|library| &library.id == id)
+    }
+
+    pub fn can_write_active_library(&self) -> bool {
+        self.active_library_entry().is_some_and(MediaLibrary::is_writable)
+    }
+
+    /// Discovered peers that are not added as libraries yet.
+    pub fn suggested_peers(&self) -> Vec<&LocalPeer> {
+        self.media
+            .peers
+            .iter()
+            .filter(|peer| !self.libraries.iter().any(|l| l.peer_id() == Some(&peer.endpoint_id)))
+            .collect()
+    }
+
+    pub fn select_library(&mut self, library_id: String, cx: &mut Context<Self>) {
+        if self.active_library.as_ref() == Some(&library_id) {
+            return;
+        }
+        if let Some(peer_id) = library_id.strip_prefix("peer:") {
+            if self.media.synced_peers.insert(peer_id.to_owned()) {
+                let peer_id = peer_id.to_owned();
+                self.media_job(
+                    false,
+                    move |app| async move { app.sync_peer_thumbnails(&peer_id).await },
+                    |_, _, _| {},
+                    cx,
+                );
+            }
+        }
+        self.active_library = Some(library_id);
+        self.images.clear();
+        self.media.listing_complete = false;
+        self.media.selection = MediaSelection::default();
+        self.media.selected_collection = None;
+        self.media.collection_members = None;
+        self.refresh_display();
+        self.load_images(cx);
+        self.load_collections(cx);
+        cx.notify();
+    }
+
+    /// Previous (`-1`) / next (`1`) library, wrapping around.
+    pub fn step_library(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let count = self.libraries.len();
+        if count == 0 {
+            return;
+        }
+        let current = self
+            .active_library
+            .as_ref()
+            .and_then(|id| self.libraries.iter().position(|l| &l.id == id));
+        let next = match current {
+            Some(index) => (index as isize + delta).rem_euclid(count as isize) as usize,
+            None => 0,
+        };
+        self.select_library(self.libraries[next].id.clone(), cx);
+    }
+
+    pub fn add_directory_library(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Add Library".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(mut paths)) = paths.await.expect("path prompt was dropped") else {
+                return;
+            };
+            let path = paths.remove(0).to_string_lossy().into_owned();
+            this.update(cx, |s, cx| {
+                s.media_job(
+                    true,
+                    move |app| async move { app.add_media_library(&path).await },
+                    |s, library, cx| s.select_library(library.id, cx),
+                    cx,
+                )
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn open_s3_form(&mut self, library_id: Option<String>, cx: &mut Context<Self>) {
+        let Some(id) = library_id else {
+            self.media.s3_draft = Some(S3Draft {
+                library_id: None,
+                params: AddS3LibraryParams {
+                    name: None,
+                    endpoint: String::new(),
+                    bucket: String::new(),
+                    region: "us-east-1".into(),
+                    access_key_id: String::new(),
+                    secret_access_key: String::new(),
+                    prefix: None,
+                },
+            });
+            cx.notify();
+            return;
+        };
+        let params = self.core.app.get_s3_media_library(&id);
+        match params {
+            Ok(params) => {
+                self.media.s3_draft = Some(S3Draft { library_id: Some(id), params });
+                cx.notify();
+            }
+            Err(error) => self.set_status(error, cx),
+        }
+    }
+
+    pub fn submit_s3_form(&mut self, params: AddS3LibraryParams, cx: &mut Context<Self>) {
+        let draft = self.media.s3_draft.take().expect("S3 form is not open");
+        self.media_job(
+            true,
+            move |app| async move {
+                match draft.library_id {
+                    Some(id) => app.update_s3_media_library(&id, params).await,
+                    None => app.add_s3_media_library(params).await,
+                }
+            },
+            |s, library, cx| s.select_library(library.id, cx),
+            cx,
+        );
+    }
+
+    pub fn close_s3_form(&mut self, cx: &mut Context<Self>) {
+        self.media.s3_draft = None;
+        cx.notify();
+    }
+
+    pub fn pair_peer(&mut self, peer_id: String, cx: &mut Context<Self>) {
+        let library_id = format!("peer:{peer_id}");
+        self.media_job(
+            true,
+            move |app| async move { app.pair_peer_device(peer_id).await },
+            move |s, (), cx| {
+                s.load_libraries(cx);
+                s.select_library(library_id, cx);
+            },
+            cx,
+        );
+    }
+
+    pub fn remove_active_library(&mut self, cx: &mut Context<Self>) {
+        let library = self.active_library_entry().expect("no active library");
+        assert!(library.removable, "library is not removable");
+        let id = library.id.clone();
+        self.media_job(
+            true,
+            move |app| async move { app.remove_media_library(&id).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    pub fn refresh_active_library(&mut self, cx: &mut Context<Self>) {
+        let id = self.active_library.clone().expect("no active library");
+        self.media_job(
+            true,
+            move |app| async move { app.refresh_library_index(&id).await },
+            |s, (), cx| s.load_images(cx),
+            cx,
+        );
+    }
+
+    pub fn set_library_mode(&mut self, mode: &'static str, target: Option<String>, cx: &mut Context<Self>) {
+        let id = self.active_library.clone().expect("no active library");
+        self.media_job(
+            false,
+            move |app| async move { app.set_library_mode(id, mode, target) },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    /// Reorder library tabs: drop `from` onto the tab at `onto`.
+    pub fn move_library(&mut self, from: usize, onto: usize, cx: &mut Context<Self>) {
+        let order: Vec<String> = self.libraries.iter().map(|l| l.id.clone()).collect();
+        // The pinned pictures library stays first.
+        let onto = onto.max(1);
+        let to = if onto > from { onto + 1 } else { onto };
+        let order = move_id_in_order(&order, from, to.min(order.len()));
+        let ids = order.clone();
+        self.libraries.sort_by_key(|l| ids.iter().position(|id| id == &l.id));
+        self.media_job(
+            false,
+            move |app| async move { app.set_media_library_order(order) },
+            |_, (), _| {},
+            cx,
+        );
+        cx.notify();
+    }
+
+    // ── Items ────────────────────────────────────────────────────────────
+
+    pub fn load_images(&mut self, cx: &mut Context<Self>) {
+        if self.media.loading_items {
+            self.media.reload_pending = true;
+            return;
+        }
+        let library_id = self.active_library.clone().expect("no active library");
+        self.media.loading_items = true;
+        let listed = self.core.spawn({
+            let library_id = library_id.clone();
+            move |app| async move { app.list_media_items(&library_id).await }
+        });
+        cx.spawn(async move |this, cx| {
+            let listed = listed.await;
+            this.update(cx, |s, cx| {
+                s.media.loading_items = false;
+                let current = s.active_library.as_ref() == Some(&library_id);
+                match listed {
+                    Ok(listing) if current => {
+                        s.images = listing.items;
+                        s.media.listing_complete = listing.is_complete;
+                        s.refresh_display();
+                    }
+                    Ok(_) => {}
+                    Err(error) if current => s.set_status(error, cx),
+                    Err(_) => {}
+                }
+                if std::mem::take(&mut s.media.reload_pending) || !current {
+                    s.load_images(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Recompute the displayed items and grid rows after the listing,
+    /// collection, search, zoom or grid width changed.
+    pub fn refresh_display(&mut self) {
+        let members = self.media.collection_members.as_ref();
+        let filters = &self.media.filters;
+        self.media.displayed = self
+            .images
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                members.is_none_or(|members| {
+                    item.collection_fingerprint().is_some_and(|fp| members.contains(fp))
+                })
+            })
+            .filter(|(_, item)| item.matches_filters(filters))
+            .map(|(index, _)| index)
+            .collect();
+        self.media.displayed_keys =
+            self.media.displayed.iter().map(|&i| self.images[i].key.clone()).collect();
+        self.media.selection.retain_available(&self.media.displayed_keys);
+        let min_tile = ZOOM_LEVELS[self.tile_size_index];
+        self.media.columns =
+            (((self.media.grid_width + GRID_GAP) / (min_tile + GRID_GAP)).floor() as usize).max(1);
+        let offset = self.media.utc_offset;
+        let months: Vec<_> = self
+            .media
+            .displayed
+            .iter()
+            .map(|&i| modification_month(self.images[i].modified_at, offset))
+            .collect();
+        self.media.rows = media_grid_rows(&months, self.media.columns);
+        self.media.row_labels = self
+            .media
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(row, kind)| match kind {
+                MediaGridRow::Month(month) => Some((row, format_month(*month).into())),
+                MediaGridRow::Items(_) => None,
+            })
+            .collect();
+    }
+
+    pub fn tile_width(&self) -> f32 {
+        let columns = self.media.columns as f32;
+        if self.media.grid_width <= 0. {
+            return ZOOM_LEVELS[self.tile_size_index];
+        }
+        (self.media.grid_width - GRID_GAP * (columns - 1.)) / columns
+    }
+
+    pub fn row_height(&self, row: usize) -> f32 {
+        match self.media.rows[row] {
+            MediaGridRow::Month(_) => MONTH_ROW_HEIGHT,
+            MediaGridRow::Items(_) => self.tile_width() + TILE_LABEL_HEIGHT,
+        }
+    }
+
+    /// Record the grid's content width (called during prepaint).
+    pub fn set_grid_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        if (self.media.grid_width - width).abs() < 0.5 {
+            return;
+        }
+        self.media.grid_width = width;
+        self.refresh_display();
+        cx.notify();
+    }
+
+    pub fn set_filter(&mut self, value: &str, cx: &mut Context<Self>) {
+        let filters = normalize_filename_filter(value);
+        if filters != self.media.filters {
+            self.media.filters = filters;
+            self.refresh_display();
+            cx.notify();
+        }
+    }
+
+    pub fn zoom_library(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.tile_size_index = self
+            .tile_size_index
+            .saturating_add_signed(delta)
+            .min(ZOOM_LEVELS.len() - 1);
+        self.refresh_display();
+        cx.notify();
+    }
+
+    pub fn item_by_key(&self, key: &str) -> Option<&MediaItem> {
+        self.images.iter().find(|item| item.key == key)
+    }
+
+    pub fn selected_items(&self) -> Vec<&MediaItem> {
+        self.media
+            .selection
+            .selected
+            .iter()
+            .map(|key| self.item_by_key(key).expect("selected item is listed"))
+            .collect()
+    }
+
+    /// Tile click: shift extends, cmd/ctrl toggles, plain click opens.
+    pub fn click_item(&mut self, key: &str, modifiers: Modifiers, cx: &mut Context<Self>) {
+        self.media.selection.focused = Some(key.to_owned());
+        if modifiers.shift {
+            let keys = self.media.displayed_keys.clone();
+            self.media.selection.select_range(key, &keys);
+        } else if modifiers.secondary(cx) {
+            self.media.selection.toggle(key);
+        } else {
+            self.media.selection.clear();
+            let thumbnail = self.item_by_key(key).expect("clicked item is listed").thumbnail_id();
+            if matches!(self.thumbnails.entries.get(&thumbnail), Some(Thumbnail::Failed(_))) {
+                self.thumbnails.entries.remove(&thumbnail);
+            }
+            let index = self.images.iter().position(|item| item.key == key).expect("listed");
+            self.open_item(index, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_selection(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) {
+        if shift {
+            let keys = self.media.displayed_keys.clone();
+            self.media.selection.select_range(key, &keys);
+        } else {
+            self.media.selection.toggle(key);
+        }
+        cx.notify();
+    }
+
+    pub fn open_item(&mut self, index: usize, cx: &mut Context<Self>) {
+        let item = self.images[index].clone();
+        let Some(peer) = item.peer else {
+            self.open_path(item.path, cx);
+            return;
+        };
+        self.opening = true;
+        self.media_job(
+            false,
+            move |app| async move {
+                app.open_peer_image(&peer.peer_id, peer.id, Some(item.name)).await.map(|_| ())
+            },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        let keys = self.media.displayed_keys.clone();
+        self.media.selection.select_all(&keys);
+        cx.notify();
+    }
+
+    pub fn toggle_focused(&mut self, cx: &mut Context<Self>) {
+        if let Some(key) = self.media.selection.focused.clone() {
+            self.media.selection.toggle(&key);
+            cx.notify();
+        }
+    }
+
+    pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        self.media.selection.clear();
+        cx.notify();
+    }
+
+    /// Arrow keys: `columns` steps for up/down.
+    pub fn move_focus(&mut self, delta: isize, vertical: bool, cx: &mut Context<Self>) {
+        let step = if vertical { delta * self.media.columns as isize } else { delta };
+        let keys = self.media.displayed_keys.clone();
+        self.media.selection.move_focus(&keys, step);
+        cx.notify();
+    }
+
+    pub fn open_focused(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.media.selection.focused.clone() else {
+            return;
+        };
+        self.click_item(&key, Modifiers::default(), cx);
+    }
+
+    /// Row of the grid holding `key` (to scroll it into view).
+    pub fn row_of(&self, key: &str) -> Option<usize> {
+        let position = self.media.displayed_keys.iter().position(|k| k == key)?;
+        self.media.rows.iter().position(|row| match row {
+            MediaGridRow::Items(range) => range.contains(&position),
+            MediaGridRow::Month(_) => false,
+        })
+    }
+
+    // ── Batch operations (SelectionBar) ──────────────────────────────────
+
+    pub fn local_selected_items(&mut self, what: &str, cx: &mut Context<Self>) -> Option<Vec<MediaItem>> {
+        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
+        if items.iter().any(|item| item.peer.is_some()) {
+            self.notify(NotificationType::Warning, format!("{what} is only supported for local images"), cx);
+            return None;
+        }
+        Some(items)
+    }
+
+    pub fn apply_preset_to_selected(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(items) = self.local_selected_items("Applying presets", cx) else {
+            return;
+        };
+        let count = items.len();
+        self.notify(NotificationType::Info, format!("Applying {name} to {count} image{}…", plural(count)), cx);
+        let batch: Vec<BatchPresetItem> = items
+            .into_iter()
+            .map(|item| BatchPresetItem { path: item.path, fingerprint: item.fingerprint })
+            .collect();
+        let preset = name.clone();
+        self.media_job(
+            true,
+            move |app| async move { app.batch_apply_preset_snapshot(batch, &preset).await },
+            move |s, count, cx| {
+                s.notify(NotificationType::Success, format!("Applied {name} and saved {count} snapshot{}", plural(count as usize)), cx);
+                s.load_images(cx);
+            },
+            cx,
+        );
+    }
+
+    pub fn clear_edits_of_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(items) = self.local_selected_items("Clearing edits", cx) else {
+            return;
+        };
+        let paths: Vec<String> = items.into_iter().map(|item| item.path).collect();
+        self.media_job(
+            true,
+            move |app| async move { app.batch_clear_edits(paths).await },
+            |s, count, cx| {
+                s.notify(NotificationType::Success, format!("Cleared edits for {count} image{}", plural(count as usize)), cx);
+                s.load_images(cx);
+            },
+            cx,
+        );
+    }
+
+    pub fn export_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(items) = self.local_selected_items("Export", cx) else {
+            return;
+        };
+        let target = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Export".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(mut dirs)) = target.await.expect("path prompt was dropped") else {
+                return;
+            };
+            let dir = dirs.remove(0).to_string_lossy().into_owned();
+            let batch: Vec<_> = items
+                .into_iter()
+                .map(|item| shade_app::batch::BatchExportItem {
+                    path: item.path,
+                    fingerprint: item.fingerprint,
+                    name: item.name,
+                })
+                .collect();
+            this.update(cx, |s, cx| {
+                let target = dir.clone();
+                s.media_job(
+                    true,
+                    move |app| async move { app.batch_export_images(batch, &target).await },
+                    move |s, count, cx| {
+                        s.media.batch = None;
+                        s.notify(NotificationType::Success, format!("Exported {count} image{} to {dir}", plural(count as usize)), cx)
+                    },
+                    cx,
+                )
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        assert!(self.can_write_active_library(), "selected library is readonly");
+        let Some(items) = self.local_selected_items("Delete", cx) else {
+            return;
+        };
+        self.media_job(
+            true,
+            move |app| async move {
+                for item in items {
+                    app.delete_media_library_item(&item.path).await?;
+                }
+                Ok(())
+            },
+            |s, (), cx| {
+                s.media.selection.clear();
+                s.load_images(cx);
+            },
+            cx,
+        );
+    }
+
+    /// Copy items into another writable library (tile drop on a tab, or the
+    /// selection bar).
+    pub fn copy_to_library(&mut self, library_id: String, keys: Vec<String>, cx: &mut Context<Self>) {
+        let target = self
+            .libraries
+            .iter()
+            .find(|l| l.id == library_id)
+            .expect("copy target library is listed");
+        assert!(target.is_writable(), "copy target library is readonly");
+        let refresh = target.is_s3();
+        let items: Vec<(String, String)> = keys
+            .iter()
+            .map(|key| self.item_by_key(key).expect("copied item is listed"))
+            .filter(|item| item.peer.is_none())
+            .map(|item| (item.path.clone(), item.name.clone()))
+            .collect();
+        let count = items.len();
+        self.media_job(
+            true,
+            move |app| async move {
+                for (path, name) in items {
+                    app.copy_media_to_library(&library_id, &path, &name).await?;
+                }
+                if refresh {
+                    app.refresh_library_index(&library_id).await?;
+                }
+                Ok(())
+            },
+            move |s, (), cx| s.notify(NotificationType::Success, format!("Copied {count} image{}", plural(count)), cx),
+            cx,
+        );
+    }
+
+    // ── Collections ──────────────────────────────────────────────────────
+
+    pub fn load_collections(&mut self, cx: &mut Context<Self>) {
+        let Some(library_id) = self.active_library.clone() else {
+            return;
+        };
+        self.media_job(
+            false,
+            {
+                let library_id = library_id.clone();
+                move |app| async move { app.list_collections(&library_id).await }
+            },
+            move |s, collections, _| {
+                if s.active_library.as_ref() == Some(&library_id) {
+                    s.media.collections = collections;
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn select_collection(&mut self, collection_id: Option<String>, cx: &mut Context<Self>) {
+        self.media.selected_collection = collection_id;
+        self.media.collection_members = None;
+        self.refresh_display();
+        self.load_collection_members(cx);
+        cx.notify();
+    }
+
+    pub fn load_collection_members(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.media.selected_collection.clone() else {
+            return;
+        };
+        self.media_job(
+            false,
+            {
+                let id = id.clone();
+                move |app| async move { app.collection_fingerprints(&id).await }
+            },
+            move |s, members, _| {
+                if s.media.selected_collection.as_ref() == Some(&id) {
+                    s.media.collection_members = Some(members);
+                    s.refresh_display();
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn fingerprints_of(&self, keys: &[String]) -> Vec<String> {
+        keys.iter()
+            .filter_map(|key| self.item_by_key(key)?.collection_fingerprint().map(str::to_owned))
+            .collect()
+    }
+
+    /// Create an "Untitled" collection, select it and add `keys` to it.
+    pub fn create_collection(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+        let library_id = self.active_library.clone().expect("no active library");
+        let fingerprints = self.fingerprints_of(&keys);
+        self.media_job(
+            false,
+            move |app| async move {
+                let collection = app.create_collection(&library_id, "Untitled").await?;
+                if !fingerprints.is_empty() {
+                    app.add_to_collection(collection.id.clone(), fingerprints).await?;
+                }
+                Ok(collection.id)
+            },
+            |s, id, cx| s.select_collection(Some(id), cx),
+            cx,
+        );
+    }
+
+    pub fn add_to_collection(&mut self, collection_id: String, keys: Vec<String>, cx: &mut Context<Self>) {
+        let fingerprints = self.fingerprints_of(&keys);
+        if fingerprints.is_empty() {
+            return;
+        }
+        self.media_job(
+            false,
+            move |app| async move { app.add_to_collection(collection_id, fingerprints).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    pub fn remove_selected_from_collection(&mut self, cx: &mut Context<Self>) {
+        let collection_id = self.media.selected_collection.clone().expect("no collection selected");
+        let fingerprints = self.fingerprints_of(&self.media.selection.selected.clone());
+        self.media.selection.clear();
+        self.media_job(
+            false,
+            move |app| async move { app.remove_from_collection(collection_id, fingerprints).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    pub fn rename_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        self.media_job(
+            false,
+            move |app| async move { app.rename_collection(id, &name).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    pub fn delete_collection(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.media.selected_collection.as_ref() == Some(&id) {
+            self.select_collection(None, cx);
+        }
+        self.media_job(
+            false,
+            move |app| async move { app.delete_collection(&id).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    /// Drop collection `id` onto the collection at `onto`.
+    pub fn move_collection(&mut self, id: String, onto: usize, cx: &mut Context<Self>) {
+        let position = self.media.collections[onto].position;
+        self.media_job(
+            false,
+            move |app| async move { app.reorder_collection(&id, position).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
+    // ── Uploads ──────────────────────────────────────────────────────────
+
+    /// Upload dropped files and folders (folders contribute their images).
+    pub fn upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.media.upload_drag = None;
+        if !self.can_write_active_library() {
+            self.notify(NotificationType::Warning, "The selected library is readonly", cx);
+            return;
+        }
+        let library = self.active_library_entry().expect("writable implies active");
+        let (library_id, refresh) = (library.id.clone(), library.is_s3());
+        self.media.upload = Some(Progress { label: "Uploading".into(), completed: 0, total: paths.len() as u64 });
+        self.media_job(
+            true,
+            move |app| async move {
+                let mut files = Vec::new();
+                for path in paths {
+                    if path.is_dir() {
+                        let images = shade_app::media_libraries::collect_images_in_directory(&path)?;
+                        files.extend(images.into_iter().map(|image| image.path));
+                    } else {
+                        files.push(path.to_string_lossy().into_owned());
+                    }
+                }
+                for file in &files {
+                    app.upload_media_library_path(&library_id, file).await?;
+                }
+                if refresh {
+                    app.refresh_library_index(&library_id).await?;
+                }
+                Ok(files.len())
+            },
+            |s, count, cx| {
+                s.media.upload = None;
+                s.notify(NotificationType::Success, format!("Uploaded {count} file{}", plural(count)), cx);
+                s.load_images(cx);
+            },
+            cx,
+        );
+    }
+
+    /// Paste images, file paths or an image URL into the active library.
+    pub fn paste_media(&mut self, cx: &mut Context<Self>) {
+        if !self.can_write_active_library() {
+            return;
+        }
+        let Some(clipboard) = cx.read_from_clipboard() else {
+            return;
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock is before the Unix epoch")
+            .as_millis() as u64;
+        let mut files = Vec::new();
+        for entry in &clipboard.entries {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => {
+                    return self.upload_paths(paths.paths().to_vec(), cx);
+                }
+                ClipboardEntry::Image(image) => {
+                    let Some(extension) = pasted_image_extension(image.format) else {
+                        let message = format!("Unsupported pasted image type: {}", image.format.mime_type());
+                        return self.set_status(message, cx);
+                    };
+                    let name = pasted_image_file_name(extension, now_ms, files.len() + 1);
+                    files.push((name, image.bytes.clone()));
+                }
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        let library_id = self.active_library.clone().expect("writable implies active");
+        let refresh = self.active_library_entry().is_some_and(MediaLibrary::is_s3);
+        if files.is_empty() {
+            let Some(text) = clipboard.text() else {
+                return;
+            };
+            let text = text.trim().to_owned();
+            let Some(url) = transform_image_url(&text) else {
+                return;
+            };
+            let name = match filename_from_url(&text, now_ms) {
+                Ok(name) => name,
+                Err(error) => return self.set_status(error, cx),
+            };
+            self.media_job(
+                true,
+                move |app| async move {
+                    app.upload_media_library_url(&library_id, &url, &name).await?;
+                    if refresh {
+                        app.refresh_library_index(&library_id).await?;
+                    }
+                    Ok(())
+                },
+                |s, (), cx| s.load_images(cx),
+                cx,
+            );
+            return;
+        }
+        self.media_job(
+            true,
+            move |app| async move {
+                for (name, bytes) in files {
+                    app.upload_media_library_file(&library_id, &name, bytes, None, true).await?;
+                }
+                if refresh {
+                    app.refresh_library_index(&library_id).await?;
+                }
+                Ok(())
+            },
+            |s, (), cx| s.load_images(cx),
+            cx,
+        );
+    }
+
+    pub fn set_upload_drag(&mut self, count: Option<usize>, cx: &mut Context<Self>) {
+        let count = count.filter(|_| self.can_write_active_library());
+        if self.media.upload_drag != count {
+            self.media.upload_drag = count;
+            cx.notify();
+        }
+    }
+
+    // ── Thumbnails ───────────────────────────────────────────────────────
+
+    /// The grid reports which thumbnails it shows (in display order); loads
+    /// start for missing ones and loads for hidden ones are aborted.
+    pub fn set_visible_thumbnails(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        let thumbnails = &mut self.thumbnails;
+        if thumbnails.visible == ids {
+            return;
+        }
+        thumbnails.tick += 1;
+        let tick = thumbnails.tick;
+        for id in &ids {
+            if let Some(Thumbnail::Ready { used, .. }) = thumbnails.entries.get_mut(id) {
+                *used = tick;
+            }
+        }
+        thumbnails.active.retain(|id, (_, handle)| {
+            let keep = ids.contains(id);
+            if !keep {
+                handle.abort();
+            }
+            keep
+        });
+        thumbnails.visible = ids;
+        self.pump_thumbnails(cx);
+    }
+
+    pub fn pump_thumbnails(&mut self, cx: &mut Context<Self>) {
+        while self.thumbnails.active.len() < MAX_ACTIVE_THUMBNAIL_LOADS {
+            let next = self.thumbnails.visible.iter().find(|id| {
+                !self.thumbnails.entries.contains_key(*id) && !self.thumbnails.active.contains_key(*id)
+            });
+            let Some(id) = next.cloned() else {
+                return;
+            };
+            self.thumbnails.generation += 1;
+            let generation = self.thumbnails.generation;
+            let app = self.core.app.clone();
+            let load_id = id.clone();
+            let task = self.core.runtime.spawn(async move {
+                let bytes = app.load_thumbnail_bytes(&load_id).await?;
+                tokio::task::spawn_blocking(move || decode_thumbnail(&bytes))
+                    .await
+                    .expect("thumbnail decode panicked")
+            });
+            self.thumbnails.active.insert(id.clone(), (generation, task.abort_handle()));
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                this.update(cx, |s, cx| s.finish_thumbnail(id, generation, result, cx)).ok();
+            })
+            .detach();
+        }
+    }
+
+    pub fn finish_thumbnail(
+        &mut self,
+        id: String,
+        generation: u64,
+        result: Result<Result<RenderImage, String>, tokio::task::JoinError>,
+        cx: &mut Context<Self>,
+    ) {
+        // A newer load of the same id replaced this one, or it was aborted.
+        if self.thumbnails.active.get(&id).map(|(g, _)| *g) != Some(generation) {
+            return;
+        }
+        self.thumbnails.active.remove(&id);
+        let entry = match result.expect("thumbnail load was aborted but still active") {
+            Ok(image) => Thumbnail::Ready { image: Arc::new(image), used: self.thumbnails.tick },
+            Err(error) => Thumbnail::Failed(error.into()),
+        };
+        self.thumbnails.entries.insert(id, entry);
+        self.evict_thumbnails();
+        self.pump_thumbnails(cx);
+        cx.notify();
+    }
+
+    /// Keep at most `THUMBNAIL_CACHE_SIZE` hidden decoded thumbnails; evicted
+    /// images leave the sprite atlas via `pending_drops`.
+    pub fn evict_thumbnails(&mut self) {
+        let thumbnails = &mut self.thumbnails;
+        let mut hidden: Vec<(u64, String)> = thumbnails
+            .entries
+            .iter()
+            .filter(|(id, _)| !thumbnails.visible.contains(id))
+            .filter_map(|(id, entry)| match entry {
+                Thumbnail::Ready { used, .. } => Some((*used, id.clone())),
+                Thumbnail::Failed(_) => None,
+            })
+            .collect();
+        if hidden.len() <= THUMBNAIL_CACHE_SIZE {
+            return;
+        }
+        hidden.sort();
+        for (_, id) in &hidden[..hidden.len() - THUMBNAIL_CACHE_SIZE] {
+            if let Some(Thumbnail::Ready { image, .. }) = thumbnails.entries.remove(id) {
+                self.pending_drops.push(image);
+            }
+        }
+    }
+}
+
+pub fn plural(count: usize) -> &'static str {
+    if count == 1 {
+        ""
+    } else {
+        "s"
+    }
+}
+
+pub fn pasted_image_extension(format: ImageFormat) -> Option<&'static str> {
+    match format {
+        ImageFormat::Png => Some("png"),
+        ImageFormat::Jpeg => Some("jpg"),
+        ImageFormat::Webp => Some("webp"),
+        ImageFormat::Tiff => Some("tiff"),
+        _ => None,
+    }
+}
+
+/// Decode encoded thumbnail bytes into a BGRA sprite.
+pub fn decode_thumbnail(bytes: &[u8]) -> Result<RenderImage, String> {
+    let mut rgba: RgbaImage = image::load_from_memory(bytes)
+        .map_err(|error| format!("thumbnail decode failed: {error}"))?
+        .to_rgba8();
+    for pixel in rgba.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Ok(RenderImage::new(SmallVec::from_elem(Frame::new(rgba), 1)))
+}

@@ -81,15 +81,12 @@ pub async fn load_thumbnail_bytes<
     S3Future,
     PeerThumbnail,
     PeerFuture,
-    PhotoThumbnail,
-    PhotoFuture,
 >(
     picture_id: &str,
     thumbnail_queue: &ThumbnailQueue<ThumbnailResponseSender>,
     load_camera_thumbnail: CameraThumbnail,
     load_s3_thumbnail: S3Thumbnail,
     load_peer_thumbnail: PeerThumbnail,
-    load_photo_thumbnail: PhotoThumbnail,
 ) -> Result<LoadedThumbnail, String>
 where
     CameraThumbnail: Fn(String, String) -> CameraFuture,
@@ -98,8 +95,6 @@ where
     S3Future: std::future::Future<Output = Result<Vec<u8>, String>>,
     PeerThumbnail: Fn(String) -> PeerFuture,
     PeerFuture: std::future::Future<Output = Result<Vec<u8>, String>>,
-    PhotoThumbnail: Fn(String) -> PhotoFuture,
-    PhotoFuture: std::future::Future<Output = Result<Option<Vec<u8>>, String>>,
 {
     if picture_id.starts_with("ccapi://") {
         let (host, file_path) = parse_ccapi_media_path(picture_id)?;
@@ -127,12 +122,6 @@ where
                 bytes,
                 fingerprint: None,
             });
-    }
-    if let Some(bytes) = load_photo_thumbnail(picture_id.to_string()).await? {
-        return Ok(LoadedThumbnail {
-            bytes,
-            fingerprint: None,
-        });
     }
     let (response_tx, response_rx) = tokio::sync::oneshot::channel();
     thumbnail_queue.push(ThumbnailJob {

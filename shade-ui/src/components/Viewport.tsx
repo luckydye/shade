@@ -32,9 +32,8 @@ import { render } from "solid-js/web";
 import type { ImageTransformValues, MaskParamsInfo, TextTransformValues } from "../types";
 import { type SampledColor, whiteBalanceCorrectionFromColor } from "../utils/color";
 import {
-  constrainFrameToAspectRatio,
+  dragFrameHandle,
   type FrameResizeHandle,
-  resizeFrameFromHandle,
   resolveCropAspectRatio,
 } from "../utils/crop-aspect";
 import {
@@ -424,9 +423,7 @@ export const Viewport: Component = () => {
         while (imageTransformPreviewPending) {
           const pending = imageTransformPreviewPending;
           imageTransformPreviewPending = null;
-          await layers.setImageTransform(pending.layerIdx, pending.transform, {
-            recordHistory: false,
-          });
+          await layers.setImageTransform(pending.layerIdx, pending.transform);
         }
       } finally {
         imageTransformPreviewFlushPromise = null;
@@ -730,11 +727,7 @@ export const Viewport: Component = () => {
   async function finishBrushStroke() {
     const pending = pendingBrushStampPromises;
     pendingBrushStampPromises = [];
-    const results = await Promise.allSettled(pending);
-    const failed = results.some((result) => result.status === "rejected");
-    if (!failed) {
-      await layers.commitBrushStroke();
-    }
+    await Promise.allSettled(pending);
     await image.refreshPreview();
   }
 
@@ -2791,15 +2784,13 @@ export const Viewport: Component = () => {
         state.canvasWidth,
         state.canvasHeight,
       );
-      const next = ratio
-        ? constrainFrameToAspectRatio(
-            gesture.startFrame,
-            gesture.handle,
-            deltaX,
-            deltaY,
-            ratio,
-          )
-        : resizeFrameFromHandle(gesture.startFrame, gesture.handle, deltaX, deltaY);
+      const next = dragFrameHandle(
+        gesture.startFrame,
+        gesture.handle,
+        deltaX,
+        deltaY,
+        ratio,
+      );
       useFrame().updateDraft(next);
       drawFrame();
       return;

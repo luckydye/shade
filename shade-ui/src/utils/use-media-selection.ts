@@ -1,27 +1,6 @@
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
-import type { MediaItem } from "./use-library-items";
 import { useMediaItems } from "./use-media-items";
 import { useMediaUi } from "./use-media-ui";
-
-type MediaBatchItem = {
-  path: string;
-  fingerprint: string | null;
-  kind: "local" | "peer";
-  peerId?: string;
-  id?: string;
-};
-
-function mediaItemToBatchItem(item: MediaItem): MediaBatchItem {
-  return item.kind === "peer"
-    ? {
-        path: item.name,
-        fingerprint: item.fingerprint,
-        kind: "peer" as const,
-        peerId: item.peerId,
-        id: item.id,
-      }
-    : { path: item.path, fingerprint: item.fingerprint, kind: "local" as const };
-}
 
 const mediaSelectionStore = createRoot(() => {
   const mediaItems = useMediaItems();
@@ -33,10 +12,9 @@ const mediaSelectionStore = createRoot(() => {
     string | null
   >(null);
 
-  const focusedBatchItem = createMemo(() => {
+  const focusedItem = createMemo(() => {
     const id = focusedItemId();
-    const item = id ? mediaItems.itemsById().get(id) : undefined;
-    return item ? mediaItemToBatchItem(item) : null;
+    return (id ? mediaItems.itemsById().get(id) : undefined) ?? null;
   });
 
   const toggleMediaSelection = (itemId: string) => {
@@ -98,7 +76,7 @@ const mediaSelectionStore = createRoot(() => {
     selectedMediaItemIdSet,
     focusedItemId,
     setFocusedItemId,
-    focusedBatchItem,
+    focusedItem,
     toggleMediaSelection,
     rangeSelectMedia,
     clearMediaSelection,

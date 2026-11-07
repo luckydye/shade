@@ -2,7 +2,6 @@
   "name": "shade-workspace",
   "private": true,
   "workspaces": [
-    "shade-tauri",
     "shade-ui",
     "shade-wasm",
     "shade-web",

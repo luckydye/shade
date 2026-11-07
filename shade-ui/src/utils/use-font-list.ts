@@ -2,7 +2,6 @@ import { createResource, createRoot, type InitializedResource } from "solid-js";
 import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import type { FontInfo } from "../types";
-import { useLayerStack } from "./use-layer-stack";
 
 const { fonts, refetch } = createRoot(() => {
   const [resource, { refetch }] = createResource(bridge.listFonts, {
@@ -44,9 +43,6 @@ async function addFont(family: string, bytes: Uint8Array): Promise<number> {
 
 async function pruneUnusedFonts(): Promise<void> {
   await bridge.pruneUnusedFonts();
-  // The dispatched mutation discards Rust's count; refresh unconditionally
-  // (cheap) and snapshot history so an undoable point exists if anything
-  // actually changed. A no-op prune just costs one extra list_fonts read.
+  // The dispatched mutation discards Rust's count; refresh unconditionally.
   await refetch();
-  await useLayerStack().queueHistorySnapshot();
 }

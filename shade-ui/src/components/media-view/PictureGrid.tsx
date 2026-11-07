@@ -11,7 +11,6 @@ import {
 } from "solid-js";
 import {
   collectionFingerprintForItem,
-  dragSourceForItem,
   formatModificationMonth,
   type MediaGridRow,
   mediaItemKey,
@@ -432,26 +431,11 @@ export const PictureGrid: Component<PictureGridProps> = (props) => {
       selected.size > 0 && selected.has(mediaItemKey(item))
         ? displayedItems().filter((candidate) => selected.has(mediaItemKey(candidate)))
         : [item];
-    const dragItems = draggedItems
-      .map((candidate) => {
-        const source = dragSourceForItem(candidate);
-        const fingerprint = collectionFingerprintForItem(candidate);
-        return source && fingerprint ? { ...source, fingerprint } : null;
-      })
-      .filter(
-        (
-          entry,
-        ): entry is {
-          path: string;
-          filename: string;
-          remote: boolean;
-          fingerprint: string;
-        } => entry !== null,
-      );
-    if (dragItems.length === 0) {
-      return;
-    }
-    collectionDrag.beginDrag(dragItems, event.clientX, event.clientY);
+    collectionDrag.beginDrag(
+      draggedItems.map(collectionFingerprintForItem),
+      event.clientX,
+      event.clientY,
+    );
   };
 
   const renderRows = () => (

@@ -1,10 +1,10 @@
 import type { ActionDef } from "../utils/actions";
-import { undo } from "../utils/history";
+import { useLayerStack } from "../utils/use-layer-stack";
 
 export const EditorUndo = {
   id: "editor.undo",
   title: "Undo",
   group: "Editor",
   when: (ctx) => ctx.hasImage,
-  run: () => undo(),
+  run: () => useLayerStack().undo(),
 } satisfies ActionDef;

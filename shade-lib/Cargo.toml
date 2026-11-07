@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+shade-canvas = { path = "../shade-canvas" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytemuck = { workspace = true }
@@ -23,4 +24,8 @@ tokio = { workspace = true }
 
 [[bench]]
 name = "organic_gpu"
+harness = false
+
+[[bench]]
+name = "preview_interactive"
 harness = false

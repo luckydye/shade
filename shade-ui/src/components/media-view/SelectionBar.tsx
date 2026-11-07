@@ -4,7 +4,6 @@ import { cancelMediaSelection } from "../../actions/media-cancel-selection";
 import { useCollections } from "../../utils/use-collections";
 import { useMediaItemActions } from "../../utils/use-media-item-actions";
 import { useMediaItems } from "../../utils/use-media-items";
-import { useMediaLibrary } from "../../utils/use-media-library";
 import { useMediaSelection } from "../../utils/use-media-selection";
 import { useMediaUi } from "../../utils/use-media-ui";
 import { usePresets } from "../../utils/use-presets";
@@ -19,7 +18,6 @@ const dangerButtonClass =
 export const SelectionBar: Component = () => {
   const collections = useCollections();
   const mediaItems = useMediaItems();
-  const mediaLibrary = useMediaLibrary();
   const mediaSelection = useMediaSelection();
   const mediaUi = useMediaUi();
   const presetStore = usePresets();
@@ -31,9 +29,6 @@ export const SelectionBar: Component = () => {
       const item = mediaItems.itemsById().get(itemId);
       if (!item) {
         throw new Error(`selected media item not found: ${itemId}`);
-      }
-      if (item.kind !== "local") {
-        throw new Error(`collection item is not local: ${itemId}`);
       }
       return item.fingerprint ?? item.path;
     });
@@ -51,14 +46,6 @@ export const SelectionBar: Component = () => {
               onClick={() => void itemActions.handleOpenSelectedItems()}
             >
               Open Selected
-            </Button>
-            <Button
-              type="button"
-              class={buttonClass}
-              disabled={mediaUi.isSubmitting()}
-              onClick={() => void itemActions.handleExportSelected()}
-            >
-              Export Selected
             </Button>
             <div class="relative">
               <Button
@@ -98,14 +85,6 @@ export const SelectionBar: Component = () => {
                         </button>
                       )}
                     </For>
-                    <button
-                      type="button"
-                      class="flex h-7 w-full items-center border-t style-border px-3xs text-left type-control text-(--style-text-danger) hover:style-surface-hover disabled:opacity-40"
-                      disabled={mediaUi.isSubmitting()}
-                      onClick={() => void itemActions.handleClearEditsForSelected()}
-                    >
-                      Clear Edits
-                    </button>
                   </Show>
                 </div>
               </Show>
@@ -163,16 +142,6 @@ export const SelectionBar: Component = () => {
                 }
               >
                 Remove from Collection
-              </Button>
-            </Show>
-            <Show when={mediaLibrary.canWriteSelectedLibrary()}>
-              <Button
-                type="button"
-                class={dangerButtonClass}
-                disabled={mediaUi.isSubmitting()}
-                onClick={() => void itemActions.handleDeleteSelectedItems()}
-              >
-                Delete Selected
               </Button>
             </Show>
             <Button type="button" class={buttonClass} onClick={cancelMediaSelection}>
