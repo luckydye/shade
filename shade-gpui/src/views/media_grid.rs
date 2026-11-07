@@ -6,13 +6,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, size, Context, ExternalDragPayload, ExternalPaths,
-    FileDragPaths, ObjectFit, SharedString,
+    canvas, div, img, prelude::*, px, size, Context, ExternalPaths, ObjectFit, SharedString,
 };
 use gpui_component::rating::Rating;
 use gpui_component::{v_flex, v_virtual_list, Sizable};
 use shade_app::media::MediaGridRow;
 
+use crate::drag_out;
 use crate::media::{
     plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT, TILE_LABEL_HEIGHT,
 };
@@ -189,15 +189,12 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: 
     } else {
         vec![item.key.clone()]
     };
-    let local_paths = dragged
-        .iter()
-        .filter_map(|key| state.item_by_key(key)?.local_file_path().map(std::path::PathBuf::from))
-        .collect();
     let key = item.key.clone();
     let toggle_key = item.key.clone();
     let click_store = store.clone();
     let toggle_store = store.clone();
     let drag_store = store.clone();
+    let payload_store = store.clone();
     let show_check = !selection.selected.is_empty();
     div()
         .id(SharedString::from(item.key.clone()))
@@ -290,18 +287,14 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: 
             let modifiers = event.modifiers();
             click_store.update(cx, |s, cx| s.click_item(&key, modifiers, cx));
         })
-        .on_drag(DraggedMedia { keys: dragged, local_paths }, move |dragged, _, _, cx| {
+        .on_drag(DraggedMedia { keys: dragged }, move |dragged, _, _, cx| {
             drag_store.update(cx, |s, cx| s.set_upload_drag(None, cx));
             let count = dragged.keys.len();
             let label = format!("image{}", plural(count)).into();
             cx.new(|_| DragBadge { label, count: Some(count) })
         })
-        .external_drag_payload(|dragged: &DraggedMedia, _, _| {
-            (!dragged.local_paths.is_empty()).then(|| {
-                ExternalDragPayload::Files(FileDragPaths::new(
-                    dragged.local_paths.iter().map(|path| (path.clone(), false)),
-                ))
-            })
+        .external_drag_payload(move |dragged: &DraggedMedia, window, cx| {
+            drag_out::payload(&payload_store, &dragged.keys, window, cx)
         })
 }
 

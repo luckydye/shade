@@ -20,6 +20,26 @@ tokio = { workspace = true }
 serde_json = { workspace = true }
 env_logger = "0.11"
 
+# Native file-promise drag-out of remote library items (`drag_out.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSError", "NSArray", "NSOperation", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = [
+  "block2",
+  "NSApplication",
+  "NSResponder",
+  "NSView",
+  "NSWindow",
+  "NSEvent",
+  "NSDragging",
+  "NSDraggingItem",
+  "NSDraggingSession",
+  "NSFilePromiseProvider",
+  "NSPasteboard",
+  "NSImage",
+] }
+
 [[bin]]
 name = "shade-gpui"
 path = "src/main.rs"
