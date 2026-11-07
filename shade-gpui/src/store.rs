@@ -12,7 +12,7 @@ use image::{Frame, RgbaImage};
 use shade_app::editor::{LayerInfoResponse, LayerStackInfo};
 use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
-use shade_app::{AppEvent, PreviewFrame, SUPERSEDED_IMAGE_LOAD_ERROR};
+use shade_app::{AppEvent, PreviewFrame};
 use shade_canvas::types::{Point, Rect, Size, ViewportCamera};
 use smallvec::SmallVec;
 
@@ -351,32 +351,6 @@ impl Store {
     }
 
     // ── Opening / export ─────────────────────────────────────────────────
-
-    pub fn open_path(&mut self, path: String, cx: &mut Context<Self>) {
-        self.opening = true;
-        self.status = None;
-        cx.notify();
-        let opened = self
-            .core
-            .spawn(move |app| async move { app.open_image(&path).await });
-        cx.spawn(async move |this, cx| {
-            let result = opened.await;
-            this.update(cx, |s, cx| {
-                match result {
-                    // `ImageOpened` already updated the store.
-                    Ok(_) => {}
-                    Err(error) if error == SUPERSEDED_IMAGE_LOAD_ERROR => {}
-                    Err(error) => {
-                        s.opening = false;
-                        s.set_status(format!("Open failed: {error}"), cx);
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
 
     /// Prompt for an image to open, or a folder to add as a media library.
     pub fn open(&mut self, cx: &mut Context<Self>) {

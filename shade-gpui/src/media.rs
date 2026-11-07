@@ -641,20 +641,14 @@ impl Store {
     }
 
     pub fn open_item(&mut self, index: usize, cx: &mut Context<Self>) {
-        let item = self.images[index].clone();
-        let Some(peer) = item.peer else {
-            self.open_path(item.path, cx);
-            return;
-        };
-        self.opening = true;
-        self.media_job(
-            false,
-            move |app| async move {
-                app.open_peer_image(&peer.peer_id, peer.id, Some(item.name)).await.map(|_| ())
-            },
-            |_, (), _| {},
-            cx,
-        );
+        self.open_paths(vec![self.images[index].path.clone()], cx);
+    }
+
+    /// Open every selected item as side-by-side artboards, in selection order.
+    pub fn open_selected(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selected_items().into_iter().map(|item| item.path.clone()).collect();
+        self.media.selection.clear();
+        self.open_paths(paths, cx);
     }
 
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
@@ -683,7 +677,12 @@ impl Store {
         cx.notify();
     }
 
+    /// Enter: open the selection, or else the focused item.
     pub fn open_focused(&mut self, cx: &mut Context<Self>) {
+        if !self.media.selection.selected.is_empty() {
+            self.open_selected(cx);
+            return;
+        }
         let Some(key) = self.media.selection.focused.clone() else {
             return;
         };
@@ -701,19 +700,8 @@ impl Store {
 
     // ── Batch operations (SelectionBar) ──────────────────────────────────
 
-    pub fn local_selected_items(&mut self, what: &str, cx: &mut Context<Self>) -> Option<Vec<MediaItem>> {
-        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
-        if items.iter().any(|item| item.peer.is_some()) {
-            self.notify(NotificationType::Warning, format!("{what} is only supported for local images"), cx);
-            return None;
-        }
-        Some(items)
-    }
-
     pub fn apply_preset_to_selected(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(items) = self.local_selected_items("Applying presets", cx) else {
-            return;
-        };
+        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         let count = items.len();
         self.notify(NotificationType::Info, format!("Applying {name} to {count} image{}…", plural(count)), cx);
         let batch: Vec<BatchPresetItem> = items
@@ -733,10 +721,9 @@ impl Store {
     }
 
     pub fn clear_edits_of_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(items) = self.local_selected_items("Clearing edits", cx) else {
-            return;
-        };
-        let paths: Vec<String> = items.into_iter().map(|item| item.path).collect();
+        // Edits are stored locally by source name, peer pictures included.
+        let paths: Vec<String> =
+            self.selected_items().into_iter().map(|item| item.source_name().to_owned()).collect();
         self.media_job(
             true,
             move |app| async move { app.batch_clear_edits(paths).await },
@@ -749,9 +736,7 @@ impl Store {
     }
 
     pub fn export_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(items) = self.local_selected_items("Export", cx) else {
-            return;
-        };
+        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         let target = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -789,10 +774,9 @@ impl Store {
     }
 
     pub fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        // Peer libraries are never writable, so peer pictures never get here.
         assert!(self.can_write_active_library(), "selected library is readonly");
-        let Some(items) = self.local_selected_items("Delete", cx) else {
-            return;
-        };
+        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         self.media_job(
             true,
             move |app| async move {

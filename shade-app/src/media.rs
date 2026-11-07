@@ -53,7 +53,7 @@ impl MediaItem {
 
     /// The document `source_name` the core reports after opening this item.
     pub fn source_name(&self) -> &str {
-        self.peer.as_ref().map_or(&self.path, |peer| &peer.id)
+        media_source_name(&self.path)
     }
 
     /// Collection membership key; only local items can join collections.
@@ -79,6 +79,15 @@ impl MediaItem {
             name.contains(filter.as_str())
                 || self.tags.iter().any(|tag| tag.to_lowercase().contains(filter.as_str()))
         })
+    }
+}
+
+/// The document `source_name` the core reports after opening media locator
+/// `path`: the picture id for `peer://<peer>/<id>`, else `path` itself.
+pub fn media_source_name(path: &str) -> &str {
+    match path.strip_prefix("peer://") {
+        Some(rest) => rest.split_once('/').expect("peer media path has a picture id").1,
+        None => path,
     }
 }
 

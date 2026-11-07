@@ -240,6 +240,11 @@ impl App {
         for item in items {
             let fingerprint = match item.fingerprint {
                 Some(hash) => hash,
+                // Peer pictures are identified by the fingerprint of their bytes.
+                None if item.path.starts_with("peer://") => {
+                    let bytes = self.load_peer_media_bytes(&item.path).await?;
+                    shade_io::fingerprint_from_bytes(&bytes).to_hex()
+                }
                 None => {
                     if item.path.starts_with("s3://") || item.path.starts_with("ccapi://")
                     {
@@ -254,7 +259,8 @@ impl App {
                         .to_hex()
                 }
             };
-            self.persist_snapshot(&fingerprint, Some(&item.path), None, None, &data)
+            let source_name = crate::media::media_source_name(&item.path);
+            self.persist_snapshot(&fingerprint, Some(source_name), None, None, &data)
                 .await?;
             count += 1;
         }

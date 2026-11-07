@@ -114,6 +114,22 @@ impl App {
         path: &str,
         report_phase: bool,
     ) -> Result<shade_io::OpenedImage, String> {
+        if path.starts_with("peer://") {
+            let bytes = self.load_peer_media_bytes(path).await?;
+            let source_name = crate::media::media_source_name(path).to_owned();
+            return tokio::task::spawn_blocking(move || {
+                let (image, info) =
+                    shade_io::decode_image_bytes_with_info(&bytes, Some(&source_name))?;
+                Ok(shade_io::OpenedImage {
+                    fingerprint: shade_io::fingerprint_from_bytes(&bytes).to_hex(),
+                    source_name: Some(source_name),
+                    image,
+                    info,
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
         if !path.starts_with("ccapi://") && !path.starts_with("s3://") {
             let path = path.to_string();
             return tokio::task::spawn_blocking(move || {
@@ -136,6 +152,14 @@ impl App {
             },
         )
         .await
+    }
+    /// Encoded bytes of a paired peer's picture (`peer://<peer>/<id>`).
+    pub async fn load_peer_media_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let (peer_id, picture_id) = shade_io::parse_peer_media_path(path)?;
+        self.require_p2p()?
+            .get_peer_image_bytes(peer_id, picture_id)
+            .await
+            .map_err(|error| error.to_string())
     }
     pub async fn load_thumbnail_bytes(
         &self,
