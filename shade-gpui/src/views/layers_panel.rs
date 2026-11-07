@@ -55,16 +55,15 @@ impl LayersPanel {
         let opacity = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.01));
         let target = store.clone();
         let subscriptions = vec![
-            cx.subscribe(&opacity, move |_, _, event, cx| {
-                let SliderEvent::Change(value) = event else {
-                    return;
-                };
-                let value = value.start();
-                target.update(cx, |s, cx| {
+            // A slider gesture is Change… then Release; persist once at Release.
+            cx.subscribe(&opacity, move |_, _, event, cx| match event {
+                SliderEvent::Change(value) => target.update(cx, |s, cx| {
+                    s.begin_live_edits();
                     if let Some(idx) = s.selected_layer {
-                        s.set_layer_opacity(idx, value, cx);
+                        s.set_layer_opacity(idx, value.start(), cx);
                     }
-                });
+                }),
+                SliderEvent::Release(_) => target.update(cx, |s, _| s.end_live_edits()),
             }),
             cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
                 store.update(cx, |s, _| s.refresh_mask_thumbnails());
