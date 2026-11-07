@@ -32,6 +32,9 @@ const DEFAULT_ACCEPTANCE_THRESHOLD: f32 = 0.1;
 const DEFAULT_MAX_TAGS: usize = 12;
 const DEFAULT_IMAGE_MEAN: [f32; 3] = [0.5, 0.5, 0.5];
 const DEFAULT_IMAGE_STD: [f32; 3] = [0.5, 0.5, 0.5];
+/// Prompts per text-encoder run. One run over the whole vocabulary needs
+/// gigabytes of activations; small batches keep the peak low.
+const TEXT_BATCH_SIZE: usize = 16;
 
 // Extracted from the combined ONNX model's graph initializers.
 const LOGIT_SCALE: f32 = 112.6689;
@@ -135,6 +138,9 @@ pub struct Siglip2TaggerConfig {
     pub tokenizer_file: PathBuf,
     pub config_file: PathBuf,
     pub preprocessor_config_file: PathBuf,
+    /// Text embeddings keyed by prompt, persisted so the text encoder only
+    /// runs for prompts it has never seen.
+    pub text_embedding_cache_file: PathBuf,
     pub max_text_length: usize,
     pub acceptance_threshold: f32,
     pub max_tags: usize,
@@ -151,6 +157,8 @@ impl Siglip2TaggerConfig {
             tokenizer_file: model_dir.join("tokenizer.json"),
             config_file: model_dir.join("config.json"),
             preprocessor_config_file: model_dir.join("preprocessor_config.json"),
+            text_embedding_cache_file: model_dir
+                .join(format!("text_embeddings_{DEFAULT_TEXT_LENGTH}.json")),
             model_dir,
             max_text_length: DEFAULT_TEXT_LENGTH,
             acceptance_threshold: DEFAULT_ACCEPTANCE_THRESHOLD,
@@ -221,14 +229,12 @@ impl Siglip2TaggerConfig {
 
 pub struct Siglip2Tagger {
     pub config: Siglip2TaggerConfig,
-    pub tokenizer: Tokenizer,
     pub vision_session: Session,
-    pub text_session: Session,
     pub model_id: String,
     pub image_size: usize,
-    /// Cached L2-normalized text embeddings keyed by prompt string.
-    /// Populated on first use; reused for all subsequent images.
-    text_embedding_cache: BTreeMap<String, Vec<f32>>,
+    /// L2-normalized text embeddings keyed by prompt string, loaded from and
+    /// saved to `config.text_embedding_cache_file`.
+    pub text_embedding_cache: BTreeMap<String, Vec<f32>>,
 }
 
 impl Siglip2Tagger {
@@ -238,50 +244,60 @@ impl Siglip2Tagger {
             &config.config_file,
             &config.preprocessor_config_file,
         )?;
-        let mut tokenizer = Tokenizer::from_file(&config.tokenizer_file)
-            .map_err(|error| anyhow!("failed to load SigLIP2 tokenizer: {error}"))?;
-        tokenizer.with_padding(Some(PaddingParams {
-            strategy: PaddingStrategy::Fixed(config.max_text_length),
-            direction: PaddingDirection::Right,
-            ..Default::default()
-        }));
-        tokenizer
-            .with_truncation(Some(TruncationParams {
-                max_length: config.max_text_length,
-                ..Default::default()
-            }))
-            .map_err(|error| anyhow!("failed to configure SigLIP2 tokenizer: {error}"))?;
-        let execution_providers = [CUDA::default().build()];
-        let vision_session = Session::builder()
-            .context("failed to create ONNX Runtime session builder")?
-            .with_execution_providers(execution_providers.clone())
-            .map_err(|error| anyhow!("failed to configure execution providers: {error}"))?
-            .commit_from_file(&config.vision_model_file)
-            .with_context(|| {
+        let vision_session = load_session(&config.vision_model_file)?;
+        let text_embedding_cache = if config.text_embedding_cache_file.is_file() {
+            let file = std::fs::File::open(&config.text_embedding_cache_file)?;
+            serde_json::from_reader(std::io::BufReader::new(file)).with_context(|| {
                 format!(
-                    "failed to open SigLIP2 vision ONNX model: {}",
-                    config.vision_model_file.display()
+                    "failed to parse SigLIP2 text embedding cache: {}",
+                    config.text_embedding_cache_file.display()
                 )
-            })?;
-        let text_session = Session::builder()
-            .context("failed to create ONNX Runtime session builder")?
-            .with_execution_providers(execution_providers)
-            .map_err(|error| anyhow!("failed to configure execution providers: {error}"))?
-            .commit_from_file(&config.text_model_file)
-            .with_context(|| {
-                format!(
-                    "failed to open SigLIP2 text ONNX model: {}",
-                    config.text_model_file.display()
-                )
-            })?;
+            })?
+        } else {
+            BTreeMap::new()
+        };
         Ok(Self {
             config,
-            tokenizer,
             vision_session,
-            text_session,
             model_id: model_info.model_id,
             image_size: model_info.image_size,
-            text_embedding_cache: BTreeMap::new(),
+            text_embedding_cache,
+        })
+    }
+
+    /// Embed prompts missing from the cache, then persist the cache. The
+    /// tokenizer and text encoder live only for the duration of this call.
+    pub fn embed_uncached_prompts(&mut self, prompts: &[String]) -> Result<()> {
+        let uncached = prompts
+            .iter()
+            .filter(|prompt| !self.text_embedding_cache.contains_key(*prompt))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        if uncached.is_empty() {
+            return Ok(());
+        }
+        let tokenizer = load_tokenizer(&self.config)?;
+        let mut text_session = load_session(&self.config.text_model_file)?;
+        for batch in uncached.chunks(TEXT_BATCH_SIZE) {
+            let embeddings = compute_text_embeddings(
+                &mut text_session,
+                &tokenizer,
+                batch,
+                self.config.max_text_length,
+            )?;
+            self.text_embedding_cache
+                .extend(batch.iter().cloned().zip(embeddings));
+        }
+        let cache_file = &self.config.text_embedding_cache_file;
+        let temp_file = cache_file.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(&temp_file, serde_json::to_vec(&self.text_embedding_cache)?)?;
+        std::fs::rename(&temp_file, cache_file).with_context(|| {
+            format!(
+                "failed to write SigLIP2 text embedding cache: {}",
+                cache_file.display()
+            )
         })
     }
 
@@ -330,25 +346,11 @@ impl Siglip2Tagger {
             &self.config.prompt_suffix,
         )?;
 
-        // Compute text embeddings for any prompts not already cached.
-        let uncached_prompts = prompt_entries
+        let prompts = prompt_entries
             .iter()
-            .map(|e| e.prompt.clone())
-            .filter(|prompt| !self.text_embedding_cache.contains_key(prompt))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
+            .map(|entry| entry.prompt.clone())
             .collect::<Vec<_>>();
-        if !uncached_prompts.is_empty() {
-            let embeddings = compute_text_embeddings(
-                &mut self.text_session,
-                &self.tokenizer,
-                &uncached_prompts,
-                self.config.max_text_length,
-            )?;
-            for (prompt, embedding) in uncached_prompts.into_iter().zip(embeddings) {
-                self.text_embedding_cache.insert(prompt, embedding);
-            }
-        }
+        self.embed_uncached_prompts(&prompts)?;
 
         // Single vision pass for this image.
         let image_embedding =
@@ -464,6 +466,34 @@ impl Siglip2ModelInfo {
             image_size: preprocessor_parsed.size.height,
         })
     }
+}
+
+pub fn load_session(model_file: &Path) -> Result<Session> {
+    Session::builder()
+        .context("failed to create ONNX Runtime session builder")?
+        .with_execution_providers([CUDA::default().build()])
+        .map_err(|error| anyhow!("failed to configure execution providers: {error}"))?
+        .commit_from_file(model_file)
+        .with_context(|| {
+            format!("failed to open SigLIP2 ONNX model: {}", model_file.display())
+        })
+}
+
+pub fn load_tokenizer(config: &Siglip2TaggerConfig) -> Result<Tokenizer> {
+    let mut tokenizer = Tokenizer::from_file(&config.tokenizer_file)
+        .map_err(|error| anyhow!("failed to load SigLIP2 tokenizer: {error}"))?;
+    tokenizer.with_padding(Some(PaddingParams {
+        strategy: PaddingStrategy::Fixed(config.max_text_length),
+        direction: PaddingDirection::Right,
+        ..Default::default()
+    }));
+    tokenizer
+        .with_truncation(Some(TruncationParams {
+            max_length: config.max_text_length,
+            ..Default::default()
+        }))
+        .map_err(|error| anyhow!("failed to configure SigLIP2 tokenizer: {error}"))?;
+    Ok(tokenizer)
 }
 
 pub fn compute_text_embeddings(
