@@ -1,6 +1,6 @@
 //! Style controls of the selected text layer, in two layouts: the inspector
-//! section (shade-ui `TextLayerEditor.tsx`) and the floating on-canvas bar
-//! (shade-ui `TextQuickControls.tsx`).
+//! section (shade-web `TextLayerEditor.tsx`) and the floating on-canvas bar
+//! (shade-web `TextQuickControls.tsx`).
 
 use gpui::{
     div, prelude::*, px, Context, Entity, Focusable, Hsla, Rgba, SharedString, Subscription,
@@ -19,7 +19,7 @@ use crate::theme::{spacing, Style};
 
 pub const WEIGHTS: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 pub const ALIGNS: [&str; 4] = ["left", "center", "right", "justify"];
-/// Max width a layer gets when auto width is switched off (shade-ui).
+/// Max width a layer gets when auto width is switched off (shade-web).
 pub const DEFAULT_MAX_WIDTH: f32 = 240.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

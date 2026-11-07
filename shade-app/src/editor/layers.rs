@@ -282,7 +282,7 @@ pub struct LayerEntryInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<TextLayerValues>,
 }
-/// Affine transform applied to an image layer. Mirrors shade-ui's
+/// Affine transform applied to an image layer. Mirrors shade-web's
 /// `ImageTransformValues`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ImageTransformValues {
@@ -293,7 +293,7 @@ pub struct ImageTransformValues {
     pub rotation: f32,
 }
 /// The document output frame (crop / canvas bounds) in source-image pixel
-/// coordinates. Mirrors shade-ui's `FrameValues`.
+/// coordinates. Mirrors shade-web's `FrameValues`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct FrameValues {
     pub x: f32,
@@ -330,7 +330,7 @@ pub struct ToneValues {
     pub shadows: f32,
     pub gamma: f32,
 }
-/// Neutral tone (matches shade-ui `DEFAULT_TONE`).
+/// Neutral tone (matches shade-web `DEFAULT_TONE`).
 impl Default for ToneValues {
     fn default() -> Self {
         Self {
@@ -344,7 +344,7 @@ impl Default for ToneValues {
         }
     }
 }
-/// Neutral color (matches shade-ui `DEFAULT_COLOR`).
+/// Neutral color (matches shade-web `DEFAULT_COLOR`).
 impl Default for ColorValues {
     fn default() -> Self {
         Self {
@@ -389,7 +389,7 @@ pub struct GrainValues {
     pub amount: f32,
     pub size: f32,
 }
-/// Neutral grain (matches shade-ui `DEFAULT_GRAIN`).
+/// Neutral grain (matches shade-web `DEFAULT_GRAIN`).
 impl Default for GrainValues {
     fn default() -> Self {
         Self {

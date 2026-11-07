@@ -1,4 +1,4 @@
-//! Brush mask painting (shade-ui `use-brush-overlay.ts`, Viewport.tsx brush
+//! Brush mask painting (shade-web `use-brush-overlay.ts`, Viewport.tsx brush
 //! gesture, `brush-cursor.ts`): red coverage overlay, the strokes painted
 //! since it was fetched, and the cursor circle at `canvas.hover`. Alt
 //! inverts the erase toggle for the stroke. The size / softness / erase

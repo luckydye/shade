@@ -5,11 +5,11 @@ use std::collections::HashMap;
 pub const BUNDLED_PRESETS: &[(&str, &str)] = &[
     (
         "Clean Warm",
-        include_str!("../../../shade-ui/src/bundled-presets/clean-warm.json"),
+        include_str!("../../../shade-web/src/ui/bundled-presets/clean-warm.json"),
     ),
     (
         "Film",
-        include_str!("../../../shade-ui/src/bundled-presets/film.json"),
+        include_str!("../../../shade-web/src/ui/bundled-presets/film.json"),
     ),
 ];
 

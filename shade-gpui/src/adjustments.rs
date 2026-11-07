@@ -1,6 +1,6 @@
 //! Inspector adjustment fields: ranges, defaults, labels and how a field
 //! change maps onto the layer snapshot values and an `EditParams` for
-//! `apply_edit`. Mirrors the sliders of shade-ui's `Inspector.tsx`.
+//! `apply_edit`. Mirrors the sliders of shade-web's `Inspector.tsx`.
 
 use gpui::SharedString;
 use shade_app::editor::{AdjustmentValues, CurvesValues, EditParams, LsCurveValues};

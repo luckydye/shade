@@ -1,5 +1,5 @@
 //! Pure media-library view logic shared by every host, ported from
-//! `shade-ui/src/utils/{media-utils,url-transformers,use-media-selection}.ts`:
+//! `shade-web/src/ui/utils/{media-utils,url-transformers,use-media-selection}.ts`:
 //! item identity, search filters, month grouping, selection, library order
 //! and pasted-URL resolution. No I/O, no clock: callers pass timestamps.
 

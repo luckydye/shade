@@ -1,4 +1,4 @@
-//! Actions, key bindings (ported from `shade-ui/src/keybinds.json`) and the
+//! Actions, key bindings (ported from `shade-web/src/ui/keybinds.json`) and the
 //! native app menu. Handlers live on the root view (`app.rs`); actions without
 //! a handler yet show up disabled in the menu and do nothing on key press.
 

@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "../ui/theme.css";
+
+@source "./";
+@source "../ui/**";
