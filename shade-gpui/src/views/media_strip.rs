@@ -158,7 +158,8 @@ impl Render for MediaStrip {
                     .rounded(radius::LG)
                     .border_1()
                     .border_color(style.panel_border)
-                    .bg(style.panel)
+                    // The library's background, so the sidebar morphs into it seamlessly.
+                    .bg(style.surface_background)
                     .shadow_lg()
                     .overflow_hidden()
                     .child(body),

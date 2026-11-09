@@ -222,8 +222,8 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
         )
 }
 
-/// "Zoom N%" chip at the bottom left while not at fit; click to fit. Styled
-/// and aligned like the tool bar.
+/// "Zoom N%" label at the bottom left while not at fit; click to fit.
+/// Aligned with the tool bar.
 pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option<impl IntoElement> {
     let zoom = state.viewport.camera.zoom;
     if state.overlay_view().is_none() || (zoom - 1.0).abs() < 0.001 {
@@ -244,11 +244,7 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option
             .gap(spacing::XS4)
             .px(spacing::XS3)
             .rounded(radius::LG)
-            .border_1()
-            .border_color(style.panel_border)
-            .bg(style.panel)
-            .shadow_lg()
-            .hover(|s| s.bg(style.surface_header))
+            .hover(|s| s.bg(style.surface_hover))
             .cursor_pointer()
             .text_size(px(11.))
             .font_weight(gpui::FontWeight::SEMIBOLD)

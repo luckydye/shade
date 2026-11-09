@@ -88,6 +88,9 @@ pub struct Store {
     /// A view transition resizes the viewport every frame: keep showing the
     /// current preview (scaled) and render again once it ends.
     pub viewport_frozen: bool,
+    /// Horizontal offset of the library sidebar while it morphs into the
+    /// photo strip (set by the root view during a view transition).
+    pub library_sidebar_shift: f32,
     pub preview: Option<Preview>,
     /// Generation of the last preview request.
     pub preview_generation: u64,
@@ -147,6 +150,7 @@ impl Store {
                 },
             },
             viewport_frozen: false,
+            library_sidebar_shift: 0.,
             preview: None,
             preview_generation: 0,
             min_preview_generation: 0,

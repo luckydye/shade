@@ -105,10 +105,14 @@ pub fn collection_sidebar(
             })
             .into_any_element()
     });
+    let shift = px(state.library_sidebar_shift);
     v_flex()
         .w(px(COLLECTION_SIDEBAR_WIDTH))
         .h_full()
         .flex_shrink_0()
+        // Slides with the morph into the photo strip during a view switch.
+        .relative()
+        .left(shift)
         .border_r_1()
         .border_color(style.border)
         .child(

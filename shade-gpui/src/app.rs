@@ -17,7 +17,9 @@ use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 use crate::theme;
 use crate::views::layer_controls::LayerControls;
-use crate::views::media_strip::MediaStrip;
+use crate::views::inspector::PANEL_INSET_PX;
+use crate::views::media_panels::COLLECTION_SIDEBAR_WIDTH;
+use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 use crate::views::{editor, inspector::Inspector, library::LibraryView, toolbar};
 
 /// Library ↔ editor switch: the editor is a card stacked on the library that
@@ -33,6 +35,8 @@ pub const LIBRARY_SINK: f32 = 10.;
 pub const CARD_INSET: f32 = 48.;
 pub const CARD_RADIUS: f32 = 16.;
 pub const LIBRARY_DIM: f32 = 0.5;
+/// How far the library sidebar slides out to the left while it morphs.
+pub const SIDEBAR_SLIDE: f32 = 24.;
 
 /// One frame of a switch (or the resting state).
 #[derive(Clone, Copy, PartialEq)]
@@ -41,6 +45,21 @@ pub struct TransitionFrame {
     pub library_y: Option<f32>,
     pub editor: Option<Card>,
     pub dim: f32,
+    /// The library sidebar morphing into the editor's photo strip.
+    pub morph: Option<Morph>,
+}
+
+/// Shared surface between the library sidebar (`at` 0) and the photo strip
+/// (`at` 1). It covers both while their contents swap underneath.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Morph {
+    pub at: f32,
+    pub opacity: f32,
+}
+
+/// Fade the morph in over the first `fade_in` and out over the last 30% of a switch.
+pub fn morph_opacity(t: f32, fade_in: f32) -> f32 {
+    (t / fade_in).min(1.) * ((1. - t) / 0.3).min(1.)
 }
 
 /// The editor card: inset from the full view (0 = full size) and opacity.
@@ -53,8 +72,8 @@ pub struct Card {
 impl TransitionFrame {
     pub fn resting(view: View) -> Self {
         match view {
-            View::Library => Self { library_y: Some(0.), editor: None, dim: 0. },
-            View::Editor => Self { library_y: None, editor: Some(Card { inset: 0., opacity: 1. }), dim: 0. },
+            View::Library => Self { library_y: Some(0.), editor: None, dim: 0., morph: None },
+            View::Editor => Self { library_y: None, editor: Some(Card { inset: 0., opacity: 1. }), dim: 0., morph: None },
         }
     }
 
@@ -73,6 +92,7 @@ impl TransitionFrame {
             library_y: Some(library_y),
             editor: (p > 0.).then_some(Card { inset: CARD_INSET * (1. - zoom), opacity: (p / 0.35).min(1.) }),
             dim: LIBRARY_DIM * ease_out_cubic(t),
+            morph: Some(Morph { at: zoom, opacity: morph_opacity(t, 0.15) }),
         }
     }
 
@@ -85,6 +105,8 @@ impl TransitionFrame {
             library_y: Some(LIBRARY_SINK * (1. - ease_out_cubic(t))),
             editor: (p < 1.).then_some(Card { inset: CARD_INSET * shrink, opacity: 1. - p }),
             dim: LIBRARY_DIM * (1. - ease_out_cubic(t)),
+            // Covers the photo strip almost at once, so it leaves quickly.
+            morph: Some(Morph { at: 1. - ease_in_out_cubic(t), opacity: morph_opacity(t, 0.06) }),
         }
     }
 }
@@ -222,7 +244,7 @@ impl Render for ShadeApp {
             editor::render(&self.store, state, self.media_strip.clone(), self.inspector.clone(), self.layer_controls.clone(), cx)
                 .into_any_element()
         });
-        let body = stacked_views(library, editor, frame, cx.global::<theme::Style>().canvas_bg);
+        let body = stacked_views(library, editor, frame, cx.global::<theme::Style>());
         let s = &self.store;
         v_flex()
             .id("shade")
@@ -284,16 +306,27 @@ impl ShadeApp {
         };
         let t = transition.started.elapsed().as_secs_f32() / duration.as_secs_f32();
         let running = t < 1.;
-        self.store.update(cx, |s, _| s.set_viewport_frozen(running));
-        if !running {
+        let frame = match (running, transition.from) {
+            (false, _) => TransitionFrame::resting(view),
+            (true, View::Library) => TransitionFrame::opening(t),
+            (true, View::Editor) => TransitionFrame::closing(t),
+        };
+        // The sidebar slides out to the left as it morphs into the strip,
+        // and back in from the left on the way back.
+        let sidebar_shift = frame.morph.map_or(0., |morph| -SIDEBAR_SLIDE * morph.at);
+        let moved = self.store.update(cx, |s, _| {
+            s.set_viewport_frozen(running);
+            std::mem::replace(&mut s.library_sidebar_shift, sidebar_shift) != sidebar_shift
+        });
+        if moved {
+            self.library.update(cx, |_, cx| cx.notify());
+        }
+        if running {
+            window.request_animation_frame();
+        } else {
             self.transition = None;
-            return TransitionFrame::resting(view);
         }
-        window.request_animation_frame();
-        match transition.from {
-            View::Library => TransitionFrame::opening(t),
-            View::Editor => TransitionFrame::closing(t),
-        }
+        frame
     }
 }
 
@@ -303,8 +336,9 @@ pub fn stacked_views(
     library: Option<AnyElement>,
     editor: Option<AnyElement>,
     frame: TransitionFrame,
-    background: gpui::Hsla,
+    style: &theme::Style,
 ) -> impl IntoElement {
+    let background = style.canvas_bg;
     div()
         .relative()
         .size_full()
@@ -327,6 +361,25 @@ pub fn stacked_views(
                 .when(card.inset > 0., |card| card.shadow_lg())
                 .child(editor)
         }))
+        .children(frame.morph.map(|morph| morph_surface(morph, style)))
+}
+
+/// The surface between the library sidebar's and the photo strip's place,
+/// size and corners (both share the library background).
+pub fn morph_surface(morph: Morph, style: &theme::Style) -> impl IntoElement {
+    let lerp = |from: f32, to: f32| from + (to - from) * morph.at;
+    let inset = px(lerp(0., PANEL_INSET_PX));
+    div()
+        .absolute()
+        .left(inset)
+        .top(inset)
+        .bottom(inset)
+        .w(px(lerp(COLLECTION_SIDEBAR_WIDTH, STRIP_WIDTH)))
+        .rounded(px(lerp(0., f32::from(theme::radius::LG))))
+        .border_1()
+        .border_color(style.panel_border)
+        .bg(style.surface_background)
+        .opacity(morph.opacity)
 }
 
 /// Route an action to a method on the store.
