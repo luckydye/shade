@@ -29,9 +29,9 @@ use crate::store::Store;
 /// Minimum tile widths per zoom step (`PICTURE_GRID_ZOOM_LEVELS`).
 pub const ZOOM_LEVELS: [f32; 7] = [80., 100., 120., 160., 200., 260., 320.];
 pub const DEFAULT_ZOOM_INDEX: usize = 3;
-pub const GRID_GAP: f32 = 6.;
+pub const GRID_GAP: f32 = 2.;
 pub const GRID_PADDING: f32 = 16.;
-pub const TILE_LABEL_HEIGHT: f32 = 28.;
+pub const TILE_LABEL_HEIGHT: f32 = 20.;
 pub const MONTH_ROW_HEIGHT: f32 = 40.;
 pub const MAX_ACTIVE_THUMBNAIL_LOADS: usize = 6;
 /// Decoded thumbnails kept beyond the visible ones.
