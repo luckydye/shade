@@ -33,3 +33,18 @@ codegen-units = 1
 # workspace crates at debug opt-level.
 [profile.dev.package."*"]
 opt-level = 3
+
+# The image pipeline (decode, color conversion, rendering) is per-pixel work:
+# optimize it in dev too. shade-gpui stays unoptimized for fast UI rebuilds.
+[profile.dev.package.shade-lib]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.shade-io]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.shade-canvas]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.shade-app]
+opt-level = 3
+debug-assertions = false

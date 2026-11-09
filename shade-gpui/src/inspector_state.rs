@@ -17,7 +17,6 @@ use shade_canvas::scope::{
     DEFAULT_SCOPE_SAMPLE_BUDGET, DEFAULT_SCOPE_SIZE, HSL_WHEEL_BASE_ANGLES,
 };
 use shade_canvas::types::Point;
-use smallvec::SmallVec;
 
 use crate::adjustments::{op_params, AdjustmentField, AdjustmentOp, CurveKind, HslChannel};
 use crate::store::{display_name, Store};
@@ -335,5 +334,5 @@ pub fn bake_wheel(scope: &[u8], scope_size: usize) -> Arc<RenderImage> {
     }
     let buffer = RgbaImage::from_raw(size as u32, size as u32, pixels)
         .expect("wheel bitmap size matches its pixels");
-    Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1)))
+    Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(buffer)]))
 }

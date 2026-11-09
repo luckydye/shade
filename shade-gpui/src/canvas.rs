@@ -513,8 +513,13 @@ impl Store {
             }),
             _ => None,
         };
-        if let Some(old) = std::mem::replace(&mut artboard.backdrop, placeholder) {
-            self.pending_drops.push(old.image);
+        // Without a thumbnail (e.g. switching to an artboard already on the
+        // canvas) keep its last backdrop, a render of the same image, so it
+        // never shows empty while the new renders arrive.
+        if let Some(placeholder) = placeholder {
+            if let Some(old) = artboard.backdrop.replace(placeholder) {
+                self.pending_drops.push(old.image);
+            }
         }
         self.canvas.selected_artboard = Some(artboard.id);
         self.canvas.frame_drag = None;

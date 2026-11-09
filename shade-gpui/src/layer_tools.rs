@@ -24,7 +24,6 @@ use shade_canvas::freehand::{
 };
 use shade_canvas::types::{Point, Rect};
 use shade_canvas::view::rect_union;
-use smallvec::SmallVec;
 
 use crate::canvas::Tool;
 use crate::overlays::OverlayView;
@@ -1096,5 +1095,5 @@ pub fn gray_image(mask: &[u8], width: u32, height: u32) -> Arc<RenderImage> {
 
 pub fn bgra_image(pixels: Vec<u8>, width: u32, height: u32) -> Arc<RenderImage> {
     let buffer = RgbaImage::from_raw(width, height, pixels).expect("image size mismatch");
-    Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1)))
+    Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(buffer)]))
 }

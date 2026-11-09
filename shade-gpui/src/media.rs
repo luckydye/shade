@@ -22,7 +22,6 @@ use shade_app::presets::BatchPresetItem;
 use shade_app::{App, AppEvent};
 use shade_io::p2p::LocalPeer;
 use shade_io::{AddS3LibraryParams, Collection};
-use smallvec::SmallVec;
 
 use crate::canvas::OpenMode;
 use crate::store::Store;
@@ -1212,5 +1211,5 @@ pub fn decode_thumbnail(bytes: &[u8]) -> Result<RenderImage, String> {
     for pixel in rgba.pixels_mut() {
         pixel.0.swap(0, 2);
     }
-    Ok(RenderImage::new(SmallVec::from_elem(Frame::new(rgba), 1)))
+    Ok(RenderImage::new(smallvec::smallvec![Frame::new(rgba)]))
 }

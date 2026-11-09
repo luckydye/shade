@@ -14,7 +14,6 @@ use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
 use shade_app::{AppEvent, PreviewFrame};
 use shade_canvas::types::{Point, Rect, Size, ViewportCamera};
-use smallvec::SmallVec;
 
 use gpui_component::notification::NotificationType;
 
@@ -562,7 +561,7 @@ pub fn preview_from_frame(frame: PreviewFrame) -> Preview {
     let buffer = RgbaImage::from_raw(frame.width, frame.height, frame.pixels)
         .expect("preview frame size does not match its pixels");
     Preview {
-        image: Arc::new(RenderImage::new(SmallVec::from_elem(Frame::new(buffer), 1))),
+        image: Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(buffer)])),
         region: Rect {
             x: frame.crop_x,
             y: frame.crop_y,

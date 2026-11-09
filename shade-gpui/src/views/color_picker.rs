@@ -1,7 +1,8 @@
 //! Color picker: a swatch that opens a popover with preset swatches, a
 //! saturation / brightness square, a hue bar and a hex field. The state
 //! entity keeps the color as HSV (so hue survives greys) and emits
-//! `ColorPickerEvent::Change` for every user change; `set_value` does not.
+//! `ColorPickerEvent::Change` for every user change; `set_value` does not
+//! (and is ignored while the user drags).
 
 use gpui::{
     canvas, div, linear_color_stop, linear_gradient, prelude::*, px, App, Bounds, Context, DispatchPhase,
@@ -73,8 +74,13 @@ impl ColorPickerState {
         Rgba { r, g, b, a: self.alpha }.into()
     }
 
-    /// Show `color` without emitting a change.
+    /// Show `color` without emitting a change. Ignored during a drag: the
+    /// owner echoes back colors that lag the pointer, which would pull the
+    /// handles back; it syncs again once the drag ends.
     pub fn set_value(&mut self, color: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.is_some() {
+            return;
+        }
         let rgba = color.to_rgb();
         self.hsv = keep_hue(rgb_to_hsv((rgba.r, rgba.g, rgba.b)), self.hsv.0);
         self.alpha = rgba.a;

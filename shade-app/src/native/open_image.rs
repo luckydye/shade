@@ -62,21 +62,15 @@ impl App {
         let persisted = self
             .load_latest_edit_version_for(&fingerprint, opened.source_name.as_deref())
             .await?;
-        let image = opened.image;
-        let bit_depth = opened.info.bit_depth;
+        // The decoded image is already linear working space: hand its buffer
+        // over instead of copying it.
+        let (image, bit_depth) = (opened.image, opened.info.bit_depth);
         self.install_opened_image(
             open_request_id,
             fingerprint,
             opened.source_name,
             persisted,
-            |st| {
-                st.replace_with_linear_image(
-                    image.pixels.to_vec(),
-                    image.width,
-                    image.height,
-                    bit_depth,
-                )
-            },
+            |st| st.replace_with_working_image(image, bit_depth),
         )
     }
 
@@ -105,14 +99,7 @@ impl App {
             fingerprint,
             file_name,
             persisted,
-            |st| {
-                st.replace_with_linear_image(
-                    image.pixels.to_vec(),
-                    image.width,
-                    image.height,
-                    info.bit_depth,
-                )
-            },
+            |st| st.replace_with_working_image(image, info.bit_depth),
         )
     }
 
