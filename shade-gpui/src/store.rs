@@ -85,6 +85,9 @@ pub struct Store {
     /// viewport; drawn as a guide on the tone curve.
     pub tone_sample: Option<f64>,
     pub viewport: Viewport,
+    /// A view transition resizes the viewport every frame: keep showing the
+    /// current preview (scaled) and render again once it ends.
+    pub viewport_frozen: bool,
     pub preview: Option<Preview>,
     /// Generation of the last preview request.
     pub preview_generation: u64,
@@ -94,6 +97,9 @@ pub struct Store {
     /// drained by the root view, which owns `&mut Window`.
     pub pending_drops: Vec<Arc<RenderImage>>,
     pub opening: bool,
+    /// Library thumbnail of the locator being opened, shown until the
+    /// original has rendered.
+    pub open_placeholder: Option<(String, Arc<RenderImage>)>,
     pub status: Option<SharedString>,
     /// Toasts waiting for the root view to show them (`toasts::flush`).
     pub pending_toasts: Vec<crate::toasts::Toast>,
@@ -140,11 +146,13 @@ impl Store {
                     zoom: 1.0,
                 },
             },
+            viewport_frozen: false,
             preview: None,
             preview_generation: 0,
             min_preview_generation: 0,
             pending_drops: Vec::new(),
             opening: false,
+            open_placeholder: None,
             status: None,
             pending_toasts: Vec::new(),
             progress: Default::default(),
@@ -262,8 +270,17 @@ impl Store {
         self.viewport.origin = origin;
         self.viewport.screen = screen;
         self.viewport.scale_factor = scale_factor;
-        self.request_preview();
+        if !self.viewport_frozen {
+            self.request_preview();
+        }
         cx.notify();
+    }
+
+    pub fn set_viewport_frozen(&mut self, frozen: bool) {
+        if self.viewport_frozen && !frozen {
+            self.request_preview();
+        }
+        self.viewport_frozen = frozen;
     }
 
     pub fn local(&self, position: Point) -> Point {

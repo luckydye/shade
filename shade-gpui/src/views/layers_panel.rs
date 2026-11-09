@@ -1,25 +1,27 @@
 //! Layer list at the top of the inspector (shade-web Inspector.tsx
 //! `DesktopLayerList`): add, select, rename, reorder by drag, show/hide,
 //! delete, mask rows with thumbnail + remove, and the selected layer's
-//! opacity. Text layers get the text style editor below the list.
+//! The selected layer's opacity is a row of the inspector (`Inspector::opacity_row`).
 
 use gpui::{
     div, img, prelude::*, px, Context, Entity, FontWeight, MouseButton, ObjectFit, SharedString,
     Subscription, Window,
 };
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::slider::{Slider, SliderEvent, SliderState};
-use gpui_component::{h_flex, v_flex, Icon, Sizable};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::{h_flex, v_flex, Disableable, Icon, IconName, Sizable};
 use shade_app::editor::LayerEntryInfo;
 
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style};
 
-pub const ICON_SPARK: &[u8] = include_bytes!("../../assets/icons/spark.svg");
 pub const ICON_TRASH: &[u8] = include_bytes!("../../assets/icons/trash.svg");
-pub const ROW_HEIGHT: gpui::Pixels = px(32.);
+/// Lucide `image` (ISC license).
+pub const ICON_IMAGE: &[u8] = include_bytes!("../../assets/icons/image.svg");
+pub const ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const MASK_ROW_HEIGHT: gpui::Pixels = px(28.);
-pub const ICON_SIZE: gpui::Pixels = px(16.);
+pub const ICON_SIZE: gpui::Pixels = px(14.);
 
 /// Drag payload of a layer row; also renders as the drag preview.
 #[derive(Clone)]
@@ -46,42 +48,20 @@ pub struct LayersPanel {
     pub store: Entity<Store>,
     /// Inline rename in progress: layer index and its input.
     pub rename: Option<(usize, Entity<InputState>)>,
-    pub opacity: Entity<SliderState>,
     pub _subscriptions: Vec<Subscription>,
 }
 
 impl LayersPanel {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let opacity = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.01));
-        let target = store.clone();
+    pub fn new(store: Entity<Store>, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscriptions = vec![
-            // A slider gesture is Change… then Release; persist once at Release.
-            cx.subscribe(&opacity, move |_, _, event, cx| match event {
-                SliderEvent::Change(value) => target.update(cx, |s, cx| {
-                    s.begin_live_edits();
-                    if let Some(idx) = s.selected_layer {
-                        s.set_layer_opacity(idx, value.start(), cx);
-                    }
-                }),
-                SliderEvent::Release(_) => target.update(cx, |s, _| s.end_live_edits()),
-            }),
-            cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
+            cx.observe(&store, |_, store, cx| {
                 store.update(cx, |s, _| s.refresh_mask_thumbnails());
-                let opacity = store.read(cx).selected_layer.and_then(|idx| {
-                    store.read(cx).layer_info(idx).map(|l| l.opacity)
-                });
-                if let Some(opacity) = opacity {
-                    if this.opacity.read(cx).value().start() != opacity {
-                        this.opacity.update(cx, |s, cx| s.set_value(opacity, window, cx));
-                    }
-                }
                 cx.notify();
             }),
         ];
         Self {
             store,
             rename: None,
-            opacity,
             _subscriptions: subscriptions,
         }
     }
@@ -144,69 +124,46 @@ impl LayersPanel {
                 }))
                 .into_any_element(),
         };
-        let grip = movable.then(|| {
-            div()
-                .id(("layer-grip", idx))
-                .size(ICON_SIZE)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_grab()
-                .text_color(style.text_faint)
-                .child("⋮⋮")
-                .on_drag(DraggedLayer { idx, name: name.clone() }, |drag, _, _, cx| {
-                    cx.new(|_| drag.clone())
-                })
-        });
         let visible = layer.visible;
         let visibility = movable.then(|| {
             div()
                 .id(("layer-visible", idx))
-                .size(ICON_SIZE)
                 .flex()
                 .items_center()
-                .justify_center()
-                .text_color(if visible { style.text } else { style.text_faint })
-                .child(if visible { "●" } else { "○" })
-                .on_click({
-                    let store = store.clone();
-                    move |_, _, cx| store.update(cx, |s, cx| s.set_layer_visible(idx, !visible, cx))
-                })
-        });
-        let delete = movable.then(|| {
-            div()
-                .id(("layer-delete", idx))
-                .size(ICON_SIZE)
-                .text_color(style.text_faint)
+                .text_color(if visible { style.text_muted } else { style.text_faint })
                 .hover(|s| s.text_color(style.text))
-                .child(Icon::default().data(ICON_TRASH).size(ICON_SIZE))
+                .child(Icon::new(if visible { IconName::Eye } else { IconName::EyeOff }).size(ICON_SIZE))
                 .on_click({
                     let store = store.clone();
-                    move |_, _, cx| store.update(cx, |s, cx| s.delete_layer_at(idx, cx))
+                    move |_, _, cx| {
+                        cx.stop_propagation();
+                        store.update(cx, |s, cx| s.set_layer_visible(idx, !visible, cx))
+                    }
                 })
         });
         let drop_store = store.clone();
         h_flex()
             .id(("layer", idx))
             .h(ROW_HEIGHT)
-            .px(spacing::XS4)
-            .gap(px(10.))
-            .rounded(radius::XS4)
+            .px(px(8.))
+            .gap(spacing::XS4)
+            .rounded(radius::SM)
             .map(|row| {
                 if selected {
-                    row.bg(style.surface_item)
-                        .text_color(style.text)
-                        .border_1()
-                        .border_color(style.border_active)
+                    row.bg(style.surface_active).text_color(style.text)
                 } else {
-                    row.text_color(style.text_muted).hover(|s| s.bg(style.surface_subtle))
+                    row.text_color(style.text_muted).hover(|s| s.bg(style.slider_track).text_color(style.text))
                 }
             })
-            .child(div().w(ICON_SIZE).children(grip))
-            .child(div().w(ICON_SIZE).children(visibility))
-            .child(type_icon(layer, &style))
+            // Movable layers toggle visibility here; the image layer shows its kind.
+            .child(div().w(ICON_SIZE).flex_shrink_0().children(visibility).when(!movable, |slot| {
+                slot.text_color(style.text_faint).child(Icon::default().data(ICON_IMAGE).size(ICON_SIZE))
+            }))
             .child(name_cell)
-            .child(div().w(px(20.)).children(delete))
+            .when(layer.kind == "text", |row| row.child(type_glyph("T", &style)))
+            .when(movable, |row| {
+                row.on_drag(DraggedLayer { idx, name: name.clone() }, |drag, _, _, cx| cx.new(|_| drag.clone()))
+            })
             .on_click({
                 let store = store.clone();
                 move |_, _, cx| store.update(cx, |s, cx| s.select_layer(idx, cx))
@@ -332,67 +289,55 @@ impl Render for LayersPanel {
                 );
             }
         }
-        let add_store = self.store.clone();
-        let text_store = self.store.clone();
-        let add_row = |id: &'static str, label: &'static str, icon: gpui::AnyElement| {
-            h_flex()
-                .id(id)
-                .h(px(28.))
-                .px(spacing::XS4)
-                .gap(px(10.))
-                .rounded(radius::XS4)
-                .text_color(style.text_faint)
-                .hover(|s| s.bg(style.surface_subtle).text_color(style.text_muted))
-                .child(div().w(ICON_SIZE).child("+"))
-                .child(icon)
-                .child(label)
-        };
         let selected = state
             .selected_layer
             .and_then(|idx| Some((idx, stack.layers.get(idx)?)))
             .filter(|(_, layer)| layer.kind != "image");
-        let opacity = selected.map(|(_, layer)| {
-            v_flex()
-                .gap(spacing::XS5)
-                .px(spacing::XS4)
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .child(div().text_color(style.text_strong).child("Opacity"))
-                        .child(
-                            div()
-                                .text_color(style.text_muted)
-                                .child(format!("{}%", (layer.opacity * 100.0).round())),
-                        ),
-                )
-                .child(Slider::new(&self.opacity))
-        });
-        v_flex()
-            .gap(spacing::XS4)
+        let count = stack.layers.len();
+        let store = self.store.clone();
+        let tool = |id: &'static str, icon: IconName, tooltip: &'static str| {
+            Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
+        };
+        let move_by = |id, icon, tooltip, to: Option<usize>| {
+            let (store, from) = (store.clone(), selected.map(|(idx, _)| idx));
+            tool(id, icon, tooltip).disabled(to.is_none()).on_click(move |_, _, cx| {
+                let (from, to) = (from.expect("move needs a selection"), to.expect("move needs a target"));
+                store.update(cx, |s, cx| s.move_layer(from, to, cx))
+            })
+        };
+        let up = selected.map(|(idx, _)| idx + 2).filter(|to| *to <= count);
+        let down = selected.map(|(idx, _)| idx - 1).filter(|to| *to >= 1);
+        let add_store = store.clone();
+        let delete_store = store.clone();
+        let header = h_flex()
+            .h(px(28.))
+            .pl(px(4.))
+            .gap(px(2.))
+            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(style.text).child("Layers"))
+            .child(tool("layer-add", IconName::Plus, "Add layer").dropdown_menu(move |menu, _, _| {
+                let (adjustment, text) = (add_store.clone(), add_store.clone());
+                menu.item(PopupMenuItem::new("Adjustment Layer").on_click(move |_, _, cx| {
+                    adjustment.update(cx, |s, cx| s.add_adjustment_layer(cx))
+                }))
+                .item(PopupMenuItem::new("Text Layer").on_click(move |_, _, cx| {
+                    text.update(cx, |s, cx| s.set_tool(crate::canvas::Tool::Text, cx))
+                }))
+            }))
+            .child(move_by("layer-up", IconName::ArrowUp, "Move up", up))
+            .child(move_by("layer-down", IconName::ArrowDown, "Move down", down))
             .child(
-                v_flex()
-                    .gap(spacing::XS5)
-                    .child(
-                        add_row(
-                            "add-adjustment",
-                            "Add Adjustment",
-                            Icon::default().data(ICON_SPARK).size(ICON_SIZE).into_any_element(),
-                        )
-                        .on_click(move |_, _, cx| {
-                            add_store.update(cx, |s, cx| s.add_adjustment_layer(cx))
-                        }),
-                    )
-                    .child(
-                        add_row("add-text", "Add Text", type_glyph("T", &style).into_any_element())
-                            .on_click(move |_, _, cx| {
-                                text_store.update(cx, |s, cx| {
-                                    s.set_tool(crate::canvas::Tool::Text, cx)
-                                })
-                            }),
-                    )
-                    .children(rows),
-            )
-            .children(opacity)
+                Button::new("layer-delete")
+                    .ghost()
+                    .small()
+                    .icon(Icon::default().data(ICON_TRASH))
+                    .tooltip("Delete layer")
+                    .disabled(selected.is_none())
+                    .on_click(move |_, _, cx| delete_store.update(cx, |s, cx| s.delete_layer(cx))),
+            );
+        v_flex()
+            .gap(spacing::XS5)
+            .child(header)
+            .child(v_flex().gap(px(2.)).children(rows))
     }
 }
 
@@ -422,20 +367,4 @@ pub fn type_glyph(glyph: &'static str, style: &Style) -> impl IntoElement {
         .justify_center()
         .text_color(style.text_faint)
         .child(glyph)
-}
-
-pub fn type_icon(layer: &LayerEntryInfo, style: &Style) -> gpui::AnyElement {
-    match layer.kind.as_str() {
-        "adjustment" => div()
-            .text_color(style.text_faint)
-            .child(Icon::default().data(ICON_SPARK).size(ICON_SIZE))
-            .into_any_element(),
-        "text" => type_glyph("T", &style).into_any_element(),
-        _ => div()
-            .size(ICON_SIZE)
-            .rounded(radius::XS5)
-            .border_1()
-            .border_color(style.border)
-            .into_any_element(),
-    }
 }

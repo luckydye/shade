@@ -6,23 +6,26 @@
 //! pill, overlay elements) are children laid over it.
 
 use gpui::{
-    canvas, div, prelude::*, px, App, BorderStyle, Bounds, CursorStyle, DispatchPhase, Entity,
+    canvas, div, img, prelude::*, px, App, BorderStyle, Bounds, CursorStyle, DispatchPhase, Entity,
     Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
-    ScrollEvent, Window,
+    ObjectFit, ScrollEvent, Window,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{h_flex, Icon, Selectable, Sizable};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{h_flex, Icon};
 use shade_canvas::grid::{world_grid_lines, GridLevel};
 use shade_canvas::types::{Point, Rect, WorldTransform};
 use shade_canvas::view::rect_union;
 
 use crate::canvas::{pointer, Artboard, Gesture, Tool};
+use crate::media::DraggedMedia;
 use crate::overlays::anchor::{anchor, Placement};
 use crate::overlays::{rgba, OverlayView, OVERLAYS};
 use crate::store::{Preview, Store};
-use crate::theme::{radius, spacing, Style};
+use crate::theme::{self, radius, spacing, Style};
 use crate::views::inspector::Inspector;
 use crate::views::layer_controls::LayerControls;
+use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
+use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 
 pub const ICON_SELECT: &[u8] = include_bytes!("../../assets/icons/tool-select.svg");
 pub const ICON_CROP: &[u8] = include_bytes!("../../assets/icons/tool-crop.svg");
@@ -40,6 +43,8 @@ pub const TOOLS: [(Tool, &str, &[u8], &str); 6] = [
     (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
 ];
 
+/// Selected viewport tool.
+pub const ACCENT: u32 = 0x3b82f6;
 pub const ARTBOARD_CHIP_HEIGHT: f32 = 24.;
 pub const ARTBOARD_TITLE_MAX_WIDTH: f64 = 220.;
 pub const ARTBOARD_CHROME_GAP: f64 = 4.;
@@ -65,23 +70,47 @@ pub const GRID_LEVELS: [GridLevel; 2] = [
 pub fn render(
     entity: &Entity<Store>,
     state: &Store,
+    media_strip: Entity<MediaStrip>,
     inspector: Entity<Inspector>,
     layer_controls: Entity<LayerControls>,
     cx: &App,
 ) -> impl IntoElement {
     let style = *cx.global::<Style>();
     let view = state.overlay_view();
-    let mut stage = div()
+    let drop_store = entity.clone();
+    let stage = div()
         .id("editor-viewport")
         .relative()
-        .flex_1()
-        .h_full()
-        .min_w_0()
+        // Pictures dragged in from the photo browser open beside the others.
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .drag_over::<DraggedMedia>(|stage, _, _, _| stage.border_color(theme::c(ACCENT).opacity(0.7)))
+        .on_drag_move::<DraggedMedia>({
+            let store = entity.clone();
+            move |event, _, cx| {
+                let inside = event.bounds.contains(&event.event.position).then_some(event.event.position);
+                let key = event.drag(cx).keys[0].clone();
+                store.update(cx, |s, cx| s.drag_media_over(&key, inside, cx));
+            }
+        })
+        .on_drop(move |dragged: &DraggedMedia, window, cx| {
+            let (keys, at) = (dragged.keys.clone(), window.mouse_position());
+            drop_store.update(cx, |s, cx| s.drop_media(&keys, at, cx));
+        })
+        .size_full()
         .overflow_hidden()
         .bg(style.canvas_bg)
         .child(stage_canvas(entity.clone()).absolute().size_full());
+    // Viewport-local chrome lives in the area between the panels, where the
+    // viewport origin is (see `viewport_area`).
+    let mut area = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(VIEWPORT_LEFT_INSET))
+        .right(px(VIEWPORT_RIGHT_INSET));
     if let Some(view) = view {
-        stage = stage
+        area = area
             .children(artboard_chrome(entity, state, &view, &style))
             .children(
                 OVERLAYS
@@ -91,21 +120,59 @@ pub fn render(
             .child(layer_controls);
     }
     if state.opening && view.is_none() {
-        stage = stage.child(
-            div()
-                .absolute()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(style.text_faint)
-                .child("Opening…"),
-        );
+        area = area.child(opening_overlay(state, &style));
     }
-    stage = stage
-        .children(zoom_pill(entity, state))
+    area = area
+        .children(zoom_pill(entity, state, &style))
         .child(tool_bar(entity, state, &style));
-    h_flex().size_full().child(stage).child(inspector)
+    // The canvas spans the window; the panels float over its sides.
+    stage
+        .child(area)
+        .child(div().absolute().top_0().bottom_0().left_0().child(media_strip))
+        .child(div().absolute().top_0().bottom_0().right_0().child(inspector))
+}
+
+/// Left and right insets of the viewport area (fit, camera and pointer
+/// coordinates) from the stage: the floating panels plus a gap.
+pub const VIEWPORT_LEFT_INSET: f32 = STRIP_WIDTH + 2. * PANEL_INSET_PX;
+pub const VIEWPORT_RIGHT_INSET: f32 = INSPECTOR_WIDTH_PX + 2. * PANEL_INSET_PX;
+
+/// The part of the stage `bounds` between the floating panels.
+pub fn viewport_area(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(
+        gpui::point(bounds.origin.x + px(VIEWPORT_LEFT_INSET), bounds.origin.y),
+        gpui::size(
+            (bounds.size.width - px(VIEWPORT_LEFT_INSET + VIEWPORT_RIGHT_INSET)).max(px(1.)),
+            bounds.size.height,
+        ),
+    )
+}
+
+/// Covers the stage while an open runs: the library thumbnail placed where
+/// the fitted original will appear, or a label without one.
+pub fn opening_overlay(state: &Store, style: &Style) -> impl IntoElement {
+    div()
+        .absolute()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(style.canvas_bg)
+        .text_color(style.text_faint)
+        .map(|overlay| match &state.open_placeholder {
+            // `img` lays itself out at the image's aspect ratio unless one is set, which
+            // makes portrait images overflow the viewport.
+            Some((_, image)) => {
+                let screen = state.viewport.screen;
+                overlay.child(
+                    img(image.clone())
+                        .size_full()
+                        .aspect_ratio((screen.width / screen.height.max(1.)) as f32)
+                        .object_fit(ObjectFit::Contain),
+                )
+            }
+            None => overlay.child("Opening…"),
+        })
 }
 
 /// Floating pill at the bottom center choosing the viewport tool.
@@ -124,56 +191,71 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
                 .occlude()
                 .gap(px(2.))
                 .p(px(4.))
-                .rounded(radius::MD)
+                .rounded(radius::LG)
                 .border_1()
-                .border_color(gpui::hsla(0., 0., 1., 0.1))
-                .bg(gpui::hsla(0., 0., 0., 0.55))
-                .text_color(style.text)
+                .border_color(style.panel_border)
+                .bg(style.panel)
+                .shadow_lg()
                 .children(TOOLS.map(|(kind, id, icon, tooltip)| {
                     let target = entity.clone();
-                    Button::new(id)
-                        .ghost()
-                        .small()
-                        .icon(Icon::default().data(icon))
-                        .selected(tool == kind)
-                        .tooltip(tooltip)
+                    let selected = tool == kind;
+                    div()
+                        .id(id)
+                        .size(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(radius::MD)
+                        .border_1()
+                        .cursor_pointer()
+                        .map(|button| match selected {
+                            true => button.bg(theme::c(ACCENT).opacity(0.22)).border_color(theme::c(ACCENT).opacity(0.7)).text_color(style.text),
+                            false => button
+                                .border_color(gpui::transparent_black())
+                                .text_color(style.text_muted)
+                                .hover(|button| button.bg(style.surface_hover).text_color(style.text)),
+                        })
+                        .child(Icon::default().data(icon).size_4())
+                        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
                         .on_click(move |_, _, cx| target.update(cx, |s, cx| s.set_tool(kind, cx)))
                 })),
         )
 }
 
-/// "Zoom N%" chip at the top right while not at fit; click to fit. A dark
-/// translucent backdrop keeps it readable over bright images (`Viewport.tsx`).
-pub fn zoom_pill(entity: &Entity<Store>, state: &Store) -> Option<impl IntoElement> {
+/// "Zoom N%" chip at the bottom left while not at fit; click to fit. Styled
+/// and aligned like the tool bar.
+pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option<impl IntoElement> {
     let zoom = state.viewport.camera.zoom;
     if state.overlay_view().is_none() || (zoom - 1.0).abs() < 0.001 {
         return None;
     }
     let percent = state.zoom_percent()?;
     let target = entity.clone();
-    let white = |alpha| gpui::hsla(0., 0., 1., alpha);
-    let black = |alpha| gpui::hsla(0., 0., 0., alpha);
+    let style = *style;
     Some(
         h_flex()
             .id("zoom-indicator")
             .occlude()
             .absolute()
-            .top(spacing::XS2)
-            .right(spacing::XS2)
+            .bottom(spacing::XS2)
+            .left(spacing::XS2)
+            // The tool bar's height: 32px buttons, 4px padding, 1px border.
+            .h(px(42.))
             .gap(spacing::XS4)
             .px(spacing::XS3)
-            .py(spacing::XS4)
-            .rounded(radius::FULL)
+            .rounded(radius::LG)
             .border_1()
-            .border_color(white(0.1))
-            .bg(black(0.5))
-            .hover(|s| s.border_color(white(0.2)).bg(black(0.6)))
+            .border_color(style.panel_border)
+            .bg(style.panel)
+            .shadow_lg()
+            .hover(|s| s.bg(style.surface_header))
             .cursor_pointer()
             .text_size(px(11.))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(white(0.75))
+            .text_color(style.text_muted)
             .child("ZOOM")
-            .child(div().text_color(white(0.35)).child(format!("{percent}%")))
+            .child(div().text_color(style.text_faint).child(format!("{percent}%")))
+            .tooltip(|window, cx| Tooltip::new("Fit to view").build(window, cx))
             .on_click(move |_, _, cx| target.update(cx, |s, cx| s.fit_view(cx))),
     )
 }
@@ -256,7 +338,7 @@ pub fn stage_canvas(store: Entity<Store>) -> gpui::Canvas<Hitbox> {
     canvas(
         move |bounds, window, cx| {
             let scale = window.scale_factor();
-            sink.update(cx, |s, cx| s.set_viewport_bounds(bounds, scale, cx));
+            sink.update(cx, |s, cx| s.set_viewport_bounds(viewport_area(bounds), scale, cx));
             window.insert_hitbox(bounds, HitboxBehavior::Normal)
         },
         move |bounds, hitbox, window, cx| {
@@ -291,15 +373,26 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
         return;
     };
     let style = *cx.global::<Style>();
-    for level in world_grid_lines(view.transform, view.screen, &GRID_LEVELS) {
+    // The grid covers the whole stage, also behind the panels: lay it out
+    // for the stage rather than the viewport area.
+    let (left, top) = (
+        f64::from(f32::from(bounds.origin.x)) - view.origin.x,
+        f64::from(f32::from(bounds.origin.y)) - view.origin.y,
+    );
+    let stage = WorldTransform { dx: view.transform.dx - left, dy: view.transform.dy - top, ..view.transform };
+    let stage_size = shade_canvas::types::Size {
+        width: f64::from(f32::from(bounds.size.width)),
+        height: f64::from(f32::from(bounds.size.height)),
+    };
+    for level in world_grid_lines(stage, stage_size, &GRID_LEVELS) {
         let color = rgba(level.color);
         let width = px(level.line_width as f32);
         for x in level.xs {
-            let origin = view.window(Point { x: x - 0.5, y: 0.0 });
+            let origin = gpui::point(bounds.origin.x + px((x - 0.5) as f32), bounds.origin.y);
             window.paint_quad(gpui::fill(Bounds::new(origin, gpui::size(width, bounds.size.height)), color));
         }
         for y in level.ys {
-            let origin = view.window(Point { x: 0.0, y: y - 0.5 });
+            let origin = gpui::point(bounds.origin.x, bounds.origin.y + px((y - 0.5) as f32));
             window.paint_quad(gpui::fill(Bounds::new(origin, gpui::size(bounds.size.width, width)), color));
         }
     }
@@ -327,6 +420,20 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
             gpui::hsla(0., 0., 148. / 255., 0.7),
             BorderStyle::Solid,
         ));
+    }
+    // A picture dragged in: its thumbnail at the size and place it will open with.
+    if let Some(preview) = state.canvas.drop_preview.as_ref().filter(|_| cx.has_active_drag()) {
+        if let (Some(image), Some((width, height))) =
+            (state.thumbnail_of(&preview.path), state.drop_preview_size(&preview.path))
+        {
+            let top_left = view.transform.world_to_screen(Point { x: preview.at.x - width / 2., y: preview.at.y - height / 2. });
+            let scale = view.transform.scale;
+            let bounds = view.window_bounds(Rect { x: top_left.x, y: top_left.y, width: width * scale, height: height * scale });
+            window
+                .paint_image(bounds, bounds, (0.).into(), image, 0, false)
+                .expect("failed to paint the drop preview");
+            window.paint_quad(gpui::outline(bounds, theme::c(ACCENT), BorderStyle::Solid));
+        }
     }
     for overlay in OVERLAYS {
         overlay.paint(state, &view, window, cx);

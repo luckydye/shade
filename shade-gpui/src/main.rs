@@ -1,6 +1,7 @@
 mod actions;
 mod adjustments;
 mod app;
+mod app_icon;
 mod canvas;
 mod core;
 mod drag_out;
@@ -26,12 +27,13 @@ fn main() {
         .run(move |cx| {
             gpui_component::init(cx);
             actions::init(cx);
+            app_icon::set_dock_icon();
             app::ShadeApp::open_window(core, messages, cx);
             cx.activate(true);
         });
 }
 
-/// `shade-gpui [--data-dir <dir>]`: with `--data-dir`, config, databases and the
+/// `Shade [--data-dir <dir>]`: with `--data-dir`, config, databases and the
 /// built-in pictures library live under `<dir>` instead of the user's desktop dirs.
 /// Also returns where to publish the remote-control discovery file.
 fn app_paths_from_args() -> (shade_app::AppPaths, std::path::PathBuf) {
@@ -51,6 +53,6 @@ fn app_paths_from_args() -> (shade_app::AppPaths, std::path::PathBuf) {
             let info = paths.config_dir.join(shade_app::remote_control::SERVER_INFO_FILE);
             (paths, info)
         }
-        _ => panic!("usage: shade-gpui [--data-dir <dir>]"),
+        _ => panic!("usage: Shade [--data-dir <dir>]"),
     }
 }

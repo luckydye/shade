@@ -100,8 +100,12 @@ pub struct Style {
     pub scrollbar_track: Hsla,
     pub scrollbar_thumb_hover: Hsla,
     pub canvas_bg: Hsla,
-    pub slider_notch: Hsla,
-    pub slider_thumb_border: Hsla,
+    /// Filled part of a bar slider.
+    pub slider_fill: Hsla,
+    pub slider_track_hover: Hsla,
+    /// Floating panels over the viewport.
+    pub panel: Hsla,
+    pub panel_border: Hsla,
     pub curve_bg: Hsla,
     pub curve_mid_line: Hsla,
     pub curve_guide: Hsla,
@@ -162,13 +166,15 @@ impl Style {
             button_fill_base: c(GRAY_50),
             button_text_base: c(BLACK),
             button_hover_base: c(WHITE),
-            slider_track: a(WHITE, 0.08),
+            slider_track: a(WHITE, 0.05),
             scrollbar_thumb: a(WHITE, 0.28),
             scrollbar_track: a(WHITE, 0.05),
             scrollbar_thumb_hover: a(WHITE, 0.40),
             canvas_bg: c(0x0b0b0b),
-            slider_notch: a(WHITE, 0.2),
-            slider_thumb_border: c(0x111111),
+            slider_fill: a(WHITE, 0.2),
+            slider_track_hover: a(WHITE, 0.09),
+            panel: c(0x1e1e21),
+            panel_border: a(WHITE, 0.09),
             curve_bg: c(0x080808),
             curve_mid_line: c(0x525252),
             curve_guide: c(0x737373),
@@ -218,13 +224,15 @@ impl Style {
             button_fill_base: c(0x1c1917),
             button_text_base: c(0xfafaf9),
             button_hover_base: c(0x0c0a09),
-            slider_track: a(BLACK, 0.08),
+            slider_track: a(BLACK, 0.05),
             scrollbar_thumb: a(BLACK, 0.22),
             scrollbar_track: a(BLACK, 0.06),
             scrollbar_thumb_hover: a(BLACK, 0.32),
             canvas_bg: c(0xebebeb),
-            slider_notch: a(BLACK, 0.2),
-            slider_thumb_border: c(0xe0e0de),
+            slider_fill: a(BLACK, 0.2),
+            slider_track_hover: a(BLACK, 0.09),
+            panel: c(WHITE),
+            panel_border: a(BLACK, 0.09),
             curve_bg: c(0xe8e8e6),
             curve_mid_line: c(0xa3a3a3),
             curve_guide: c(0xa3a3a3),
@@ -242,7 +250,13 @@ impl Style {
     }
 }
 
-pub const FONT_SIZE: Pixels = px(12.);
+pub const FONT_SIZE: Pixels = px(13.);
+/// Secondary text: counts, tile labels, hints.
+pub const FONT_SIZE_SM: Pixels = px(12.);
+/// Section labels.
+pub const FONT_SIZE_XS: Pixels = px(11.);
+/// Height of rows and controls in the library chrome.
+pub const CONTROL_HEIGHT: Pixels = px(32.);
 
 /// Switch gpui-component to `appearance` and overwrite its palette with the
 /// Shade tokens for that mode.

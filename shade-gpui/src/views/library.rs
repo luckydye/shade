@@ -1,5 +1,5 @@
 //! Media view (port of `App.tsx` `MediaLibraryView` + `LibrarySelector.tsx`):
-//! the library bar on top, collections on the left, the picture grid with
+//! the library select and collections on the left, search and zoom on top, the picture grid with
 //! its selection bar and upload overlay, and the S3 library form.
 
 use gpui::{
@@ -9,12 +9,14 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_component::{h_flex, v_flex, ActiveTheme, Disableable, Sizable, VirtualListScrollHandle};
+use gpui_component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, VirtualListScrollHandle};
 use shade_io::AddS3LibraryParams;
 
-use crate::media::{DraggedLibrary, DraggedMedia, ZOOM_LEVELS};
+use crate::media::ZOOM_LEVELS;
+use shade_app::media_libraries::MediaLibrary;
 use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
+use crate::theme::{radius, spacing, Style, FONT_SIZE_XS};
+use crate::views::media_panels::{COLLECTION_SIDEBAR_WIDTH, LIBRARY_HEADER_HEIGHT};
 use crate::views::{media_grid, media_panels};
 
 pub const SKY: u32 = 0x38bdf8;
@@ -160,17 +162,20 @@ impl Render for LibraryView {
                 .flex_1()
                 .min_h_0()
                 .items_stretch()
-                .when(state.active_library.is_some(), |row| {
-                    row.child(media_panels::collection_sidebar(self, state, &style, cx))
-                })
-                .child(media_grid::grid_area(self, state, &style, cx))
+                .child(media_panels::collection_sidebar(self, state, &style, cx))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .when(state.active_library.is_some(), |area| area.child(library_bar(self, state, &style)))
+                        .child(media_grid::grid_area(self, state, &style, cx)),
+                )
                 .into_any_element()
         };
         v_flex()
             .id("library-view")
             .size_full()
             .track_focus(&self.focus)
-            .child(library_bar(self, state, &style, cx))
             .when_some(self.s3.as_ref(), |view, inputs| {
                 view.child(s3_form(&store, inputs, state.media.s3_draft.as_ref().is_some_and(|d| d.library_id.is_some()), &style, cx))
             })
@@ -187,104 +192,26 @@ pub fn act(
     move |_, _, cx| store.update(cx, |s, cx| f(s, cx))
 }
 
-pub fn pill(id: impl Into<gpui::ElementId>, style: &Style) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .h(px(28.))
-        .px(spacing::XS2)
-        .gap(spacing::XS5)
-        .rounded(radius::FULL)
-        .border_1()
-        .cursor_pointer()
-        .text_color(style.text_muted)
-}
-
 pub fn dot(color: Hsla) -> impl IntoElement {
     div().size(px(6.)).rounded_full().bg(color)
 }
 
-/// Library tabs, suggested peers, add menu, search, zoom and actions.
-pub fn library_bar(view: &LibraryView, state: &Store, style: &Style, cx: &Context<LibraryView>) -> impl IntoElement {
+/// Library state as a status dot: refreshing, offline or remote.
+pub fn library_indicator(library: &MediaLibrary) -> Option<Hsla> {
+    if library.is_refreshing() {
+        Some(theme_hex(SKY))
+    } else if library.is_offline() {
+        Some(theme_hex(AMBER))
+    } else if library.is_peer() || library.is_camera() || library.is_s3() {
+        Some(theme_hex(EMERALD))
+    } else {
+        None
+    }
+}
+
+/// Progress of the running media job, search and zoom.
+pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl IntoElement {
     let store = &view.store;
-    let busy = state.media.busy;
-    let active = state.active_library_entry();
-    let tabs = state.libraries.iter().enumerate().map(|(index, library)| {
-        let selected = state.active_library.as_ref() == Some(&library.id);
-        let offline = library.is_offline();
-        let copy_target = library.is_writable() && !selected;
-        let indicator = if library.is_refreshing() {
-            Some(theme_hex(SKY))
-        } else if offline {
-            Some(theme_hex(AMBER))
-        } else if library.is_peer() || library.is_camera() || library.is_s3() {
-            Some(theme_hex(EMERALD))
-        } else {
-            None
-        };
-        let id = library.id.clone();
-        let drop_store = store.clone();
-        let reorder_store = store.clone();
-        let copy_id = library.id.clone();
-        let name: SharedString = library.name.clone().into();
-        let drag_name = name.clone();
-        pill(("library-tab", index), style)
-            .when(offline, |tab| tab.border_dashed())
-            .map(|tab| match (selected, offline) {
-                (true, true) => tab.border_color(theme_hex(AMBER).opacity(0.45)).bg(style.surface_active).text_color(style.text),
-                (true, false) => tab.border_color(style.border_active).bg(style.surface_active).text_color(style.text),
-                (false, true) => tab.border_color(theme_hex(AMBER).opacity(0.25)).bg(style.surface_subtle),
-                (false, false) => tab
-                    .border_color(style.border_subtle)
-                    .bg(style.surface_subtle)
-                    .hover(|tab| tab.border_color(style.border).text_color(style.text)),
-            })
-            .children(indicator.map(dot))
-            .child(div().max_w(px(140.)).truncate().child(name))
-            .on_click(act(store, move |s, cx| s.select_library(id.clone(), cx)))
-            .when(copy_target, |tab| {
-                tab.drag_over::<DraggedMedia>(|tab, _, _, _| {
-                    tab.border_color(theme_hex(BLUE)).bg(theme_hex(BLUE).opacity(0.15))
-                })
-                .on_drop(move |dragged: &DraggedMedia, _, cx| {
-                    let keys = dragged.keys.clone();
-                    let copy_id = copy_id.clone();
-                    drop_store.update(cx, |s, cx| s.copy_to_library(copy_id, keys, cx));
-                })
-            })
-            .when(!library.is_pinned(), |tab| {
-                tab.on_drag(DraggedLibrary { index, name: drag_name }, |dragged, _, _, cx| {
-                    cx.new(|_| DragBadge { label: dragged.name.clone(), count: None })
-                })
-            })
-            .drag_over::<DraggedLibrary>(|tab, _, _, _| tab.border_color(theme_hex(BLUE)))
-            .on_drop(move |dragged: &DraggedLibrary, _, cx| {
-                let from = dragged.index;
-                reorder_store.update(cx, |s, cx| s.move_library(from, index, cx));
-            })
-    });
-    let peers = state.suggested_peers().into_iter().map(|peer| {
-        let peer_id = peer.endpoint_id.clone();
-        pill(SharedString::from(format!("peer-{}", peer.endpoint_id)), style)
-            .border_dashed()
-            .border_color(style.border)
-            .bg(style.surface_subtle)
-            .hover(|tab| tab.border_color(style.border_active).text_color(style.text))
-            .child(div().max_w(px(140.)).truncate().child(peer.name.clone()))
-            .when(!busy, |tab| tab.on_click(act(store, move |s, cx| s.pair_peer(peer_id.clone(), cx))))
-    });
-    let add_store = store.clone();
-    let add = Button::new("add-library")
-        .ghost()
-        .small()
-        .label("+")
-        .disabled(busy)
-        .dropdown_menu(move |menu, _, _| {
-            menu.item(PopupMenuItem::new("Directory").on_click(act(&add_store, |s, cx| s.add_directory_library(cx))))
-                .item(PopupMenuItem::new("S3").on_click(act(&add_store, |s, cx| s.open_s3_form(None, cx))))
-        });
     let zoom = state.tile_size_index;
     let progress = [&state.media.upload, &state.media.batch, &state.media.sync, &state.media.scan]
         .into_iter()
@@ -292,55 +219,181 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style, cx: &Contex
         .map(|p| format!("{} ({}/{})", p.label, p.completed, p.total));
     h_flex()
         .w_full()
-        .flex_wrap()
+        .h(LIBRARY_HEADER_HEIGHT)
+        .flex_shrink_0()
         .items_center()
-        .gap(spacing::XS3)
-        .p(spacing::XS2)
+        .gap(spacing::XS4)
+        .px(spacing::XS3)
         .border_b_1()
         .border_color(style.border)
+        .child(div().flex_1().min_w_0().truncate().text_color(style.text_faint).children(progress))
+        .child(
+            div().w(px(280.)).child(
+                Input::new(&view.search)
+                    .cleanable(true)
+                    .prefix(Icon::new(IconName::Search).text_color(style.text_faint)),
+            ),
+        )
         .child(
             h_flex()
-                .id("library-tabs")
+                .gap(px(2.))
+                .child(
+                    Button::new("zoom-out")
+                        .ghost()
+                        .icon(IconName::Minus)
+                        .tooltip("Smaller tiles")
+                        .disabled(zoom == 0)
+                        .on_click(act(store, |s, cx| s.zoom_library(-1, cx))),
+                )
+                .child(
+                    Button::new("zoom-in")
+                        .ghost()
+                        .icon(IconName::Plus)
+                        .tooltip("Larger tiles")
+                        .disabled(zoom + 1 == ZOOM_LEVELS.len())
+                        .on_click(act(store, |s, cx| s.zoom_library(1, cx))),
+                )
+                .child(library_actions(store, state)),
+        )
+}
+
+/// Icon of the kind of storage behind `library`.
+pub fn library_icon(library: &MediaLibrary) -> IconName {
+    if library.is_s3() {
+        IconName::Globe
+    } else if library.is_peer() || library.is_camera() {
+        IconName::HardDrive
+    } else {
+        IconName::Folder
+    }
+}
+
+/// Library row of the select menu: kind icon, name and status dot.
+pub fn library_item(name: String, icon: IconName, indicator: Option<Hsla>, style: Style) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, _| {
+        h_flex()
+            .w_full()
+            .gap(spacing::XS4)
+            .child(Icon::new(icon.clone()).text_color(style.text_muted))
+            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+            .children(indicator.map(dot))
+    })
+}
+
+/// Select box of the libraries; also holds pairing suggested peers and
+/// adding libraries.
+pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+    let style = *style;
+    let store = store.clone();
+    let busy = state.media.busy;
+    let active = state.active_library_entry().cloned();
+    let libraries: Vec<(String, String, IconName, Option<Hsla>)> = state
+        .libraries
+        .iter()
+        .map(|l| (l.id.clone(), l.name.clone(), library_icon(l), library_indicator(l)))
+        .collect();
+    let peers: Vec<(String, String)> =
+        state.suggested_peers().into_iter().map(|p| (p.endpoint_id.clone(), p.name.clone())).collect();
+    let label: SharedString = active.as_ref().map_or("Select Library".into(), |l| l.name.clone().into());
+    let button = Button::new("library-select")
+        .ghost()
+        .w_full()
+        .h(px(42.))
+        .px(spacing::XS3)
+        .tooltip("Switch library")
+        .child(
+            h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(spacing::XS4)
-                .overflow_x_scroll()
-                .children(tabs)
-                .children(peers)
-                .child(add),
-        )
-        .children(progress.map(|text| div().text_color(style.text_faint).child(text)))
-        .when(active.is_some(), |bar| {
-            bar.child(div().w(px(224.)).child(Input::new(&view.search).small()))
+                .gap(spacing::XS3)
                 .child(
-                    h_flex()
-                        .gap(px(2.))
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .size(px(28.))
+                        .items_center()
+                        .justify_center()
+                        .rounded(radius::SM)
+                        .bg(style.surface_active)
+                        .text_color(style.text)
+                        .child(Icon::new(active.as_ref().map_or(IconName::Folder, library_icon))),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_start()
+                        .child(div().text_size(FONT_SIZE_XS).text_color(style.text_faint).child("Library"))
                         .child(
-                            Button::new("zoom-out")
-                                .ghost()
-                                .small()
-                                .label("-")
-                                .disabled(zoom == 0)
-                                .on_click(act(store, |s, cx| s.zoom_library(-1, cx))),
-                        )
-                        .child(
-                            Button::new("zoom-in")
-                                .ghost()
-                                .small()
-                                .label("+")
-                                .disabled(zoom + 1 == ZOOM_LEVELS.len())
-                                .on_click(act(store, |s, cx| s.zoom_library(1, cx))),
+                            h_flex()
+                                .w_full()
+                                .min_w_0()
+                                .gap(spacing::XS5)
+                                .text_color(style.text)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(div().min_w_0().truncate().child(label))
+                                .children(active.as_ref().and_then(library_indicator).map(dot)),
                         ),
                 )
-        })
-        .child(library_actions(store, state, cx))
+                .child(Icon::new(IconName::ChevronsUpDown).text_color(style.text_faint)),
+        )
+        .dropdown_menu(move |mut menu, _, _| {
+            // As wide as the select box: the sidebar minus its padding and right
+            // border, minus the menu's own border.
+            let width = px(COLLECTION_SIDEBAR_WIDTH) - spacing::XS3 * 2. - px(3.);
+            menu = menu.min_w(width).max_w(width).label("Libraries");
+            for (id, name, icon, indicator) in &libraries {
+                let id = id.clone();
+                let selected = active.as_ref().is_some_and(|l| l.id == id);
+                menu = menu.item(
+                    library_item(name.clone(), icon.clone(), *indicator, style)
+                        .checked(selected)
+                        .on_click(act(&store, move |s, cx| s.select_library(id.clone(), cx))),
+                );
+            }
+            if !peers.is_empty() {
+                menu = menu.separator().label("Nearby");
+                for (id, name) in &peers {
+                    let id = id.clone();
+                    menu = menu.item(
+                        library_item(format!("Pair {name}"), IconName::HardDrive, None, style)
+                            .disabled(busy)
+                            .on_click(act(&store, move |s, cx| s.pair_peer(id.clone(), cx))),
+                    );
+                }
+            }
+            menu.separator()
+                .item(
+                    PopupMenuItem::new("Add Directory Library")
+                        .icon(IconName::Plus)
+                        .disabled(busy)
+                        .on_click(act(&store, |s, cx| s.add_directory_library(cx))),
+                )
+                .item(
+                    PopupMenuItem::new("Add S3 Library")
+                        .icon(IconName::Plus)
+                        .disabled(busy)
+                        .on_click(act(&store, |s, cx| s.open_s3_form(None, cx))),
+                )
+        });
+    // The card's border and hover live on a wrapper: the button sets its own hover.
+    div()
+        .id("library-select-card")
+        .w_full()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(style.border_active)
+        .bg(style.surface)
+        .hover(|card| card.border_color(style.text_faint).bg(style.surface_hover))
+        .child(button)
 }
 
 /// The "•••" menu of the active library.
-pub fn library_actions(store: &Entity<Store>, state: &Store, _: &Context<LibraryView>) -> impl IntoElement {
+pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement {
     let store = store.clone();
+    let busy = state.media.busy;
     let active = state.active_library_entry().cloned();
-    let targets: Vec<(String, String)> = state
+    let sync_targets: Vec<(String, String)> = state
         .libraries
         .iter()
         .filter(|l| Some(&l.id) != state.active_library.as_ref() && (l.is_s3() || l.is_peer()))
@@ -348,14 +401,12 @@ pub fn library_actions(store: &Entity<Store>, state: &Store, _: &Context<Library
         .collect();
     Button::new("library-actions")
         .ghost()
-        .small()
-        .label("•••")
-        .disabled(state.media.busy || active.is_none())
-        .dropdown_menu(move |menu, _, _| {
-            let Some(library) = active.as_ref() else {
-                return menu;
-            };
-            let mut menu = menu.item(
+        .icon(IconName::Ellipsis)
+        .tooltip("Library actions")
+        .disabled(busy || active.is_none())
+        .dropdown_menu(move |mut menu, window, cx| {
+            let library = active.as_ref().expect("actions are disabled without an active library");
+            menu = menu.item(
                 PopupMenuItem::new("Refresh")
                     .disabled(!library.can_refresh())
                     .on_click(act(&store, |s, cx| s.refresh_active_library(cx))),
@@ -370,19 +421,22 @@ pub fn library_actions(store: &Entity<Store>, state: &Store, _: &Context<Library
                     PopupMenuItem::new("Enable Sync")
                         .on_click(act(&store, |s, cx| s.set_library_mode("sync", None, cx))),
                 );
-            } else if library.kind == "directory" && !targets.is_empty() {
-                menu = menu.label("Sync to");
-                for (id, name) in &targets {
-                    let id = id.clone();
-                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&store, move |s, cx| {
-                        s.set_library_mode("sync", Some(id.clone()), cx)
-                    })));
-                }
+            } else if library.kind == "directory" && !sync_targets.is_empty() {
+                let (store, targets) = (store.clone(), sync_targets.clone());
+                menu = menu.submenu("Sync to", window, cx, move |mut menu, _, _| {
+                    for (id, name) in &targets {
+                        let id = id.clone();
+                        menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&store, move |s, cx| {
+                            s.set_library_mode("sync", Some(id.clone()), cx)
+                        })));
+                    }
+                    menu
+                });
             }
             if library.is_s3() {
                 let id = library.id.clone();
                 menu = menu.item(
-                    PopupMenuItem::new("Edit S3")
+                    PopupMenuItem::new("Edit S3 Library")
                         .on_click(act(&store, move |s, cx| s.open_s3_form(Some(id.clone()), cx))),
                 );
             }
@@ -474,7 +528,7 @@ pub fn add_first_library(store: &Entity<Store>, style: &Style) -> impl IntoEleme
                 .label("Add Library")
                 .on_click(act(store, |s, cx| s.add_directory_library(cx))),
         )
-        .child(div().text_xs().text_color(style.text_faint).child("You can also use the + button in the library bar."))
+        .child(div().text_xs().text_color(style.text_faint).child("More libraries can be added from the library menu in the sidebar."))
 }
 
 /// Floating badge that follows the cursor while dragging (`CollectionDragIndicator`).

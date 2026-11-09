@@ -7,20 +7,20 @@ use gpui::{
     Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::checkbox::Checkbox;
-use gpui_component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_component::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
+use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
+use gpui_component::input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
 use gpui_component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_component::{h_flex, v_flex, Sizable};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::{h_flex, v_flex, IconName, Sizable};
 use shade_app::editor::{TextLayerValues, UpdateTextStyleParams};
 
 use crate::store::Store;
-use crate::theme::{spacing, Style};
+use crate::theme::{spacing, Style, FONT_SIZE_SM};
+use crate::views::frame_panel::{field_box, group_label, select_box};
 
 pub const WEIGHTS: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 pub const ALIGNS: [&str; 4] = ["left", "center", "right", "justify"];
 /// Max width a layer gets when auto width is switched off (shade-web).
-pub const DEFAULT_MAX_WIDTH: f32 = 240.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TextStyleLayout {
@@ -63,17 +63,6 @@ impl NumberField {
         Self::X,
         Self::Y,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Size => "Size (px)",
-            Self::LineHeight => "Line height",
-            Self::LetterSpacing => "Letter spacing",
-            Self::MaxWidth => "Max width (px)",
-            Self::X => "X",
-            Self::Y => "Y",
-        }
-    }
 
     pub fn step(self) -> f32 {
         match self {
@@ -131,8 +120,6 @@ pub struct TextStyleEditor {
     pub weight: Entity<SelectState<Vec<Choice<u16>>>>,
     pub numbers: Vec<(NumberField, Entity<InputState>)>,
     pub color: Entity<ColorPickerState>,
-    /// Quick layout: second row shown.
-    pub expanded: bool,
     pub shown_fonts: Vec<u64>,
     pub _subscriptions: Vec<Subscription>,
 }
@@ -190,12 +177,19 @@ impl TextStyleEditor {
 
         let fields: &[NumberField] = match layout {
             TextStyleLayout::Inspector => &NumberField::ALL,
-            TextStyleLayout::Quick => &NumberField::ALL[..4],
+            TextStyleLayout::Quick => &NumberField::ALL[..1],
         };
         let numbers = fields
             .iter()
             .map(|&field| {
-                let input = cx.new(|cx| InputState::new(window, cx));
+                // An empty max width means no wrapping.
+                let input = cx.new(|cx| {
+                    let input = InputState::new(window, cx);
+                    match field {
+                        NumberField::MaxWidth => input.placeholder("Auto"),
+                        _ => input,
+                    }
+                });
                 let target = store.clone();
                 subscriptions.push(cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
                     if !matches!(event, InputEvent::Change) {
@@ -251,7 +245,6 @@ impl TextStyleEditor {
             weight,
             numbers,
             color,
-            expanded: false,
             shown_fonts: Vec::new(),
             _subscriptions: subscriptions,
         };
@@ -331,40 +324,94 @@ impl TextStyleEditor {
         NumberInput::new(input).small()
     }
 
-    pub fn align_buttons(&self, idx: usize, align: &str) -> impl IntoElement {
-        h_flex().gap(spacing::XS5).children(ALIGNS.iter().map(|&value| {
-            let store = self.store.clone();
-            Button::new(SharedString::from(format!("align-{value}")))
+    /// Filled field typing a number (`field`), with an optional short label inside.
+    pub fn number_field(&self, field: NumberField, prefix: Option<&'static str>, style: &Style) -> impl IntoElement {
+        let (_, input) = self
+            .numbers
+            .iter()
+            .find(|(f, _)| *f == field)
+            .expect("field exists in this layout");
+        field_box(style).flex_1().min_w_0().child(
+            Input::new(input)
+                .appearance(false)
                 .small()
-                .label(capitalize(value))
-                .map(|b| if align == value { b.primary() } else { b.outline() })
-                .on_click(move |_, _, cx| {
-                    store.update(cx, |s, cx| {
-                        s.update_text_style(
-                            UpdateTextStyleParams {
-                                layer_idx: idx,
-                                align: Some(value.into()),
-                                ..UpdateTextStyleParams::default()
-                            },
-                            cx,
-                        )
-                    })
-                })
-        }))
+                .when_some(prefix, |input, prefix| {
+                    input.prefix(div().w(px(14.)).text_color(style.text_faint).child(prefix))
+                }),
+        )
     }
 
-    pub fn italic_toggle(&self, idx: usize, italic: bool) -> impl IntoElement {
+    /// Segmented align control.
+    pub fn align_segments(&self, idx: usize, align: &str, style: &Style) -> impl IntoElement {
+        let style = *style;
+        h_flex()
+            .flex_1()
+            .h(px(28.))
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(6.))
+            .bg(style.slider_track)
+            .children(ALIGNS.iter().map(|&value| {
+                let store = self.store.clone();
+                let selected = align == value;
+                div()
+                    .id(SharedString::from(format!("align-{value}")))
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .text_size(FONT_SIZE_SM)
+                    .map(|segment| match selected {
+                        true => segment.bg(style.surface_active).text_color(style.text),
+                        false => segment.text_color(style.text_muted).hover(|s| s.text_color(style.text)),
+                    })
+                    .child(capitalize(value))
+                    .on_click(move |_, _, cx| {
+                        store.update(cx, |s, cx| {
+                            s.update_text_style(
+                                UpdateTextStyleParams {
+                                    layer_idx: idx,
+                                    align: Some(value.into()),
+                                    ..UpdateTextStyleParams::default()
+                                },
+                                cx,
+                            )
+                        })
+                    })
+            }))
+    }
+
+    /// Italic as a toggle beside the align control.
+    pub fn italic_button(&self, idx: usize, italic: bool, style: &Style) -> impl IntoElement {
+        let style = *style;
         let store = self.store.clone();
-        Checkbox::new("text-italic")
-            .label("Italic")
-            .checked(italic)
-            .on_click(move |checked, _, cx| {
-                let italic = *checked;
+        div()
+            .id("text-italic")
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .italic()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .map(|button| match italic {
+                true => button.bg(style.surface_active).text_color(style.text),
+                false => button
+                    .bg(style.slider_track)
+                    .text_color(style.text_muted)
+                    .hover(|s| s.bg(style.slider_track_hover).text_color(style.text)),
+            })
+            .child("I")
+            .on_click(move |_, _, cx| {
                 store.update(cx, |s, cx| {
                     s.update_text_style(
                         UpdateTextStyleParams {
                             layer_idx: idx,
-                            italic: Some(italic),
+                            italic: Some(!italic),
                             ..UpdateTextStyleParams::default()
                         },
                         cx,
@@ -375,127 +422,83 @@ impl TextStyleEditor {
 
     pub fn render_inspector(&self, shown: &ShownText, style: &Style) -> gpui::AnyElement {
         let idx = shown.idx;
-        let label = |text: &'static str| div().text_color(style.text_faint).child(text.to_uppercase());
-        let field = |f: NumberField| v_flex().flex_1().gap(spacing::XS5).child(label(f.label())).child(self.number(f));
-        let upload = self.store.clone();
-        let prune = self.store.clone();
+        let fonts = self.store.clone();
+        let column = |label: &'static str, field: NumberField| {
+            v_flex().flex_1().min_w_0().gap(px(6.)).child(group_label(label, style)).child(
+                h_flex().child(self.number_field(field, None, style)),
+            )
+        };
         v_flex()
-            .gap(spacing::XS3)
-            .px(spacing::XS3)
-            .py(spacing::XS4)
-            .child(div().text_color(style.text_strong).child("TEXT"))
+            .gap(px(6.))
             .child(
-                v_flex()
-                    .gap(spacing::XS5)
+                h_flex()
+                    .justify_between()
+                    .child(group_label("Font", style))
                     .child(
-                        h_flex()
-                            .justify_between()
-                            .child(label("Font"))
-                            .child(
-                                Button::new("font-upload")
-                                    .ghost()
-                                    .small()
-                                    .label("+ Upload")
-                                    .on_click(move |_, _, cx| {
-                                        upload.update(cx, |s, cx| s.add_font_file(idx, cx))
-                                    }),
-                            ),
-                    )
-                    .child(Select::new(&self.font).small())
-                    .child(
-                        Button::new("font-prune")
+                        Button::new("font-actions")
                             .ghost()
-                            .small()
-                            .label("Prune unused fonts")
-                            .on_click(move |_, _, cx| prune.update(cx, |s, cx| s.prune_fonts(cx))),
+                            .xsmall()
+                            .icon(IconName::Ellipsis)
+                            .tooltip("Font actions")
+                            .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |menu, _, _| {
+                                let (upload, prune) = (fonts.clone(), fonts.clone());
+                                menu.item(PopupMenuItem::new("Upload Font…").on_click(move |_, _, cx| {
+                                    upload.update(cx, |s, cx| s.add_font_file(idx, cx))
+                                }))
+                                .item(PopupMenuItem::new("Prune Unused Fonts").on_click(move |_, _, cx| {
+                                    prune.update(cx, |s, cx| s.prune_fonts(cx))
+                                }))
+                            }),
+                    ),
+            )
+            .child(select_box(Select::new(&self.font).small().appearance(false).w_full(), style))
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .child(select_box(Select::new(&self.weight).small().appearance(false).w_full(), style).flex_1().min_w_0())
+                    .child(
+                        field_box(style)
+                            .flex_1()
+                            .min_w_0()
+                            .gap(spacing::XS4)
+                            .child(ColorPicker::new(&self.color))
+                            .child(div().text_size(FONT_SIZE_SM).text_color(style.text_muted).child("Color")),
                     ),
             )
             .child(
                 h_flex()
-                    .gap(spacing::XS4)
-                    .child(field(NumberField::Size))
-                    .child(field(NumberField::LineHeight))
-                    .child(field(NumberField::LetterSpacing)),
+                    .gap(px(6.))
+                    .child(column("Size", NumberField::Size))
+                    .child(column("Line height", NumberField::LineHeight))
+                    .child(column("Spacing", NumberField::LetterSpacing)),
             )
+            .child(group_label("Align", style))
             .child(
-                v_flex()
-                    .gap(spacing::XS5)
-                    .child(label("Color"))
-                    .child(ColorPicker::new(&self.color).small()),
+                h_flex()
+                    .gap(px(6.))
+                    .child(self.align_segments(idx, &shown.align, style))
+                    .child(self.italic_button(idx, shown.italic, style)),
             )
+            .child(group_label("Max width", style))
+            .child(h_flex().child(self.number_field(NumberField::MaxWidth, Some("W"), style)))
+            .child(group_label("Position", style))
             .child(
-                v_flex()
-                    .gap(spacing::XS5)
-                    .child(label("Weight"))
-                    .child(Select::new(&self.weight).small()),
-            )
-            .child(self.italic_toggle(idx, shown.italic))
-            .child(
-                v_flex()
-                    .gap(spacing::XS5)
-                    .child(label("Align"))
-                    .child(self.align_buttons(idx, &shown.align)),
-            )
-            .child(field(NumberField::MaxWidth))
-            .child(
-                v_flex().gap(spacing::XS5).child(label("Position (canvas px)")).child(
-                    h_flex()
-                        .gap(spacing::XS4)
-                        .child(field(NumberField::X))
-                        .child(field(NumberField::Y)),
-                ),
+                h_flex()
+                    .gap(px(6.))
+                    .child(self.number_field(NumberField::X, Some("X"), style))
+                    .child(self.number_field(NumberField::Y, Some("Y"), style)),
             )
             .into_any_element()
     }
 
-    pub fn render_quick(&self, shown: &ShownText, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let (idx, italic, auto_width) = (shown.idx, shown.italic, shown.auto_width);
-        let italic_store = self.store.clone();
-        let width_store = self.store.clone();
-        let first = h_flex()
+    /// The floating controls under the text: size and weight only; the rest
+    /// is in the inspector.
+    pub fn render_quick(&self) -> gpui::AnyElement {
+        h_flex()
             .gap(spacing::XS4)
-            .child(Select::new(&self.font).small().w(px(120.)))
             .child(self.number(NumberField::Size).flex_none().w(px(96.)))
             .child(Select::new(&self.weight).small().w(px(76.)))
-            .child(ColorPicker::new(&self.color).small())
-            .child(
-                Button::new("quick-italic")
-                    .small()
-                    .label("I")
-                    .italic()
-                    .map(|b| if italic { b.primary() } else { b.outline() })
-                    .on_click(move |_, _, cx| {
-                        italic_store.update(cx, |s, cx| style_patch(s, cx, |p| p.italic = Some(!italic)))
-                    }),
-            )
-            .child(
-                Button::new("quick-expand")
-                    .small()
-                    .outline()
-                    .label(if self.expanded { "−" } else { "+" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.expanded = !this.expanded;
-                        cx.notify();
-                    })),
-            );
-        let second = self.expanded.then(|| {
-            h_flex()
-                .gap(spacing::XS4)
-                .child(self.number(NumberField::LineHeight).flex_none().w(px(84.)))
-                .child(self.number(NumberField::LetterSpacing).flex_none().w(px(84.)))
-                .child(
-                    Checkbox::new("quick-auto-width")
-                        .label("Auto")
-                        .checked(auto_width)
-                        .on_click(move |checked, _, cx| {
-                            let max_width = (!*checked).then_some(DEFAULT_MAX_WIDTH);
-                            width_store.update(cx, |s, cx| style_patch(s, cx, |p| p.max_width = Some(max_width)))
-                        }),
-                )
-                .when(!auto_width, |row| row.child(self.number(NumberField::MaxWidth).flex_none().w(px(84.))))
-                .child(self.align_buttons(idx, &shown.align))
-        });
-        v_flex().gap(spacing::XS4).child(first).children(second).into_any_element()
+            .into_any_element()
     }
 }
 
@@ -505,14 +508,13 @@ impl Render for TextStyleEditor {
         let Some(shown) = self.store.read(cx).selected_text_layer().map(|(idx, text)| ShownText {
             idx,
             italic: text.style.italic,
-            auto_width: text.style.max_width.is_none(),
             align: text.style.align.clone(),
         }) else {
             return div().into_any_element();
         };
         match self.layout {
             TextStyleLayout::Inspector => self.render_inspector(&shown, &style),
-            TextStyleLayout::Quick => self.render_quick(&shown, cx),
+            TextStyleLayout::Quick => self.render_quick(),
         }
     }
 }
@@ -521,7 +523,6 @@ impl Render for TextStyleEditor {
 pub struct ShownText {
     pub idx: usize,
     pub italic: bool,
-    pub auto_width: bool,
     pub align: String,
 }
 

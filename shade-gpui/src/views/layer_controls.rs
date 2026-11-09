@@ -160,10 +160,14 @@ impl LayerControls {
                     }
                 })
                 .child(
+                    // The input sets its own size and a fixed line height; both must
+                    // match the rendered layer for caret and selection to line up.
                     Textarea::new(&self.text)
                         .appearance(false)
                         .h_full()
+                        .p_0()
                         .text_size(px(font_size as f32))
+                        .line_height(px(line_height as f32))
                         .text_color(gpui::transparent_black()),
                 ),
         )

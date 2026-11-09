@@ -193,7 +193,6 @@ pub fn start_s3_library_scan(
         guard.is_scanning = true;
         guard.is_complete = false;
         guard.error = None;
-        guard.items.clear();
         guard.completed_at = None;
     }
     std::thread::Builder::new()
@@ -228,7 +227,8 @@ pub fn start_s3_library_scan(
                 .lock()
                 .expect("S3 library scan snapshot lock poisoned");
             match result {
-                Ok((_, indexed_at)) => {
+                Ok((items, indexed_at)) => {
+                    guard.items = items;
                     guard.completed_at = Some(indexed_at);
                 }
                 Err(error) => {
@@ -250,6 +250,13 @@ pub async fn scan_s3_library_into_snapshot(
     on_progress: &dyn Fn(&str, u64, u64),
 ) -> Result<Vec<IndexedLibraryImage>, String> {
     let library_id = s3_library_id(&config.id);
+    // A rescan keeps showing the previous index and swaps in the new one at
+    // the end; only a first scan fills the snapshot as items arrive.
+    let incremental = snapshot
+        .lock()
+        .map_err(|_| "S3 library scan snapshot lock poisoned".to_string())?
+        .items
+        .is_empty();
 
     // Collect all image objects across all pages first (listing is fast).
     // Paginate with `start-after=<last key>` and stop only on an empty page —
@@ -274,6 +281,8 @@ pub async fn scan_s3_library_into_snapshot(
             }
         }
         start_after = Some(last_key);
+        // Listing is slow on large buckets; report what is known so far.
+        on_progress(&library_id, 0, image_objects.len() as u64);
     }
 
     // Fire HEAD requests with bounded concurrency, draining incrementally so the UI
@@ -335,15 +344,18 @@ pub async fn scan_s3_library_into_snapshot(
         }
 
         if batch.len() >= BATCH_SIZE {
-            flush_library_scan_batch(snapshot, &mut batch)?;
+            if incremental {
+                flush_library_scan_batch(snapshot, &mut batch)?;
+            }
+            batch.clear();
             on_progress(&library_id, all_items.len() as u64, total);
         }
     }
 
-    if !batch.is_empty() {
+    if incremental {
         flush_library_scan_batch(snapshot, &mut batch)?;
-        on_progress(&library_id, all_items.len() as u64, total);
     }
+    on_progress(&library_id, all_items.len() as u64, total);
 
     sort_indexed_library_items(&mut all_items);
     Ok(all_items)

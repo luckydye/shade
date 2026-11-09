@@ -11,7 +11,6 @@ use gpui_component::{h_flex, v_flex, Disableable, Icon, Sizable};
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style};
 
-pub const PRESETS_PANEL_HEIGHT: gpui::Pixels = px(260.);
 pub const ICON_TRASH: &[u8] = include_bytes!("../../assets/icons/trash.svg");
 
 pub struct PresetsPanel {
@@ -128,7 +127,7 @@ impl Render for PresetsPanel {
             let load_name = preset.name.clone();
             let delete_name = preset.name.clone();
             item_row()
-                .bg(style.surface_item)
+                .bg(style.slider_track)
                 .child(div().flex_1().min_w_0().child(name_cell))
                 .child(
                     Button::new(("preset-load", i))
@@ -158,7 +157,7 @@ impl Render for PresetsPanel {
         let snapshot_rows = state.snapshots.iter().enumerate().map(|(i, snapshot)| {
             let id = snapshot.id.clone();
             item_row()
-                .bg(style.surface_item)
+                .bg(style.slider_track)
                 .child(
                     v_flex()
                         .flex_1()
@@ -198,10 +197,7 @@ impl Render for PresetsPanel {
                 h_flex()
                     .justify_between()
                     .gap(spacing::XS5)
-                    .bg(style.surface_input)
-                    .px(spacing::XS3)
-                    .py(px(6.))
-                    .child(section_title("Presets", state.presets.len(), &style))
+                    .child(section_title("Saved Presets", state.presets.len(), &style))
                     .child(
                         Button::new("preset-save")
                             .xsmall()
@@ -225,7 +221,7 @@ impl Render for PresetsPanel {
                     .child(section_title("Image Snapshots", state.snapshots.len(), &style))
                     .child(
                         Button::new("snapshot-save")
-                            .small()
+                            .xsmall()
                             .outline()
                             .label("Save")
                             .disabled(no_document)
@@ -239,22 +235,7 @@ impl Render for PresetsPanel {
             })
             .children(snapshot_rows);
 
-        div()
-            .id("presets-panel")
-            .mt_auto()
-            .h(PRESETS_PANEL_HEIGHT)
-            .flex_shrink_0()
-            .border_t_1()
-            .border_color(style.border)
-            .overflow_y_scroll()
-            .child(
-                v_flex()
-                    .gap(spacing::XS2)
-                    .px(spacing::XS3)
-                    .py(px(6.))
-                    .child(presets)
-                    .child(snapshots),
-            )
+        v_flex().gap(spacing::XS2).child(presets).child(snapshots)
     }
 }
 
@@ -262,7 +243,7 @@ pub fn item_row() -> gpui::Div {
     h_flex()
         .min_h(px(32.))
         .gap(spacing::XS4)
-        .rounded(radius::XS)
+        .rounded(radius::SM)
         .px(spacing::XS4)
         .py(px(6.))
 }

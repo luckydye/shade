@@ -1,18 +1,20 @@
 //! Collection sidebar (`CollectionSidebar.tsx`) and the batch-action
 //! selection bar (`SelectionBar.tsx`).
 
-use gpui::{div, prelude::*, px, Context, Entity, SharedString};
+use gpui::{div, prelude::*, px, Context, Entity, FontWeight, SharedString};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
-use gpui_component::{h_flex, v_flex, Disableable, Sizable};
+use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 
 use crate::media::{DraggedCollection, DraggedMedia};
 use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
-use crate::views::library::{act, DragBadge, LibraryView};
+use crate::theme::{radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS};
+use crate::views::library::{act, library_select, DragBadge, LibraryView};
 
-pub const COLLECTION_SIDEBAR_WIDTH: f32 = 180.;
+pub const COLLECTION_SIDEBAR_WIDTH: f32 = 240.;
+/// Height of the sidebar header and the grid bar, so their borders line up.
+pub const LIBRARY_HEADER_HEIGHT: gpui::Pixels = px(60.);
 
 pub fn format_count(count: usize) -> String {
     if count >= 1000 {
@@ -29,10 +31,11 @@ pub fn sidebar_item(id: impl Into<gpui::ElementId>, active: bool, style: &Style)
         .w_full()
         .items_center()
         .justify_between()
-        .gap(spacing::XS5)
-        .px(spacing::XS4)
-        .py(spacing::XS5)
-        .rounded(radius::SM)
+        .gap(spacing::XS4)
+        .h(CONTROL_HEIGHT)
+        .flex_shrink_0()
+        .px(spacing::XS3)
+        .rounded(radius::MD)
         .cursor_pointer()
         .map(|item| {
             if active {
@@ -55,7 +58,7 @@ pub fn collection_sidebar(
     let selected = state.media.selected_collection.as_ref();
     let collections = state.media.collections.iter().enumerate().map(|(index, collection)| {
         if let Some((_, input, _)) = view.rename.as_ref().filter(|(id, _, _)| id == &collection.id) {
-            return div().my(px(2.)).child(Input::new(input).small()).into_any_element();
+            return div().h(CONTROL_HEIGHT).flex().items_center().child(Input::new(input)).into_any_element();
         }
         let id = collection.id.clone();
         let name: SharedString = collection.name.clone().into();
@@ -66,7 +69,7 @@ pub fn collection_sidebar(
         let reorder_store = store.clone();
         sidebar_item(SharedString::from(format!("collection-{}", collection.id)), selected == Some(&collection.id), &style)
             .child(div().min_w_0().truncate().child(name.clone()))
-            .child(div().flex_shrink_0().text_xs().text_color(style.text_faint).child(collection.item_count.to_string()))
+            .child(count_label(collection.item_count as usize, &style))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     this.start_rename(rename_id.clone(), rename_name.clone(), window, cx);
@@ -108,31 +111,57 @@ pub fn collection_sidebar(
         .flex_shrink_0()
         .border_r_1()
         .border_color(style.border)
-        .py(spacing::XS2)
-        .pl(spacing::XS2)
         .child(
-            v_flex()
-                .id("collections")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .pr(spacing::XS4)
+            h_flex()
+                .h(LIBRARY_HEADER_HEIGHT)
+                .flex_shrink_0()
+                .px(spacing::XS3)
                 .gap(spacing::XS5)
-                .child(
-                    sidebar_item("all-photos", selected.is_none(), &style)
-                        .child("All Photos")
-                        .child(div().text_xs().text_color(style.text_faint).child(format_count(state.images.len())))
-                        .on_click(act(store, |s, cx| s.select_collection(None, cx))),
-                )
-                .children(collections),
+                .border_b_1()
+                .border_color(style.border)
+                .child(div().flex_1().min_w_0().child(library_select(store, state, &style))),
         )
-        .child(
-            div().pr(spacing::XS4).pt(spacing::XS5).child(
-                sidebar_item("new-collection", false, &style)
-                    .child("+ New Collection")
-                    .on_click(act(store, |s, cx| s.create_collection(Vec::new(), cx))),
-            ),
-        )
+        .when(state.active_library.is_some(), |sidebar| {
+            sidebar.child(
+                v_flex()
+                    .id("collections")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(spacing::XS3)
+                    .py(spacing::XS4)
+                    .gap(px(2.))
+                    .child(
+                        sidebar_item("all-photos", selected.is_none(), &style)
+                            .child(div().min_w_0().truncate().child("All Photos"))
+                                .child(count_label(state.images.len(), &style))
+                            .on_click(act(store, |s, cx| s.select_collection(None, cx))),
+                    )
+                    .child(
+                        h_flex()
+                            .mt(spacing::XS3)
+                            .pl(spacing::XS3)
+                            .justify_between()
+                            .text_size(FONT_SIZE_XS)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(style.text_faint)
+                            .child("COLLECTIONS")
+                            .child(
+                                Button::new("new-collection")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Plus)
+                                    .tooltip("New Collection")
+                                    .on_click(act(store, |s, cx| s.create_collection(Vec::new(), cx))),
+                            ),
+                    )
+                    .children(collections),
+            )
+        })
+}
+
+pub fn count_label(count: usize, style: &Style) -> impl IntoElement {
+    div().flex_shrink_0().text_size(FONT_SIZE_SM).text_color(style.text_faint).child(format_count(count))
 }
 
 pub fn bar_button(id: &'static str, label: &'static str) -> Button {

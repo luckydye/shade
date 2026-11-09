@@ -75,14 +75,6 @@ pub enum AdjustmentField {
     HslLum(HslChannel),
 }
 
-pub const ICON_SPARK: &[u8] = include_bytes!("../assets/icons/spark.svg");
-pub const ICON_TONE: &[u8] = include_bytes!("../assets/icons/tone.svg");
-pub const ICON_CIRCLE: &[u8] = include_bytes!("../assets/icons/circle.svg");
-pub const ICON_DROPLET: &[u8] = include_bytes!("../assets/icons/droplet.svg");
-pub const ICON_GRAIN: &[u8] = include_bytes!("../assets/icons/grain.svg");
-pub const ICON_HSL: &[u8] = include_bytes!("../assets/icons/hsl.svg");
-pub const ICON_DENOISE: &[u8] = include_bytes!("../assets/icons/denoise.svg");
-pub const ICON_CURVE: &[u8] = include_bytes!("../assets/icons/curve.svg");
 pub const ICON_PICKER: &[u8] = include_bytes!("../assets/icons/picker.svg");
 pub const ICON_VECTORSCOPE: &[u8] = include_bytes!("../assets/icons/vectorscope.svg");
 
@@ -107,19 +99,6 @@ impl AdjustmentField {
             DenoiseLuma | HslLum(_) => "Luminance",
             DenoiseChroma => "Color",
             HslHue(_) => "Hue",
-        }
-    }
-
-    pub fn icon(self) -> &'static [u8] {
-        use AdjustmentField::*;
-        match self {
-            Exposure | Glow => ICON_SPARK,
-            Gamma | Blacks | Whites | Temperature | Tint | HslLum(_) => ICON_TONE,
-            Contrast | Vignette => ICON_CIRCLE,
-            Saturation | Vibrancy | Sharpen | HslSat(_) => ICON_DROPLET,
-            Grain | GrainSize => ICON_GRAIN,
-            DenoiseLuma | DenoiseChroma => ICON_DENOISE,
-            HslHue(_) => ICON_HSL,
         }
     }
 

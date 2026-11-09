@@ -57,7 +57,7 @@ pub enum Tool {
 }
 
 /// How an `ImageOpened` for a path places its artboard.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum OpenMode {
     /// Replace the selected artboard (or create the first one); fit the view.
     Replace,
@@ -65,6 +65,9 @@ pub enum OpenMode {
     Append,
     /// Switch to an existing artboard, keeping the on-screen scale.
     Select,
+    /// Dropped onto the viewport: a new artboard centered on this world
+    /// point; the view stays as it is.
+    Drop(Point),
 }
 
 pub struct Artboard {
@@ -168,6 +171,18 @@ pub struct CanvasState {
     pub final_preview: Option<Task<()>>,
     /// Stack generation and spec of the last final backdrop request.
     pub backdrop_key: Option<(u64, ViewportSpec)>,
+    /// A picture dragged over the viewport, shown where it would land.
+    pub drop_preview: Option<DropPreview>,
+    /// Pixel size of media locators read from their file headers; `None`
+    /// while reading or when the header cannot be read here.
+    pub media_sizes: HashMap<String, Option<(f64, f64)>>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct DropPreview {
+    pub path: String,
+    /// World point the picture is centered on.
+    pub at: Point,
 }
 
 impl CanvasState {
@@ -187,6 +202,8 @@ impl CanvasState {
             fit: None,
             final_preview: None,
             backdrop_key: None,
+            drop_preview: None,
+            media_sizes: HashMap::new(),
         }
     }
 }
@@ -234,9 +251,20 @@ impl Store {
     /// Open each `(locator, placement)` in turn; each finishes before the
     /// next starts, and a failure drops the rest.
     pub fn open_media(&mut self, opens: Vec<(String, OpenMode)>, cx: &mut Context<Self>) {
+        // Switching artboards keeps the canvas; fresh opens show the thumbnail.
+        // A drop keeps the canvas too, its artboard starts out as the thumbnail.
+        self.open_placeholder = match &opens[0] {
+            (_, OpenMode::Select) => None,
+            (path, OpenMode::Drop(_)) => self.thumbnail_of(path).map(|image| (path.clone(), image)),
+            (path, mode) => {
+                self.release_selected_artboard(*mode);
+                self.thumbnail_of(path).map(|image| (path.clone(), image))
+            }
+        };
         self.canvas.open_modes.extend(opens.iter().cloned());
         let mut paths: Vec<String> = opens.into_iter().map(|(path, _)| path).collect();
         self.opening = true;
+        self.view = View::Editor;
         self.status = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -256,6 +284,10 @@ impl Store {
                             s.canvas.open_modes.remove(path);
                         }
                         s.opening = false;
+                        s.open_placeholder = None;
+                        if s.document.is_none() {
+                            s.view = View::Library;
+                        }
                         if error != shade_app::SUPERSEDED_IMAGE_LOAD_ERROR {
                             s.set_status(format!("Open failed: {error}"), cx);
                         }
@@ -269,6 +301,68 @@ impl Store {
             }
         })
         .detach();
+    }
+
+    /// A picture (`key`) is dragged at window position `at`, or off the viewport.
+    pub fn drag_media_over(&mut self, key: &str, at: Option<gpui::Point<gpui::Pixels>>, cx: &mut Context<Self>) {
+        let preview = match (at, self.overlay_view()) {
+            (Some(at), Some(view)) => {
+                let path = self.item_by_key(key).expect("dragged item is listed").path.clone();
+                self.read_media_size(&path, cx);
+                let at = view.transform.screen_to_world(self.local(crate::views::editor::point(at)));
+                Some(DropPreview { path, at })
+            }
+            _ => None,
+        };
+        if preview != self.canvas.drop_preview {
+            self.canvas.drop_preview = preview;
+            cx.notify();
+        }
+    }
+
+    /// Read the pixel size of a local file from its header, once.
+    pub fn read_media_size(&mut self, path: &str, cx: &mut Context<Self>) {
+        if self.canvas.media_sizes.contains_key(path) {
+            return;
+        }
+        self.canvas.media_sizes.insert(path.to_owned(), None);
+        if path.contains("://") {
+            return;
+        }
+        let file = path.to_owned();
+        let read = self.core.spawn(move |_| async move {
+            tokio::task::spawn_blocking(move || image::image_dimensions(&file))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
+        });
+        let path = path.to_owned();
+        cx.spawn(async move |this, cx| {
+            // Formats the `image` crate cannot read (RAW, EXR) keep the estimate.
+            let Ok((width, height)) = read.await else { return };
+            this.update(cx, |s, cx| {
+                s.canvas.media_sizes.insert(path, Some((f64::from(width), f64::from(height))));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// World size the dragged `path` will have once opened: its header size,
+    /// oriented like its thumbnail (EXIF rotation); else the thumbnail's shape
+    /// at the selected artboard's height.
+    pub fn drop_preview_size(&self, path: &str) -> Option<(f64, f64)> {
+        let thumbnail = self.thumbnail_of(path)?.size(0);
+        let aspect = f64::from(thumbnail.width.0) / f64::from(thumbnail.height.0);
+        Some(match self.canvas.media_sizes.get(path) {
+            Some(Some((width, height))) if (width > height) == (aspect > 1.) => (*width, *height),
+            Some(Some((width, height))) => (*height, *width),
+            _ => {
+                let height = self.selected_artboard().map_or(1000., |artboard| artboard.height);
+                (height * aspect, height)
+            }
+        })
     }
 
     /// Switch the editor to artboard `id` by reopening its source.
@@ -312,16 +406,44 @@ impl Store {
                 self.select_artboard(next, cx);
             }
             None => {
-                self.document = None;
-                self.stack = None;
-                self.pending_stack = None;
-                self.selected_layer = None;
-                self.reset_layer_tools_for_document();
-                self.canvas.fit = None;
+                self.clear_document();
                 self.view = View::Library;
             }
         }
         cx.notify();
+    }
+
+    /// Forget the open document; the inspector empties until the next one opens.
+    pub fn clear_document(&mut self) {
+        self.document = None;
+        self.stack = None;
+        self.pending_stack = None;
+        self.selected_layer = None;
+        self.reset_layer_tools_for_document();
+        self.canvas.fit = None;
+    }
+
+    /// A fresh open starts: drop the replaced artboard (or leave the selected
+    /// one in place for an append) and clear the previous document, so
+    /// nothing edits it while the new one loads.
+    pub fn release_selected_artboard(&mut self, mode: OpenMode) {
+        let Some(id) = self.canvas.selected_artboard.take() else {
+            return;
+        };
+        if mode == OpenMode::Replace {
+            let index = self.canvas.artboards.iter().position(|a| a.id == id).expect("selected artboard exists");
+            if let Some(backdrop) = self.canvas.artboards.remove(index).backdrop {
+                self.pending_drops.push(backdrop.image);
+            }
+        }
+        self.canvas.frame_drag = None;
+        self.canvas.image_drag = None;
+        self.live_edits = None;
+        self.canvas.gesture = None;
+        self.set_preview(None);
+        // Frames still in flight belong to the previous document.
+        self.min_preview_generation = self.preview_generation + 1;
+        self.clear_document();
     }
 
     /// Place the document announced by `ImageOpened` on an artboard and frame it.
@@ -364,9 +486,9 @@ impl Store {
                     id,
                     title: title.clone(),
                     path: path.clone(),
-                    world: Point {
-                        x: next_artboard_world_x(&shapes),
-                        y: 0.0,
+                    world: match mode {
+                        OpenMode::Drop(at) => Point { x: at.x - width / 2., y: at.y - height / 2. },
+                        _ => Point { x: next_artboard_world_x(&shapes), y: 0.0 },
                     },
                     width,
                     height,
@@ -382,7 +504,16 @@ impl Store {
         artboard.width = width;
         artboard.height = height;
         artboard.frame = full_canvas_frame(width, height);
-        if let Some(old) = artboard.backdrop.take() {
+        // The library thumbnail stands in until the first backdrop render.
+        let placeholder = match self.open_placeholder.take() {
+            Some((locator, image)) if locator == artboard.path => Some(Preview {
+                image,
+                region: artboard.frame,
+                generation: 0,
+            }),
+            _ => None,
+        };
+        if let Some(old) = std::mem::replace(&mut artboard.backdrop, placeholder) {
             self.pending_drops.push(old.image);
         }
         self.canvas.selected_artboard = Some(artboard.id);
@@ -396,7 +527,7 @@ impl Store {
         let fit = artboard.to_world(artboard.frame);
         self.canvas.fit = Some(fit);
         match (mode, previous_fit) {
-            (OpenMode::Select, Some(previous)) => self.refit(previous, fit),
+            (OpenMode::Select | OpenMode::Drop(_), Some(previous)) => self.refit(previous, fit),
             _ => self.viewport.camera = reset_viewport_camera(fit),
         }
     }
@@ -902,14 +1033,12 @@ impl Store {
                     .expect("dragged artboard exists");
                 artboard.world.x += delta.x;
                 artboard.world.y += delta.y;
+                // The camera stays put: the artboard moves under the pointer. Its fit
+                // reference moves with it (only its size affects the view scale).
                 if self.canvas.selected_artboard == Some(id) {
-                    // The camera follows the selected artboard, so it stays put on screen
-                    // relative to the others moving underneath.
                     let fit = self.canvas.fit.as_mut().expect("selected artboard has a fit");
                     fit.x += delta.x;
                     fit.y += delta.y;
-                    self.viewport.camera.center_x += delta.x;
-                    self.viewport.camera.center_y += delta.y;
                 }
             }
         }
@@ -934,6 +1063,9 @@ impl Store {
             Gesture::MoveArtboard { id, moved, .. } => {
                 if !moved {
                     self.select_artboard(id, cx);
+                } else if self.canvas.selected_artboard == Some(id) {
+                    // Another part of it is on screen now.
+                    self.request_preview();
                 }
             }
         }

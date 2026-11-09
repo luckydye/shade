@@ -4,7 +4,7 @@
 //! Fields commit on Enter or blur.
 
 use gpui::{div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Subscription, Window};
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
 use gpui_component::{h_flex, v_flex, IndexPath, Sizable};
@@ -13,7 +13,7 @@ use shade_canvas::layer_transform::ImageTransform;
 use shade_canvas::types::Rect;
 
 use crate::store::Store;
-use crate::theme::{spacing, Style};
+use crate::theme::{Style, FONT_SIZE_SM};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelField {
@@ -41,17 +41,14 @@ impl PanelField {
         Self::Rotation,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// Short label shown inside the field.
+    pub fn prefix(self) -> &'static str {
         match self {
-            Self::FrameX => "x",
-            Self::FrameY => "y",
-            Self::FrameWidth => "width",
-            Self::FrameHeight => "height",
-            Self::PositionX => "Position X",
-            Self::PositionY => "Position Y",
-            Self::ScaleX => "Scale X",
-            Self::ScaleY => "Scale Y",
-            Self::Rotation => "Rotation",
+            Self::FrameX | Self::PositionX => "X",
+            Self::FrameY | Self::PositionY => "Y",
+            Self::FrameWidth | Self::ScaleX => "W",
+            Self::FrameHeight | Self::ScaleY => "H",
+            Self::Rotation => "°",
         }
     }
 
@@ -178,17 +175,48 @@ impl FramePanel {
         }
     }
 
+    /// Filled field with its short label inside.
     pub fn field(&self, field: PanelField, style: &Style) -> impl IntoElement {
         let (_, input) = self
             .fields
             .iter()
             .find(|(f, _)| *f == field)
             .expect("every panel field has an input");
-        v_flex()
-            .gap(spacing::XS5)
-            .child(div().text_color(style.text_muted).child(field.label()))
-            .child(Input::new(input).small())
+        field_box(style)
+            .flex_1()
+            .min_w_0()
+            .child(
+                Input::new(input)
+                    .appearance(false)
+                    .small()
+                    .prefix(div().w(px(14.)).text_color(style.text_faint).child(field.prefix())),
+            )
     }
+}
+
+/// Rounded filled box of an inspector field (28px, subtle fill, hover).
+pub fn field_box(style: &Style) -> gpui::Div {
+    let style = *style;
+    div()
+        .h(px(28.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .rounded(px(6.))
+        .bg(style.slider_track)
+        .hover(move |s| s.bg(style.slider_track_hover))
+}
+
+/// A borderless select in a field box. The select fills its parent's height
+/// but draws at its own; an auto-height wrapper lets the box center it, and
+/// the select brings its own side padding.
+pub fn select_box(select: impl IntoElement, style: &Style) -> gpui::Div {
+    field_box(style).px(px(0.)).child(div().w_full().child(select))
+}
+
+/// Small label above a group of fields.
+pub fn group_label(label: &'static str, style: &Style) -> impl IntoElement {
+    div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_muted).child(label)
 }
 
 impl Render for FramePanel {
@@ -199,44 +227,36 @@ impl Render for FramePanel {
             return div();
         };
         let target = self.store.clone();
-        let grid = |fields: &[PanelField]| {
-            h_flex().gap(spacing::XS4).children(
-                fields
-                    .iter()
-                    .map(|&f| div().flex_1().min_w_0().child(self.field(f, &style))),
+        let pair = |a: PanelField, b: PanelField| h_flex().gap(px(6.)).child(self.field(a, &style)).child(self.field(b, &style));
+        let size = format!("{} × {}", frame.width, frame.height);
+        v_flex()
+            .gap(px(6.))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(group_label("Frame", &style))
+                    .child(div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_faint).child(size)),
             )
-        };
-        div().child(
-            v_flex()
-                .gap(spacing::XS3)
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .child(div().text_color(style.text_strong).child("Artboard"))
-                        .child(
-                            div()
-                                .text_color(style.text_muted)
-                                .child(format!("{} × {}", frame.width, frame.height)),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .gap(spacing::XS5)
-                        .child(div().text_color(style.text_muted).child("Aspect Ratio"))
-                        .child(Select::new(&self.aspect).small()),
-                )
-                .child(grid(&[PanelField::FrameX, PanelField::FrameY]))
-                .child(grid(&[PanelField::FrameWidth, PanelField::FrameHeight]))
-                .child(
-                    Button::new("frame-reset")
-                        .small()
-                        .label("Reset to image")
-                        .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
-                )
-                .child(div().pt(px(4.)).text_color(style.text_strong).child("Transform"))
-                .child(grid(&[PanelField::PositionX, PanelField::PositionY]))
-                .child(grid(&[PanelField::ScaleX, PanelField::ScaleY]))
-                .child(self.field(PanelField::Rotation, &style)),
-        )
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .child(select_box(Select::new(&self.aspect).small().appearance(false).w_full(), &style).flex_1().min_w_0())
+                    .child(
+                        Button::new("frame-reset")
+                            .ghost()
+                            .small()
+                            .label("Reset")
+                            .tooltip("Reset the frame to the image")
+                            .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
+                    ),
+            )
+            .child(pair(PanelField::FrameX, PanelField::FrameY))
+            .child(pair(PanelField::FrameWidth, PanelField::FrameHeight))
+            .child(group_label("Position", &style))
+            .child(pair(PanelField::PositionX, PanelField::PositionY))
+            .child(group_label("Scale", &style))
+            .child(pair(PanelField::ScaleX, PanelField::ScaleY))
+            .child(group_label("Rotation", &style))
+            .child(h_flex().child(self.field(PanelField::Rotation, &style)))
     }
 }

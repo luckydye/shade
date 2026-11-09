@@ -1,3 +1,4 @@
+pub mod color_picker;
 pub mod editor;
 pub mod frame_panel;
 pub mod inspector;
@@ -8,6 +9,7 @@ pub mod text_style;
 pub mod library;
 pub mod media_grid;
 pub mod media_panels;
+pub mod media_strip;
 pub mod toolbar;
 pub mod presets_panel;
 pub mod status_panel;

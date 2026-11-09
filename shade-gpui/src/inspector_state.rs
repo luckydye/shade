@@ -20,7 +20,7 @@ use shade_canvas::types::Point;
 use smallvec::SmallVec;
 
 use crate::adjustments::{op_params, AdjustmentField, AdjustmentOp, CurveKind, HslChannel};
-use crate::store::{display_name, Preview, Store};
+use crate::store::{display_name, Store};
 
 /// Side of the HSL wheel element in logical pixels.
 pub const WHEEL_SIZE: f64 = 288.0;
@@ -222,10 +222,12 @@ pub struct PreviewScopes {
 }
 
 impl PreviewScopes {
-    pub fn new(preview: &Preview, with_wheel: bool) -> Self {
-        let size = preview.image.size(0);
+    /// Scopes of preview frame `image` (generation `generation`); per-pixel
+    /// work, so run it off the UI thread.
+    pub fn new(image: &RenderImage, generation: u64, with_wheel: bool) -> Self {
+        let size = image.size(0);
         let (width, height) = (size.width.0 as usize, size.height.0 as usize);
-        let bgra = preview.image.as_bytes(0).expect("preview has one frame");
+        let bgra = image.as_bytes(0).expect("preview has one frame");
         let (sw, sh, rgba) = downsample_bgra(width, height, bgra, SCOPE_SAMPLE_BUDGET);
         let histogram =
             build_luminance_histogram(sw, sh, &rgba, 255.0, DEFAULT_HISTOGRAM_BIN_COUNT, sw * sh);
@@ -235,7 +237,7 @@ impl PreviewScopes {
             bake_wheel(&scope, DEFAULT_SCOPE_SIZE)
         });
         Self {
-            generation: preview.generation,
+            generation,
             histogram,
             wheel,
         }

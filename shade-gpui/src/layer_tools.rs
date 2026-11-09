@@ -218,6 +218,16 @@ pub struct MaskOverlay {
     pub image: Arc<RenderImage>,
 }
 
+/// Move of text layer `idx`: the press (viewport-local), the layer's
+/// translation and bounds (artboard-local) then.
+pub struct TextDrag {
+    pub idx: usize,
+    pub start: Point,
+    pub origin: (f32, f32),
+    pub bounds: Rect,
+    pub moved: bool,
+}
+
 #[derive(Default)]
 pub struct LayerTools {
     /// The selected layer's mask (not the layer itself) is selected.
@@ -233,6 +243,8 @@ pub struct LayerTools {
     pub gradient_drag: Option<GradientDrag>,
     pub gradient_draft: Option<GradientShape>,
     pub editing_text: Option<usize>,
+    /// A text layer being moved with the select tool.
+    pub text_drag: Option<TextDrag>,
     /// Bumped whenever text editing starts; the text overlay reloads its
     /// field contents when this changes.
     pub text_edit_session: u64,
@@ -426,6 +438,7 @@ impl Store {
         tools.gradient_drag = None;
         tools.gradient_draft = None;
         tools.editing_text = None;
+        tools.text_drag = None;
         tools.fonts.clear();
     }
 
@@ -903,7 +916,8 @@ impl Store {
             scale_y: transform.scale_y,
             rotation: transform.rotation,
         };
-        self.queue(move |app| async move { app.edit(|st| st.set_text_transform(params)).await });
+        // Live while a text drag runs, persisted right away otherwise.
+        self.queue_edit(move |st| st.set_text_transform(params));
         cx.notify();
     }
 

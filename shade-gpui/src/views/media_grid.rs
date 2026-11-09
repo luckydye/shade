@@ -17,7 +17,7 @@ use crate::media::{
     plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT, TILE_LABEL_HEIGHT,
 };
 use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
+use crate::theme::{radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::library::{theme_hex, DragBadge, LibraryView, AMBER, BLUE};
 use crate::views::media_panels::selection_bar;
 
@@ -117,6 +117,7 @@ pub fn grid_body(
         let store = this.store.clone();
         let state = store.read(cx);
         let style = *cx.global::<Style>();
+        let open = state.open_image_index();
         let mut visible = Vec::new();
         let rows: Vec<_> = range
             .map(|row| match &state.media.rows[row] {
@@ -125,7 +126,9 @@ pub fn grid_body(
                     .px(px(GRID_PADDING + 2.))
                     .flex()
                     .items_center()
-                    .text_color(style.text_faint)
+                    .text_size(px(15.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(style.text_muted)
                     .child(state.media.row_labels[&row].clone())
                     .into_any_element(),
                 MediaGridRow::Items(items) => div()
@@ -136,7 +139,7 @@ pub fn grid_body(
                     .children(items.clone().map(|position| {
                         let item = &state.images[state.media.displayed[position]];
                         visible.push(item.thumbnail_id());
-                        tile(&store, state, position, &style)
+                        tile(&store, state, position, open, &style)
                     }))
                     .into_any_element(),
             })
@@ -156,11 +159,12 @@ pub fn grid_body(
     .into_any_element()
 }
 
-pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: &Style) -> impl IntoElement {
+/// `open` is the index of the open document in `state.images`.
+pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: Option<usize>, style: &Style) -> impl IntoElement {
     let item = &state.images[state.media.displayed[position]];
     let selection = &state.media.selection;
     let selected = selection.contains(&item.key);
-    let active = state.open_image_index() == Some(state.media.displayed[position]);
+    let active = open == Some(state.media.displayed[position]);
     let focused = selection.focused.as_ref() == Some(&item.key);
     let highlighted = selected || active;
     let width = state.tile_width();
@@ -169,21 +173,7 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: 
         Some(Thumbnail::Failed(error)) => Some(error.clone()),
         _ => None,
     };
-    let picture = match thumbnail {
-        Some(Thumbnail::Ready { image, .. }) => {
-            img(image.clone()).size_full().object_fit(ObjectFit::Contain).into_any_element()
-        }
-        Some(Thumbnail::Failed(error)) => v_flex()
-            .size_full()
-            .justify_end()
-            .items_center()
-            .p(spacing::XS4)
-            .bg(gpui::black().opacity(0.8))
-            .child(div().text_color(theme_hex(0xf87171)).child("Thumbnail failed"))
-            .child(div().text_xs().text_color(theme_hex(0xfecaca)).line_clamp(3).child(error.clone()))
-            .into_any_element(),
-        None => div().size_full().bg(style.surface_hover).into_any_element(),
-    };
+    let picture = thumbnail_picture(thumbnail, style);
     let dragged = if selected {
         selection.selected.clone()
     } else {
@@ -249,7 +239,7 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: 
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_xs()
+                        .text_size(FONT_SIZE_SM)
                         .text_color(if highlighted { style.text } else { style.text_faint })
                         .child(item.name.clone()),
                 )
@@ -298,6 +288,28 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, style: 
         })
 }
 
+/// The thumbnail of a tile: the image (contained in a square), its load
+/// error, or a placeholder while loading.
+pub fn thumbnail_picture(thumbnail: Option<&Thumbnail>, style: &Style) -> gpui::AnyElement {
+    match thumbnail {
+        Some(Thumbnail::Ready { image, .. }) => {
+            // `img` lays itself out at the image's aspect ratio unless one is set, which
+            // makes portrait images taller than the tile and crops them.
+            img(image.clone()).size_full().aspect_square().object_fit(ObjectFit::Contain).into_any_element()
+        }
+        Some(Thumbnail::Failed(error)) => v_flex()
+            .size_full()
+            .justify_end()
+            .items_center()
+            .p(spacing::XS4)
+            .bg(gpui::black().opacity(0.8))
+            .child(div().text_color(theme_hex(0xf87171)).child("Thumbnail failed"))
+            .child(div().text_xs().text_color(theme_hex(0xfecaca)).line_clamp(3).child(error.clone()))
+            .into_any_element(),
+        None => div().size_full().bg(style.surface_hover).into_any_element(),
+    }
+}
+
 /// Empty grid: offline, still scanning, or nothing (matching).
 pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
     let library = state.active_library_entry();
@@ -307,9 +319,10 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
             "Reconnect it to browse the images that are already cached.".to_owned(),
         )
     } else if state.media.loading_items || !state.media.listing_complete {
-        let count = state.images.len();
+        // A scan lists the whole bucket / tree before items arrive; its total grows meanwhile.
+        let found = state.media.scan.as_ref().map_or(state.images.len() as u64, |scan| scan.total);
         (
-            if count > 0 { format!("Found {count} images...") } else { "Scanning library...".into() },
+            if found > 0 { format!("Found {found} images...") } else { "Scanning library...".into() },
             if state.media.loading_items {
                 "Loading your library.".into()
             } else {

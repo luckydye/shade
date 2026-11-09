@@ -7,10 +7,11 @@
 use std::sync::Arc;
 
 use gpui::{
-    canvas, point, px, quad, size, App, BorderStyle, Bounds, Canvas, CursorStyle,
-    DispatchPhase, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, PathBuilder, Pixels,
-    RenderImage, Window,
+    canvas, div, point, prelude::*, px, quad, relative, size, AnyElement, App, BorderStyle, Bounds,
+    Canvas, CursorStyle, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla, MouseButton,
+    MouseDownEvent, PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
 };
+use gpui_component::h_flex;
 use shade_canvas::curve::{build_lut, sample_curve_value, ControlPoint, LuminanceHistogram};
 use shade_canvas::scope::{
     build_wheel_lut, hue_to_scope_unit_vector, rgb_to_scope_vector, WheelGeometry, WheelPoint,
@@ -18,12 +19,12 @@ use shade_canvas::scope::{
 };
 
 use crate::adjustments::CurveKind;
-use crate::theme::{c, Style};
+use crate::theme::{c, Style, FONT_SIZE_SM};
 
 pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut App)>;
 
-pub const SLIDER_TRACK_HEIGHT: Pixels = px(28.);
-pub const CURVE_HEIGHT: Pixels = px(144.);
+pub const SLIDER_HEIGHT: Pixels = px(24.);
+pub const CURVE_HEIGHT: Pixels = px(120.);
 /// Hit radius of curve points and wheel handles.
 pub const CURVE_HIT_RADIUS: f32 = 14.;
 pub const WHEEL_HIT_RADIUS: f32 = 12.;
@@ -91,55 +92,67 @@ pub fn fill_polygon(window: &mut Window, points: &[gpui::Point<Pixels>], color: 
     window.paint_path(builder.build().expect("valid fill path"), color);
 }
 
-pub struct SliderTrack {
+pub struct SliderBar {
     pub fraction: f32,
-    pub default_fraction: f32,
-    pub accent: Hsla,
+    /// Fill color; neutral when `None`.
+    pub accent: Option<Hsla>,
     pub dragging: bool,
 }
 
-pub fn slider_track(track: SliderTrack, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
-    interactive_canvas(
-        CursorStyle::PointingHand,
-        move |bounds, window, _| {
-            let width = bounds.size.width;
-            let mid = bounds.center().y;
-            let bar = |from: f32, to: f32| {
-                Bounds::new(
-                    point(bounds.left() + width * from, mid - px(1.5)),
-                    size(width * (to - from), px(3.)),
-                )
-            };
-            window.paint_quad(quad(bar(0., 1.), px(1.5), style.slider_track, px(0.), style.slider_track, BorderStyle::Solid));
-            let (from, to) = if track.fraction < track.default_fraction {
-                (track.fraction, track.default_fraction)
-            } else {
-                (track.default_fraction, track.fraction)
-            };
-            window.paint_quad(quad(bar(from, to), px(1.5), track.accent.opacity(0.65), px(0.), track.accent, BorderStyle::Solid));
-            if track.default_fraction > 0.01 && track.default_fraction < 0.99 {
-                let x = bounds.left() + width * track.default_fraction;
-                window.paint_quad(quad(
-                    Bounds::new(point(x - px(0.5), mid - px(5.)), size(px(1.), px(10.))),
-                    px(0.5),
-                    style.slider_notch,
-                    px(0.),
-                    style.slider_notch,
-                    BorderStyle::Solid,
-                ));
-            }
-            let radius = if track.dragging { 8.4 } else { 7. };
-            circle(
-                window,
-                point(bounds.left() + width * track.fraction, mid),
-                radius,
-                track.accent,
-                2.,
-                style.slider_thumb_border,
-            );
-        },
-        on_down,
-    )
+/// Blender-style bar slider: a rounded track filled from the left up to
+/// `fraction`, `label` inside on the left and `value` on the right. Track
+/// and fill light up on hover and while dragging; presses go to `on_down`.
+pub fn slider_bar(
+    id: impl Into<SharedString>,
+    bar: SliderBar,
+    label: AnyElement,
+    value: AnyElement,
+    style: Style,
+    on_down: OnDown,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let fill = |alpha: f32| match bar.accent {
+        Some(accent) => accent.opacity(alpha * 2.),
+        None => style.slider_fill.opacity(alpha / 0.2),
+    };
+    let (track, track_hover, fill_idle, fill_hover) = match bar.dragging {
+        true => (style.slider_track_hover, style.slider_track_hover, fill(0.34), fill(0.34)),
+        false => (style.slider_track, style.slider_track_hover, fill(0.2), fill(0.27)),
+    };
+    div()
+        .id(id.clone())
+        .group(id.clone())
+        .relative()
+        .w_full()
+        .h(SLIDER_HEIGHT)
+        .rounded(px(6.))
+        .bg(track)
+        .hover(|s| s.bg(track_hover))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .w(relative(bar.fraction))
+                // Clipping by the track is rectangular, so the fill rounds itself.
+                .rounded(px(6.))
+                .bg(fill_idle)
+                .group_hover(id.clone(), |s| s.bg(fill_hover)),
+        )
+        .child(interactive_canvas(CursorStyle::ResizeLeftRight, |_, _, _| {}, on_down).absolute().size_full())
+        .child(
+            h_flex()
+                .absolute()
+                .size_full()
+                .px(px(10.))
+                .justify_between()
+                .text_size(FONT_SIZE_SM)
+                .text_color(if bar.dragging { style.text } else { style.text_strong })
+                .group_hover(id, |s| s.text_color(style.text))
+                .child(label)
+                .child(value),
+        )
 }
 
 pub struct CurveView {

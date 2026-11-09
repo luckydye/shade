@@ -12,7 +12,7 @@ use std::time::Duration;
 use gpui::{ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::media::{
-    filename_from_url, format_month, media_grid_rows, modification_month, move_id_in_order,
+    filename_from_url, format_month, media_grid_rows, modification_month,
     normalize_filename_filter, pasted_image_file_name, transform_image_url, MediaGridRow,
     MediaItem, MediaSelection,
 };
@@ -24,6 +24,7 @@ use shade_io::p2p::LocalPeer;
 use shade_io::{AddS3LibraryParams, Collection};
 use smallvec::SmallVec;
 
+use crate::canvas::OpenMode;
 use crate::store::Store;
 
 /// Minimum tile widths per zoom step (`PICTURE_GRID_ZOOM_LEVELS`).
@@ -31,7 +32,7 @@ pub const ZOOM_LEVELS: [f32; 7] = [80., 100., 120., 160., 200., 260., 320.];
 pub const DEFAULT_ZOOM_INDEX: usize = 3;
 pub const GRID_GAP: f32 = 6.;
 pub const GRID_PADDING: f32 = 16.;
-pub const TILE_LABEL_HEIGHT: f32 = 24.;
+pub const TILE_LABEL_HEIGHT: f32 = 28.;
 pub const MONTH_ROW_HEIGHT: f32 = 40.;
 pub const MAX_ACTIVE_THUMBNAIL_LOADS: usize = 6;
 /// Decoded thumbnails kept beyond the visible ones.
@@ -74,13 +75,6 @@ pub struct S3Draft {
 #[derive(Clone)]
 pub struct DraggedMedia {
     pub keys: Vec<String>,
-}
-
-/// Value carried while reordering library tabs.
-#[derive(Clone)]
-pub struct DraggedLibrary {
-    pub index: usize,
-    pub name: SharedString,
 }
 
 /// Value carried while reordering collections.
@@ -135,19 +129,20 @@ impl Store {
             | AppEvent::MediaLibraryUpserted { .. }
             | AppEvent::PeerPaired { .. }
             | AppEvent::CameraHostsChanged { .. } => self.load_libraries(cx),
+            // Scan progress is shown for the active library only.
             AppEvent::LibraryScanProgress { library_id, scanned, total } => {
-                self.media.scan = Some(Progress {
-                    label: "Scanning library".into(),
-                    completed: scanned,
-                    total,
-                });
                 if active(self, &library_id) {
+                    self.media.scan = Some(Progress {
+                        label: "Scanning library".into(),
+                        completed: scanned,
+                        total,
+                    });
                     self.load_images(cx);
                 }
             }
             AppEvent::LibraryScanComplete { library_id } => {
-                self.media.scan = None;
                 if active(self, &library_id) {
+                    self.media.scan = None;
                     self.load_images(cx);
                 }
             }
@@ -309,6 +304,7 @@ impl Store {
         }
         self.active_library = Some(library_id);
         self.images.clear();
+        self.media.scan = None;
         self.media.listing_complete = false;
         self.media.selection = MediaSelection::default();
         self.media.selected_collection = None;
@@ -451,24 +447,6 @@ impl Store {
             |_, (), _| {},
             cx,
         );
-    }
-
-    /// Reorder library tabs: drop `from` onto the tab at `onto`.
-    pub fn move_library(&mut self, from: usize, onto: usize, cx: &mut Context<Self>) {
-        let order: Vec<String> = self.libraries.iter().map(|l| l.id.clone()).collect();
-        // The pinned pictures library stays first.
-        let onto = onto.max(1);
-        let to = if onto > from { onto + 1 } else { onto };
-        let order = move_id_in_order(&order, from, to.min(order.len()));
-        let ids = order.clone();
-        self.libraries.sort_by_key(|l| ids.iter().position(|id| id == &l.id));
-        self.media_job(
-            false,
-            move |app| async move { app.set_media_library_order(order) },
-            |_, (), _| {},
-            cx,
-        );
-        cx.notify();
     }
 
     // ── Items ────────────────────────────────────────────────────────────
@@ -639,8 +617,34 @@ impl Store {
         cx.notify();
     }
 
+    /// Decoded library thumbnail of media locator `path`, if loaded.
+    pub fn thumbnail_of(&self, path: &str) -> Option<Arc<RenderImage>> {
+        let item = self.images.iter().find(|item| item.path == path)?;
+        match self.thumbnails.entries.get(&item.thumbnail_id())? {
+            Thumbnail::Ready { image, .. } => Some(image.clone()),
+            Thumbnail::Failed(_) => None,
+        }
+    }
+
     pub fn open_item(&mut self, index: usize, cx: &mut Context<Self>) {
         self.open_paths(vec![self.images[index].path.clone()], cx);
+    }
+
+    /// Open the items `keys` dropped at window position `at`: centered there
+    /// when artboards are shown, else as the first ones.
+    pub fn drop_media(&mut self, keys: &[String], at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let mode = match self.overlay_view() {
+            Some(view) => OpenMode::Drop(
+                view.transform.screen_to_world(self.local(crate::views::editor::point(at))),
+            ),
+            None => OpenMode::Append,
+        };
+        let opens = keys
+            .iter()
+            .map(|key| (self.item_by_key(key).expect("dragged item is listed").path.clone(), mode))
+            .collect();
+        self.canvas.drop_preview = None;
+        self.open_media(opens, cx);
     }
 
     /// Open every selected item as side-by-side artboards, in selection order.

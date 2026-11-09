@@ -12,34 +12,37 @@ use std::sync::Arc;
 use gpui::{
     canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, DispatchPhase, Entity,
     FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    RenderImage, SharedString, Subscription, Window,
+    RenderImage, SharedString, Subscription, Task, Window,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
+use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, Selectable, Sizable};
+use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 
 use crate::adjustments::{
-    AdjustmentField, CurveKind, HslChannel, ICON_CURVE, ICON_PICKER, ICON_VECTORSCOPE,
+    AdjustmentField, CurveKind, HslChannel, ICON_PICKER, ICON_VECTORSCOPE,
 };
 use crate::inspector_state::{hsl_wheel_points, PreviewScopes, WHEEL_SIZE};
 use crate::store::Store;
-use crate::views::frame_panel::FramePanel;
+use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::layers_panel::LayersPanel;
 use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 use crate::views::presets_panel::PresetsPanel;
-use crate::theme::{c, spacing, Style};
+use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::inspector_widgets::{
-    curve_editor, curve_position, hsl_wheel, slider_track, CurveView, SliderTrack, WheelView,
-    CURVE_HEIGHT, CURVE_HIT_RADIUS, SLIDER_TRACK_HEIGHT, WHEEL_HIT_RADIUS,
+    curve_editor, curve_position, hsl_wheel, slider_bar, CurveView, SliderBar, WheelView,
+    CURVE_HEIGHT, CURVE_HIT_RADIUS, WHEEL_HIT_RADIUS,
 };
 
-pub const INSPECTOR_WIDTH: Pixels = px(350.);
-pub const PRESETS_PANEL_HEIGHT: Pixels = px(280.);
+pub const INSPECTOR_WIDTH_PX: f32 = 280.;
+pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
+/// Gap between the floating panels and the window edges.
+pub const PANEL_INSET_PX: f32 = 12.;
+pub const PANEL_INSET: Pixels = px(PANEL_INSET_PX);
 /// Pointer travel before a value label press becomes a scrub (`FluidInput`).
 pub const SCRUB_THRESHOLD: f32 = 10.;
 
@@ -60,6 +63,13 @@ pub enum Drag {
         start_x: f32,
         start_value: f32,
         scrubbing: bool,
+    },
+    /// Opacity bar of the selected layer: relative drag.
+    Opacity {
+        layer_idx: usize,
+        start_x: f32,
+        start_value: f32,
+        width: f32,
     },
     Curve {
         kind: CurveKind,
@@ -83,7 +93,11 @@ pub struct Inspector {
     pub hsl_channel: HslChannel,
     pub hsl_scope: bool,
     pub drag: Option<Drag>,
+    /// Titles of the folded sections.
+    pub collapsed: Vec<&'static str>,
     pub scopes: Option<PreviewScopes>,
+    /// Scopes being computed in the background.
+    pub scopes_task: Option<Task<()>>,
     /// Replaced scope bitmaps still in the sprite atlas.
     pub dropped: Vec<Arc<RenderImage>>,
     /// Value label being typed into.
@@ -125,7 +139,9 @@ impl Inspector {
             hsl_channel: HslChannel::Red,
             hsl_scope: false,
             drag: None,
+            collapsed: vec!["Presets"],
             scopes: None,
+            scopes_task: None,
             dropped: Vec::new(),
             editing: None,
             background,
@@ -146,10 +162,28 @@ impl Inspector {
             .scopes
             .as_ref()
             .is_none_or(|s| Some(s.generation) != generation || s.wheel.is_some() != self.hsl_scope);
-        if stale {
-            let scopes = state.preview.as_ref().map(|p| PreviewScopes::new(p, self.hsl_scope));
-            if let Some(wheel) = std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel) {
-                self.dropped.push(wheel);
+        // One computation at a time; when it lands, `sync` runs again and picks
+        // up whatever preview is current by then.
+        if stale && self.scopes_task.is_none() {
+            match state.preview.as_ref() {
+                None => self.replace_scopes(None),
+                Some(preview) => {
+                    let (image, generation, with_wheel) = (preview.image.clone(), preview.generation, self.hsl_scope);
+                    let scopes = cx
+                        .background_executor()
+                        .spawn(async move { PreviewScopes::new(&image, generation, with_wheel) });
+                    self.scopes_task = Some(cx.spawn_in(window, async move |this, cx| {
+                        let scopes = scopes.await;
+                        this.update_in(cx, |this, window, cx| {
+                            this.scopes_task = None;
+                            this.replace_scopes(Some(scopes));
+                            let store = this.store.clone();
+                            this.sync(&store, window, cx);
+                            cx.notify();
+                        })
+                        .ok();
+                    }));
+                }
             }
         }
         let background = state.stack.as_ref().and_then(|s| s.background_color);
@@ -158,6 +192,12 @@ impl Inspector {
             if self.background.read(cx).value() != Some(color) {
                 self.background.update(cx, |p, cx| p.set_value(color, window, cx));
             }
+        }
+    }
+
+    pub fn replace_scopes(&mut self, scopes: Option<PreviewScopes>) {
+        if let Some(wheel) = std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel) {
+            self.dropped.push(wheel);
         }
     }
 
@@ -212,6 +252,11 @@ impl Inspector {
                 let mut points = others.clone();
                 points.push(*current);
                 self.store.update(cx, |s, cx| s.set_curve(kind, points, cx));
+            }
+            Drag::Opacity { layer_idx, start_x, start_value, width } => {
+                let opacity = ((*start_value + (x - *start_x) / *width) * 100.).round().clamp(0., 100.) / 100.;
+                let layer_idx = *layer_idx;
+                self.store.update(cx, |s, cx| s.set_layer_opacity(layer_idx, opacity, cx));
             }
             Drag::Wheel { channel, start, angle, pointer, constrained } => {
                 let channel = *channel;
@@ -425,14 +470,16 @@ impl Render for Inspector {
                 let values = layer.adjustments.as_ref().expect("adjustment layer has values");
                 self.adjustment_sections(values, state, style, &entity)
             }
-            Some(layer) if layer.kind == "text" => vec![section(
+            Some(layer) if layer.kind == "text" => vec![self.section(
                 "Text",
                 style,
+                &entity,
                 vec![self.text_editor.clone().into_any_element()],
             )],
-            Some(_) => self.image_sections(state, style),
+            Some(_) => self.image_sections(state, style, &entity),
             None => Vec::new(),
         };
+        let opacity = self.opacity_row(state, style, &entity);
 
         let drag_listener = self.drag.is_some().then(|| {
             let entity = entity.clone();
@@ -457,41 +504,92 @@ impl Render for Inspector {
             .size_0()
         });
 
-        v_flex()
-            .w(INSPECTOR_WIDTH)
+        // A floating panel on the right of the viewport: the layers and the
+        // layer's sections scroll, presets stay at the bottom.
+        div()
             .h_full()
             .flex_shrink_0()
-            .bg(cx.theme().sidebar)
-            .border_l_1()
-            .border_color(style.border)
+            .p(PANEL_INSET)
+            .pl(px(0.))
             .children(drag_listener)
             .child(
-                div()
-                    .id("inspector-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                v_flex()
+                    // Floats over the viewport; presses stay with the panel.
+                    .occlude()
+                    .w(INSPECTOR_WIDTH)
+                    .h_full()
+                    .rounded(radius::LG)
+                    .border_1()
+                    .border_color(style.panel_border)
+                    .bg(style.panel)
+                    .shadow_lg()
+                    .overflow_hidden()
+                    // Layers stay put above the scrolling sections (scrolling on their own
+                    // when there are many).
                     .child(
-                        v_flex()
-                            .px(spacing::XS4)
-                            .gap(spacing::XS4)
-                            .child(self.layers_panel.clone().into_any_element())
-                            .child(v_flex().gap(spacing::XS3).pt(spacing::XS4).children(body)),
+                        div()
+                            .id("inspector-layers")
+                            .flex_none()
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .p(spacing::XS4)
+                            .border_b_1()
+                            .border_color(style.panel_border)
+                            .child(self.layers_panel.clone().into_any_element()),
+                    )
+                    .child(
+                        div()
+                            .id("inspector-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(
+                                v_flex()
+                                    .children(opacity)
+                                    .children(body)
+                                    .child(self.section(
+                                        "Presets",
+                                        style,
+                                        &entity,
+                                        vec![self.presets_panel.clone().into_any_element()],
+                                    )),
+                            ),
                     ),
-            )
-            .child(
-                div()
-                    .h(PRESETS_PANEL_HEIGHT)
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(style.border)
-                    .p(spacing::XS4)
-                    .child(self.presets_panel.clone().into_any_element()),
             )
     }
 }
 
 impl Inspector {
+    /// Opacity of the selected (non-image) layer, atop the scrolling sections.
+    pub fn opacity_row(&self, state: &Store, style: Style, entity: &Entity<Self>) -> Option<AnyElement> {
+        let layer_idx = state.selected_layer?;
+        let layer = state.layer_info(layer_idx).filter(|layer| layer.kind != "image")?;
+        let opacity = layer.opacity;
+        let down = entity.clone();
+        Some(
+            div()
+                .px(spacing::XS4)
+                .pt(spacing::XS4)
+                .child(slider_bar(
+                    "layer-opacity",
+                    SliderBar { fraction: opacity, accent: None, dragging: matches!(self.drag, Some(Drag::Opacity { .. })) },
+                    div().child("Opacity").into_any_element(),
+                    div().child(format!("{}%", (opacity * 100.0).round())).into_any_element(),
+                    style,
+                    Box::new(move |event, bounds, _, cx| {
+                        let width = f32::from(bounds.size.width).max(1.);
+                        down.update(cx, |this, cx| {
+                            this.start_drag(
+                                Drag::Opacity { layer_idx, start_x: f32::from(event.position.x), start_value: opacity, width },
+                                cx,
+                            )
+                        });
+                    }),
+                ))
+                .into_any_element(),
+        )
+    }
+
     pub fn adjustment_sections(
         &self,
         values: &AdjustmentValues,
@@ -505,18 +603,23 @@ impl Inspector {
         let picker_active =
             state.white_balance_picker.is_some() && state.white_balance_picker == state.adjustment_layer().map(|(i, _)| i);
         let store = self.store.clone();
-        let picker = h_flex().justify_end().mb(spacing::XS4).child(
+        let picker = div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
             Button::new("wb-picker")
-                .icon(Icon::default().data(ICON_PICKER))
+                .ghost()
                 .small()
+                .icon(Icon::default().data(ICON_PICKER))
                 .selected(picker_active)
                 .tooltip(if picker_active { "Cancel white balance picker" } else { "Pick neutral white balance" })
-                .on_click(move |_, _, cx| store.update(cx, |s, cx| s.toggle_white_balance_picker(cx))),
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    store.update(cx, |s, cx| s.toggle_white_balance_picker(cx))
+                }),
         );
         vec![
-            section(
+            self.section(
                 "Light",
                 style,
+                entity,
                 vec![
                     row(Exposure),
                     row(Gamma),
@@ -526,11 +629,12 @@ impl Inspector {
                     self.curve_row(CurveKind::Tone, values, histogram.clone(), state.tone_sample, style, entity),
                 ],
             ),
-            section(
+            self.section_with_action(
                 "Color",
+                Some(picker.into_any_element()),
                 style,
+                entity,
                 vec![
-                    picker.into_any_element(),
                     row(Temperature),
                     row(Tint),
                     row(Saturation),
@@ -538,17 +642,19 @@ impl Inspector {
                     self.curve_row(CurveKind::Ls, values, histogram, None, style, entity),
                 ],
             ),
-            section("HSL Color Balance", style, vec![self.hsl_section(values, style, entity)]),
-            section(
+            self.section("HSL", style, entity, vec![self.hsl_section(values, style, entity)]),
+            self.section(
                 "Effects",
                 style,
+                entity,
                 vec![row(Glow), row(Vignette), row(Sharpen), row(Grain), row(GrainSize)],
             ),
-            section("Denoise", style, vec![row(DenoiseLuma), row(DenoiseChroma)]),
+            self.section("Denoise", style, entity, vec![row(DenoiseLuma), row(DenoiseChroma)]),
         ]
     }
 
-    /// `Slider.tsx`: icon, label, scrubbable value, track.
+    /// Bar slider with the label inside on the left and the scrubbable
+    /// value on the right; dragging the bar moves the value relatively.
     pub fn slider_row(
         &self,
         field: AdjustmentField,
@@ -559,19 +665,17 @@ impl Inspector {
     ) -> AnyElement {
         let value = field.value(values);
         let (min, max) = field.range();
-        let fraction = |v: f32| ((v - min) / (max - min)).clamp(0., 1.);
+        let fraction = ((value - min) / (max - min)).clamp(0., 1.);
         let dragging = matches!(self.drag, Some(Drag::Slider { field: f, .. }) if f == field);
         let value_label = match &self.editing {
             Some((editing, input, _)) if *editing == field => {
-                Input::new(input).xsmall().w(px(56.)).into_any_element()
+                Input::new(input).xsmall().w(px(64.)).into_any_element()
             }
             _ => {
                 let scrub = entity.clone();
                 div()
                     .id(SharedString::from(format!("value-{field:?}")))
                     .cursor_ew_resize()
-                    .text_size(px(11.))
-                    .text_color(style.text_muted)
                     .child(field.format(value))
                     .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                         cx.stop_propagation();
@@ -588,36 +692,18 @@ impl Inspector {
             }
         };
         let down = entity.clone();
-        v_flex()
-            .py(px(2.))
-            .pr(spacing::XS4)
-            .child(
-                h_flex()
-                    .gap(spacing::XS4)
-                    .child(icon(field.icon(), style))
-                    .child(div().flex_1().text_color(style.text_strong).child(field.label()))
-                    .child(h_flex().w(px(56.)).justify_end().child(value_label)),
-            )
-            .child(
-                div().pl(px(24.)).child(
-                    slider_track(
-                        SliderTrack {
-                            fraction: fraction(value),
-                            default_fraction: fraction(field.default_value()),
-                            accent: accent.unwrap_or(style.curve_stroke),
-                            dragging,
-                        },
-                        style,
-                        Box::new(move |event, bounds, _, cx| {
-                            let width = f32::from(bounds.size.width);
-                            down.update(cx, |this, cx| this.slider_down(field, event, width, cx));
-                        }),
-                    )
-                    .w_full()
-                    .h(SLIDER_TRACK_HEIGHT),
-                ),
-            )
-            .into_any_element()
+        slider_bar(
+            format!("slider-{field:?}"),
+            SliderBar { fraction, accent, dragging },
+            div().child(field.label()).into_any_element(),
+            value_label,
+            style,
+            Box::new(move |event, bounds, _, cx| {
+                let width = f32::from(bounds.size.width);
+                down.update(cx, |this, cx| this.slider_down(field, event, width, cx));
+            }),
+        )
+        .into_any_element()
     }
 
     pub fn curve_row(
@@ -645,18 +731,13 @@ impl Inspector {
                 .child("Sat")
         });
         v_flex()
-            .py(px(6.))
-            .pr(spacing::XS4)
+            .pt(spacing::XS4)
             .gap(px(6.))
-            .child(
-                h_flex()
-                    .gap(spacing::XS4)
-                    .child(icon(ICON_CURVE, style))
-                    .child(div().text_color(style.text_strong).child(kind.label())),
-            )
+            .child(div().pl(px(10.)).text_size(FONT_SIZE_SM).text_color(style.text_muted).child(kind.label()))
             .child(
                 v_flex()
-                    .pl(px(24.))
+                    .rounded(radius::SM)
+                    .overflow_hidden()
                     .child(
                         curve_editor(
                             CurveView {
@@ -685,7 +766,7 @@ impl Inspector {
         let toggle = entity.clone();
         let tabs = h_flex()
             .flex_1()
-            .h(px(32.))
+            .h(px(28.))
             .p(px(2.))
             .gap(px(2.))
             .rounded(px(8.))
@@ -701,10 +782,11 @@ impl Inspector {
                     .items_center()
                     .justify_center()
                     .rounded(px(6.))
+                    .cursor_pointer()
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(active, |d| d.bg(c(tab.accent()).opacity(0.15)).text_color(c(tab.accent())))
-                    .when(!active, |d| d.text_color(style.text_muted))
+                    .when(!active, |d| d.text_color(style.text_muted).hover(|d| d.text_color(style.text)))
                     .child(tab.label().to_uppercase())
                     .on_click(move |_, _, cx| {
                         select.update(cx, |this, cx| {
@@ -732,16 +814,17 @@ impl Inspector {
             )
             .child(tabs);
         let middle = if self.hsl_scope {
-            div().pl(spacing::S).child(self.wheel(values, style, entity)).into_any_element()
+            div().flex().justify_center().py(spacing::XS4).child(self.wheel(values, style, entity)).into_any_element()
         } else {
             v_flex()
+                .gap(px(3.))
                 .child(self.slider_row(AdjustmentField::HslHue(channel), values, Some(accent), style, entity))
                 .child(self.slider_row(AdjustmentField::HslSat(channel), values, Some(accent), style, entity))
                 .into_any_element()
         };
         v_flex()
-            .gap(spacing::XS3)
-            .child(header)
+            .gap(px(3.))
+            .child(div().pb(spacing::XS5).child(header))
             .child(middle)
             .child(self.slider_row(AdjustmentField::HslLum(channel), values, Some(accent), style, entity))
             .into_any_element()
@@ -792,85 +875,107 @@ impl Inspector {
     }
 
     /// Image layer: artboard background and image details.
-    pub fn image_sections(&self, state: &Store, style: Style) -> Vec<AnyElement> {
+    pub fn image_sections(&self, state: &Store, style: Style, entity: &Entity<Self>) -> Vec<AnyElement> {
         let stack = state.stack.as_ref().expect("image layer implies a stack");
         let transparent = stack.background_color.is_none();
         let store = self.store.clone();
         let background = self.background.clone();
         let artboard = v_flex()
-            .gap(spacing::XS3)
-            .px(spacing::XS4)
+            .gap(px(6.))
             .child(self.frame_panel.clone())
+            .child(group_label("Background", &style))
             .child(
-                h_flex()
-                    .justify_between()
+                field_box(&style)
+                    .gap(spacing::XS4)
+                    .child(ColorPicker::new(&self.background))
                     .child(
-                        v_flex()
-                            .gap(spacing::XS5)
-                            .child(caption("Background", style))
-                            .child(
-                                Checkbox::new("transparent-bg")
-                                    .label("Transparent")
-                                    .checked(transparent)
-                                    .on_click(move |checked, _, cx| {
-                                        let color = (!checked).then(|| {
-                                            background.read(cx).value().map_or([1.0; 4], |c| {
-                                                let rgba = c.to_rgb();
-                                                [rgba.r, rgba.g, rgba.b, 1.0]
-                                            })
-                                        });
-                                        store.update(cx, |s, cx| s.set_background(color, cx));
-                                    }),
-                            ),
-                    )
-                    .child(ColorPicker::new(&self.background).small()),
+                        Checkbox::new("transparent-bg")
+                            .label("Transparent")
+                            .small()
+                            .checked(transparent)
+                            .on_click(move |checked, _, cx| {
+                                let color = (!checked).then(|| {
+                                    background.read(cx).value().map_or([1.0; 4], |c| {
+                                        let rgba = c.to_rgb();
+                                        [rgba.r, rgba.g, rgba.b, 1.0]
+                                    })
+                                });
+                                store.update(cx, |s, cx| s.set_background(color, cx));
+                            }),
+                    ),
             );
-        let details = v_flex().gap(spacing::XS4).px(spacing::XS4).children(
-            state.image_details().into_iter().map(|(label, value)| {
-                h_flex()
-                    .items_start()
-                    .gap(spacing::XS3)
-                    .py(spacing::XS5)
-                    .child(div().w(px(72.)).flex_none().child(caption(label, style)))
-                    .child(div().flex_1().min_w_0().text_size(px(11.)).text_color(style.text_strong).child(value))
-            }),
-        );
+        let details = v_flex().gap(px(2.)).children(state.image_details().into_iter().map(|(label, value)| {
+            h_flex()
+                .items_start()
+                .gap(spacing::XS4)
+                .py(px(3.))
+                .text_size(FONT_SIZE_SM)
+                .child(div().w(px(76.)).flex_none().whitespace_nowrap().text_color(style.text_faint).child(label))
+                .child(div().flex_1().min_w_0().text_color(style.text_strong).child(value))
+        }));
         vec![
-            section("Artboard", style, vec![artboard.into_any_element()]),
-            v_flex()
-                .gap(spacing::XS2)
-                .child(section_header("Image", style))
-                .child(details)
-                .into_any_element(),
+            self.section("Artboard", style, entity, vec![artboard.into_any_element()]),
+            self.section("Image", style, entity, vec![details.into_any_element()]),
         ]
     }
 }
 
-pub fn icon(data: &'static [u8], style: Style) -> impl IntoElement {
-    Icon::default().data(data).size_4().text_color(style.text_faint)
-}
-
-pub fn caption(text: &'static str, style: Style) -> impl IntoElement {
-    div().text_size(px(11.)).text_color(style.text.opacity(0.7)).child(text)
-}
-
 pub fn section_header(title: &'static str, style: Style) -> impl IntoElement {
     div()
-        .py(px(6.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(style.text.opacity(0.5))
-        .child(title.to_uppercase())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(style.text)
+        .child(title)
 }
 
-/// `ControlSection`: header, controls, separator.
-pub fn section(title: &'static str, style: Style, children: Vec<AnyElement>) -> AnyElement {
-    v_flex()
-        .gap(spacing::XS4)
-        .px(spacing::XS5)
-        .child(section_header(title, style))
-        .child(v_flex().children(children))
-        .child(div().h(px(1.)).bg(style.border_subtle))
-        .into_any_element()
-}
+impl Inspector {
+    /// Foldable section: disclosure header, then its controls; sections are
+    /// separated by a rule.
+    pub fn section(&self, title: &'static str, style: Style, entity: &Entity<Self>, children: Vec<AnyElement>) -> AnyElement {
+        self.section_with_action(title, None, style, entity, children)
+    }
 
+    /// `section` with a control at the right end of its header.
+    pub fn section_with_action(
+        &self,
+        title: &'static str,
+        action: Option<AnyElement>,
+        style: Style,
+        entity: &Entity<Self>,
+        children: Vec<AnyElement>,
+    ) -> AnyElement {
+        let open = !self.collapsed.contains(&title);
+        let toggle = entity.clone();
+        v_flex()
+            .px(spacing::XS4)
+            .py(spacing::XS5)
+            .border_b_1()
+            .border_color(style.panel_border)
+            .child(
+                h_flex()
+                    .id(title)
+                    .h(px(28.))
+                    .gap(spacing::XS4)
+                    .cursor_pointer()
+                    .child(
+                        Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight })
+                            .xsmall()
+                            .text_color(style.text_faint),
+                    )
+                    .child(div().flex_1().child(section_header(title, style)))
+                    .children(action)
+                    .on_click(move |_, _, cx| {
+                        toggle.update(cx, |this, cx| {
+                            match this.collapsed.iter().position(|t| *t == title) {
+                                Some(index) => {
+                                    this.collapsed.remove(index);
+                                }
+                                None => this.collapsed.push(title),
+                            }
+                            cx.notify();
+                        })
+                    }),
+            )
+            .when(open, |section| section.child(v_flex().pt(px(2.)).pb(spacing::XS5).gap(px(3.)).children(children)))
+            .into_any_element()
+    }
+}

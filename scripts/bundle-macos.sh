@@ -17,7 +17,7 @@ cargo build --release -p shade-gpui "$@"
 APP="target/release/bundle/$NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/shade-gpui "$APP/Contents/MacOS/shade-gpui"
+cp target/release/Shade "$APP/Contents/MacOS/Shade"
 cp shade-gpui/assets/Shade.icns "$APP/Contents/Resources/Shade.icns"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,7 +29,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleIdentifier</key><string>$IDENTIFIER</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleExecutable</key><string>shade-gpui</string>
+  <key>CFBundleExecutable</key><string>Shade</string>
   <key>CFBundleIconFile</key><string>Shade</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
