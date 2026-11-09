@@ -16,6 +16,7 @@ use crate::media::ZOOM_LEVELS;
 use shade_app::media_libraries::MediaLibrary;
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style, FONT_SIZE_XS};
+use crate::views::frame_panel::{field_box, group_label};
 use crate::views::media_panels::{COLLECTION_SIDEBAR_WIDTH, LIBRARY_HEADER_HEIGHT};
 use crate::views::{media_grid, media_panels};
 
@@ -103,6 +104,8 @@ impl LibraryView {
                     access_key_id: field(&params.access_key_id, "", false),
                     secret_access_key: field(&params.secret_access_key, "", true),
                 });
+                let name = self.s3.as_ref().expect("just opened").name.clone();
+                name.update(cx, |input, cx| input.focus(window, cx));
             }
             (None, true) => self.s3 = None,
             _ => {}
@@ -174,12 +177,13 @@ impl Render for LibraryView {
         };
         v_flex()
             .id("library-view")
+            .relative()
             .size_full()
             .track_focus(&self.focus)
+            .child(body)
             .when_some(self.s3.as_ref(), |view, inputs| {
                 view.child(s3_form(&store, inputs, state.media.s3_draft.as_ref().is_some_and(|d| d.library_id.is_some()), &style, cx))
             })
-            .child(body)
     }
 }
 
@@ -448,6 +452,8 @@ pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement
         })
 }
 
+/// The S3 library form as a dialog over the library view; Esc or a click
+/// on the backdrop cancels.
 pub fn s3_form(
     store: &Entity<Store>,
     inputs: &S3Inputs,
@@ -458,52 +464,73 @@ pub fn s3_form(
     let field = |label: &'static str, input: &Entity<InputState>| {
         v_flex()
             .flex_1()
-            .min_w(px(160.))
-            .gap(spacing::XS5)
-            .child(div().text_color(style.text_faint).child(label))
-            .child(Input::new(input).small())
+            .min_w_0()
+            .gap(px(6.))
+            .child(group_label(label, style))
+            .child(field_box(style).child(Input::new(input).appearance(false).small()))
     };
-    v_flex()
-        .mx(spacing::XS2)
-        .mt(spacing::XS4)
-        .p(spacing::XS3)
-        .gap(spacing::XS3)
-        .rounded(radius::LG)
-        .border_1()
-        .border_color(style.border_subtle)
-        .bg(style.surface_header)
-        .child(div().text_color(style.text_faint).child(if editing { "Edit S3 Library" } else { "S3 Library" }))
+    let pair = |a, b| h_flex().gap(spacing::XS4).child(a).child(b);
+    let cancel = store.clone();
+    let escape = store.clone();
+    let backdrop = store.clone();
+    div()
+        .id("s3-dialog")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui::black().opacity(0.55))
+        .occlude()
+        .on_click(move |_, _, cx| backdrop.update(cx, |s, cx| s.close_s3_form(cx)))
         .child(
-            h_flex()
+            v_flex()
+                .id("s3-dialog-panel")
+                .w(px(440.))
+                .p(spacing::XS2)
                 .gap(spacing::XS3)
+                .rounded(radius::LG)
+                .border_1()
+                .border_color(style.panel_border)
+                .bg(style.panel)
+                .shadow_lg()
+                // Clicks inside the panel do not reach the backdrop.
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .on_key_down(move |event, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        escape.update(cx, |s, cx| s.close_s3_form(cx));
+                    }
+                })
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(style.text)
+                        .child(if editing { "Edit S3 Library" } else { "Add S3 Library" }),
+                )
                 .child(field("Name", &inputs.name))
                 .child(field("Endpoint", &inputs.endpoint))
-                .child(field("Bucket", &inputs.bucket)),
-        )
-        .child(
-            h_flex()
-                .gap(spacing::XS3)
-                .child(field("Region", &inputs.region))
+                .child(pair(field("Bucket", &inputs.bucket), field("Region", &inputs.region)))
                 .child(field("Prefix", &inputs.prefix))
-                .child(field("Access Key ID", &inputs.access_key_id))
-                .child(field("Secret Access Key", &inputs.secret_access_key)),
-        )
-        .child(
-            h_flex()
-                .gap(spacing::XS4)
+                .child(pair(field("Access Key ID", &inputs.access_key_id), field("Secret Access Key", &inputs.secret_access_key)))
                 .child(
-                    Button::new("s3-submit")
-                        .small()
-                        .label(if editing { "Save S3 Library" } else { "Add S3 Library" })
-                        .disabled(store.read(cx).media.busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.submit_s3(cx))),
-                )
-                .child(
-                    Button::new("s3-cancel")
-                        .ghost()
-                        .small()
-                        .label("Cancel")
-                        .on_click(act(store, |s, cx| s.close_s3_form(cx))),
+                    h_flex()
+                        .pt(spacing::XS4)
+                        .justify_end()
+                        .gap(spacing::XS4)
+                        .child(
+                            Button::new("s3-cancel")
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(move |_, _, cx| cancel.update(cx, |s, cx| s.close_s3_form(cx))),
+                        )
+                        .child(
+                            Button::new("s3-submit")
+                                .primary()
+                                .label(if editing { "Save" } else { "Add Library" })
+                                .disabled(store.read(cx).media.busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_s3(cx))),
+                        ),
                 ),
         )
 }
