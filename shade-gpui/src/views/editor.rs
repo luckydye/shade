@@ -188,7 +188,7 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
         .child(
             h_flex()
                 .id("viewport-tools")
-                .occlude()
+                .block_mouse_except_scroll()
                 .gap(px(2.))
                 .p(px(4.))
                 .rounded(radius::LG)
@@ -235,7 +235,7 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option
     Some(
         h_flex()
             .id("zoom-indicator")
-            .occlude()
+            .block_mouse_except_scroll()
             .absolute()
             .bottom(spacing::XS2)
             .left(spacing::XS2)
@@ -284,7 +284,7 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
             };
             let title = div()
                 .id(("artboard-title", id as usize))
-                .occlude()
+                .block_mouse_except_scroll()
                 .h(px(ARTBOARD_CHIP_HEIGHT))
                 .max_w(px(title_width as f32))
                 .px(spacing::XS5)
@@ -308,7 +308,7 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
         let target = entity.clone();
         let close = div()
             .id(("artboard-close", id as usize))
-            .occlude()
+            .block_mouse_except_scroll()
             .size(px(ARTBOARD_CHIP_HEIGHT))
             .flex()
             .items_center()

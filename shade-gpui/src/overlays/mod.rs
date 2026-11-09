@@ -12,7 +12,8 @@
 //!   coordinates (`OverlayView::window`).
 //! - `elements` returns GPUI elements positioned over the viewport (use
 //!   [`anchor`] to pin them to artboard coordinates); they are children of
-//!   the viewport, so give them `.occlude()` when they take clicks.
+//!   the viewport, so give them `.block_mouse_except_scroll()` when they take
+//!   clicks (scrolling over them still pans the viewport).
 //! - Each overlay checks `store.canvas.tool` itself.
 
 pub mod anchor;

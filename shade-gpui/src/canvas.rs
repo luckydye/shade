@@ -264,7 +264,9 @@ impl Store {
         self.canvas.open_modes.extend(opens.iter().cloned());
         let mut paths: Vec<String> = opens.into_iter().map(|(path, _)| path).collect();
         self.opening = true;
-        self.view = View::Editor;
+        if self.restoring == 0 {
+            self.view = View::Editor;
+        }
         self.status = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -285,6 +287,8 @@ impl Store {
                         }
                         s.opening = false;
                         s.open_placeholder = None;
+                        // A failed restore drops the rest; the canvas as it is now is saved.
+                        s.restoring = 0;
                         if s.document.is_none() {
                             s.view = View::Library;
                         }
@@ -389,6 +393,7 @@ impl Store {
             .position(|artboard| artboard.id == id)
             .expect("closed an unknown artboard");
         let closed = self.canvas.artboards.remove(index);
+        self.save_session(cx);
         if let Some(backdrop) = closed.backdrop {
             self.pending_drops.push(backdrop.image);
         }
@@ -1068,9 +1073,12 @@ impl Store {
             Gesture::MoveArtboard { id, moved, .. } => {
                 if !moved {
                     self.select_artboard(id, cx);
-                } else if self.canvas.selected_artboard == Some(id) {
-                    // Another part of it is on screen now.
-                    self.request_preview();
+                } else {
+                    if self.canvas.selected_artboard == Some(id) {
+                        // Another part of it is on screen now.
+                        self.request_preview();
+                    }
+                    self.save_session(cx);
                 }
             }
         }

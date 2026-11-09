@@ -258,6 +258,12 @@ impl Store {
                     .as_ref()
                     .is_some_and(|id| s.libraries.iter().any(|l| &l.id == id));
                 if !active_exists {
+                    // The library open at the last quit, else the first local one.
+                    let saved = s.session.active_library.clone().filter(|id| s.libraries.iter().any(|l| &l.id == id));
+                    if let Some(id) = saved {
+                        s.select_library(id, cx);
+                        return;
+                    }
                     match s.libraries.iter().find(|l| !l.is_peer()) {
                         Some(first) => s.select_library(first.id.clone(), cx),
                         None => s.active_library = None,
@@ -301,7 +307,9 @@ impl Store {
                 );
             }
         }
+        self.tile_size_index = self.session.library_zoom.get(&library_id).copied().unwrap_or(DEFAULT_ZOOM_INDEX);
         self.active_library = Some(library_id);
+        self.save_session(cx);
         self.images.clear();
         self.media.scan = None;
         self.media.listing_complete = false;
@@ -569,6 +577,13 @@ impl Store {
             .tile_size_index
             .saturating_add_signed(delta)
             .min(ZOOM_LEVELS.len() - 1);
+        if let Some(id) = self.active_library.clone() {
+            self.session.library_zoom.insert(id, self.tile_size_index);
+            let session = self.session.clone();
+            if let Err(error) = crate::session::save(&self.session_path, &session) {
+                self.set_status(error, cx);
+            }
+        }
         self.refresh_display();
         cx.notify();
     }

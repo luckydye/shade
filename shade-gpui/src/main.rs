@@ -8,6 +8,7 @@ mod drag_out;
 mod media;
 mod presets;
 mod remote_control;
+mod session;
 mod status;
 mod overlays;
 mod inspector_state;

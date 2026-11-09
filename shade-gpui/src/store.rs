@@ -61,6 +61,12 @@ pub struct Store {
     pub thumbnails: Thumbnails,
     /// Index into `media::ZOOM_LEVELS`.
     pub tile_size_index: usize,
+    /// UI state saved between launches (see `session.rs`).
+    pub session: crate::session::Session,
+    pub session_path: std::path::PathBuf,
+    /// Canvas images still being reopened from the saved session; while
+    /// any are, opens do not switch to the editor and nothing is saved.
+    pub restoring: usize,
     /// Media view state (selection, collections, progress…), see `media.rs`.
     pub media: MediaState,
     pub document: Option<Document>,
@@ -118,6 +124,8 @@ pub struct Store {
 
 impl Store {
     pub fn new(core: Arc<Core>, cx: &mut Context<Self>) -> Self {
+        let session_path = crate::session::session_path(&core.app.paths.config_dir);
+        let session = crate::session::load(&session_path).expect("failed to load the saved UI state");
         let mut store = Self {
             core,
             view: View::Library,
@@ -126,6 +134,9 @@ impl Store {
             images: Vec::new(),
             thumbnails: Thumbnails::default(),
             tile_size_index: crate::media::DEFAULT_ZOOM_INDEX,
+            session,
+            session_path,
+            restoring: 0,
             media: MediaState::default(),
             document: None,
             stack: None,
@@ -168,7 +179,55 @@ impl Store {
         };
         store.start_media(cx);
         store.load_presets(cx);
+        store.restore_canvas(cx);
         store
+    }
+
+    /// Write the current UI state if it changed. Skipped while the canvas is
+    /// being restored, so a partly reopened canvas does not overwrite it.
+    pub fn save_session(&mut self, cx: &mut Context<Self>) {
+        if self.restoring > 0 {
+            return;
+        }
+        let selected = self.selected_artboard().map(|artboard| artboard.path.clone());
+        let session = crate::session::Session {
+            active_library: self.active_library.clone(),
+            library_zoom: self.session.library_zoom.clone(),
+            artboards: self
+                .canvas
+                .artboards
+                .iter()
+                .map(|artboard| crate::session::SessionArtboard {
+                    path: artboard.path.clone(),
+                    center: (artboard.world.x + artboard.width / 2., artboard.world.y + artboard.height / 2.),
+                })
+                .collect(),
+            selected,
+        };
+        if session == self.session {
+            return;
+        }
+        if let Err(error) = crate::session::save(&self.session_path, &session) {
+            self.set_status(error, cx);
+        }
+        self.session = session;
+    }
+
+    /// Reopen the saved canvas images where they were, the selected one last
+    /// so it ends up selected; the view stays as it is.
+    pub fn restore_canvas(&mut self, cx: &mut Context<Self>) {
+        let mut artboards = self.session.artboards.clone();
+        let selected = self.session.selected.clone();
+        artboards.sort_by_key(|artboard| Some(&artboard.path) == selected.as_ref());
+        if artboards.is_empty() {
+            return;
+        }
+        self.restoring = artboards.len();
+        let opens = artboards
+            .into_iter()
+            .map(|a| (a.path, crate::canvas::OpenMode::Drop(Point { x: a.center.0, y: a.center.1 })))
+            .collect();
+        self.open_media(opens, cx);
     }
 
     // ── Core → UI ────────────────────────────────────────────────────────
@@ -221,7 +280,11 @@ impl Store {
                 self.min_preview_generation = self.preview_generation + 1;
                 self.artboard_opened();
                 self.opening = false;
-                self.view = View::Editor;
+                match self.restoring {
+                    0 => self.view = View::Editor,
+                    _ => self.restoring -= 1,
+                }
+                self.save_session(cx);
             }
             AppEvent::LayerStackSnapshot { stack } => {
                 if self.jobs_in_flight == 0 {

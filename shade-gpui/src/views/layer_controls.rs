@@ -142,7 +142,7 @@ impl LayerControls {
                 .top(px(rect.y as f32))
                 .w(px(rect.width.max(24.0) as f32))
                 .h(px(rect.height.max(font_size) as f32))
-                .occlude()
+                .block_mouse_except_scroll()
                 .rounded(radius::XS5)
                 .border_1()
                 .border_color(hsla(0.55, 0.9, 0.6, 0.8))
@@ -177,7 +177,7 @@ impl LayerControls {
     pub fn quick_controls(&self, state: &Store, view: &OverlayView) -> Option<gpui::AnyElement> {
         let (idx, _) = state.selected_text_layer()?;
         let controls = div()
-            .occlude()
+            .block_mouse_except_scroll()
             .p(px(8.))
             .rounded(px(8.))
             .border_1()
@@ -239,7 +239,7 @@ pub fn pill(cx: &App) -> Div {
         .absolute()
         .top(spacing::XS2)
         .left(spacing::XS2)
-        .occlude()
+        .block_mouse_except_scroll()
         .flex()
         .items_center()
         .gap(spacing::XS4)
