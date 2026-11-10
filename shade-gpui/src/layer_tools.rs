@@ -305,7 +305,10 @@ impl Store {
     pub fn select_layer(&mut self, idx: usize, cx: &mut Context<Self>) {
         self.selected_layer = Some(idx);
         self.layer_tools.mask_selected = false;
-        if self.canvas.tool == Tool::Gradient {
+        // The image layer carries the transform handles; leaving another tool
+        // active would hide them.
+        let image = self.layer_info(idx).is_some_and(|layer| layer.kind == "image");
+        if image || self.canvas.tool == Tool::Gradient {
             self.put_tool(Tool::Select);
         }
         cx.notify();
@@ -708,14 +711,23 @@ impl Store {
         self.layer_tools
             .finished_strokes
             .push((stroke.builder.finish(), stroke.erase));
-        self.queue(|app| async move { app.commit_editor_change().await.map(|_| ()) });
+        // One undo step per stroke: `record`'s merge window would otherwise
+        // fold back-to-back strokes into the previous step.
+        self.queue(|app| async move { app.commit_editor_change_step().await.map(|_| ()) });
         cx.notify();
     }
 
     /// Fetch the red coverage overlay of the brush mask being painted when
     /// it is missing or older than the current stack.
     pub fn sync_mask_overlay(&mut self, cx: &mut Context<Self>) {
-        if !self.brush_active() {
+        let idx = self.selected_layer.filter(|_| self.brush_active());
+        let has_brush_mask = idx
+            .and_then(|idx| self.layer_info(idx))
+            .and_then(|l| l.mask_params.as_ref())
+            .is_some_and(|p| p.kind == "brush");
+        // Leaving brush painting or losing the mask (undo of the stroke that
+        // created it) drops the overlay and the strokes painted onto it.
+        if !has_brush_mask {
             if let Some(old) = self.layer_tools.mask_overlay.take() {
                 self.pending_drops.push(old.image);
             }
@@ -723,15 +735,10 @@ impl Store {
             self.layer_tools.mask_overlay_request = None;
             return;
         }
-        let idx = self.selected_layer.expect("brush implies a selected layer");
-        let has_brush_mask = self
-            .layer_info(idx)
-            .and_then(|l| l.mask_params.as_ref())
-            .is_some_and(|p| p.kind == "brush");
+        let idx = idx.expect("brush mask implies a selected layer");
         let key = (idx, self.stack.as_ref().map_or(0, |s| s.generation));
         let current = self.layer_tools.mask_overlay.as_ref().map(|o| o.key);
-        if !has_brush_mask
-            || self.layer_tools.stroke.is_some()
+        if self.layer_tools.stroke.is_some()
             || current == Some(key)
             || self.layer_tools.mask_overlay_request == Some(key)
         {
@@ -784,6 +791,12 @@ impl Store {
     pub fn selected_text_layer(&self) -> Option<(usize, &TextLayerValues)> {
         let idx = self.selected_layer?;
         Some((idx, self.text_layer(idx)?))
+    }
+
+    /// The selected layer, when it is an image layer.
+    pub fn selected_image_layer(&self) -> Option<usize> {
+        let idx = self.selected_layer?;
+        self.layer_info(idx).is_some_and(|layer| layer.kind == "image").then_some(idx)
     }
 
     /// Topmost visible text layer under `local` (shade-web

@@ -169,6 +169,27 @@ pub fn mutate(request_json: &str) -> Result<Vec<String>, JsValue> {
     })
 }
 
+/// Apply one editor mutation without recording undo history — a live gesture
+/// tick. The gesture records one step when it ends.
+#[wasm_bindgen]
+pub fn mutate_live(request_json: &str) -> Result<Vec<String>, JsValue> {
+    let mutation: Mutation = serde_json::from_str(request_json).map_err(js_err)?;
+    EDITOR.with(|editor| {
+        let st = &mut *editor.borrow_mut();
+        apply_mutation(st, mutation).map_err(js_err)
+    })
+}
+
+/// Record the current document as its own undo step (the end of a discrete
+/// gesture such as a brush stroke).
+#[wasm_bindgen]
+pub fn record_history_step() {
+    EDITOR.with(|editor| {
+        let st = &mut *editor.borrow_mut();
+        st.history.record_step(&st.stack, js_sys::Date::now());
+    });
+}
+
 /// Decode `bytes` and make it the open document (fresh undo history).
 /// Returns `{ layer_count, canvas_width, canvas_height, source_bit_depth,
 /// fingerprint }`.

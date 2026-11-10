@@ -28,7 +28,19 @@ impl History {
     }
 
     /// Record `stack` if it changed (by generation) since the current state.
+    /// Changes within [`HISTORY_MERGE_MS`] of the previous one merge into its
+    /// step (slider drags).
     pub fn record(&mut self, stack: &LayerStack, now_ms: f64) {
+        self.record_with(stack, now_ms, true);
+    }
+
+    /// Record `stack` if it changed as its own undo step. Discrete gestures
+    /// (a brush stroke) must never merge with the step before them.
+    pub fn record_step(&mut self, stack: &LayerStack, now_ms: f64) {
+        self.record_with(stack, now_ms, false);
+    }
+
+    fn record_with(&mut self, stack: &LayerStack, now_ms: f64, merge_allowed: bool) {
         let Some(current) = &self.current else {
             self.reset(stack);
             return;
@@ -36,9 +48,10 @@ impl History {
         if current.generation == stack.generation {
             return;
         }
-        let merge = self
-            .last_change_ms
-            .is_some_and(|last| now_ms - last < HISTORY_MERGE_MS);
+        let merge = merge_allowed
+            && self
+                .last_change_ms
+                .is_some_and(|last| now_ms - last < HISTORY_MERGE_MS);
         let previous = self.current.replace(stack.clone()).expect("checked above");
         if !merge {
             self.undo.push(previous);
@@ -47,7 +60,8 @@ impl History {
             }
         }
         self.redo.clear();
-        self.last_change_ms = Some(now_ms);
+        // A step ends the merge window: the next change starts a new step.
+        self.last_change_ms = merge_allowed.then_some(now_ms);
     }
 
     pub fn can_undo(&self) -> bool {

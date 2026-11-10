@@ -159,10 +159,25 @@ impl App {
     /// Record the current layer stack in the undo history and push its
     /// snapshot to the host.
     pub fn broadcast_layer_stack(&self) {
+        self.record_layer_stack(false);
+    }
+
+    /// Record the current layer stack as its own undo step and push its
+    /// snapshot to the host. Discrete gestures use this so they never merge
+    /// into the previous step.
+    pub fn broadcast_layer_stack_step(&self) {
+        self.record_layer_stack(true);
+    }
+
+    fn record_layer_stack(&self, step: bool) {
         {
             let mut st = self.editor();
             let st = &mut *st;
-            st.history.record(&st.stack, now_ms());
+            if step {
+                st.history.record_step(&st.stack, now_ms());
+            } else {
+                st.history.record(&st.stack, now_ms());
+            }
         }
         self.emit_layer_stack();
     }
@@ -202,6 +217,14 @@ impl App {
     pub async fn commit_editor_change(&self) -> Result<String, String> {
         let id = self.persist_current_edit_version().await?;
         self.broadcast_layer_stack();
+        Ok(id)
+    }
+
+    /// Persist the in-progress edit version and record it as its own undo
+    /// step, then broadcast the resulting stack.
+    pub async fn commit_editor_change_step(&self) -> Result<String, String> {
+        let id = self.persist_current_edit_version().await?;
+        self.broadcast_layer_stack_step();
         Ok(id)
     }
 

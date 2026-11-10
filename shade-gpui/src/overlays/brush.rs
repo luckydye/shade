@@ -4,7 +4,10 @@
 //! inverts the erase toggle for the stroke. The size / softness / erase
 //! controls live in `views/layer_controls.rs` (they own slider state).
 
-use gpui::{hsla, px, App, BorderStyle, Context, CursorStyle, Hsla, PathBuilder, Window};
+use gpui::{
+    hsla, px, App, BorderStyle, Context, CursorStyle, FillOptions, Hsla, PathBuilder, PathStyle,
+    Window,
+};
 use shade_canvas::freehand::{freehand_outline, FreehandOutline, FreehandStroke};
 use shade_canvas::types::{Point, Rect};
 
@@ -85,14 +88,17 @@ pub fn paint_stroke(view: &OverlayView, stroke: &FreehandStroke, erase: bool, wi
     let Some(outline) = freehand_outline(&stroke.path, view.artboard_transform(), &stroke.style) else {
         return;
     };
-    let mut path = PathBuilder::fill();
+    // Non-zero: the ribbon crosses itself on tight turns and its round caps
+    // overlap it. Even-odd (gpui's default) turns every overlap into a hole.
+    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
     let at = |x: f64, y: f64| view.window(Point { x, y });
     let circle = |path: &mut PathBuilder, x: f64, y: f64, r: f64| {
         let r = r.max(0.5);
         let radii = gpui::point(px(r as f32), px(r as f32));
         path.move_to(at(x + r, y));
-        path.arc_to(radii, px(0.), false, true, at(x - r, y));
-        path.arc_to(radii, px(0.), false, true, at(x + r, y));
+        // Same winding as the ribbon, so the caps union with it under non-zero.
+        path.arc_to(radii, px(0.), false, false, at(x - r, y));
+        path.arc_to(radii, px(0.), false, false, at(x + r, y));
         path.close();
     };
     match outline {

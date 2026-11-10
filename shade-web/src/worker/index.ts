@@ -169,11 +169,12 @@ async function handleMutation(request: MutationRequest): Promise<void> {
   await ensureWasmReady();
   switch (request.type) {
     case "stamp_brush_mask":
-      // Brush dabs only change mask pixels: no snapshot broadcast or persist
-      // per dab; `end_brush_stroke` commits the stroke.
-      wasm.mutate(JSON.stringify(request));
+      // Brush dabs only change mask pixels: no snapshot broadcast, persist or
+      // undo step per dab; `end_brush_stroke` records the stroke.
+      wasm.mutate_live(JSON.stringify(request));
       return;
     case "end_brush_stroke":
+      wasm.record_history_step();
       await commitEditorChange();
       return;
     // ── Presets / snapshots (IndexedDB + core) ──────────────────────────

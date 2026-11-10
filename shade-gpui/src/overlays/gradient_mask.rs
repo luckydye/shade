@@ -3,15 +3,14 @@
 //! selected.
 
 use gpui::{hsla, prelude::*, AnyElement, App, BorderStyle, Context, CursorStyle, Entity, Window};
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{h_flex, Sizable};
 use shade_canvas::types::Point;
 
 use super::{disc, ring, stroke, Overlay, OverlayView, Pointer};
 use crate::canvas::Tool;
 use crate::layer_tools::{GradientDrag, GradientShape};
 use crate::store::Store;
-use crate::views::layer_controls::pill;
+use crate::theme::Style;
+use crate::views::layer_controls::{pill, segment, segments, settings_row};
 
 pub struct GradientMaskOverlay;
 
@@ -88,23 +87,26 @@ impl Overlay for GradientMaskOverlay {
         }
     }
 
-    /// "Mask  Linear | Radial" pill.
+    /// "Linear | Radial" pill above the tool bar.
     fn elements(&self, store: &Store, _: &OverlayView, entity: &Entity<Store>, cx: &App) -> Vec<AnyElement> {
         let Some((_, shape)) = shown(store) else {
             return Vec::new();
         };
         let radial = matches!(shape, GradientShape::Radial { .. });
-        let button = |label: &'static str, is_radial: bool| {
+        let style = *cx.global::<Style>();
+        let button = |id: &'static str, label: &'static str, is_radial: bool| {
             let store = entity.clone();
-            Button::new(label)
-                .xsmall()
-                .label(label)
-                .map(|b| if radial == is_radial { b.primary() } else { b.ghost() })
+            segment(id, label, radial == is_radial, &style)
                 .on_click(move |_, _, cx| store.update(cx, |s, cx| s.set_gradient_kind(is_radial, cx)))
         };
-        vec![pill(cx)
-            .child("Mask")
-            .child(h_flex().gap_1().child(button("Linear", false)).child(button("Radial", true)))
+        vec![settings_row()
+            .child(
+                pill(cx).child(
+                    segments(&style)
+                        .child(button("gradient-linear", "Linear", false))
+                        .child(button("gradient-radial", "Radial", true)),
+                ),
+            )
             .into_any_element()]
     }
 }

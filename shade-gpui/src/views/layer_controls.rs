@@ -1,31 +1,69 @@
 //! Floating viewport controls of the layer tools that own input state: the
 //! on-canvas text field and text quick controls (anchored to the text layer
-//! with `overlays::anchor`), and the brush size / softness / erase pill.
-//! Pointer handling and painting are the overlays in `crate::overlays`.
+//! with `overlays::anchor`), and the brush size / softness / erase pill above
+//! the tool bar. Pointer handling and painting are the overlays in
+//! `crate::overlays`.
 
-use gpui::{div, hsla, prelude::*, px, App, Context, Div, Entity, MouseButton, Subscription, Window};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui::{
+    canvas, div, hsla, prelude::*, px, App, Context, DispatchPhase, Div, Entity, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, Stateful, Subscription, Window,
+};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::slider::{Slider, SliderEvent, SliderState};
-use gpui_component::{h_flex, Sizable};
+use gpui_component::tooltip::Tooltip;
 use shade_canvas::types::Point;
 
-use crate::layer_tools::BRUSH_RADIUS_RANGE;
+use crate::layer_tools::{BrushSettings, BRUSH_RADIUS_RANGE};
 use crate::overlays::anchor::{anchor, Placement};
 use crate::overlays::OverlayView;
 use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
+use crate::theme::{radius, spacing, Style, FONT_SIZE_SM};
+use crate::views::editor::{TOOL_BAR_BOTTOM, TOOL_BAR_HEIGHT};
+use crate::views::inspector_widgets::{slider_bar, SliderBar};
 use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 
 /// Gap between the text bounds and the quick controls.
 pub const QUICK_CONTROLS_GAP: f64 = 12.0;
 
+/// Brush setting driven by a bar slider in the tool settings pill.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum BrushField {
+    Radius,
+    Softness,
+}
+
+impl BrushField {
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Self::Radius => BRUSH_RADIUS_RANGE,
+            Self::Softness => (0., 1.),
+        }
+    }
+
+    pub fn value(self, brush: &BrushSettings) -> f32 {
+        match self {
+            Self::Radius => brush.radius,
+            Self::Softness => brush.softness,
+        }
+    }
+
+    pub fn default_value(self) -> f32 {
+        self.value(&BrushSettings::default())
+    }
+}
+
+pub struct BrushDrag {
+    pub field: BrushField,
+    pub start_x: f32,
+    pub start_value: f32,
+    pub width: f32,
+    pub fine: bool,
+}
+
 pub struct LayerControls {
     pub store: Entity<Store>,
     pub text: Entity<TextareaState>,
     pub quick: Entity<TextStyleEditor>,
-    pub brush_radius: Entity<SliderState>,
-    pub brush_softness: Entity<SliderState>,
+    pub brush_drag: Option<BrushDrag>,
     /// `LayerTools::text_edit_session` the text field was last loaded for.
     pub text_session: u64,
     pub _subscriptions: Vec<Subscription>,
@@ -35,38 +73,6 @@ impl LayerControls {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text = cx.new(|cx| TextareaState::new(window, cx));
         let quick = cx.new(|cx| TextStyleEditor::new(store.clone(), TextStyleLayout::Quick, window, cx));
-        let brush = &store.read(cx).layer_tools.brush;
-        let (radius, softness) = (brush.radius, brush.softness);
-        let brush_radius = cx.new(|_| {
-            SliderState::new()
-                .min(BRUSH_RADIUS_RANGE.0)
-                .max(BRUSH_RADIUS_RANGE.1)
-                .step(1.)
-                .default_value(radius)
-        });
-        let brush_softness = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.01).default_value(softness));
-        let target = store.clone();
-        let radius_sub = cx.subscribe(&brush_radius, move |_, _, event, cx| {
-            let SliderEvent::Change(value) = event else {
-                return;
-            };
-            let value = value.start();
-            target.update(cx, |s, cx| {
-                s.layer_tools.brush.radius = value;
-                cx.notify();
-            });
-        });
-        let target = store.clone();
-        let softness_sub = cx.subscribe(&brush_softness, move |_, _, event, cx| {
-            let SliderEvent::Change(value) = event else {
-                return;
-            };
-            let value = value.start();
-            target.update(cx, |s, cx| {
-                s.layer_tools.brush.softness = value;
-                cx.notify();
-            });
-        });
         let text_sub = cx.subscribe(&text, |this: &mut Self, text, event, cx| {
             let Some(idx) = this.store.read(cx).layer_tools.editing_text else {
                 return;
@@ -89,10 +95,9 @@ impl LayerControls {
             store,
             text,
             quick,
-            brush_radius,
-            brush_softness,
+            brush_drag: None,
             text_session: 0,
-            _subscriptions: vec![radius_sub, softness_sub, text_sub, store_sub],
+            _subscriptions: vec![text_sub, store_sub],
         }
     }
 
@@ -191,76 +196,215 @@ impl LayerControls {
         Some(anchor(view, state.text_bounds(idx)?, Placement::BOTTOM, offset, controls))
     }
 
-    pub fn brush_controls(&self, state: &Store, cx: &App) -> Option<impl IntoElement> {
+    pub fn brush_controls(
+        &self,
+        state: &Store,
+        entity: &Entity<LayerControls>,
+        cx: &App,
+    ) -> Option<impl IntoElement> {
         if !state.brush_active() {
             return None;
         }
         let brush = &state.layer_tools.brush;
         let erase = brush.erase;
+        let style = *cx.global::<Style>();
         let separator = || div().h(px(14.)).w(px(1.)).bg(hsla(0., 0., 1., 0.2));
-        let labeled = |label: &'static str, value: String, slider: &Entity<SliderState>| {
-            h_flex()
-                .gap(spacing::XS5)
-                .child(label)
-                .child(div().w(px(150.)).child(Slider::new(slider)))
-                .child(div().w(px(40.)).child(value))
+        let bar = |field: BrushField, label: &'static str, value: String| {
+            let current = field.value(brush);
+            let (min, max) = field.range();
+            let dragging = self.brush_drag.as_ref().is_some_and(|drag| drag.field == field);
+            let target = entity.clone();
+            div().w(px(150.)).child(slider_bar(
+                format!("brush-{field:?}"),
+                SliderBar {
+                    fraction: ((current - min) / (max - min)).clamp(0., 1.),
+                    accent: None,
+                    dragging,
+                },
+                div().child(label).into_any_element(),
+                div().child(value).into_any_element(),
+                style,
+                Box::new(move |event, bounds, _, cx| {
+                    let width = f32::from(bounds.size.width);
+                    target.update(cx, |this, cx| this.brush_down(field, event, width, cx));
+                }),
+            ))
         };
         let store = self.store.clone();
         Some(
-            pill(cx)
-                .child("Mask")
-                .child(div().text_color(hsla(0., 0., 1., 0.35)).child("Brush"))
-                .child(separator())
-                .child(labeled("Size", format!("{}px", brush.radius.round()), &self.brush_radius))
-                .child(separator())
-                .child(labeled("Softness", format!("{}%", (brush.softness * 100.).round()), &self.brush_softness))
-                .child(separator())
-                .child(
-                    Button::new("brush-erase")
-                        .xsmall()
-                        .label("Erase")
-                        .tooltip("Erase (or hold Option while painting)")
-                        .map(|b| if erase { b.primary() } else { b.ghost() })
-                        .on_click(move |_, _, cx| {
-                            store.update(cx, |s, cx| {
-                                s.layer_tools.brush.erase = !erase;
-                                cx.notify();
-                            })
-                        }),
-                ),
+            settings_row().child(
+                pill(cx)
+                    .child(bar(BrushField::Radius, "Size", format!("{}px", brush.radius.round())))
+                    .child(separator())
+                    .child(bar(BrushField::Softness, "Soft", format!("{}%", (brush.softness * 100.).round())))
+                    .child(separator())
+                    .child(
+                        segments(&style).child(
+                            segment("brush-erase", "Erase", erase, &style)
+                                .tooltip(|window, cx| {
+                                    Tooltip::new("Erase (or hold Option while painting)").build(window, cx)
+                                })
+                                .on_click(move |_, _, cx| {
+                                    store.update(cx, |s, cx| {
+                                        s.layer_tools.brush.erase = !erase;
+                                        cx.notify();
+                                    })
+                                }),
+                        ),
+                    ),
+            ),
         )
+    }
+
+    pub fn brush_down(&mut self, field: BrushField, event: &MouseDownEvent, width: f32, cx: &mut Context<Self>) {
+        if event.click_count >= 2 {
+            self.set_brush(field, field.default_value(), cx);
+            return;
+        }
+        let value = field.value(&self.store.read(cx).layer_tools.brush);
+        self.brush_drag = Some(BrushDrag {
+            field,
+            start_x: f32::from(event.position.x),
+            start_value: value,
+            width: width.max(1.),
+            fine: event.modifiers.alt,
+        });
+        cx.notify();
+    }
+
+    pub fn brush_drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(drag) = &self.brush_drag else {
+            return;
+        };
+        let (field, start_x, start_value, width, fine) =
+            (drag.field, drag.start_x, drag.start_value, drag.width, drag.fine);
+        let (min, max) = field.range();
+        let scale = if fine { 0.1 } else { 1.0 };
+        let value = start_value + (f32::from(event.position.x) - start_x) / width * scale * (max - min);
+        self.set_brush(field, value.clamp(min, max), cx);
+        cx.notify();
+    }
+
+    pub fn brush_drag_end(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.brush_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn set_brush(&mut self, field: BrushField, value: f32, cx: &mut Context<Self>) {
+        self.store.update(cx, |s, cx| {
+            match field {
+                BrushField::Radius => s.layer_tools.brush.radius = value,
+                BrushField::Softness => s.layer_tools.brush.softness = value,
+            }
+            cx.notify();
+        });
     }
 }
 
-/// Floating pill at the viewport's top left (shade-web mask controls).
+/// Bottom-centered row directly above the tool bar that hosts the active
+/// tool's settings pill.
+pub fn settings_row() -> Div {
+    div()
+        .absolute()
+        .bottom(TOOL_BAR_BOTTOM + TOOL_BAR_HEIGHT + spacing::XS4)
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+}
+
+/// Floating pill of the active tool's settings, styled like the tool bar.
 pub fn pill(cx: &App) -> Div {
     let style = cx.global::<Style>();
     div()
-        .absolute()
-        .top(spacing::XS2)
-        .left(spacing::XS2)
         .block_mouse_except_scroll()
         .flex()
         .items_center()
         .gap(spacing::XS4)
         .px(spacing::XS3)
-        .py(spacing::XS5)
-        .rounded_full()
+        .h(TOOL_BAR_HEIGHT)
+        .rounded(radius::LG)
         .border_1()
-        .border_color(hsla(0., 0., 1., 0.1))
-        .bg(hsla(0., 0., 0., 0.5))
+        .border_color(style.panel_border)
+        .bg(style.panel)
+        .shadow_lg()
         .text_color(style.text_muted)
+}
+
+/// Segmented-control track for the tool settings pill.
+pub fn segments(style: &Style) -> Div {
+    div()
+        .flex()
+        .h(px(28.))
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(6.))
+        .bg(style.slider_track)
+}
+
+/// One segment of a [`segments`] track. Selected segments get the active
+/// surface; the rest stay muted and light up on hover.
+pub fn segment(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    style: &Style,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let label: SharedString = label.into();
+    div()
+        .id(id)
+        .h_full()
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_size(FONT_SIZE_SM)
+        .map(|segment| match selected {
+            true => segment.bg(style.surface_active).text_color(style.text),
+            false => segment
+                .text_color(style.text_muted)
+                .hover(|s| s.bg(style.surface_hover).text_color(style.text)),
+        })
+        .child(label)
 }
 
 impl Render for LayerControls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let entity = cx.entity();
         let state = self.store.read(cx);
         let root = div().absolute().size_full();
         let Some(view) = state.overlay_view() else {
             return root;
         };
-        root.children(self.text_field(state, &view))
+        // Bar-slider drags track the pointer globally, like the inspector's.
+        let drag_listener = self.brush_drag.is_some().then(|| {
+            let moved = entity.clone();
+            let ended = entity.clone();
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble {
+                            moved.update(cx, |this, cx| this.brush_drag_move(event, cx));
+                        }
+                    });
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                            ended.update(cx, |this, cx| this.brush_drag_end(window, cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        });
+        root.children(drag_listener)
+            .children(self.text_field(state, &view))
             .children(self.quick_controls(state, &view))
-            .children(self.brush_controls(state, cx))
+            .children(self.brush_controls(state, &entity, cx))
     }
 }

@@ -37,3 +37,10 @@ tasks:
   build:
     desc: Build the macOS desktop bundle (target/release/bundle/Shade.app)
     cmd: bash scripts/bundle-macos.sh
+
+  install:
+    desc: Build the macOS desktop bundle and install it into /Applications
+    deps: [build]
+    cmds:
+      - rm -rf "/Applications/Shade.app"
+      - cp -R target/release/bundle/Shade.app /Applications/

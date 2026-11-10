@@ -50,7 +50,6 @@ pub const ZOOM_STEP: f64 = 1.25;
 pub enum Tool {
     Select,
     Crop,
-    Transform,
     Text,
     Brush,
     Gradient,

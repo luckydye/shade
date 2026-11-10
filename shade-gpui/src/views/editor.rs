@@ -29,19 +29,22 @@ use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 
 pub const ICON_SELECT: &[u8] = include_bytes!("../../assets/icons/tool-select.svg");
 pub const ICON_CROP: &[u8] = include_bytes!("../../assets/icons/tool-crop.svg");
-pub const ICON_TRANSFORM: &[u8] = include_bytes!("../../assets/icons/tool-transform.svg");
 pub const ICON_TEXT: &[u8] = include_bytes!("../../assets/icons/tool-text.svg");
 pub const ICON_BRUSH: &[u8] = include_bytes!("../../assets/icons/tool-brush.svg");
 pub const ICON_GRADIENT: &[u8] = include_bytes!("../../assets/icons/tool-gradient.svg");
 
-pub const TOOLS: [(Tool, &str, &[u8], &str); 6] = [
+pub const TOOLS: [(Tool, &str, &[u8], &str); 5] = [
     (Tool::Select, "tool-select", ICON_SELECT, "Select"),
     (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles"),
-    (Tool::Transform, "tool-transform", ICON_TRANSFORM, "Transform: move, scale (shift keeps aspect) and rotate the image"),
     (Tool::Text, "tool-text", ICON_TEXT, "Text: click to add, click existing text to edit"),
     (Tool::Brush, "tool-brush", ICON_BRUSH, "Mask brush: paint a mask on the selected layer, Alt to erase"),
     (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
 ];
+
+/// Height of the floating tool bar: 32px buttons + 4px padding + 1px border.
+pub const TOOL_BAR_HEIGHT: Pixels = px(42.);
+/// Bottom inset of the floating tool bar.
+pub const TOOL_BAR_BOTTOM: Pixels = spacing::XS2;
 
 /// Selected viewport tool.
 pub const ACCENT: u32 = 0x3b82f6;
@@ -180,7 +183,7 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
     let tool = state.canvas.tool;
     div()
         .absolute()
-        .bottom(spacing::XS2)
+        .bottom(TOOL_BAR_BOTTOM)
         .left_0()
         .right_0()
         .flex()
@@ -237,10 +240,10 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option
             .id("zoom-indicator")
             .block_mouse_except_scroll()
             .absolute()
-            .bottom(spacing::XS2)
+            .bottom(TOOL_BAR_BOTTOM)
             .left(spacing::XS2)
             // The tool bar's height: 32px buttons, 4px padding, 1px border.
-            .h(px(42.))
+            .h(TOOL_BAR_HEIGHT)
             .gap(spacing::XS4)
             .px(spacing::XS3)
             .rounded(radius::LG)

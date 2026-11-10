@@ -1,8 +1,9 @@
-//! Transform tool: move / scale / rotate the image layer
-//! (`drawImageLayerOverlay` and the `image_*` gestures in `Viewport.tsx`).
-//! Moves snap to artboard and layer edges/centers (cmd disables snapping);
-//! shift keeps the aspect while scaling and snaps rotation to 5 degrees.
-//! The layer re-renders live during the drag and commits as one edit on release.
+//! Image layer transform mode: move / scale / rotate the image layer while it
+//! is selected (`drawImageLayerOverlay` and the `image_*` gestures in
+//! `Viewport.tsx`). Moves snap to artboard and layer edges/centers (cmd
+//! disables snapping); shift keeps the aspect while scaling and snaps rotation
+//! to 5 degrees. The layer re-renders live during the drag and commits as one
+//! edit on release.
 
 use gpui::{App, Context, CursorStyle, Window};
 use shade_canvas::layer_transform::{
@@ -26,7 +27,7 @@ pub struct ImageTransformOverlay;
 
 /// Screen geometry of the edited layer: `(layer_idx, transform, corners, center)`.
 pub fn layer_box(store: &Store, view: &OverlayView) -> Option<(usize, ImageTransform, [Point; 4], Point)> {
-    if store.canvas.tool != Tool::Transform {
+    if store.canvas.tool != Tool::Select || store.selected_image_layer().is_none() {
         return None;
     }
     let artboard = store.selected_artboard()?;
