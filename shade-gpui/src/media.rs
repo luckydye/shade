@@ -601,6 +601,41 @@ impl Store {
             .collect()
     }
 
+    /// Rating shared by the rateable selected items; `None` when they differ
+    /// or none is rated.
+    pub fn selection_rating(&self) -> Option<u8> {
+        let mut ratings = self
+            .selected_items()
+            .into_iter()
+            .filter(|item| item.collection_fingerprint().is_some())
+            .map(|item| item.rating);
+        let first = ratings.next().flatten()?;
+        ratings.all(|rating| rating == Some(first)).then_some(first)
+    }
+
+    /// Rate every rateable selected item; `None` clears the rating.
+    pub fn set_selection_rating(&mut self, rating: Option<u8>, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self
+            .selected_items()
+            .into_iter()
+            .filter_map(|item| item.collection_fingerprint().map(str::to_owned))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.media_job(
+            false,
+            move |app| async move {
+                for id in ids {
+                    app.set_media_rating(id, rating).await?;
+                }
+                Ok(())
+            },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
     /// Tile click: shift extends, cmd/ctrl toggles, plain click opens.
     pub fn click_item(&mut self, key: &str, modifiers: Modifiers, cx: &mut Context<Self>) {
         self.media.selection.focused = Some(key.to_owned());

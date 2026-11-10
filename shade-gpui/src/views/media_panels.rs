@@ -5,12 +5,13 @@ use gpui::{div, prelude::*, px, Context, Entity, FontWeight, SharedString};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
+use gpui_component::rating::Rating;
 use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 
 use crate::media::{DraggedCollection, DraggedMedia};
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS};
-use crate::views::library::{act, library_select, DragBadge, LibraryView};
+use crate::views::library::{act, library_select, theme_hex, DragBadge, LibraryView, AMBER};
 
 pub const COLLECTION_SIDEBAR_WIDTH: f32 = 240.;
 /// Height of the sidebar header and the grid bar, so their borders line up.
@@ -168,8 +169,14 @@ pub fn count_label(count: usize, style: &Style) -> impl IntoElement {
     div().flex_shrink_0().text_size(FONT_SIZE_SM).text_color(style.text_faint).child(format_count(count))
 }
 
-pub fn bar_button(id: &'static str, label: &'static str) -> Button {
-    Button::new(id).outline().xsmall().label(label)
+pub fn bar_button(id: &'static str, label: &'static str, style: &Style) -> Button {
+    Button::new(id)
+        .secondary()
+        .small()
+        .label(label)
+        .h(px(28.))
+        .px(spacing::XS3)
+        .text_color(style.text_muted)
 }
 
 pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
@@ -186,6 +193,11 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
         .map(|l| (l.id.clone(), l.name.clone()))
         .collect();
     let copy_store = store.clone();
+    let rating_store = store.clone();
+    let rateable = state
+        .selected_items()
+        .iter()
+        .any(|item| item.collection_fingerprint().is_some());
     div()
         .absolute()
         .left_0()
@@ -201,16 +213,43 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                 .py(px(6.))
                 .rounded(radius::LG)
                 .border_1()
-                .border_color(style.border)
+                .border_color(style.panel_border)
                 .bg(style.surface_header)
                 .shadow_lg()
-                .child(div().pl(spacing::XS5).text_color(style.text_faint).child(format!("{count} selected")))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(spacing::XS3)
+                        .pl(spacing::XS5)
+                        .child(div().text_color(style.text_faint).child(format!("{count} selected")))
+                        .when(rateable, |row| {
+                            row.child(
+                                Rating::new("selection-rating")
+                                    .value(usize::from(state.selection_rating().unwrap_or(0)))
+                                    .xsmall()
+                                    .color(theme_hex(AMBER))
+                                    .on_click(move |value, _, cx| {
+                                        let rating = u8::try_from(*value).expect("rating fits in u8");
+                                        rating_store.update(cx, |s, cx| {
+                                            s.set_selection_rating((rating > 0).then_some(rating), cx)
+                                        });
+                                    }),
+                            )
+                        }),
+                )
                 .child(
                     h_flex()
                         .gap(spacing::XS4)
-                        .child(bar_button("open-selected", "Open Selected").on_click(act(store, |s, cx| s.open_selected(cx))))
-                        .child(bar_button("export-selected", "Export Selected").disabled(busy).on_click(act(store, |s, cx| s.export_selected(cx))))
-                        .child(bar_button("apply-preset", "Apply Preset").disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, cx| {
+                        .child(
+                            bar_button("open-selected", "Open Selected", style)
+                                .on_click(act(store, |s, cx| s.open_selected(cx))),
+                        )
+                        .child(
+                            bar_button("export-selected", "Export Selected", style)
+                                .disabled(busy)
+                                .on_click(act(store, |s, cx| s.export_selected(cx))),
+                        )
+                        .child(bar_button("apply-preset", "Apply Preset", style).disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, cx| {
                             let presets = presets_store.read(cx).core.app.list_presets();
                             match presets {
                                 Ok(presets) if presets.is_empty() => menu = menu.label("No presets saved"),
@@ -228,7 +267,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                                 PopupMenuItem::new("Clear Edits").on_click(act(&presets_store, |s, cx| s.clear_edits_of_selected(cx))),
                             )
                         }))
-                        .child(bar_button("add-to-collection", "Add to Collection").dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
+                        .child(bar_button("add-to-collection", "Add to Collection", style).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
                             for (id, name) in &collections {
                                 let id = id.clone();
                                 menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&collection_store, move |s, cx| {
@@ -242,7 +281,7 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                             })))
                         }))
                         .when(!copy_targets.is_empty(), |bar| {
-                            bar.child(bar_button("copy-to-library", "Copy to Library").disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
+                            bar.child(bar_button("copy-to-library", "Copy to Library", style).disabled(busy).dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |mut menu, _, _| {
                                 for (id, name) in &copy_targets {
                                     let id = id.clone();
                                     menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&copy_store, move |s, cx| {
@@ -255,20 +294,27 @@ pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> imp
                         })
                         .when(state.media.selected_collection.is_some(), |bar| {
                             bar.child(
-                                bar_button("remove-from-collection", "Remove from Collection")
+                                bar_button("remove-from-collection", "Remove from Collection", style)
                                     .danger()
+                                    .outline()
+                                    .text_color(style.text_danger)
                                     .on_click(act(store, |s, cx| s.remove_selected_from_collection(cx))),
                             )
                         })
                         .when(state.can_write_active_library(), |bar| {
                             bar.child(
-                                bar_button("delete-selected", "Delete Selected")
+                                bar_button("delete-selected", "Delete Selected", style)
                                     .danger()
+                                    .outline()
+                                    .text_color(style.text_danger)
                                     .disabled(busy)
                                     .on_click(act(store, |s, cx| s.delete_selected(cx))),
                             )
                         })
-                        .child(bar_button("clear-selection", "Clear").on_click(act(store, |s, cx| s.cancel_selection(cx)))),
+                        .child(
+                            bar_button("clear-selection", "Clear", style)
+                                .on_click(act(store, |s, cx| s.cancel_selection(cx))),
+                        ),
                 ),
         )
 }

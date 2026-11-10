@@ -10,8 +10,9 @@ use gpui::{
     Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
     ObjectFit, ScrollEvent, Window,
 };
+use gpui_component::rating::Rating;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{h_flex, Icon};
+use gpui_component::{h_flex, Icon, Sizable};
 use shade_canvas::grid::{world_grid_lines, GridLevel};
 use shade_canvas::types::{Point, Rect, WorldTransform};
 use shade_canvas::view::rect_union;
@@ -24,6 +25,7 @@ use crate::store::{Preview, Store};
 use crate::theme::{self, radius, spacing, Style};
 use crate::views::inspector::Inspector;
 use crate::views::layer_controls::LayerControls;
+use crate::views::library::AMBER;
 use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 
@@ -327,6 +329,37 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
             .child("x")
             .on_click(move |_, _, cx| target.update(cx, |s, cx| s.close_artboard(id, cx)));
         chrome.push(anchor(view, local, Placement::TOP_RIGHT, offset, close));
+        if selected {
+            if let Some((rating, _)) = state.open_image_rating() {
+                let target = entity.clone();
+                let stars = div()
+                    .id(("artboard-rating", id as usize))
+                    .block_mouse_except_scroll()
+                    .h(px(ARTBOARD_CHIP_HEIGHT))
+                    .px(spacing::XS4)
+                    .flex()
+                    .items_center()
+                    .rounded(radius::FULL)
+                    .border_1()
+                    .border_color(style.panel_border)
+                    .bg(style.panel)
+                    .shadow_lg()
+                    .text_color(style.text_muted)
+                    .child(
+                        Rating::new(("artboard-rating-stars", id as usize))
+                            .value(usize::from(rating.unwrap_or(0)))
+                            .small()
+                            .color(theme::c(AMBER))
+                            .on_click(move |value, _, cx| {
+                                let rating = u8::try_from(*value).expect("rating fits in u8");
+                                target.update(cx, |s, cx| {
+                                    s.set_open_image_rating((rating > 0).then_some(rating), cx)
+                                });
+                            }),
+                    );
+                chrome.push(anchor(view, local, Placement::TOP, offset, stars));
+            }
+        }
     }
     chrome
 }

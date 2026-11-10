@@ -603,6 +603,27 @@ impl Store {
         self.images.iter().position(|image| image.source_name() == source)
     }
 
+    /// Rating of the open document's library item, with the id it is stored
+    /// under. `None` when the document is not part of the active library.
+    pub fn open_image_rating(&self) -> Option<(Option<u8>, &str)> {
+        let item = &self.images[self.open_image_index()?];
+        Some((item.rating, item.collection_fingerprint()?))
+    }
+
+    /// Store the open document's rating; `None` clears it.
+    pub fn set_open_image_rating(&mut self, rating: Option<u8>, cx: &mut Context<Self>) {
+        let Some((_, id)) = self.open_image_rating() else {
+            return;
+        };
+        let id = id.to_owned();
+        self.media_job(
+            false,
+            move |app| async move { app.set_media_rating(id, rating).await },
+            |_, (), _| {},
+            cx,
+        );
+    }
+
     /// Open the previous (`-1`) or next (`1`) image of the active library.
     pub fn step_image(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(current) = self.open_image_index() else {
