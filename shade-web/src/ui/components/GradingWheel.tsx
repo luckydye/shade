@@ -2,7 +2,7 @@ import { type Component, createSignal } from "solid-js";
 import { setIsAdjustmentSliderActive } from "../utils/editor-store";
 import { rgbToScopeVector, SCOPE_TARGETS } from "./ColorWheel";
 
-const DISK = 168;
+const DISK = 232;
 const CX = DISK / 2;
 const CY = DISK / 2;
 const RING_OUTER = DISK / 2 - 2;
