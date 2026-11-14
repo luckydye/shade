@@ -3,6 +3,7 @@ import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import type {
   ArtboardBackgroundColor,
+  ColorWheelValues,
   CurveControlPoint,
   GradientMaskParams,
   ImageTransformValues,
@@ -188,6 +189,9 @@ function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unkno
           vibrancy: params.vibrancy as number,
           temperature: params.temperature as number,
           tint: params.tint as number,
+          lift: params.color_lift as ColorWheelValues,
+          gamma: params.color_gamma as ColorWheelValues,
+          gain: params.color_gain as ColorWheelValues,
         },
       });
       return;

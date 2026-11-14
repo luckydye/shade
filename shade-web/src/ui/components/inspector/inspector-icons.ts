@@ -27,6 +27,7 @@ export const focusGlyphs: Record<MobileLayerFocus, string> = {
   light: sparkSvg,
   levels: toneSvg,
   color: dropletSvg,
+  color_wheels: circleSvg,
   wb: toneSvg,
   curves: curveSvg,
   ls_curve: curveSvg,

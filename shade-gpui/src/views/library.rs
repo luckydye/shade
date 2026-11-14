@@ -213,7 +213,7 @@ pub fn library_indicator(library: &MediaLibrary) -> Option<Hsla> {
     }
 }
 
-/// Progress of the running media job, search and zoom.
+/// Search, progress of the running media job and zoom.
 pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl IntoElement {
     let store = &view.store;
     let zoom = state.tile_size_index;
@@ -230,7 +230,6 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
         .px(spacing::XS3)
         .border_b_1()
         .border_color(style.border)
-        .child(div().flex_1().min_w_0().truncate().text_color(style.text_faint).children(progress))
         .child(
             div().w(px(280.)).child(
                 Input::new(&view.search)
@@ -238,6 +237,7 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
                     .prefix(Icon::new(IconName::Search).text_color(style.text_faint)),
             ),
         )
+        .child(div().flex_1().min_w_0().truncate().text_color(style.text_faint).children(progress))
         .child(
             h_flex()
                 .gap(px(2.))

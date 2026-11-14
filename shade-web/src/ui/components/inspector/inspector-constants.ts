@@ -1,3 +1,4 @@
+import type { ColorValues } from "../../types";
 import type { LayerInfo } from "../../utils/editor-store";
 import { IDENTITY_LUT } from "./curve-utils";
 
@@ -5,6 +6,7 @@ export type MobileLayerFocus =
   | "light"
   | "levels"
   | "color"
+  | "color_wheels"
   | "wb"
   | "curves"
   | "ls_curve"
@@ -19,6 +21,7 @@ export const ADD_LAYER_FOCI = [
   "light",
   "levels",
   "color",
+  "color_wheels",
   "wb",
   "curves",
   "ls_curve",
@@ -40,12 +43,29 @@ export const DEFAULT_TONE = {
   gamma: 1,
 } as const;
 
+export const DEFAULT_COLOR_WHEEL = { x: 0, y: 0, exposure: 0, saturation: 1 } as const;
+
 export const DEFAULT_COLOR = {
   saturation: 1,
   vibrancy: 0,
   temperature: 0,
   tint: 0,
+  lift: DEFAULT_COLOR_WHEEL,
+  gamma: DEFAULT_COLOR_WHEEL,
+  gain: DEFAULT_COLOR_WHEEL,
 } as const;
+
+/** `apply_edit` params that write `color` as a whole. */
+export const colorEditParams = (color: ColorValues) => ({
+  op: "color" as const,
+  saturation: color.saturation,
+  vibrancy: color.vibrancy,
+  temperature: color.temperature,
+  tint: color.tint,
+  color_lift: color.lift,
+  color_gamma: color.gamma,
+  color_gain: color.gain,
+});
 
 export const DEFAULT_VIGNETTE = { amount: 0 } as const;
 export const DEFAULT_SHARPEN = { amount: 0 } as const;
@@ -87,6 +107,7 @@ export const focusLabels: Record<MobileLayerFocus, string> = {
   light: "Light",
   levels: "Levels",
   color: "Color",
+  color_wheels: "Wheels",
   wb: "WB",
   curves: "Curves",
   ls_curve: "LS Curve",

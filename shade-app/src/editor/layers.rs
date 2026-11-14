@@ -1,7 +1,7 @@
 use super::state::{non_image_layer_data, EditorState};
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
-use shade_lib::{linear_lut, AdjustmentOp, CurveControlPoint, MaskParams};
+use shade_lib::{linear_lut, AdjustmentOp, ColorWheel, CurveControlPoint, MaskParams};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetImageTransformParams {
@@ -352,10 +352,9 @@ impl Default for ColorValues {
             vibrancy: 0.0,
             temperature: 0.0,
             tint: 0.0,
-            gain_x: 0.0,
-            gain_y: 0.0,
-            gain_exposure: 0.0,
-            gain_saturation: 1.0,
+            lift: ColorWheel::NEUTRAL,
+            gamma: ColorWheel::NEUTRAL,
+            gain: ColorWheel::NEUTRAL,
         }
     }
 }
@@ -379,10 +378,9 @@ pub struct ColorValues {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
-    pub gain_x: f32,
-    pub gain_y: f32,
-    pub gain_exposure: f32,
-    pub gain_saturation: f32,
+    pub lift: ColorWheel,
+    pub gamma: ColorWheel,
+    pub gain: ColorWheel,
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct VignetteValues {

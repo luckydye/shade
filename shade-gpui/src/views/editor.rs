@@ -34,16 +34,25 @@ pub const ICON_TEXT: &[u8] = include_bytes!("../../assets/icons/tool-text.svg");
 pub const ICON_BRUSH: &[u8] = include_bytes!("../../assets/icons/tool-brush.svg");
 pub const ICON_GRADIENT: &[u8] = include_bytes!("../../assets/icons/tool-gradient.svg");
 
-pub const TOOLS: [(Tool, &str, &[u8], &str); 5] = [
-    (Tool::Select, "tool-select", ICON_SELECT, "Select"),
-    (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles, drag just outside the frame to rotate"),
-    (Tool::Text, "tool-text", ICON_TEXT, "Text: click to add, click existing text to edit"),
-    (Tool::Brush, "tool-brush", ICON_BRUSH, "Mask brush: paint a mask on the selected layer, Alt to erase"),
-    (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
+pub type ToolEntry = (Tool, &'static str, &'static [u8], &'static str);
+
+/// Viewport tools, grouped by kind; each group is one block of the tool bar.
+pub const TOOL_GROUPS: [&[ToolEntry]; 3] = [
+    &[
+        (Tool::Select, "tool-select", ICON_SELECT, "Select"),
+        (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles, drag just outside the frame to rotate"),
+    ],
+    &[(Tool::Text, "tool-text", ICON_TEXT, "Text: click to add, click existing text to edit")],
+    &[
+        (Tool::Brush, "tool-brush", ICON_BRUSH, "Mask brush: paint a mask on the selected layer, Alt to erase"),
+        (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
+    ],
 ];
 
-/// Height of the floating tool bar: 32px buttons + 4px padding + 1px border.
-pub const TOOL_BAR_HEIGHT: Pixels = px(42.);
+/// Side of a tool tile.
+pub const TOOL_TILE: Pixels = px(32.);
+/// Height of the floating tool bar: a tile plus the group's 1px border.
+pub const TOOL_BAR_HEIGHT: Pixels = px(34.);
 /// Bottom inset of the floating tool bar.
 pub const TOOL_BAR_BOTTOM: Pixels = spacing::XS2;
 
@@ -179,9 +188,11 @@ pub fn opening_overlay(state: &Store, style: &Style) -> impl IntoElement {
         })
 }
 
-/// Floating pill at the bottom center choosing the viewport tool.
+/// Tool bar at the bottom center choosing the viewport tool: one block of
+/// flush tiles per tool group, the active tile highlighted like the view switch.
 pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
     let tool = state.canvas.tool;
+    let inner_radius = radius::MD - px(1.);
     div()
         .absolute()
         .bottom(TOOL_BAR_BOTTOM)
@@ -193,35 +204,37 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
             h_flex()
                 .id("viewport-tools")
                 .block_mouse_except_scroll()
-                .gap(px(2.))
-                .p(px(4.))
-                .rounded(radius::LG)
-                .border_1()
-                .border_color(style.panel_border)
-                .bg(style.panel)
-                .shadow_lg()
-                .children(TOOLS.map(|(kind, id, icon, tooltip)| {
-                    let target = entity.clone();
-                    let selected = tool == kind;
-                    div()
-                        .id(id)
-                        .size(px(32.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                .gap(spacing::XS5)
+                .children(TOOL_GROUPS.map(|group| {
+                    let last = group.len() - 1;
+                    h_flex()
                         .rounded(radius::MD)
                         .border_1()
-                        .cursor_pointer()
-                        .map(|button| match selected {
-                            true => button.bg(theme::c(ACCENT).opacity(0.22)).border_color(theme::c(ACCENT).opacity(0.7)).text_color(style.text),
-                            false => button
-                                .border_color(gpui::transparent_black())
-                                .text_color(style.text_muted)
-                                .hover(|button| button.bg(style.surface_hover).text_color(style.text)),
-                        })
-                        .child(Icon::default().data(icon).size_4())
-                        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
-                        .on_click(move |_, _, cx| target.update(cx, |s, cx| s.set_tool(kind, cx)))
+                        .border_color(style.panel_border)
+                        .bg(style.panel)
+                        .shadow_lg()
+                        .children(group.iter().enumerate().map(|(i, &(kind, id, icon, tooltip))| {
+                            let target = entity.clone();
+                            div()
+                                .id(id)
+                                .size(TOOL_TILE)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .when(i == 0, |tile| tile.rounded_l(inner_radius))
+                                .when(i == last, |tile| tile.rounded_r(inner_radius))
+                                .when(i > 0, |tile| tile.border_l_1().border_color(style.panel_border))
+                                .map(|tile| match tool == kind {
+                                    true => tile.bg(style.surface_active.opacity(1.4)).text_color(style.text),
+                                    false => tile
+                                        .text_color(style.text_muted)
+                                        .hover(|tile| tile.bg(style.surface_hover).text_color(style.text)),
+                                })
+                                .child(Icon::default().data(icon).size_4())
+                                .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+                                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.set_tool(kind, cx)))
+                        }))
                 })),
         )
 }
@@ -243,7 +256,6 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option
             .absolute()
             .bottom(TOOL_BAR_BOTTOM)
             .left(spacing::XS2)
-            // The tool bar's height: 32px buttons, 4px padding, 1px border.
             .h(TOOL_BAR_HEIGHT)
             .gap(spacing::XS4)
             .px(spacing::XS3)
@@ -338,11 +350,10 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
                     .px(spacing::XS4)
                     .flex()
                     .items_center()
-                    .rounded(radius::FULL)
+                    .rounded(radius::SM)
                     .border_1()
-                    .border_color(style.panel_border)
-                    .bg(style.panel)
-                    .shadow_lg()
+                    .border_color(style.border)
+                    .bg(style.surface_header)
                     .text_color(style.text_muted)
                     .child(
                         Rating::new(("artboard-rating-stars", id as usize))

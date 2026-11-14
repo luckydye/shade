@@ -57,6 +57,7 @@ import { useLayerStack } from "../utils/use-layer-stack";
 import { useArtboardRating, useOpenImage } from "../utils/use-open-image";
 import { useToneSmoothing } from "../utils/use-tone-smoothing";
 import { Button } from "./Button";
+import { colorEditParams, DEFAULT_COLOR } from "./inspector/inspector-constants";
 import { MediaRating } from "./MediaRating";
 import { Slider } from "./Slider";
 import { TextQuickControls } from "./TextQuickControls";
@@ -1043,18 +1044,11 @@ export const Viewport: Component = () => {
     if (!sample) {
       return true;
     }
-    const current = {
-      saturation: layer.adjustments?.color?.saturation ?? 1,
-      vibrancy: layer.adjustments?.color?.vibrancy ?? 0,
-      temperature: layer.adjustments?.color?.temperature ?? 0,
-      tint: layer.adjustments?.color?.tint ?? 0,
-    };
+    const current = { ...DEFAULT_COLOR, ...layer.adjustments?.color };
     const correction = whiteBalanceCorrectionFromColor(sample);
     void layers.applyEdit({
       layer_idx: layerIdx,
-      op: "color",
-      saturation: current.saturation,
-      vibrancy: current.vibrancy,
+      ...colorEditParams(current),
       temperature: clamp(current.temperature + correction.temperature, -1, 1),
       tint: clamp(current.tint + correction.tint, -1, 1),
     });

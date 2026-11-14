@@ -19,14 +19,14 @@ use shade_canvas::scope::{
 use shade_canvas::types::Point;
 
 use crate::adjustments::{
-    op_params, AdjustmentField, AdjustmentOp, CurveKind, HslChannel, GAIN_FIELDS,
+    op_params, AdjustmentField, AdjustmentOp, ColorZone, CurveKind, HslChannel,
 };
 use crate::store::{display_name, Store};
 
 /// Side of the HSL wheel element in logical pixels.
 pub const WHEEL_SIZE: f64 = 288.0;
-/// Side of the gain wheel disk in logical pixels.
-pub const GAIN_WHEEL_SIZE: f64 = 168.0;
+/// Side of the lift / gamma / gain wheel disk in logical pixels.
+pub const COLOR_WHEEL_SIZE: f64 = 120.0;
 /// Device pixels per logical pixel of the baked wheel bitmap.
 pub const WHEEL_BITMAP_SCALE: f64 = 2.0;
 /// Pixels sampled from the preview for histogram and vectorscope.
@@ -85,20 +85,21 @@ impl Store {
         });
     }
 
-    /// Move the gain wheel puck to vectorscope `(x, y)`, kept inside the unit disk.
-    pub fn set_gain_puck(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+    /// Move the puck of `zone`'s color wheel to vectorscope `(x, y)`, kept
+    /// inside the unit disk.
+    pub fn set_wheel_puck(&mut self, zone: ColorZone, x: f32, y: f32, cx: &mut Context<Self>) {
         let scale = 1.0 / x.hypot(y).max(1.0);
         self.edit_adjustment(cx, |values, idx| {
-            AdjustmentField::GainX.set(values, x * scale);
-            AdjustmentField::GainY.set(values, y * scale);
+            AdjustmentField::WheelX(zone).set(values, x * scale);
+            AdjustmentField::WheelY(zone).set(values, y * scale);
             op_params(values, AdjustmentOp::Color, idx)
         });
     }
 
-    /// Reset the gain wheel (puck, exposure and saturation) in one edit.
-    pub fn reset_gain(&mut self, cx: &mut Context<Self>) {
+    /// Reset `zone`'s color wheel (puck, exposure and saturation) in one edit.
+    pub fn reset_wheel(&mut self, zone: ColorZone, cx: &mut Context<Self>) {
         self.edit_adjustment(cx, |values, idx| {
-            for field in GAIN_FIELDS {
+            for field in zone.fields() {
                 field.set(values, field.default_value());
             }
             op_params(values, AdjustmentOp::Color, idx)
@@ -292,12 +293,12 @@ pub fn wheel_base() -> &'static (usize, Vec<u8>) {
     BASE.get_or_init(|| bake_wheel_base(WHEEL_SIZE, 0.0))
 }
 
-/// Gain wheel disk: hue ring plus a hue field fading in towards the rim.
-pub fn gain_wheel_image() -> Arc<RenderImage> {
+/// Color wheel disk: hue ring plus a hue field fading in towards the rim.
+pub fn color_wheel_image() -> Arc<RenderImage> {
     static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
     IMAGE
         .get_or_init(|| {
-            let (size, pixels) = bake_wheel_base(GAIN_WHEEL_SIZE, 0.22);
+            let (size, pixels) = bake_wheel_base(COLOR_WHEEL_SIZE, 0.22);
             let buffer = RgbaImage::from_raw(size as u32, size as u32, pixels)
                 .expect("wheel bitmap size matches its pixels");
             Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(buffer)]))

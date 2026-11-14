@@ -320,3 +320,61 @@ pub fn hsl_wheel(view: WheelView, style: Style, on_down: OnDown) -> Canvas<Hitbo
         on_down,
     )
 }
+
+/// Where the color wheel disk sits inside the widget bounds.
+#[derive(Clone, Copy)]
+pub struct ColorWheelGeometry {
+    pub center: gpui::Point<Pixels>,
+    /// Wheel geometry of the disk, local to its square.
+    pub disk: WheelGeometry,
+    pub disk_bounds: Bounds<Pixels>,
+}
+
+impl ColorWheelGeometry {
+    pub fn new(bounds: Bounds<Pixels>, disk_size: f64) -> Self {
+        let center = bounds.center();
+        let half = px(disk_size as f32 / 2.);
+        Self {
+            center,
+            disk: WheelGeometry::new(disk_size),
+            disk_bounds: Bounds::new(point(center.x - half, center.y - half), size(half * 2., half * 2.)),
+        }
+    }
+
+    /// Pixels per unit of puck travel.
+    pub fn puck_scale(&self) -> f32 {
+        self.disk.scope_radius as f32
+    }
+
+    pub fn puck_position(&self, x: f32, y: f32) -> gpui::Point<Pixels> {
+        let s = self.puck_scale();
+        point(self.center.x + px(x * s), self.center.y + px(y * s))
+    }
+}
+
+pub struct ColorWheelView {
+    pub image: Arc<RenderImage>,
+    pub disk_size: f64,
+    pub puck: (f32, f32),
+}
+
+/// Color balance wheel with a draggable puck.
+pub fn color_wheel(view: ColorWheelView, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
+    interactive_canvas(
+        CursorStyle::Crosshair,
+        move |bounds, window, _| {
+            let g = ColorWheelGeometry::new(bounds, view.disk_size);
+            window
+                .paint_image(g.disk_bounds, g.disk_bounds, (g.disk_bounds.size.width / 2.).into(), view.image.clone(), 0, false)
+                .expect("failed to paint the color wheel");
+            let r = px(g.puck_scale());
+            let center = g.center;
+            let guide = style.vectorscope_guide_soft;
+            stroke(window, &[point(center.x - r, center.y), point(center.x + r, center.y)], 1., guide, None);
+            stroke(window, &[point(center.x, center.y - r), point(center.x, center.y + r)], 1., guide, None);
+            let puck = g.puck_position(view.puck.0, view.puck.1);
+            circle(window, puck, 5., style.text_strong, 1.5, style.vectorscope_point_stroke);
+        },
+        on_down,
+    )
+}

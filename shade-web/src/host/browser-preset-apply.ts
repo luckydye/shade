@@ -12,6 +12,7 @@ import {
   setLayerOpacity,
   setLayerVisible,
 } from "../ui/bridge/index";
+import { colorEditParams } from "../ui/components/inspector/inspector-constants";
 import type { AdjustmentValues, BrowserPresetLayer } from "../ui/types";
 
 function requiredNumber(value: number | null | undefined, label: string) {
@@ -38,11 +39,7 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
   if (adjustments.color) {
     await applyEdit({
       layer_idx: layerIdx,
-      op: "color",
-      saturation: adjustments.color.saturation,
-      vibrancy: adjustments.color.vibrancy,
-      temperature: adjustments.color.temperature,
-      tint: adjustments.color.tint,
+      ...colorEditParams(adjustments.color),
     });
   }
   if (adjustments.curves) {

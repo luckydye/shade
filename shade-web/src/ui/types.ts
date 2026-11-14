@@ -75,6 +75,18 @@ export interface ColorValues {
   vibrancy: number;
   temperature: number;
   tint: number;
+  lift: ColorWheelValues;
+  gamma: ColorWheelValues;
+  gain: ColorWheelValues;
+}
+
+/** One tonal zone's color wheel (shade-lib `ColorWheel`). */
+export interface ColorWheelValues {
+  /** Puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk. */
+  x: number;
+  y: number;
+  exposure: number;
+  saturation: number;
 }
 
 export interface HslValues {

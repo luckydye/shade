@@ -22,10 +22,9 @@
                 "vibrancy": 0.12,
                 "temperature": 0.08,
                 "tint": 0.01,
-                "gain_x": 0.0,
-                "gain_y": 0.0,
-                "gain_exposure": 0.0,
-                "gain_saturation": 1.0
+                "lift": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gamma": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gain": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 }
               }
             },
             {

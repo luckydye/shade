@@ -127,13 +127,50 @@ pub struct ColorParams {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
-    /// Gain wheel puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk.
-    pub gain_x: f32,
-    pub gain_y: f32,
-    /// Highlight exposure in stops.
-    pub gain_exposure: f32,
-    /// Highlight saturation multiplier.
-    pub gain_saturation: f32,
+    /// Shadows wheel.
+    pub lift: ColorWheel,
+    /// Midtones wheel.
+    pub gamma: ColorWheel,
+    /// Highlights wheel.
+    pub gain: ColorWheel,
+}
+
+/// One tonal zone's color wheel: a color balance puck plus exposure and
+/// saturation, applied weighted by the zone (shadows / midtones / highlights).
+#[repr(C)]
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    bytemuck::Pod,
+    bytemuck::Zeroable,
+)]
+pub struct ColorWheel {
+    /// Puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk.
+    pub x: f32,
+    pub y: f32,
+    /// Exposure in stops.
+    pub exposure: f32,
+    /// Saturation multiplier.
+    pub saturation: f32,
+}
+
+impl ColorWheel {
+    pub const NEUTRAL: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        exposure: 0.0,
+        saturation: 1.0,
+    };
+}
+
+impl Default for ColorWheel {
+    fn default() -> Self {
+        Self::NEUTRAL
+    }
 }
 
 impl ColorParams {
@@ -143,10 +180,9 @@ impl ColorParams {
         vibrancy: 0.0,
         temperature: 0.0,
         tint: 0.0,
-        gain_x: 0.0,
-        gain_y: 0.0,
-        gain_exposure: 0.0,
-        gain_saturation: 1.0,
+        lift: ColorWheel::NEUTRAL,
+        gamma: ColorWheel::NEUTRAL,
+        gain: ColorWheel::NEUTRAL,
     };
 
     /// Whether applying these would leave every pixel alone.

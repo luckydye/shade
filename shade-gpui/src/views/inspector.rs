@@ -24,9 +24,11 @@ use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPo
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 
 use crate::adjustments::{
-    AdjustmentField, CurveKind, HslChannel, ICON_PICKER, ICON_VECTORSCOPE,
+    AdjustmentField, ColorZone, CurveKind, HslChannel, ICON_PICKER, ICON_RESET, ICON_VECTORSCOPE,
 };
-use crate::inspector_state::{hsl_wheel_points, PreviewScopes, WHEEL_SIZE};
+use crate::inspector_state::{
+    color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
+};
 use crate::store::Store;
 use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::layers_panel::LayersPanel;
@@ -34,8 +36,9 @@ use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 use crate::views::presets_panel::PresetsPanel;
 use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::inspector_widgets::{
-    curve_editor, curve_position, hsl_wheel, slider_bar, CurveView, SliderBar, WheelView,
-    CURVE_HEIGHT, CURVE_HIT_RADIUS, WHEEL_HIT_RADIUS,
+    color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, CurveView,
+    ColorWheelGeometry, ColorWheelView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS,
+    WHEEL_HIT_RADIUS,
 };
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
@@ -85,6 +88,14 @@ pub enum Drag {
         angle: f64,
         pointer: gpui::Point<Pixels>,
         constrained: bool,
+    },
+    /// Color wheel puck: follows the pointer relatively.
+    WheelPuck {
+        zone: ColorZone,
+        start: (f32, f32),
+        pointer: gpui::Point<Pixels>,
+        /// Pixels per unit of puck travel.
+        scale: f32,
     },
 }
 
@@ -271,6 +282,13 @@ impl Inspector {
                 }
                 self.store.update(cx, |s, cx| s.set_hsl_wheel_point(channel, point, cx));
             }
+            Drag::WheelPuck { zone, start, pointer, scale } => {
+                let zone = *zone;
+                let d = event.position - *pointer;
+                let x = start.0 + f32::from(d.x) / *scale;
+                let y = start.1 + f32::from(d.y) / *scale;
+                self.store.update(cx, |s, cx| s.set_wheel_puck(zone, x, y, cx));
+            }
         }
         self.store.update(cx, |s, cx| s.defer_final_preview(cx));
         cx.notify();
@@ -407,6 +425,19 @@ impl Inspector {
             pointer: event.position,
             constrained: event.modifiers.shift,
         }, cx);
+    }
+
+    pub fn color_wheel_down(&mut self, zone: ColorZone, event: &MouseDownEvent, bounds: gpui::Bounds<Pixels>, cx: &mut Context<Self>) {
+        if event.click_count >= 2 {
+            self.store.update(cx, |s, cx| s.set_wheel_puck(zone, 0., 0., cx));
+            return;
+        }
+        let g = ColorWheelGeometry::new(bounds, COLOR_WHEEL_SIZE);
+        let start = (
+            self.field_value(AdjustmentField::WheelX(zone), cx),
+            self.field_value(AdjustmentField::WheelY(zone), cx),
+        );
+        self.start_drag(Drag::WheelPuck { zone, start, pointer: event.position, scale: g.puck_scale() }, cx);
     }
 
     // ── Typed values ─────────────────────────────────────────────────────
@@ -642,6 +673,12 @@ impl Inspector {
                     self.curve_row(CurveKind::Ls, values, histogram, None, style, entity),
                 ],
             ),
+            self.section(
+                "Color Wheels",
+                style,
+                entity,
+                ColorZone::ALL.into_iter().map(|zone| self.color_wheel_row(zone, values, style, entity)).collect(),
+            ),
             self.section("HSL", style, entity, vec![self.hsl_section(values, style, entity)]),
             self.section(
                 "Effects",
@@ -760,6 +797,59 @@ impl Inspector {
             .into_any_element()
     }
 
+    /// `zone`'s color wheel: title with a reset button, then the wheel with
+    /// its Exp / Sat sliders beside it.
+    pub fn color_wheel_row(&self, zone: ColorZone, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
+        use AdjustmentField::{WheelExposure, WheelSaturation, WheelX, WheelY};
+        let store = self.store.clone();
+        let reset = Button::new(SharedString::from(format!("reset-{zone:?}")))
+            .ghost()
+            .xsmall()
+            .icon(Icon::default().data(ICON_RESET))
+            .tooltip(format!("Reset {}", zone.label().to_lowercase()))
+            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.reset_wheel(zone, cx)));
+        let down = entity.clone();
+        let wheel = color_wheel(
+            ColorWheelView {
+                image: color_wheel_image(),
+                disk_size: COLOR_WHEEL_SIZE,
+                puck: (WheelX(zone).value(values), WheelY(zone).value(values)),
+            },
+            style,
+            Box::new(move |event, bounds, _, cx| {
+                down.update(cx, |this, cx| this.color_wheel_down(zone, event, bounds, cx));
+            }),
+        )
+        .flex_none()
+        .size(px(COLOR_WHEEL_SIZE as f32));
+        v_flex()
+            .pt(spacing::XS4)
+            .gap(px(4.))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .pl(px(10.))
+                    .text_size(FONT_SIZE_SM)
+                    .text_color(style.text_muted)
+                    .child(zone.label())
+                    .child(reset),
+            )
+            .child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(wheel)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(3.))
+                            .child(self.slider_row(WheelExposure(zone), values, None, style, entity))
+                            .child(self.slider_row(WheelSaturation(zone), values, None, style, entity)),
+                    ),
+            )
+            .into_any_element()
+    }
+
     pub fn hsl_section(&self, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
         let channel = self.hsl_channel;
         let accent = c(channel.accent());
@@ -797,6 +887,7 @@ impl Inspector {
             }));
         let header = h_flex()
             .gap(spacing::XS4)
+            .child(tabs)
             .child(
                 Button::new("hsl-scope")
                     .icon(Icon::default().data(ICON_VECTORSCOPE))
@@ -811,8 +902,7 @@ impl Inspector {
                             cx.notify();
                         })
                     }),
-            )
-            .child(tabs);
+            );
         let middle = if self.hsl_scope {
             div().flex().justify_center().py(spacing::XS4).child(self.wheel(values, style, entity)).into_any_element()
         } else {

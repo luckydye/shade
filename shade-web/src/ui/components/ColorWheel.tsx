@@ -21,7 +21,7 @@ type ScopeTarget = {
   rgb: readonly [number, number, number];
 };
 
-const SCOPE_TARGETS: readonly ScopeTarget[] = [
+export const SCOPE_TARGETS: readonly ScopeTarget[] = [
   { label: "R", color: "#ff5a5a", rgb: [1, 0, 0] },
   { label: "M", color: "#ff5cff", rgb: [1, 0, 1] },
   { label: "B", color: "#5b8dff", rgb: [0, 0, 1] },
@@ -140,7 +140,7 @@ function buildLUT(points: readonly WheelPoint[]) {
   return lut;
 }
 
-function rgbToScopeVector(r: number, g: number, b: number) {
+export function rgbToScopeVector(r: number, g: number, b: number) {
   const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   const cb = (b - luma) / 1.8556;
   const cr = (r - luma) / 1.5748;

@@ -10,7 +10,12 @@ import {
   Show,
   Switch,
 } from "solid-js";
-import type { ArtboardBackgroundColor, ImageTransformValues } from "../types";
+import type {
+  ArtboardBackgroundColor,
+  ColorValues,
+  ColorWheelValues,
+  ImageTransformValues,
+} from "../types";
 import {
   CROP_ASPECT_RATIO_OPTIONS,
   type CropAspectRatioPreset,
@@ -40,6 +45,7 @@ import { usePresets } from "../utils/use-presets";
 import { useSnapshotList } from "../utils/use-snapshot-list";
 import { Button } from "./Button";
 import { buildVectorScope, VectorScope, type WheelPoint } from "./ColorWheel";
+import { GradingWheel } from "./GradingWheel";
 import { CurvesEditor } from "./inspector/CurvesEditor";
 import {
   type ControlPoint,
@@ -52,7 +58,9 @@ import {
 } from "./inspector/curve-utils";
 import {
   ADD_LAYER_FOCI,
+  colorEditParams,
   DEFAULT_COLOR,
+  DEFAULT_COLOR_WHEEL,
   DEFAULT_CURVES,
   DEFAULT_DENOISE,
   DEFAULT_GLOW,
@@ -93,6 +101,11 @@ const VECTORSCOPE_TOGGLE_SVG = `
   <line x1="8" y1="2.5" x2="8" y2="13.5" />
   <line x1="2.5" y1="8" x2="13.5" y2="8" />
 </svg>`;
+const COLOR_ZONES = ["lift", "gamma", "gain"] as const;
+type ColorZone = (typeof COLOR_ZONES)[number];
+
+const RESET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>`;
+
 const WHITE_BALANCE_PICKER_SVG = `
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d="m10.5 2 3.5 3.5" />
@@ -346,7 +359,7 @@ export const Inspector: Component = () => {
       ...DEFAULT_TONE,
     };
   const curves = () => selectedAdjustmentLayer()?.adjustments?.curves ?? DEFAULT_CURVES;
-  const color = () => ({
+  const color = (): ColorValues => ({
     ...DEFAULT_COLOR,
     ...(selectedAdjustmentLayer()?.adjustments?.color ?? {}),
   });
@@ -563,16 +576,12 @@ export const Inspector: Component = () => {
     });
   };
 
-  const applyColor = (overrides: Partial<ReturnType<typeof color>>) => {
+  const applyColor = (overrides: Partial<ColorValues>) => {
     selectedAdjustmentLayerOrThrow();
     const c = color();
     void layers.applyEdit({
       layer_idx: state.selectedLayerIdx,
-      op: "color",
-      saturation: overrides.saturation ?? c.saturation,
-      vibrancy: overrides.vibrancy ?? c.vibrancy,
-      temperature: overrides.temperature ?? c.temperature,
-      tint: overrides.tint ?? c.tint,
+      ...colorEditParams({ ...c, ...overrides }),
     });
   };
 
@@ -660,6 +669,21 @@ export const Inspector: Component = () => {
     return (
       <div class="space-y-3xs">
         <div class="mobile-slider-fade flex gap-4xs">
+          <div class="grid h-8 rounded-lg style-surface p-0.5 grid-cols-3 transition-opacity duration-150 flex-1">
+            {(["red", "green", "blue"] as const).map((c) => (
+              <Button
+                type="button"
+                onClick={() => setHslTab(c)}
+                class={`rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
+                  hslTab() === c
+                    ? `style-surface-active ${HSL_TAB_STYLES[c].tabClass}`
+                    : "style-text-muted hover:style-text-strong"
+                }`}
+              >
+                {c}
+              </Button>
+            ))}
+          </div>
           <div class="flex justify-end transition-opacity duration-150">
             <Button
               type="button"
@@ -681,21 +705,6 @@ export const Inspector: Component = () => {
                 innerHTML={VECTORSCOPE_TOGGLE_SVG}
               />
             </Button>
-          </div>
-          <div class="grid h-8 rounded-lg style-surface p-0.5 grid-cols-3 transition-opacity duration-150 flex-1">
-            {(["red", "green", "blue"] as const).map((c) => (
-              <Button
-                type="button"
-                onClick={() => setHslTab(c)}
-                class={`rounded-md px-3xs type-control transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
-                  hslTab() === c
-                    ? `style-surface-active ${HSL_TAB_STYLES[c].tabClass}`
-                    : "style-text-muted hover:style-text-strong"
-                }`}
-              >
-                {c}
-              </Button>
-            ))}
           </div>
         </div>
         <Show
@@ -861,6 +870,62 @@ export const Inspector: Component = () => {
         max={1}
         onChange={(v) => applyColor({ vibrancy: v })}
       />
+    </>
+  );
+
+  const ColorWheelControls: Component<{ zone: ColorZone }> = (props) => {
+    const wheel = () => color()[props.zone];
+    const setWheel = (patch: Partial<ColorWheelValues>) => {
+      const next = { ...color() };
+      next[props.zone] = { ...wheel(), ...patch };
+      applyColor(next);
+    };
+    return (
+      <div class="pt-4xs">
+        <div class="flex items-center justify-between pl-2.5 text-xs capitalize style-text-muted">
+          {props.zone}
+          <Button
+            type="button"
+            onClick={() => setWheel(DEFAULT_COLOR_WHEEL)}
+            aria-label={`Reset ${props.zone}`}
+            title={`Reset ${props.zone}`}
+            class="flex h-6 w-6 items-center justify-center rounded-md style-text-muted hover:style-text-strong"
+          >
+            <span class="flex h-3.5 w-3.5 [&>svg]:h-3.5 [&>svg]:w-3.5" innerHTML={RESET_SVG} />
+          </Button>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <GradingWheel x={wheel().x} y={wheel().y} onPuck={(x, y) => setWheel({ x, y })} />
+          <div class="min-w-0 flex-1">
+            <Slider
+              label="Exp"
+              value={wheel().exposure}
+              defaultValue={DEFAULT_COLOR_WHEEL.exposure}
+              valueLabel={wheel().exposure.toFixed(2)}
+              min={-2}
+              max={2}
+              onChange={(v) => setWheel({ exposure: v })}
+            />
+            <Slider
+              label="Sat"
+              value={wheel().saturation}
+              defaultValue={DEFAULT_COLOR_WHEEL.saturation}
+              valueLabel={wheel().saturation.toFixed(2)}
+              min={0}
+              max={2}
+              onChange={(v) => setWheel({ saturation: v })}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const ColorWheelSection: Component = () => (
+    <>
+      {COLOR_ZONES.map((zone) => (
+        <ColorWheelControls zone={zone} />
+      ))}
     </>
   );
 
@@ -1303,6 +1368,9 @@ export const Inspector: Component = () => {
         </Match>
         <Match when={selectedFocus() === "color"}>
           <SaturationSliders />
+        </Match>
+        <Match when={selectedFocus() === "color_wheels"}>
+          <ColorWheelSection />
         </Match>
         <Match when={selectedFocus() === "wb"}>
           <WhiteBalanceSliders />
@@ -1961,6 +2029,9 @@ export const Inspector: Component = () => {
                   onApplyLsCurve={applyLsCurve}
                   parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-4xs gap-y-0.5 py-0.5"
                 />
+              </ControlSection>
+              <ControlSection title="Color Wheels">
+                <ColorWheelSection />
               </ControlSection>
               <ControlSection title="HSL Color Balance">
                 <HslSection />

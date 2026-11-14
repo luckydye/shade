@@ -3,9 +3,9 @@
 //! `apply_edit`. Mirrors the sliders of shade-web's `Inspector.tsx`.
 
 use gpui::SharedString;
-use shade_app::editor::{AdjustmentValues, CurvesValues, EditParams, LsCurveValues};
+use shade_app::editor::{AdjustmentValues, ColorValues, CurvesValues, EditParams, LsCurveValues};
 use shade_canvas::curve::{normalize_points, ControlPoint, CurveRange};
-use shade_lib::CurveControlPoint;
+use shade_lib::{ColorWheel, CurveControlPoint};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HslChannel {
@@ -39,6 +39,48 @@ impl HslChannel {
     }
 }
 
+/// Tonal zone of a color wheel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ColorZone {
+    Lift,
+    Gamma,
+    Gain,
+}
+
+impl ColorZone {
+    pub const ALL: [ColorZone; 3] = [ColorZone::Lift, ColorZone::Gamma, ColorZone::Gain];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorZone::Lift => "Lift",
+            ColorZone::Gamma => "Gamma",
+            ColorZone::Gain => "Gain",
+        }
+    }
+
+    /// The fields of this zone's wheel.
+    pub fn fields(self) -> [AdjustmentField; 4] {
+        use AdjustmentField::*;
+        [WheelX(self), WheelY(self), WheelExposure(self), WheelSaturation(self)]
+    }
+
+    pub fn wheel(self, color: &ColorValues) -> ColorWheel {
+        match self {
+            ColorZone::Lift => color.lift,
+            ColorZone::Gamma => color.gamma,
+            ColorZone::Gain => color.gain,
+        }
+    }
+
+    pub fn wheel_mut(self, color: &mut ColorValues) -> &mut ColorWheel {
+        match self {
+            ColorZone::Lift => &mut color.lift,
+            ColorZone::Gamma => &mut color.gamma,
+            ColorZone::Gain => &mut color.gain,
+        }
+    }
+}
+
 /// `AdjustmentOp` an edit replaces as a whole.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AdjustmentOp {
@@ -63,11 +105,11 @@ pub enum AdjustmentField {
     Tint,
     Saturation,
     Vibrancy,
-    /// Gain wheel puck (vectorscope x / y, unit disk).
-    GainX,
-    GainY,
-    GainExposure,
-    GainSaturation,
+    /// Color wheel puck (vectorscope x / y, unit disk).
+    WheelX(ColorZone),
+    WheelY(ColorZone),
+    WheelExposure(ColorZone),
+    WheelSaturation(ColorZone),
     Glow,
     Vignette,
     Sharpen,
@@ -80,15 +122,8 @@ pub enum AdjustmentField {
     HslLum(HslChannel),
 }
 
-/// Fields the gain wheel edits.
-pub const GAIN_FIELDS: [AdjustmentField; 4] = [
-    AdjustmentField::GainX,
-    AdjustmentField::GainY,
-    AdjustmentField::GainExposure,
-    AdjustmentField::GainSaturation,
-];
-
 pub const ICON_PICKER: &[u8] = include_bytes!("../assets/icons/picker.svg");
+pub const ICON_RESET: &[u8] = include_bytes!("../assets/icons/reset.svg");
 pub const ICON_VECTORSCOPE: &[u8] = include_bytes!("../assets/icons/vectorscope.svg");
 
 impl AdjustmentField {
@@ -104,10 +139,10 @@ impl AdjustmentField {
             Tint => "Tint",
             Saturation | HslSat(_) => "Saturation",
             Vibrancy => "Vibrancy",
-            GainX => "Gain X",
-            GainY => "Gain Y",
-            GainExposure => "Exp",
-            GainSaturation => "Sat",
+            WheelX(_) => "X",
+            WheelY(_) => "Y",
+            WheelExposure(_) => "Exp",
+            WheelSaturation(_) => "Sat",
             Glow => "Glow",
             Vignette => "Vignette",
             Sharpen => "Sharpen",
@@ -123,8 +158,8 @@ impl AdjustmentField {
         use AdjustmentField::*;
         match self {
             Exposure => (-5.0, 5.0),
-            GainExposure => (-2.0, 2.0),
-            Gamma | Saturation | GainSaturation => (0.0, 2.0),
+            WheelExposure(_) => (-2.0, 2.0),
+            Gamma | Saturation | WheelSaturation(_) => (0.0, 2.0),
             Blacks | Whites => (-0.1, 0.1),
             Glow | Vignette | Sharpen | Grain | DenoiseLuma | DenoiseChroma => (0.0, 1.0),
             GrainSize => (1.0, 8.0),
@@ -143,7 +178,7 @@ impl AdjustmentField {
     pub fn default_value(self) -> f32 {
         use AdjustmentField::*;
         match self {
-            Gamma | Saturation | GainSaturation | GrainSize => 1.0,
+            Gamma | Saturation | WheelSaturation(_) | GrainSize => 1.0,
             _ => 0.0,
         }
     }
@@ -152,8 +187,8 @@ impl AdjustmentField {
         use AdjustmentField::*;
         match self {
             Exposure | Gamma | Contrast | Blacks | Whites => AdjustmentOp::Tone,
-            Temperature | Tint | Saturation | Vibrancy | GainX | GainY | GainExposure
-            | GainSaturation => AdjustmentOp::Color,
+            Temperature | Tint | Saturation | Vibrancy | WheelX(_) | WheelY(_)
+            | WheelExposure(_) | WheelSaturation(_) => AdjustmentOp::Color,
             Glow => AdjustmentOp::Glow,
             Vignette => AdjustmentOp::Vignette,
             Sharpen => AdjustmentOp::Sharpen,
@@ -168,7 +203,7 @@ impl AdjustmentField {
     pub fn format(self, value: f32) -> SharedString {
         use AdjustmentField::*;
         match self {
-            Exposure | Gamma | Contrast | Blacks | Whites | GainExposure | GainSaturation
+            Exposure | Gamma | Contrast | Blacks | Whites | WheelExposure(_) | WheelSaturation(_)
             | HslHue(_) | HslSat(_) | HslLum(_) => {
                 format!("{value:.2}").into()
             }
@@ -194,10 +229,10 @@ impl AdjustmentField {
             Tint => color.tint,
             Saturation => color.saturation,
             Vibrancy => color.vibrancy,
-            GainX => color.gain_x,
-            GainY => color.gain_y,
-            GainExposure => color.gain_exposure,
-            GainSaturation => color.gain_saturation,
+            WheelX(zone) => zone.wheel(&color).x,
+            WheelY(zone) => zone.wheel(&color).y,
+            WheelExposure(zone) => zone.wheel(&color).exposure,
+            WheelSaturation(zone) => zone.wheel(&color).saturation,
             Glow => values.glow.as_ref().map_or(0.0, |v| v.amount),
             Vignette => values.vignette.as_ref().map_or(0.0, |v| v.amount),
             Sharpen => values.sharpen.as_ref().map_or(0.0, |v| v.amount),
@@ -231,17 +266,17 @@ impl AdjustmentField {
                     _ => &mut tone.whites,
                 } = value;
             }
-            Temperature | Tint | Saturation | Vibrancy | GainX | GainY | GainExposure
-            | GainSaturation => {
+            Temperature | Tint | Saturation | Vibrancy | WheelX(_) | WheelY(_)
+            | WheelExposure(_) | WheelSaturation(_) => {
                 let color = values.color.get_or_insert_with(Default::default);
                 *match self {
                     Temperature => &mut color.temperature,
                     Tint => &mut color.tint,
                     Saturation => &mut color.saturation,
-                    GainX => &mut color.gain_x,
-                    GainY => &mut color.gain_y,
-                    GainExposure => &mut color.gain_exposure,
-                    GainSaturation => &mut color.gain_saturation,
+                    WheelX(zone) => &mut zone.wheel_mut(color).x,
+                    WheelY(zone) => &mut zone.wheel_mut(color).y,
+                    WheelExposure(zone) => &mut zone.wheel_mut(color).exposure,
+                    WheelSaturation(zone) => &mut zone.wheel_mut(color).saturation,
                     _ => &mut color.vibrancy,
                 } = value;
             }
@@ -309,10 +344,9 @@ pub fn op_params(values: &AdjustmentValues, op: AdjustmentOp, layer_idx: usize) 
                 vibrancy: Some(color.vibrancy),
                 temperature: Some(color.temperature),
                 tint: Some(color.tint),
-                gain_x: Some(color.gain_x),
-                gain_y: Some(color.gain_y),
-                gain_exposure: Some(color.gain_exposure),
-                gain_saturation: Some(color.gain_saturation),
+                color_lift: Some(color.lift),
+                color_gamma: Some(color.gamma),
+                color_gain: Some(color.gain),
                 ..base
             }
         }
