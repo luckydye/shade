@@ -15,7 +15,6 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, Icon, Sizable};
 use shade_canvas::grid::{world_grid_lines, GridLevel};
 use shade_canvas::types::{Point, Rect, WorldTransform};
-use shade_canvas::view::rect_union;
 
 use crate::canvas::{pointer, Artboard, Gesture, Tool};
 use crate::media::DraggedMedia;
@@ -37,7 +36,7 @@ pub const ICON_GRADIENT: &[u8] = include_bytes!("../../assets/icons/tool-gradien
 
 pub const TOOLS: [(Tool, &str, &[u8], &str); 5] = [
     (Tool::Select, "tool-select", ICON_SELECT, "Select"),
-    (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles"),
+    (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles, drag just outside the frame to rotate"),
     (Tool::Text, "tool-text", ICON_TEXT, "Text: click to add, click existing text to edit"),
     (Tool::Brush, "tool-brush", ICON_BRUSH, "Mask brush: paint a mask on the selected layer, Alt to erase"),
     (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
@@ -436,7 +435,7 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
         };
         // The crop tool shows the whole source (dimmed outside the frame).
         let clip = match selected && state.canvas.tool == Tool::Crop {
-            true => rect_union(frame, Rect { x: 0.0, y: 0.0, width: artboard.width, height: artboard.height }),
+            true => state.crop_view_bounds(frame),
             false => frame,
         };
         let clip_bounds = view.window_bounds(screen_rect(view.transform, artboard, clip));

@@ -102,6 +102,7 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
                 vibrancy: 0.18,
                 temperature: 0.08,
                 tint: -0.06,
+                ..ColorParams::NEUTRAL
             })],
             compare_to_original: false,
         },

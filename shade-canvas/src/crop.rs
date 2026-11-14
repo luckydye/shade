@@ -34,6 +34,26 @@ pub enum CropAspectRatioPreset {
     NineToSixteen,
 }
 
+impl CropAspectRatioPreset {
+    /// Preset after a quarter turn of the frame; presets without a turned
+    /// counterpart become free.
+    pub fn rotated(self) -> Self {
+        use CropAspectRatioPreset::*;
+        match self {
+            Free | Original | Cinema => Free,
+            Square => Square,
+            TwoToOne => OneToTwo,
+            OneToTwo => TwoToOne,
+            FourToFive => FiveToFour,
+            FiveToFour => FourToFive,
+            ThreeToTwo => TwoToThree,
+            TwoToThree => ThreeToTwo,
+            SixteenToNine => NineToSixteen,
+            NineToSixteen => SixteenToNine,
+        }
+    }
+}
+
 /// Picker order and labels.
 pub const CROP_ASPECT_RATIO_OPTIONS: [(CropAspectRatioPreset, &str); 12] = [
     (CropAspectRatioPreset::Free, "Free"),
@@ -268,4 +288,14 @@ pub fn drag_frame_handle(
         Some(ratio) => constrain_frame_to_aspect_ratio(start, handle, delta_x, delta_y, ratio),
         None => resize_frame_from_handle(start, handle, delta_x, delta_y),
     }
+}
+
+/// `frame` turned a quarter turn about its center (width and height swap).
+pub fn rotate_frame_quarter(frame: FrameRect) -> FrameRect {
+    normalize_frame_rect(FrameRect {
+        x: frame.x + (frame.width - frame.height) * 0.5,
+        y: frame.y + (frame.height - frame.width) * 0.5,
+        width: frame.height,
+        height: frame.width,
+    })
 }

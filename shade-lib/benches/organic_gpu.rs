@@ -171,6 +171,7 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
             vibrancy: 0.18,
             temperature: phase.cos() * 0.08,
             tint: 0.02,
+            ..ColorParams::NEUTRAL
         }),
         AdjustmentOp::Glow(GlowParams {
             amount: 0.35,
@@ -200,6 +201,7 @@ fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
             vibrancy: 0.22,
             temperature: (step * 0.07).cos() * 0.18,
             tint: 0.0,
+            ..ColorParams::NEUTRAL
         }),
         AdjustmentOp::Hsl(HslParams {
             red_sat: 0.08,
@@ -252,6 +254,7 @@ fn export_stack(texture_id: TextureId) -> LayerStack {
             vibrancy: 0.2,
             temperature: 0.06,
             tint: -0.02,
+            ..ColorParams::NEUTRAL
         }),
         AdjustmentOp::Denoise(DenoiseParams {
             luma_strength: 0.35,

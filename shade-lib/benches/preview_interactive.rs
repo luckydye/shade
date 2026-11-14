@@ -194,6 +194,7 @@ fn slider_ops(step: f32) -> Vec<AdjustmentOp> {
             vibrancy: 0.22,
             temperature: (step * 0.07).cos() * 0.18,
             tint: 0.0,
+            ..ColorParams::NEUTRAL
         }),
         AdjustmentOp::Hsl(HslParams {
             red_sat: 0.08,

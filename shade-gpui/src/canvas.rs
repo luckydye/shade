@@ -19,9 +19,9 @@ use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
 use shade_canvas::controls::{pan_camera_by_screen_delta, zoom_camera_at_point};
 use shade_canvas::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
-    resolve_crop_aspect_ratio, CropAspectRatioPreset,
+    resolve_crop_aspect_ratio, rotate_frame_quarter, CropAspectRatioPreset,
 };
-use shade_canvas::layer_transform::ImageTransform;
+use shade_canvas::layer_transform::{mirror_about, rotate_about, straighten_angle, ImageTransform};
 use shade_canvas::snap::SnapGuide;
 use shade_canvas::transform::{build_transform, compute_fit_scale};
 use shade_canvas::types::{Point, Rect, WorldTransform};
@@ -105,6 +105,10 @@ impl Artboard {
         }
     }
 }
+
+/// Largest straighten angle of the crop tool; just short of 45° so the angle
+/// never wraps to the neighbouring quarter turn.
+pub const STRAIGHTEN_MAX: f64 = 44.9 * std::f64::consts::PI / 180.0;
 
 /// Pointer gesture owned by the viewport itself (overlay gestures are
 /// tracked by the overlay's own state).
@@ -675,11 +679,10 @@ impl Store {
             PreviewQuality::Interactive => ViewQuality::Interactive,
             PreviewQuality::Final => ViewQuality::Final,
         };
-        let source = full_canvas_frame(artboard.width, artboard.height);
         // The crop tool shows what lies outside the frame (dimmed), so render
         // everything; otherwise only the frame is ever visible.
         let bounds = if self.canvas.tool == Tool::Crop {
-            rect_union(source, frame)
+            self.crop_view_bounds(frame)
         } else {
             frame
         };
@@ -1124,7 +1127,7 @@ impl Store {
             width: frame.width as f32,
             height: frame.height as f32,
         };
-        self.queue(move |app| async move { app.edit(|st| st.set_frame(params)).await });
+        self.queue_edit(move |st| st.set_frame(params));
         self.sync_canvas();
         cx.notify();
     }
@@ -1141,6 +1144,63 @@ impl Store {
     pub fn crop_aspect_ratio(&self) -> Option<f64> {
         let artboard = self.selected_artboard()?;
         resolve_crop_aspect_ratio(self.canvas.crop_aspect, artboard.width, artboard.height)
+    }
+
+    /// Artboard region the crop tool shows (dimmed outside `frame`): the
+    /// frame, the source and the whole (possibly turned) edited image layer.
+    pub fn crop_view_bounds(&self, frame: Rect) -> Rect {
+        let artboard = self.selected_artboard().expect("crop view without an artboard");
+        let (width, height) = (artboard.width, artboard.height);
+        let bounds = rect_union(frame, full_canvas_frame(width, height));
+        match self.transform_target() {
+            Some((_, t)) => rect_union(bounds, t.bounds(width, height)),
+            None => bounds,
+        }
+    }
+
+    /// `t` turned by `angle` radians about the committed frame's center.
+    pub fn turn_about_frame(&self, t: ImageTransform, angle: f64) -> ImageTransform {
+        let artboard = self.selected_artboard().expect("turning without an artboard");
+        let frame = self.committed_frame().expect("turning without a frame");
+        rotate_about(t, artboard.width, artboard.height, rect_center(frame), angle)
+    }
+
+    /// Turn the image and the frame a quarter turn (crop tool orientation).
+    pub fn rotate_crop_quarter(&mut self, clockwise: bool, cx: &mut Context<Self>) {
+        let Some((idx, t)) = self.transform_target() else { return };
+        let frame = self.committed_frame().expect("a transform target implies a frame");
+        let angle = if clockwise { std::f64::consts::FRAC_PI_2 } else { -std::f64::consts::FRAC_PI_2 };
+        let turned = self.turn_about_frame(t, angle);
+        self.canvas.crop_aspect = self.canvas.crop_aspect.rotated();
+        // One undo step for both edits.
+        self.begin_live_edits();
+        self.set_image_transform(idx, turned, cx);
+        self.set_frame(rotate_frame_quarter(frame), cx);
+        self.end_live_edits();
+    }
+
+    /// Mirror the image across the frame's vertical (`horizontal`) or
+    /// horizontal center line.
+    pub fn flip_crop(&mut self, horizontal: bool, cx: &mut Context<Self>) {
+        let Some((idx, t)) = self.transform_target() else { return };
+        let artboard = self.selected_artboard().expect("a transform target implies an artboard");
+        let frame = self.committed_frame().expect("a transform target implies a frame");
+        let flipped = mirror_about(t, artboard.width, artboard.height, rect_center(frame), horizontal);
+        self.set_image_transform(idx, flipped, cx);
+    }
+
+    /// Straighten angle (radians) of the image the crop tool edits.
+    pub fn crop_straighten(&self) -> Option<f64> {
+        Some(straighten_angle(self.transform_target()?.1.rotation))
+    }
+
+    /// Set the straighten angle (radians), turning about the frame center.
+    pub fn set_crop_straighten(&mut self, angle: f64, cx: &mut Context<Self>) {
+        let (idx, t) = self.transform_target().expect("straightening without an image layer");
+        let angle = angle.clamp(-STRAIGHTEN_MAX, STRAIGHTEN_MAX);
+        let turned = self.turn_about_frame(t, angle - straighten_angle(t.rotation));
+        self.defer_final_preview(cx);
+        self.set_image_transform(idx, turned, cx);
     }
 
     pub fn reset_frame(&mut self, cx: &mut Context<Self>) {
@@ -1219,6 +1279,13 @@ pub fn image_transform_params(layer_idx: usize, t: ImageTransform) -> SetImageTr
         scale_x: t.scale_x as f32,
         scale_y: t.scale_y as f32,
         rotation: t.rotation as f32,
+    }
+}
+
+pub fn rect_center(rect: Rect) -> Point {
+    Point {
+        x: rect.x + rect.width * 0.5,
+        y: rect.y + rect.height * 0.5,
     }
 }
 

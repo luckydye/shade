@@ -28,6 +28,10 @@ pub struct EditParams {
     pub vibrancy: Option<f32>,
     pub temperature: Option<f32>,
     pub tint: Option<f32>,
+    pub gain_x: Option<f32>,
+    pub gain_y: Option<f32>,
+    pub gain_exposure: Option<f32>,
+    pub gain_saturation: Option<f32>,
     pub vignette_amount: Option<f32>,
     pub sharpen_amount: Option<f32>,
     pub grain_amount: Option<f32>,
@@ -80,6 +84,10 @@ impl EditorState {
                             vibrancy: params.vibrancy.unwrap_or(0.0),
                             temperature: params.temperature.unwrap_or(0.0),
                             tint: params.tint.unwrap_or(0.0),
+                            gain_x: params.gain_x.unwrap_or(0.0),
+                            gain_y: params.gain_y.unwrap_or(0.0),
+                            gain_exposure: params.gain_exposure.unwrap_or(0.0),
+                            gain_saturation: params.gain_saturation.unwrap_or(1.0),
                         });
                         if let Some(op) = ops
                             .iter_mut()

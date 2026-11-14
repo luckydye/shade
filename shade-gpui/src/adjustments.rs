@@ -63,6 +63,11 @@ pub enum AdjustmentField {
     Tint,
     Saturation,
     Vibrancy,
+    /// Gain wheel puck (vectorscope x / y, unit disk).
+    GainX,
+    GainY,
+    GainExposure,
+    GainSaturation,
     Glow,
     Vignette,
     Sharpen,
@@ -74,6 +79,14 @@ pub enum AdjustmentField {
     HslSat(HslChannel),
     HslLum(HslChannel),
 }
+
+/// Fields the gain wheel edits.
+pub const GAIN_FIELDS: [AdjustmentField; 4] = [
+    AdjustmentField::GainX,
+    AdjustmentField::GainY,
+    AdjustmentField::GainExposure,
+    AdjustmentField::GainSaturation,
+];
 
 pub const ICON_PICKER: &[u8] = include_bytes!("../assets/icons/picker.svg");
 pub const ICON_VECTORSCOPE: &[u8] = include_bytes!("../assets/icons/vectorscope.svg");
@@ -91,6 +104,10 @@ impl AdjustmentField {
             Tint => "Tint",
             Saturation | HslSat(_) => "Saturation",
             Vibrancy => "Vibrancy",
+            GainX => "Gain X",
+            GainY => "Gain Y",
+            GainExposure => "Exp",
+            GainSaturation => "Sat",
             Glow => "Glow",
             Vignette => "Vignette",
             Sharpen => "Sharpen",
@@ -106,7 +123,8 @@ impl AdjustmentField {
         use AdjustmentField::*;
         match self {
             Exposure => (-5.0, 5.0),
-            Gamma | Saturation => (0.0, 2.0),
+            GainExposure => (-2.0, 2.0),
+            Gamma | Saturation | GainSaturation => (0.0, 2.0),
             Blacks | Whites => (-0.1, 0.1),
             Glow | Vignette | Sharpen | Grain | DenoiseLuma | DenoiseChroma => (0.0, 1.0),
             GrainSize => (1.0, 8.0),
@@ -125,7 +143,7 @@ impl AdjustmentField {
     pub fn default_value(self) -> f32 {
         use AdjustmentField::*;
         match self {
-            Gamma | Saturation | GrainSize => 1.0,
+            Gamma | Saturation | GainSaturation | GrainSize => 1.0,
             _ => 0.0,
         }
     }
@@ -134,7 +152,8 @@ impl AdjustmentField {
         use AdjustmentField::*;
         match self {
             Exposure | Gamma | Contrast | Blacks | Whites => AdjustmentOp::Tone,
-            Temperature | Tint | Saturation | Vibrancy => AdjustmentOp::Color,
+            Temperature | Tint | Saturation | Vibrancy | GainX | GainY | GainExposure
+            | GainSaturation => AdjustmentOp::Color,
             Glow => AdjustmentOp::Glow,
             Vignette => AdjustmentOp::Vignette,
             Sharpen => AdjustmentOp::Sharpen,
@@ -149,7 +168,8 @@ impl AdjustmentField {
     pub fn format(self, value: f32) -> SharedString {
         use AdjustmentField::*;
         match self {
-            Exposure | Gamma | Contrast | Blacks | Whites | HslHue(_) | HslSat(_) | HslLum(_) => {
+            Exposure | Gamma | Contrast | Blacks | Whites | GainExposure | GainSaturation
+            | HslHue(_) | HslSat(_) | HslLum(_) => {
                 format!("{value:.2}").into()
             }
             GrainSize => format!("{value:.1}").into(),
@@ -174,6 +194,10 @@ impl AdjustmentField {
             Tint => color.tint,
             Saturation => color.saturation,
             Vibrancy => color.vibrancy,
+            GainX => color.gain_x,
+            GainY => color.gain_y,
+            GainExposure => color.gain_exposure,
+            GainSaturation => color.gain_saturation,
             Glow => values.glow.as_ref().map_or(0.0, |v| v.amount),
             Vignette => values.vignette.as_ref().map_or(0.0, |v| v.amount),
             Sharpen => values.sharpen.as_ref().map_or(0.0, |v| v.amount),
@@ -207,12 +231,17 @@ impl AdjustmentField {
                     _ => &mut tone.whites,
                 } = value;
             }
-            Temperature | Tint | Saturation | Vibrancy => {
+            Temperature | Tint | Saturation | Vibrancy | GainX | GainY | GainExposure
+            | GainSaturation => {
                 let color = values.color.get_or_insert_with(Default::default);
                 *match self {
                     Temperature => &mut color.temperature,
                     Tint => &mut color.tint,
                     Saturation => &mut color.saturation,
+                    GainX => &mut color.gain_x,
+                    GainY => &mut color.gain_y,
+                    GainExposure => &mut color.gain_exposure,
+                    GainSaturation => &mut color.gain_saturation,
                     _ => &mut color.vibrancy,
                 } = value;
             }
@@ -280,6 +309,10 @@ pub fn op_params(values: &AdjustmentValues, op: AdjustmentOp, layer_idx: usize) 
                 vibrancy: Some(color.vibrancy),
                 temperature: Some(color.temperature),
                 tint: Some(color.tint),
+                gain_x: Some(color.gain_x),
+                gain_y: Some(color.gain_y),
+                gain_exposure: Some(color.gain_exposure),
+                gain_saturation: Some(color.gain_saturation),
                 ..base
             }
         }

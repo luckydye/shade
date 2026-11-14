@@ -216,15 +216,7 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
                 .overflow_hidden()
                 .bg(style.surface)
                 .child(picture)
-                .children(item.rating.map(|rating| {
-                    div().absolute().bottom(px(6.)).w_full().flex().justify_center().child(
-                        Rating::new(SharedString::from(format!("rating-{}", item.key)))
-                            .value(usize::from(rating))
-                            .xsmall()
-                            .color(theme_hex(AMBER))
-                            .disabled(true),
-                    )
-                })),
+                .children(item.rating.map(|rating| rating_overlay(&item.key, rating))),
         )
         .child(
             div()
@@ -243,7 +235,7 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
                         .text_color(if highlighted { style.text } else { style.text_faint })
                         .child(item.name.clone()),
                 )
-                .when(item.has_snapshots, |row| row.child(div().size(px(8.)).rounded_full().bg(theme_hex(BLUE).opacity(0.9)))),
+                .when(item.has_snapshots, |row| row.child(edited_dot())),
         )
         .when(show_check, |tile| {
             tile.child(
@@ -344,4 +336,20 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
         .gap(spacing::XS4)
         .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.text).child(title))
         .child(div().max_w(px(384.)).text_color(style.text_faint).child(body))
+}
+
+/// Read-only stars over the bottom of a picture's thumbnail.
+pub fn rating_overlay(key: &str, rating: u8) -> impl IntoElement {
+    div().absolute().bottom(px(6.)).w_full().flex().justify_center().child(
+        Rating::new(SharedString::from(format!("rating-{key}")))
+            .value(usize::from(rating))
+            .xsmall()
+            .color(theme_hex(AMBER))
+            .disabled(true),
+    )
+}
+
+/// Marks a picture that has saved edits (snapshots).
+pub fn edited_dot() -> gpui::Div {
+    div().size(px(8.)).rounded_full().bg(theme_hex(BLUE).opacity(0.9))
 }

@@ -1,14 +1,12 @@
 //! Inspector sections for the image layer (port of `ArtboardPanel` and
-//! `ImageTransformPanel` in `Inspector.tsx`, crop/transform parts): crop
-//! aspect preset, output frame fields, reset, and the layer transform fields.
-//! Fields commit on Enter or blur.
+//! `ImageTransformPanel` in `Inspector.tsx`, crop/transform parts): output
+//! frame fields, reset, and the layer transform fields. The crop aspect preset
+//! lives in the crop tool's settings pill. Fields commit on Enter or blur.
 
 use gpui::{div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Subscription, Window};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::select::{Select, SelectEvent, SelectState};
-use gpui_component::{h_flex, v_flex, IndexPath, Sizable};
-use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
+use gpui_component::{h_flex, v_flex, Sizable};
 use shade_canvas::layer_transform::ImageTransform;
 use shade_canvas::types::Rect;
 
@@ -114,25 +112,13 @@ impl PanelField {
 
 pub struct FramePanel {
     pub store: Entity<Store>,
-    pub aspect: Entity<SelectState<Vec<&'static str>>>,
     pub fields: Vec<(PanelField, Entity<InputState>)>,
     pub _subscriptions: Vec<Subscription>,
 }
 
 impl FramePanel {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let labels: Vec<&'static str> = CROP_ASPECT_RATIO_OPTIONS.iter().map(|(_, label)| *label).collect();
-        let aspect = cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(0)), window, cx));
         let mut subscriptions = Vec::new();
-        let target = store.clone();
-        subscriptions.push(cx.subscribe(&aspect, move |_, _, event: &SelectEvent<Vec<&'static str>>, cx| {
-            let SelectEvent::Confirm(Some(label)) = event else { return };
-            let (preset, _) = CROP_ASPECT_RATIO_OPTIONS
-                .into_iter()
-                .find(|(_, l)| l == label)
-                .expect("selected a listed aspect preset");
-            target.update(cx, |s, cx| s.set_crop_aspect(preset, cx));
-        }));
         let fields = PanelField::ALL
             .into_iter()
             .map(|field| {
@@ -157,7 +143,6 @@ impl FramePanel {
         }));
         Self {
             store,
-            aspect,
             fields,
             _subscriptions: subscriptions,
         }
@@ -235,19 +220,18 @@ impl Render for FramePanel {
                 h_flex()
                     .justify_between()
                     .child(group_label("Frame", &style))
-                    .child(div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_faint).child(size)),
-            )
-            .child(
-                h_flex()
-                    .gap(px(6.))
-                    .child(select_box(Select::new(&self.aspect).small().appearance(false).w_full(), &style).flex_1().min_w_0())
                     .child(
-                        Button::new("frame-reset")
-                            .ghost()
-                            .small()
-                            .label("Reset")
-                            .tooltip("Reset the frame to the image")
-                            .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
+                        h_flex()
+                            .gap(px(6.))
+                            .child(div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_faint).child(size))
+                            .child(
+                                Button::new("frame-reset")
+                                    .ghost()
+                                    .small()
+                                    .label("Reset")
+                                    .tooltip("Reset the frame to the image")
+                                    .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
+                            ),
                     ),
             )
             .child(pair(PanelField::FrameX, PanelField::FrameY))

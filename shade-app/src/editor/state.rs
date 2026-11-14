@@ -608,6 +608,10 @@ pub fn adjustment_values(ops: &[AdjustmentOp]) -> AdjustmentValues {
                     vibrancy: params.vibrancy,
                     temperature: params.temperature,
                     tint: params.tint,
+                    gain_x: params.gain_x,
+                    gain_y: params.gain_y,
+                    gain_exposure: params.gain_exposure,
+                    gain_saturation: params.gain_saturation,
                 });
             }
             AdjustmentOp::Curves {

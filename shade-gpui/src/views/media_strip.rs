@@ -15,7 +15,7 @@ use crate::media::{DraggedMedia, Thumbnail};
 use crate::store::Store;
 use crate::theme::{radius, Style, FONT_SIZE_SM};
 use crate::views::inspector::PANEL_INSET;
-use crate::views::media_grid::thumbnail_picture;
+use crate::views::media_grid::{edited_dot, rating_overlay, thumbnail_picture};
 
 pub const STRIP_WIDTH: f32 = 112.;
 pub const STRIP_PADDING: f32 = 8.;
@@ -114,7 +114,10 @@ impl Render for MediaStrip {
                                         .border_color(gpui::transparent_black())
                                         .hover(|tile| tile.border_color(style.border_active)),
                                 })
+                                .relative()
                                 .child(thumbnail_picture(thumbnail, &style))
+                                .children(item.rating.map(|rating| rating_overlay(&item.key, rating)))
+                                .when(item.has_snapshots, |tile| tile.child(edited_dot().absolute().top(px(6.)).right(px(6.))))
                                 .on_drag(DraggedMedia { keys: vec![item.key.clone()] }, move |_, _, _, cx| {
                                     let image = drag_image.clone();
                                     let store = drag_store.clone();

@@ -201,3 +201,44 @@ pub fn rotate_by(
         ..origin
     }
 }
+
+/// Rotate the layer by `angle` radians about `pivot` (artboard coordinates).
+pub fn rotate_about(t: ImageTransform, width: f64, height: f64, pivot: Point, angle: f64) -> ImageTransform {
+    let center = t.center(width, height);
+    let (sin, cos) = angle.sin_cos();
+    let (dx, dy) = (center.x - pivot.x, center.y - pivot.y);
+    ImageTransform {
+        tx: pivot.x + dx * cos - dy * sin - width * 0.5,
+        ty: pivot.y + dx * sin + dy * cos - height * 0.5,
+        rotation: t.rotation + angle,
+        ..t
+    }
+}
+
+/// Mirror the layer across the vertical (`horizontal == true`) or horizontal
+/// line through `pivot` (artboard coordinates). A mirror turns the rotation
+/// the other way: `F·R(θ) = R(-θ)·F`.
+pub fn mirror_about(t: ImageTransform, width: f64, height: f64, pivot: Point, horizontal: bool) -> ImageTransform {
+    let center = t.center(width, height);
+    match horizontal {
+        true => ImageTransform {
+            tx: 2.0 * pivot.x - center.x - width * 0.5,
+            scale_x: -t.scale_x,
+            rotation: -t.rotation,
+            ..t
+        },
+        false => ImageTransform {
+            ty: 2.0 * pivot.y - center.y - height * 0.5,
+            scale_y: -t.scale_y,
+            rotation: -t.rotation,
+            ..t
+        },
+    }
+}
+
+/// Part of `rotation` beyond its nearest quarter turn, in `[-45°, 45°]`
+/// (the crop tool's straighten angle).
+pub fn straighten_angle(rotation: f64) -> f64 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    rotation - (rotation / quarter).round() * quarter
+}

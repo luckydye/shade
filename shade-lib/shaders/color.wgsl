@@ -3,6 +3,10 @@ struct ColorParams {
     vibrancy: f32,     // selective saturation boost for less-saturated pixels
     temperature: f32,  // -1.0 to 1.0 (cool to warm), +/- 0.5 stop split
     tint: f32,         // -1.0 to 1.0 (green to magenta), +/- 0.5 stop split
+    gain_x: f32,       // gain wheel puck, vectorscope x (+Cb), unit disk
+    gain_y: f32,       // gain wheel puck, vectorscope y (-Cr), unit disk
+    gain_exposure: f32,   // highlight exposure in stops
+    gain_saturation: f32, // highlight saturation multiplier, 1.0 = unchanged
 };
 
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
@@ -13,6 +17,13 @@ struct ColorParams {
 const LOG_STEP: f32 = 1.0 / 17.52;
 const WB_STOP_RANGE: f32 = 0.5;
 const TINT_STOP_RANGE: f32 = 0.25;
+// Gain zone: weight ramps from one stop below to three stops above mid grey (ACEScct 0.4135).
+const GAIN_ZONE_START: f32 = 0.4135 - LOG_STEP;
+const GAIN_ZONE_END: f32 = 0.4135 + 3.0 * LOG_STEP;
+// Stops of channel offset with the puck at the wheel rim.
+const GAIN_COLOR_STOP_RANGE: f32 = 1.0;
+// Vectorscope chroma at the wheel rim (shade-canvas `MAX_CHROMA`).
+const SCOPE_MAX_CHROMA: f32 = 0.596;
 
 // AP1 luminance coefficients (ACES S-2014-004).
 fn luminance(rgb: vec3<f32>) -> f32 {
@@ -80,11 +91,22 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         c.a
     );
 
+    // Gain zone: colour balance and exposure as ACEScct offsets weighted towards the highlights.
+    let gain_weight = smoothstep(GAIN_ZONE_START, GAIN_ZONE_END, linear_to_acescct(luminance(acescct_to_linear_rgb(c.rgb))));
+    let cb = params.gain_x * SCOPE_MAX_CHROMA;
+    let cr = -params.gain_y * SCOPE_MAX_CHROMA;
+    let gain_r = 1.5748 * cr;
+    let gain_b = 1.8556 * cb;
+    let gain_color = vec3<f32>(gain_r, -(0.2126 * gain_r + 0.0722 * gain_b) / 0.7152, gain_b);
+    let gain_offset = (gain_color * GAIN_COLOR_STOP_RANGE + params.gain_exposure) * LOG_STEP;
+    c = vec4<f32>(c.rgb + gain_offset * gain_weight, c.a);
+
     // Saturation/vibrancy operate in linear AP1. HSL in ACEScct log space is not meaningful
     // and causes large hue/lightness errors, especially near the toe and in HDR values.
     var lin = acescct_to_linear_rgb(c.rgb);
     let grey = vec3<f32>(luminance(lin));
-    lin = grey + (lin - grey) * max(params.saturation, 0.0);
+    let gain_sat = mix(1.0, max(params.gain_saturation, 0.0), gain_weight);
+    lin = grey + (lin - grey) * max(params.saturation, 0.0) * gain_sat;
 
     // Vibrancy is a selective chroma scale: low-saturation colours get more positive boost,
     // while already-saturated colours are protected. Negative values reduce low/mid chroma first.

@@ -1,17 +1,22 @@
 //! Floating viewport controls of the layer tools that own input state: the
 //! on-canvas text field and text quick controls (anchored to the text layer
-//! with `overlays::anchor`), and the brush size / softness / erase pill above
-//! the tool bar. Pointer handling and painting are the overlays in
-//! `crate::overlays`.
+//! with `overlays::anchor`), and the tool settings pills above the tool bar
+//! (brush size / softness / erase; crop aspect, orientation, straighten).
+//! Pointer handling and painting are the overlays in `crate::overlays`.
 
 use gpui::{
-    canvas, div, hsla, prelude::*, px, App, Context, DispatchPhase, Div, Entity, MouseButton,
+    canvas, div, hsla, prelude::*, px, Anchor, App, Context, DispatchPhase, Div, Entity, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, Stateful, Subscription, Window,
 };
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
+use gpui_component::{Icon, Sizable};
+use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
 use shade_canvas::types::Point;
 
+use crate::canvas::{Tool, STRAIGHTEN_MAX};
 use crate::layer_tools::{BrushSettings, BRUSH_RADIUS_RANGE};
 use crate::overlays::anchor::{anchor, Placement};
 use crate::overlays::OverlayView;
@@ -24,35 +29,55 @@ use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 /// Gap between the text bounds and the quick controls.
 pub const QUICK_CONTROLS_GAP: f64 = 12.0;
 
-/// Brush setting driven by a bar slider in the tool settings pill.
+pub const ICON_ROTATE_CCW: &[u8] = include_bytes!("../../assets/icons/rotate-ccw.svg");
+pub const ICON_ROTATE_CW: &[u8] = include_bytes!("../../assets/icons/rotate-cw.svg");
+pub const ICON_FLIP_HORIZONTAL: &[u8] = include_bytes!("../../assets/icons/flip-horizontal.svg");
+pub const ICON_FLIP_VERTICAL: &[u8] = include_bytes!("../../assets/icons/flip-vertical.svg");
+
+/// Tool setting driven by a bar slider in a tool settings pill.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum BrushField {
+pub enum PillField {
     Radius,
     Softness,
+    /// Crop straighten angle, in degrees.
+    Straighten,
 }
 
-impl BrushField {
+impl PillField {
     pub fn range(self) -> (f32, f32) {
         match self {
             Self::Radius => BRUSH_RADIUS_RANGE,
             Self::Softness => (0., 1.),
+            Self::Straighten => {
+                let max = STRAIGHTEN_MAX.to_degrees() as f32;
+                (-max, max)
+            }
         }
     }
 
-    pub fn value(self, brush: &BrushSettings) -> f32 {
+    pub fn value(self, store: &Store) -> f32 {
         match self {
-            Self::Radius => brush.radius,
-            Self::Softness => brush.softness,
+            Self::Radius => store.layer_tools.brush.radius,
+            Self::Softness => store.layer_tools.brush.softness,
+            Self::Straighten => store
+                .crop_straighten()
+                .expect("the straighten slider needs an image layer")
+                .to_degrees() as f32,
         }
     }
 
     pub fn default_value(self) -> f32 {
-        self.value(&BrushSettings::default())
+        let brush = BrushSettings::default();
+        match self {
+            Self::Radius => brush.radius,
+            Self::Softness => brush.softness,
+            Self::Straighten => 0.,
+        }
     }
 }
 
-pub struct BrushDrag {
-    pub field: BrushField,
+pub struct PillDrag {
+    pub field: PillField,
     pub start_x: f32,
     pub start_value: f32,
     pub width: f32,
@@ -63,7 +88,7 @@ pub struct LayerControls {
     pub store: Entity<Store>,
     pub text: Entity<TextareaState>,
     pub quick: Entity<TextStyleEditor>,
-    pub brush_drag: Option<BrushDrag>,
+    pub pill_drag: Option<PillDrag>,
     /// `LayerTools::text_edit_session` the text field was last loaded for.
     pub text_session: u64,
     pub _subscriptions: Vec<Subscription>,
@@ -95,7 +120,7 @@ impl LayerControls {
             store,
             text,
             quick,
-            brush_drag: None,
+            pill_drag: None,
             text_session: 0,
             _subscriptions: vec![text_sub, store_sub],
         }
@@ -208,35 +233,14 @@ impl LayerControls {
         let brush = &state.layer_tools.brush;
         let erase = brush.erase;
         let style = *cx.global::<Style>();
-        let separator = || div().h(px(14.)).w(px(1.)).bg(hsla(0., 0., 1., 0.2));
-        let bar = |field: BrushField, label: &'static str, value: String| {
-            let current = field.value(brush);
-            let (min, max) = field.range();
-            let dragging = self.brush_drag.as_ref().is_some_and(|drag| drag.field == field);
-            let target = entity.clone();
-            div().w(px(150.)).child(slider_bar(
-                format!("brush-{field:?}"),
-                SliderBar {
-                    fraction: ((current - min) / (max - min)).clamp(0., 1.),
-                    accent: None,
-                    dragging,
-                },
-                div().child(label).into_any_element(),
-                div().child(value).into_any_element(),
-                style,
-                Box::new(move |event, bounds, _, cx| {
-                    let width = f32::from(bounds.size.width);
-                    target.update(cx, |this, cx| this.brush_down(field, event, width, cx));
-                }),
-            ))
-        };
+        let bar = |field, label, value| self.pill_bar(state, entity, field, label, value, style);
         let store = self.store.clone();
         Some(
             settings_row().child(
                 pill(cx)
-                    .child(bar(BrushField::Radius, "Size", format!("{}px", brush.radius.round())))
+                    .child(bar(PillField::Radius, "Size", format!("{}px", brush.radius.round())))
                     .child(separator())
-                    .child(bar(BrushField::Softness, "Soft", format!("{}%", (brush.softness * 100.).round())))
+                    .child(bar(PillField::Softness, "Soft", format!("{}%", (brush.softness * 100.).round())))
                     .child(separator())
                     .child(
                         segments(&style).child(
@@ -256,13 +260,105 @@ impl LayerControls {
         )
     }
 
-    pub fn brush_down(&mut self, field: BrushField, event: &MouseDownEvent, width: f32, cx: &mut Context<Self>) {
+    /// Bar slider of `field` in a tool settings pill.
+    pub fn pill_bar(
+        &self,
+        state: &Store,
+        entity: &Entity<LayerControls>,
+        field: PillField,
+        label: &'static str,
+        value: String,
+        style: Style,
+    ) -> impl IntoElement {
+        let current = field.value(state);
+        let (min, max) = field.range();
+        let dragging = self.pill_drag.as_ref().is_some_and(|drag| drag.field == field);
+        let target = entity.clone();
+        div().w(px(150.)).child(slider_bar(
+            format!("pill-{field:?}"),
+            SliderBar {
+                fraction: ((current - min) / (max - min)).clamp(0., 1.),
+                accent: None,
+                dragging,
+            },
+            div().child(label).into_any_element(),
+            div().child(value).into_any_element(),
+            style,
+            Box::new(move |event, bounds, _, cx| {
+                let width = f32::from(bounds.size.width);
+                target.update(cx, |this, cx| this.pill_down(field, event, width, cx));
+            }),
+        ))
+    }
+
+    /// Crop tool settings: aspect preset, quarter turns, flips, straighten.
+    pub fn crop_controls(
+        &self,
+        state: &Store,
+        entity: &Entity<LayerControls>,
+        cx: &App,
+    ) -> Option<impl IntoElement> {
+        if state.canvas.tool != Tool::Crop {
+            return None;
+        }
+        let straighten = state.crop_straighten()?.to_degrees();
+        let style = *cx.global::<Style>();
+        let current = state.canvas.crop_aspect;
+        let (_, aspect_label) = CROP_ASPECT_RATIO_OPTIONS
+            .into_iter()
+            .find(|(preset, _)| *preset == current)
+            .expect("the crop aspect is a listed preset");
+        let store = self.store.clone();
+        let aspect = Button::new("crop-aspect")
+            .ghost()
+            .small()
+            .label(aspect_label)
+            .tooltip("Aspect ratio")
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, _| {
+                for (preset, label) in CROP_ASPECT_RATIO_OPTIONS {
+                    let store = store.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(preset == current)
+                            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.set_crop_aspect(preset, cx))),
+                    );
+                }
+                menu
+            });
+        let action = |id: &'static str, icon: &'static [u8], tooltip: &'static str, apply: fn(&mut Store, &mut Context<Store>)| {
+            let store = self.store.clone();
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(Icon::default().data(icon))
+                .tooltip(tooltip)
+                .on_click(move |_, _, cx| store.update(cx, apply))
+        };
+        Some(
+            settings_row().child(
+                pill(cx)
+                    .child(aspect)
+                    .child(separator())
+                    .child(action("crop-rotate-ccw", ICON_ROTATE_CCW, "Rotate left", |s, cx| s.rotate_crop_quarter(false, cx)))
+                    .child(action("crop-rotate-cw", ICON_ROTATE_CW, "Rotate right", |s, cx| s.rotate_crop_quarter(true, cx)))
+                    .child(action("crop-flip-h", ICON_FLIP_HORIZONTAL, "Flip horizontal", |s, cx| s.flip_crop(true, cx)))
+                    .child(action("crop-flip-v", ICON_FLIP_VERTICAL, "Flip vertical", |s, cx| s.flip_crop(false, cx)))
+                    .child(separator())
+                    .child(self.pill_bar(state, entity, PillField::Straighten, "Straighten", format!("{straighten:.1}°"), style)),
+            ),
+        )
+    }
+
+    pub fn pill_down(&mut self, field: PillField, event: &MouseDownEvent, width: f32, cx: &mut Context<Self>) {
         if event.click_count >= 2 {
-            self.set_brush(field, field.default_value(), cx);
+            self.set_field(field, field.default_value(), cx);
             return;
         }
-        let value = field.value(&self.store.read(cx).layer_tools.brush);
-        self.brush_drag = Some(BrushDrag {
+        let value = field.value(self.store.read(cx));
+        if field == PillField::Straighten {
+            self.store.update(cx, |s, _| s.begin_live_edits());
+        }
+        self.pill_drag = Some(PillDrag {
             field,
             start_x: f32::from(event.position.x),
             start_value: value,
@@ -272,8 +368,8 @@ impl LayerControls {
         cx.notify();
     }
 
-    pub fn brush_drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(drag) = &self.brush_drag else {
+    pub fn pill_drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(drag) = &self.pill_drag else {
             return;
         };
         let (field, start_x, start_value, width, fine) =
@@ -281,25 +377,35 @@ impl LayerControls {
         let (min, max) = field.range();
         let scale = if fine { 0.1 } else { 1.0 };
         let value = start_value + (f32::from(event.position.x) - start_x) / width * scale * (max - min);
-        self.set_brush(field, value.clamp(min, max), cx);
+        self.set_field(field, value.clamp(min, max), cx);
         cx.notify();
     }
 
-    pub fn brush_drag_end(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.brush_drag.take().is_some() {
-            cx.notify();
+    pub fn pill_drag_end(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.pill_drag.take() else {
+            return;
+        };
+        if drag.field == PillField::Straighten {
+            self.store.update(cx, |s, _| s.end_live_edits());
         }
+        cx.notify();
     }
 
-    pub fn set_brush(&mut self, field: BrushField, value: f32, cx: &mut Context<Self>) {
+    pub fn set_field(&mut self, field: PillField, value: f32, cx: &mut Context<Self>) {
         self.store.update(cx, |s, cx| {
             match field {
-                BrushField::Radius => s.layer_tools.brush.radius = value,
-                BrushField::Softness => s.layer_tools.brush.softness = value,
+                PillField::Radius => s.layer_tools.brush.radius = value,
+                PillField::Softness => s.layer_tools.brush.softness = value,
+                PillField::Straighten => s.set_crop_straighten(f64::from(value).to_radians(), cx),
             }
             cx.notify();
         });
     }
+}
+
+/// Thin vertical divider between groups of a tool settings pill.
+pub fn separator() -> Div {
+    div().h(px(14.)).w(px(1.)).bg(hsla(0., 0., 1., 0.2))
 }
 
 /// Bottom-centered row directly above the tool bar that hosts the active
@@ -381,7 +487,7 @@ impl Render for LayerControls {
             return root;
         };
         // Bar-slider drags track the pointer globally, like the inspector's.
-        let drag_listener = self.brush_drag.is_some().then(|| {
+        let drag_listener = self.pill_drag.is_some().then(|| {
             let moved = entity.clone();
             let ended = entity.clone();
             canvas(
@@ -389,12 +495,12 @@ impl Render for LayerControls {
                 move |_, _, window, _| {
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                         if phase == DispatchPhase::Bubble {
-                            moved.update(cx, |this, cx| this.brush_drag_move(event, cx));
+                            moved.update(cx, |this, cx| this.pill_drag_move(event, cx));
                         }
                     });
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                         if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                            ended.update(cx, |this, cx| this.brush_drag_end(window, cx));
+                            ended.update(cx, |this, cx| this.pill_drag_end(window, cx));
                         }
                     });
                 },
@@ -406,5 +512,6 @@ impl Render for LayerControls {
             .children(self.text_field(state, &view))
             .children(self.quick_controls(state, &view))
             .children(self.brush_controls(state, &entity, cx))
+            .children(self.crop_controls(state, &entity, cx))
     }
 }

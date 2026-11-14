@@ -18,11 +18,15 @@ use shade_canvas::scope::{
 };
 use shade_canvas::types::Point;
 
-use crate::adjustments::{op_params, AdjustmentField, AdjustmentOp, CurveKind, HslChannel};
+use crate::adjustments::{
+    op_params, AdjustmentField, AdjustmentOp, CurveKind, HslChannel, GAIN_FIELDS,
+};
 use crate::store::{display_name, Store};
 
 /// Side of the HSL wheel element in logical pixels.
 pub const WHEEL_SIZE: f64 = 288.0;
+/// Side of the gain wheel disk in logical pixels.
+pub const GAIN_WHEEL_SIZE: f64 = 168.0;
 /// Device pixels per logical pixel of the baked wheel bitmap.
 pub const WHEEL_BITMAP_SCALE: f64 = 2.0;
 /// Pixels sampled from the preview for histogram and vectorscope.
@@ -78,6 +82,26 @@ impl Store {
             AdjustmentField::HslHue(channel).set(values, hue as f32);
             AdjustmentField::HslSat(channel).set(values, sat as f32);
             op_params(values, AdjustmentOp::Hsl, idx)
+        });
+    }
+
+    /// Move the gain wheel puck to vectorscope `(x, y)`, kept inside the unit disk.
+    pub fn set_gain_puck(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        let scale = 1.0 / x.hypot(y).max(1.0);
+        self.edit_adjustment(cx, |values, idx| {
+            AdjustmentField::GainX.set(values, x * scale);
+            AdjustmentField::GainY.set(values, y * scale);
+            op_params(values, AdjustmentOp::Color, idx)
+        });
+    }
+
+    /// Reset the gain wheel (puck, exposure and saturation) in one edit.
+    pub fn reset_gain(&mut self, cx: &mut Context<Self>) {
+        self.edit_adjustment(cx, |values, idx| {
+            for field in GAIN_FIELDS {
+                field.set(values, field.default_value());
+            }
+            op_params(values, AdjustmentOp::Color, idx)
         });
     }
 
@@ -265,44 +289,63 @@ pub fn downsample_bgra(
 /// Background disk and hue ring of the wheel bitmap (BGRA8), baked once.
 pub fn wheel_base() -> &'static (usize, Vec<u8>) {
     static BASE: OnceLock<(usize, Vec<u8>)> = OnceLock::new();
-    BASE.get_or_init(|| {
-        let size = (WHEEL_SIZE * WHEEL_BITMAP_SCALE) as usize;
-        let g = WheelGeometry::new(WHEEL_SIZE);
-        // Nearest scope hue per ring angle slot (`hueByAngle`).
-        let slots: Vec<[f64; 3]> = (0..1440)
-            .map(|slot| {
-                let angle = slot as f64 / 1440.0 * std::f64::consts::TAU;
-                let hue = shade_canvas::scope::nearest_scope_hue(angle.cos(), angle.sin());
-                hue_to_rgb(hue)
-            })
-            .collect();
-        let mut pixels = vec![0u8; size * size * 4];
-        for y in 0..size {
-            for x in 0..size {
-                let dx = (x as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
-                let dy = (y as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
-                let distance = dx.hypot(dy);
-                if distance > g.ring_outer {
-                    continue;
-                }
-                let mut rgb = [5.0 / 255.0; 3];
-                if distance >= g.ring_inner {
-                    let angle = dy.atan2(dx).rem_euclid(std::f64::consts::TAU);
-                    let slot = ((angle / std::f64::consts::TAU * 1440.0) as usize).min(1439);
-                    let hue = slots[slot];
-                    rgb = [0, 1, 2].map(|c| rgb[c] + (hue[c] - rgb[c]) * 0.75);
-                }
-                let pixel = &mut pixels[(y * size + x) * 4..][..4];
-                pixel.copy_from_slice(&[
-                    (rgb[2] * 255.0) as u8,
-                    (rgb[1] * 255.0) as u8,
-                    (rgb[0] * 255.0) as u8,
-                    255,
-                ]);
+    BASE.get_or_init(|| bake_wheel_base(WHEEL_SIZE, 0.0))
+}
+
+/// Gain wheel disk: hue ring plus a hue field fading in towards the rim.
+pub fn gain_wheel_image() -> Arc<RenderImage> {
+    static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
+    IMAGE
+        .get_or_init(|| {
+            let (size, pixels) = bake_wheel_base(GAIN_WHEEL_SIZE, 0.22);
+            let buffer = RgbaImage::from_raw(size as u32, size as u32, pixels)
+                .expect("wheel bitmap size matches its pixels");
+            Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(buffer)]))
+        })
+        .clone()
+}
+
+/// Dark disk with the hue ring for a wheel of `side` logical pixels (BGRA8);
+/// inside the scope disk the hue blends in by `interior_tint` × radius.
+pub fn bake_wheel_base(side: f64, interior_tint: f64) -> (usize, Vec<u8>) {
+    let size = (side * WHEEL_BITMAP_SCALE) as usize;
+    let g = WheelGeometry::new(side);
+    // Nearest scope hue per ring angle slot (`hueByAngle`).
+    let slots: Vec<[f64; 3]> = (0..1440)
+        .map(|slot| {
+            let angle = slot as f64 / 1440.0 * std::f64::consts::TAU;
+            let hue = shade_canvas::scope::nearest_scope_hue(angle.cos(), angle.sin());
+            hue_to_rgb(hue)
+        })
+        .collect();
+    let mut pixels = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let dx = (x as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
+            let dy = (y as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
+            let distance = dx.hypot(dy);
+            if distance > g.ring_outer {
+                continue;
             }
+            let dark = 5.0 / 255.0;
+            let angle = dy.atan2(dx).rem_euclid(std::f64::consts::TAU);
+            let hue = slots[((angle / std::f64::consts::TAU * 1440.0) as usize).min(1439)];
+            let mix = if distance >= g.ring_inner {
+                0.75
+            } else {
+                interior_tint * (distance / g.scope_radius).min(1.0)
+            };
+            let rgb = hue.map(|h| dark + (h - dark) * mix);
+            let pixel = &mut pixels[(y * size + x) * 4..][..4];
+            pixel.copy_from_slice(&[
+                (rgb[2] * 255.0) as u8,
+                (rgb[1] * 255.0) as u8,
+                (rgb[0] * 255.0) as u8,
+                255,
+            ]);
         }
-        (size, pixels)
-    })
+    }
+    (size, pixels)
 }
 
 /// Wheel bitmap with the `scope_size`² RGBA vectorscope blended into the

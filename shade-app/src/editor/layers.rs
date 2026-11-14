@@ -352,6 +352,10 @@ impl Default for ColorValues {
             vibrancy: 0.0,
             temperature: 0.0,
             tint: 0.0,
+            gain_x: 0.0,
+            gain_y: 0.0,
+            gain_exposure: 0.0,
+            gain_saturation: 1.0,
         }
     }
 }
@@ -375,6 +379,10 @@ pub struct ColorValues {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
+    pub gain_x: f32,
+    pub gain_y: f32,
+    pub gain_exposure: f32,
+    pub gain_saturation: f32,
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct VignetteValues {

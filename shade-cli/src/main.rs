@@ -592,6 +592,7 @@ async fn main() -> Result<()> {
                     vibrancy: vibrancy.unwrap_or(0.0),
                     temperature: temperature.unwrap_or(0.0),
                     tint: tint.unwrap_or(0.0),
+                    ..ColorParams::NEUTRAL
                 };
                 log::info!("Color params: {:?}", color_params);
                 ops.push(AdjustmentOp::Color(color_params));
@@ -701,6 +702,7 @@ async fn main() -> Result<()> {
                     vibrancy: 0.0,
                     temperature: 0.0,
                     tint: 0.0,
+                    ..ColorParams::NEUTRAL
                 }));
             }
 
@@ -863,6 +865,7 @@ async fn main() -> Result<()> {
                     vibrancy: vibrancy.unwrap_or(0.0),
                     temperature: temperature.unwrap_or(0.0),
                     tint: tint.unwrap_or(0.0),
+                    ..ColorParams::NEUTRAL
                 }));
             }
             if vignette.is_some() {

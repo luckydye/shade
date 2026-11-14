@@ -127,6 +127,13 @@ pub struct ColorParams {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
+    /// Gain wheel puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk.
+    pub gain_x: f32,
+    pub gain_y: f32,
+    /// Highlight exposure in stops.
+    pub gain_exposure: f32,
+    /// Highlight saturation multiplier.
+    pub gain_saturation: f32,
 }
 
 impl ColorParams {
@@ -136,6 +143,10 @@ impl ColorParams {
         vibrancy: 0.0,
         temperature: 0.0,
         tint: 0.0,
+        gain_x: 0.0,
+        gain_y: 0.0,
+        gain_exposure: 0.0,
+        gain_saturation: 1.0,
     };
 
     /// Whether applying these would leave every pixel alone.
@@ -1909,9 +1920,7 @@ mod tests {
         assert!(ColorParams::NEUTRAL.is_neutral());
         assert!(!ColorParams {
             saturation: 0.0,
-            vibrancy: 0.0,
-            temperature: 0.0,
-            tint: 0.0,
+            ..ColorParams::NEUTRAL
         }
         .is_neutral());
     }
