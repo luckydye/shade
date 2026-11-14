@@ -127,11 +127,16 @@ pub struct ColorParams {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
+    // @deprecated `serde(default)`: edits saved before the color wheels have no
+    // `lift` / `gamma` / `gain` and load with neutral wheels.
     /// Shadows wheel.
+    #[serde(default)]
     pub lift: ColorWheel,
     /// Midtones wheel.
+    #[serde(default)]
     pub gamma: ColorWheel,
     /// Highlights wheel.
+    #[serde(default)]
     pub gain: ColorWheel,
 }
 

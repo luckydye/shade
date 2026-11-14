@@ -2,7 +2,7 @@ import { type Component, createSignal } from "solid-js";
 import { setIsAdjustmentSliderActive } from "../utils/editor-store";
 import { rgbToScopeVector, SCOPE_TARGETS } from "./ColorWheel";
 
-const DISK = 120;
+const DISK = 168;
 const CX = DISK / 2;
 const CY = DISK / 2;
 const RING_OUTER = DISK / 2 - 2;
@@ -80,7 +80,7 @@ export const GradingWheel: Component<GradingWheelProps> = (props) => {
       ref={root}
       role="application"
       aria-label="Color wheel"
-      class="relative shrink-0 cursor-crosshair touch-none select-none"
+      class="relative mx-auto cursor-crosshair touch-none select-none"
       style={{ width: `${DISK}px`, height: `${DISK}px` }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

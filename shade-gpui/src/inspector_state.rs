@@ -26,7 +26,7 @@ use crate::store::{display_name, Store};
 /// Side of the HSL wheel element in logical pixels.
 pub const WHEEL_SIZE: f64 = 288.0;
 /// Side of the lift / gamma / gain wheel disk in logical pixels.
-pub const COLOR_WHEEL_SIZE: f64 = 120.0;
+pub const COLOR_WHEEL_SIZE: f64 = 168.0;
 /// Device pixels per logical pixel of the baked wheel bitmap.
 pub const WHEEL_BITMAP_SCALE: f64 = 2.0;
 /// Pixels sampled from the preview for histogram and vectorscope.

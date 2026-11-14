@@ -882,40 +882,38 @@ export const Inspector: Component = () => {
     };
     return (
       <div class="pt-4xs">
-        <div class="flex items-center justify-between pl-2.5 text-xs capitalize style-text-muted">
+        <div class="relative flex h-6 items-center justify-center text-xs capitalize style-text-muted">
           {props.zone}
           <Button
             type="button"
             onClick={() => setWheel(DEFAULT_COLOR_WHEEL)}
             aria-label={`Reset ${props.zone}`}
             title={`Reset ${props.zone}`}
-            class="flex h-6 w-6 items-center justify-center rounded-md style-text-muted hover:style-text-strong"
+            class="absolute right-0 flex h-6 w-6 items-center justify-center rounded-md style-text-muted hover:style-text-strong"
           >
             <span class="flex h-3.5 w-3.5 [&>svg]:h-3.5 [&>svg]:w-3.5" innerHTML={RESET_SVG} />
           </Button>
         </div>
-        <div class="flex items-center gap-2.5">
-          <GradingWheel x={wheel().x} y={wheel().y} onPuck={(x, y) => setWheel({ x, y })} />
-          <div class="min-w-0 flex-1">
-            <Slider
-              label="Exp"
-              value={wheel().exposure}
-              defaultValue={DEFAULT_COLOR_WHEEL.exposure}
-              valueLabel={wheel().exposure.toFixed(2)}
-              min={-2}
-              max={2}
-              onChange={(v) => setWheel({ exposure: v })}
-            />
-            <Slider
-              label="Sat"
-              value={wheel().saturation}
-              defaultValue={DEFAULT_COLOR_WHEEL.saturation}
-              valueLabel={wheel().saturation.toFixed(2)}
-              min={0}
-              max={2}
-              onChange={(v) => setWheel({ saturation: v })}
-            />
-          </div>
+        <GradingWheel x={wheel().x} y={wheel().y} onPuck={(x, y) => setWheel({ x, y })} />
+        <div class="grid grid-cols-2 gap-4xs">
+          <Slider
+            label="Exp"
+            value={wheel().exposure}
+            defaultValue={DEFAULT_COLOR_WHEEL.exposure}
+            valueLabel={wheel().exposure.toFixed(2)}
+            min={-2}
+            max={2}
+            onChange={(v) => setWheel({ exposure: v })}
+          />
+          <Slider
+            label="Sat"
+            value={wheel().saturation}
+            defaultValue={DEFAULT_COLOR_WHEEL.saturation}
+            valueLabel={wheel().saturation.toFixed(2)}
+            min={0}
+            max={2}
+            onChange={(v) => setWheel({ saturation: v })}
+          />
         </div>
       </div>
     );

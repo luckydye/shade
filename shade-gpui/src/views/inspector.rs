@@ -797,8 +797,8 @@ impl Inspector {
             .into_any_element()
     }
 
-    /// `zone`'s color wheel: title with a reset button, then the wheel with
-    /// its Exp / Sat sliders beside it.
+    /// `zone`'s color wheel: title with a reset button, the wheel, and its
+    /// Exp / Sat sliders below.
     pub fn color_wheel_row(&self, zone: ColorZone, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
         use AdjustmentField::{WheelExposure, WheelSaturation, WheelX, WheelY};
         let store = self.store.clone();
@@ -820,32 +820,26 @@ impl Inspector {
                 down.update(cx, |this, cx| this.color_wheel_down(zone, event, bounds, cx));
             }),
         )
-        .flex_none()
         .size(px(COLOR_WHEEL_SIZE as f32));
         v_flex()
             .pt(spacing::XS4)
-            .gap(px(4.))
+            .gap(px(6.))
             .child(
                 h_flex()
-                    .justify_between()
-                    .pl(px(10.))
+                    .relative()
+                    .h(px(24.))
+                    .justify_center()
                     .text_size(FONT_SIZE_SM)
                     .text_color(style.text_muted)
                     .child(zone.label())
-                    .child(reset),
+                    .child(div().absolute().right_0().child(reset)),
             )
+            .child(h_flex().justify_center().child(wheel))
             .child(
                 h_flex()
-                    .gap(px(10.))
-                    .child(wheel)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.))
-                            .child(self.slider_row(WheelExposure(zone), values, None, style, entity))
-                            .child(self.slider_row(WheelSaturation(zone), values, None, style, entity)),
-                    ),
+                    .gap(px(6.))
+                    .child(div().flex_1().child(self.slider_row(WheelExposure(zone), values, None, style, entity)))
+                    .child(div().flex_1().child(self.slider_row(WheelSaturation(zone), values, None, style, entity))),
             )
             .into_any_element()
     }

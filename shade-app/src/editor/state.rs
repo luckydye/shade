@@ -124,8 +124,12 @@ pub fn ensure_non_image_layers(layers: &[shade_lib::LayerEntry]) -> Result<(), S
 /// @deprecated Bare `Vec<LayerEntry>` rows predate `PersistedLayerData` and are
 /// still accepted so old databases keep loading.
 pub fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String> {
-    if let Ok(data) = serde_json::from_str::<PersistedLayerData>(json) {
-        return Ok(data);
+    let error = match serde_json::from_str::<PersistedLayerData>(json) {
+        Ok(data) => return Ok(data),
+        Err(error) => error,
+    };
+    if !json.trim_start().starts_with('[') {
+        return Err(error.to_string());
     }
     let layers: Vec<shade_lib::LayerEntry> =
         serde_json::from_str(json).map_err(|e| e.to_string())?;
