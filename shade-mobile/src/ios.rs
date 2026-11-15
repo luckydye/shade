@@ -85,6 +85,9 @@ pub fn forward_pinches<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> 
             Some(sel!(pinch:)),
         )
     };
+    // Touches end in the view as they happen: a tap is not held back while the
+    // recognizer waits to see whether a pinch begins.
+    recognizer.setDelaysTouchesEnded(false);
     view.addGestureRecognizer(&recognizer);
     // A recognizer does not retain its target; the window and app live
     // together, so the target does too.
