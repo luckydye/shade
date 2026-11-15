@@ -173,23 +173,98 @@ pub fn load_image_preview(path: &Path, max_dim: u32) -> Result<(Vec<u8>, u32, u3
     .with_context(|| format!("Failed to decode image preview: {}", path.display()))
 }
 
+/// Decode an image to fit within `max_dim`, as cheaply as the format allows:
+/// a JPEG is decoded at a reduced scale, a camera raw file shows an image it
+/// embeds (the full develop only when none covers `max_dim`).
 pub fn load_image_bytes_preview(
     bytes: &[u8],
     name_hint: Option<&str>,
     max_dim: u32,
 ) -> Result<(Vec<u8>, u32, u32)> {
     assert!(max_dim > 0, "max_dim must be > 0");
-    if is_exr(name_hint, bytes) || is_camera_raw(name_hint, bytes) {
-        let (pixels, width, height) = load_image_bytes(bytes, name_hint)?;
-        return Ok(resize_rgba_within(pixels, width, height, max_dim));
-    }
-    let img = apply_orientation(
-        image::load_from_memory(bytes).context("Failed to decode image bytes")?,
-        read_orientation(&mut Cursor::new(bytes))?,
-    );
+    let raw = is_camera_raw(name_hint, bytes);
+    let embedded = match raw {
+        true => raw_embedded_preview(bytes, name_hint, max_dim)?,
+        false => None,
+    };
+    let img = match embedded {
+        Some(preview) => preview,
+        None if is_exr(name_hint, bytes) || raw => {
+            let (pixels, width, height) = load_image_bytes(bytes, name_hint)?;
+            return Ok(resize_rgba_within(pixels, width, height, max_dim));
+        }
+        None => apply_orientation(
+            match image::guess_format(bytes) {
+                Ok(ImageFormat::Jpeg) => decode_jpeg_scaled(bytes, max_dim)?,
+                _ => image::load_from_memory(bytes).context("Failed to decode image bytes")?,
+            },
+            read_orientation(&mut Cursor::new(bytes))?,
+        ),
+    };
     let rgba = img.thumbnail(max_dim, max_dim).to_rgba8();
     let (width, height) = rgba.dimensions();
     Ok((rgba.into_raw(), width, height))
+}
+
+/// The smallest image a camera embeds in a raw file (its thumbnail, else its
+/// preview) that covers `max_dim`, oriented; `None` if it has none.
+fn raw_embedded_preview(
+    bytes: &[u8],
+    name_hint: Option<&str>,
+    max_dim: u32,
+) -> Result<Option<DynamicImage>> {
+    let source = match name_hint {
+        Some(name) => RawSource::new_from_slice(bytes).with_path(name),
+        None => RawSource::new_from_slice(bytes),
+    };
+    let params = RawDecodeParams::default();
+    let decoder = rawler::get_decoder(&source).context("unsupported RAW file")?;
+    let covers = |image: &DynamicImage| image.width().max(image.height()) >= max_dim;
+    let thumbnail = decoder
+        .thumbnail_image(&source, &params)
+        .context("failed to read the RAW thumbnail")?
+        .filter(covers);
+    let embedded = match thumbnail {
+        Some(thumbnail) => Some(thumbnail),
+        None => decoder
+            .preview_image(&source, &params)
+            .context("failed to read the RAW preview")?
+            .filter(covers),
+    };
+    let Some(preview) = embedded else {
+        return Ok(None);
+    };
+    let orientation = decoder
+        .raw_metadata(&source, &params)
+        .context("failed to read RAW metadata")?
+        .exif
+        .orientation;
+    Ok(Some(apply_orientation(preview, orientation.map(u32::from))))
+}
+
+/// Decode a JPEG at the smallest of its built-in scales (1/8 … 1) that still
+/// covers `max_dim` on both sides: a fraction of the pixels of a full decode.
+fn decode_jpeg_scaled(bytes: &[u8], max_dim: u32) -> Result<DynamicImage> {
+    let side = u16::try_from(max_dim).unwrap_or(u16::MAX);
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+    decoder.read_info().context("Failed to read JPEG header")?;
+    let (width, height) = decoder.scale(side, side).context("Failed to scale JPEG")?;
+    let pixels = decoder.decode().context("Failed to decode JPEG")?;
+    let format = decoder.info().expect("info is read before decoding").pixel_format;
+    let (width, height) = (u32::from(width), u32::from(height));
+    let wrong_size = || anyhow!("JPEG decoded to an unexpected size");
+    Ok(match format {
+        jpeg_decoder::PixelFormat::RGB24 => DynamicImage::ImageRgb8(
+            image::RgbImage::from_raw(width, height, pixels).ok_or_else(wrong_size)?,
+        ),
+        jpeg_decoder::PixelFormat::L8 => DynamicImage::ImageLuma8(
+            image::GrayImage::from_raw(width, height, pixels).ok_or_else(wrong_size)?,
+        ),
+        // 16-bit grey and CMYK are rare enough to take the full decode.
+        jpeg_decoder::PixelFormat::L16 | jpeg_decoder::PixelFormat::CMYK32 => {
+            image::load_from_memory(bytes).context("Failed to decode image bytes")?
+        }
+    })
 }
 
 pub fn load_image_bytes(

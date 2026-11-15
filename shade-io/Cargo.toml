@@ -29,6 +29,8 @@ ffmpeg = ["dep:video-rs", "dep:ndarray"]
 [dependencies]
 shade-lib = { path = "../shade-lib" }
 image = { workspace = true }
+# JPEG decoding at reduced scale, for thumbnails (`image` decodes at full size).
+jpeg-decoder = "0.3"
 exr = { workspace = true }
 anyhow = { workspace = true }
 rawler = { workspace = true }

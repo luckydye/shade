@@ -21,20 +21,23 @@ impl crate::thumbnail_queue::QueuedResponse for ThumbnailResponseSender {
     }
 }
 
+/// Longest side of a generated thumbnail.
+pub const THUMBNAIL_SIZE: u32 = 320;
+
 pub fn generate_desktop_thumbnail(path: &str) -> Result<LoadedThumbnail, String> {
     let source = Path::new(path);
     let encoded = std::fs::read(source).map_err(|error| error.to_string())?;
     let fingerprint = fingerprint_from_bytes(&encoded).to_hex();
-    let (pixels, width, height) = crate::load_image_bytes(
+    let (pixels, width, height) = crate::load_image_bytes_preview(
         &encoded,
         source.file_name().and_then(|name| name.to_str()),
+        THUMBNAIL_SIZE,
     )
     .map_err(|error| error.to_string())?;
-    let img = image::RgbaImage::from_raw(width, height, pixels)
+    let thumb = image::RgbaImage::from_raw(width, height, pixels)
         .ok_or("failed to wrap pixels in RgbaImage")?;
-    let thumb = image::DynamicImage::ImageRgba8(img).thumbnail(320, 320);
     let mut jpeg = Vec::new();
-    thumb
+    image::DynamicImage::ImageRgba8(thumb)
         .write_to(
             &mut std::io::Cursor::new(&mut jpeg),
             image::ImageFormat::Jpeg,

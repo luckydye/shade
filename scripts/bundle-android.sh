@@ -40,15 +40,29 @@ cargo build -p shade-mobile --lib --target "$TARGET" "$@"
 OUT="target/$TARGET/$PROFILE/bundle"
 WORK="$OUT/work"
 rm -rf "$OUT"
-mkdir -p "$WORK/res/values" "$WORK/res/mipmap-xxxhdpi" "$WORK/apk/lib/$ABI"
+mkdir -p "$WORK/res/values" "$WORK/res/drawable" "$WORK/res/mipmap-anydpi" "$WORK/apk/lib/$ABI"
 
 # Native libraries: the app (stripped of its debug info) and the C++ runtime it links.
 "$TOOLCHAIN/bin/llvm-strip" --strip-debug "target/$TARGET/$PROFILE/libshade_mobile.so" \
   -o "$WORK/apk/lib/$ABI/libshade_mobile.so"
 cp "$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$WORK/apk/lib/$ABI/"
 
-sips -s format png -z 192 192 shade-gpui/assets/Shade.icns \
-  --out "$WORK/res/mipmap-xxxhdpi/ic_launcher.png" >/dev/null
+# Adaptive icon: the blue gradient of Shade.icns filling the launcher's own
+# shape (a legacy bitmap icon would sit on a white plate).
+cat > "$WORK/res/drawable/ic_launcher_background.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+  <gradient android:angle="270" android:startColor="#5A97F7"
+      android:centerColor="#3B82F6" android:endColor="#2E6EDF" />
+</shape>
+EOF
+cat > "$WORK/res/mipmap-anydpi/ic_launcher.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@drawable/ic_launcher_background" />
+  <foreground android:drawable="@android:color/transparent" />
+</adaptive-icon>
+EOF
 # Black from launch on (the UI is always dark), light system bar icons.
 cat > "$WORK/res/values/styles.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>

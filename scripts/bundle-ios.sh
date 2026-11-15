@@ -23,8 +23,14 @@ APP="target/$TARGET/$PROFILE/bundle/$NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP"
 cp "target/$TARGET/$PROFILE/Shade" "$APP/Shade"
-sips -s format png -z 120 120 shade-gpui/assets/Shade.icns --out "$APP/AppIcon60x60@2x.png" >/dev/null
-sips -s format png -z 180 180 shade-gpui/assets/Shade.icns --out "$APP/AppIcon60x60@3x.png" >/dev/null
+# iOS icons are full-bleed and opaque (it masks them itself and fills
+# transparency with black): use the middle of the macOS icon's blue square,
+# without its padding and rounded corners.
+sips -s format png -z 512 512 shade-gpui/assets/Shade.icns --out "$APP/icon.png" >/dev/null
+sips -c 300 300 "$APP/icon.png" >/dev/null
+sips -z 120 120 "$APP/icon.png" --out "$APP/AppIcon60x60@2x.png" >/dev/null
+sips -z 180 180 "$APP/icon.png" --out "$APP/AppIcon60x60@3x.png" >/dev/null
+rm "$APP/icon.png"
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
