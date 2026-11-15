@@ -8,7 +8,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenuItem;
+use crate::views::menu::AnimatedDropdownMenu;
 use gpui_component::{
     h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
     VirtualListScrollHandle,

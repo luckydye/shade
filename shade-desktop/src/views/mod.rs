@@ -9,6 +9,7 @@ pub mod library;
 pub mod media_grid;
 pub mod media_panels;
 pub mod media_strip;
+pub mod menu;
 pub mod presets_panel;
 pub mod status_panel;
 pub mod text_style;
