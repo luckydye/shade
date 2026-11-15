@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Build shade-gpui for the iOS simulator and assemble
+# target/aarch64-apple-ios-sim/<profile>/bundle/Shade.app.
+# Usage: bundle-ios.sh [--release] [extra cargo build args]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ "$(uname)" == "Darwin" ]] || { echo "bundle-ios.sh must run on macOS" >&2; exit 1; }
+
+NAME="Shade"
+IDENTIFIER="com.tihav.shade"
+TARGET="aarch64-apple-ios-sim"
+MIN_IOS="16.0"
+VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-gpui/Cargo.toml | head -1)"
+[[ -n "$VERSION" ]] || { echo "no version in shade-gpui/Cargo.toml" >&2; exit 1; }
+
+PROFILE="debug"
+[[ "${1:-}" == "--release" ]] && PROFILE="release"
+
+IPHONEOS_DEPLOYMENT_TARGET="$MIN_IOS" cargo build -p shade-gpui --target "$TARGET" "$@"
+
+APP="target/$TARGET/$PROFILE/bundle/$NAME.app"
+rm -rf "$APP"
+mkdir -p "$APP"
+cp "target/$TARGET/$PROFILE/Shade" "$APP/Shade"
+sips -s format png -z 120 120 shade-gpui/assets/Shade.icns --out "$APP/AppIcon60x60@2x.png" >/dev/null
+sips -s format png -z 180 180 shade-gpui/assets/Shade.icns --out "$APP/AppIcon60x60@3x.png" >/dev/null
+cat > "$APP/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
+  <key>CFBundleIdentifier</key><string>$IDENTIFIER</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleExecutable</key><string>Shade</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleIcons</key>
+  <dict>
+    <key>CFBundlePrimaryIcon</key>
+    <dict>
+      <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>
+    </dict>
+  </dict>
+  <key>MinimumOSVersion</key><string>$MIN_IOS</string>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UILaunchScreen</key><dict/>
+  <key>UIRequiresFullScreen</key><true/>
+  <!-- The pictures library is Documents/: expose it in the Files app. -->
+  <key>UIFileSharingEnabled</key><true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Shade syncs your library with your other devices on the local network.</string>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+      <key>UIWindowSceneSessionRoleApplication</key>
+      <array>
+        <dict>
+          <key>UISceneConfigurationName</key><string>Default Configuration</string>
+          <key>UISceneDelegateClassName</key><string>GPUIIosSceneDelegate</string>
+        </dict>
+      </array>
+    </dict>
+  </dict>
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+</dict>
+</plist>
+EOF
+plutil -lint "$APP/Info.plist" >/dev/null
+codesign --force --sign - "$APP"
+echo "$APP"

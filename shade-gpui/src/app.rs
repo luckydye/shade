@@ -298,9 +298,15 @@ impl Render for ShadeApp {
         });
         let body = stacked_views(library, editor, frame, cx.global::<theme::Style>());
         let s = &self.store;
+        // Keep content clear of the notch, home indicator and keyboard (zero on desktop).
+        let insets = window.insets().effective();
         v_flex()
             .id("shade")
             .size_full()
+            .pt(insets.top)
+            .pr(insets.right)
+            .pb(insets.bottom)
+            .pl(insets.left)
             .track_focus(&self.focus)
             .key_context(match view {
                 View::Library => LIBRARY_CONTEXT,

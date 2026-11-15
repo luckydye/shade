@@ -38,6 +38,21 @@ tasks:
     desc: Build the macOS desktop bundle (target/release/bundle/Shade.app)
     cmd: bash scripts/bundle-macos.sh
 
+  ios:build:
+    desc: Build the iOS simulator bundle (target/aarch64-apple-ios-sim/debug/bundle/Shade.app)
+    cmd: bash scripts/bundle-ios.sh
+
+  ios:sim:
+    desc: Build, install and launch on an iOS simulator (DEVICE="iPad Pro 13-inch (M5)" to pick one)
+    deps: [ios:build]
+    vars:
+      DEVICE: '{{.DEVICE | default "iPhone 17"}}'
+    cmds:
+      - xcrun simctl bootstatus "{{.DEVICE}}" -b
+      - open "$(xcode-select -p)/../Applications/DeviceHub.app"
+      - xcrun simctl install "{{.DEVICE}}" target/aarch64-apple-ios-sim/debug/bundle/Shade.app
+      - xcrun simctl launch --console-pty --terminate-running-process "{{.DEVICE}}" com.tihav.shade
+
   install:
     desc: Build the macOS desktop bundle and install it into /Applications
     deps: [build]

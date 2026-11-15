@@ -40,22 +40,30 @@ fn main() {
 fn app_paths_from_args() -> (shade_app::AppPaths, std::path::PathBuf) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        #[cfg(not(target_os = "ios"))]
         [] => (
             shade_app::AppPaths::desktop().expect("failed to resolve desktop app paths"),
             shade_app::remote_control::desktop_server_info_path()
                 .expect("failed to resolve the remote control discovery path"),
         ),
+        #[cfg(target_os = "ios")]
+        [] => with_info_in_config_dir(
+            shade_app::AppPaths::ios().expect("failed to resolve iOS app paths"),
+        ),
         [flag, dir] if flag == "--data-dir" => {
             let dir = std::path::PathBuf::from(dir);
-            let paths = shade_app::AppPaths {
+            with_info_in_config_dir(shade_app::AppPaths {
                 config_dir: dir.join("config"),
                 pictures_dir: dir.join("Pictures"),
-            };
-            let info = paths
-                .config_dir
-                .join(shade_app::remote_control::SERVER_INFO_FILE);
-            (paths, info)
+            })
         }
         _ => panic!("usage: Shade [--data-dir <dir>]"),
     }
+}
+
+fn with_info_in_config_dir(paths: shade_app::AppPaths) -> (shade_app::AppPaths, std::path::PathBuf) {
+    let info = paths
+        .config_dir
+        .join(shade_app::remote_control::SERVER_INFO_FILE);
+    (paths, info)
 }

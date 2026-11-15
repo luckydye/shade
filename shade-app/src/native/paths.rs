@@ -36,6 +36,16 @@ impl AppPaths {
             pictures_dir: home.join("Pictures"),
         })
     }
+    /// The iOS app-container layout: `$HOME` is the sandbox root, where only
+    /// `Library/` and `Documents/` are writable. `Documents/` is the pictures
+    /// library so the Files app can put images into it.
+    pub fn ios() -> Result<Self, String> {
+        let home = home_dir()?;
+        Ok(Self {
+            config_dir: home.join("Library/Application Support/shade"),
+            pictures_dir: home.join("Documents"),
+        })
+    }
     pub fn presets_dir(&self) -> PathBuf {
         self.config_dir.join("presets")
     }
