@@ -30,6 +30,7 @@ export const CurvesEditor: Component<CurvesEditorProps> = (props) => (
     normalizeInteriorPoint={normalizeInteriorPoint}
     buildSvgCurvePath={curvePath}
     yMax={1}
+    square
     endpointResetY={(point) => (point.x === CURVE_MIN_X ? 0 : 1)}
     showToneGuide={true}
   />

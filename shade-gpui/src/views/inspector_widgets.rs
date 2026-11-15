@@ -25,6 +25,11 @@ pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut 
 
 pub const SLIDER_HEIGHT: Pixels = px(24.);
 pub const CURVE_HEIGHT: Pixels = px(120.);
+/// Fraction of the chart height the tallest histogram bin reaches.
+pub const HISTOGRAM_HEIGHT: f32 = 0.85;
+/// Tone curve side: square at the inspector's content width, so both axes
+/// get the same resolution.
+pub const TONE_CURVE_SIZE: Pixels = px(260.);
 /// Hit radius of curve points and wheel handles.
 pub const CURVE_HIT_RADIUS: f32 = 14.;
 pub const WHEEL_HIT_RADIUS: f32 = 12.;
@@ -182,23 +187,26 @@ pub fn curve_editor(view: CurveView, style: Style, on_down: OnDown) -> Canvas<Hi
             window.paint_quad(gpui::fill(bounds, style.curve_bg));
             for (_, _, value) in shade_canvas::curve::TONE_THRESHOLD_BOUNDARIES {
                 let x = left + w * value as f32;
-                stroke(
-                    window,
-                    &[point(x, top), point(x, top + h)],
-                    0.7,
-                    style.curve_guide.opacity(0.5),
-                    Some(&[px(4.), px(6.)]),
-                );
+                stroke(window, &[point(x, top), point(x, top + h)], 1., style.curve_guide, None);
+                if view.kind == CurveKind::Tone {
+                    let y = top + h * (1. - value as f32);
+                    stroke(window, &[point(left, y), point(left + w, y)], 1., style.curve_guide, None);
+                }
             }
             if let Some(histogram) = &view.histogram {
                 let last = (histogram.bins.len().max(2) - 1) as f32;
+                let outline: Vec<_> = histogram
+                    .bins
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| point(left + w * (i as f32 / last), top + h * (1. - *v as f32 * HISTOGRAM_HEIGHT)))
+                    .collect();
                 let mut polygon = vec![point(left, top + h)];
-                polygon.extend(histogram.bins.iter().enumerate().map(|(i, v)| {
-                    point(left + w * (i as f32 / last), top + h * (1. - *v as f32))
-                }));
+                polygon.extend(outline.iter().copied());
                 polygon.push(point(left + w, top + h));
-                fill_polygon(window, &polygon, style.curve_stroke.opacity(0.12));
-                let white = c(0xffffff).opacity(0.55);
+                fill_polygon(window, &polygon, style.curve_stroke.opacity(0.07));
+                stroke(window, &outline, 1., style.curve_stroke.opacity(0.18), None);
+                let white = style.curve_stroke.opacity(0.3);
                 if histogram.shadows_clipping {
                     stroke(window, &[point(left + px(0.5), top), point(left + px(0.5), top + h)], 1., white, None);
                 }
@@ -211,32 +219,23 @@ pub fn curve_editor(view: CurveView, style: Style, on_down: OnDown) -> Canvas<Hi
                 CurveKind::Tone => [point(left, top + h), point(left + w, top)],
                 CurveKind::Ls => [point(left, top + h * 0.5), point(left + w, top + h * 0.5)],
             };
-            stroke(window, &mid_line, 0.8, style.curve_mid_line, None);
+            stroke(window, &mid_line, 1., style.curve_mid_line, None);
             let lut = build_lut(&view.points, view.kind.range());
             let path: Vec<_> = lut
                 .iter()
                 .enumerate()
                 .map(|(x, y)| curve_position(view.kind, ControlPoint { x: x as f64, y: *y }, bounds))
                 .collect();
-            stroke(window, &path, 1.5, style.curve_stroke, None);
             if let (CurveKind::Tone, Some(sample)) = (view.kind, view.tone_sample) {
                 let x = sample * 255.;
                 let guide = curve_position(view.kind, ControlPoint { x, y: sample_curve_value(&lut, x) }, bounds);
-                stroke(
-                    window,
-                    &[point(guide.x, top), point(guide.x, top + h)],
-                    1.,
-                    style.curve_guide_mid.opacity(0.9),
-                    Some(&[px(4.), px(4.)]),
-                );
-                circle(window, guide, 4., style.curve_guide_mid, 1.5, style.curve_point_stroke);
+                circle(window, guide, 4., style.curve_guide_mid.opacity(0.6), 0., style.curve_guide_mid);
             }
+            stroke(window, &path, 1.5, style.curve_stroke, None);
             for p in &view.points {
                 let center = curve_position(view.kind, *p, bounds);
-                if view.dragging == Some(*p) {
-                    circle(window, center, 7., gpui::transparent_black(), 1.5, style.curve_stroke.opacity(0.75));
-                }
-                circle(window, center, 4.5, style.curve_stroke, 1.5, style.curve_point_stroke);
+                let fill = if view.dragging == Some(*p) { style.curve_stroke } else { style.curve_bg };
+                circle(window, center, 4.5, fill, 1.5, style.curve_stroke);
             }
         },
         on_down,

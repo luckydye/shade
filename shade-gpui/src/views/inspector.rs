@@ -37,7 +37,7 @@ use crate::views::presets_panel::PresetsPanel;
 use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::inspector_widgets::{
     color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, CurveView,
-    ColorWheelGeometry, ColorWheelView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS,
+    ColorWheelGeometry, ColorWheelView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS, TONE_CURVE_SIZE,
     WHEEL_HIT_RADIUS,
 };
 
@@ -655,9 +655,9 @@ impl Inspector {
                     row(Exposure),
                     row(Gamma),
                     row(Contrast),
+                    self.curve_row(CurveKind::Tone, values, histogram.clone(), state.tone_sample, style, entity),
                     row(Blacks),
                     row(Whites),
-                    self.curve_row(CurveKind::Tone, values, histogram.clone(), state.tone_sample, style, entity),
                 ],
             ),
             self.section_with_action(
@@ -790,7 +790,7 @@ impl Inspector {
                             }),
                         )
                         .w_full()
-                        .h(CURVE_HEIGHT),
+                        .h(if kind == CurveKind::Tone { TONE_CURVE_SIZE } else { CURVE_HEIGHT }),
                     )
                     .children(labels),
             )

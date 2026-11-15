@@ -2010,13 +2010,13 @@ export const Inspector: Component = () => {
             <div class="flex flex-col gap-3xs pt-4xs">
               <ControlSection title="Light">
                 <LightSliders />
-                <LevelSliders />
                 <CurvesEditor
                   curvePointCache={curvePointCache}
                   defaultCurvePoints={defaultCurvePoints}
                   onApplyCurves={applyCurves}
                   parameterRowClass="grid grid-cols-[16px_minmax(0,1fr)_56px] gap-x-4xs gap-y-0.5 py-0.5"
                 />
+                <LevelSliders />
               </ControlSection>
               <ControlSection title="Color">
                 <WhiteBalanceSliders />

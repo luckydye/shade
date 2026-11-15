@@ -33,17 +33,27 @@ pub const WHEEL_BITMAP_SCALE: f64 = 2.0;
 pub const SCOPE_SAMPLE_BUDGET: usize = 160_000;
 
 impl Store {
-    /// Layer the inspector shows: the selected layer, else the topmost
-    /// adjustment layer, else the top layer (`resolveSelectedLayerIdx`).
+    /// Layer the inspector shows: the selected one.
     pub fn inspected_layer(&self) -> Option<usize> {
         let layers = &self.stack.as_ref()?.layers;
-        if let Some(idx) = self.selected_layer.filter(|&idx| idx < layers.len()) {
-            return Some(idx);
+        self.selected_layer.filter(|&idx| idx < layers.len())
+    }
+
+    /// With a stack but no selection (just opened, or the selected layer was
+    /// deleted), select the topmost adjustment layer, else the top layer, so
+    /// the layers panel and the inspector always show the same layer.
+    pub fn select_default_layer(&mut self) {
+        let Some(stack) = self.stack.as_ref() else {
+            return;
+        };
+        if self.selected_layer.is_some_and(|idx| idx < stack.layers.len()) {
+            return;
         }
-        layers
+        self.selected_layer = stack
+            .layers
             .iter()
             .rposition(|layer| layer.kind == "adjustment")
-            .or(layers.len().checked_sub(1))
+            .or(stack.layers.len().checked_sub(1));
     }
 
     /// Mutate the inspected adjustment layer's values in place (optimistic)

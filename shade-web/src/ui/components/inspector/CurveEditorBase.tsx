@@ -25,6 +25,9 @@ import {
 } from "./curve-utils";
 import { curveSvg } from "./inspector-icons";
 
+/** Fraction of the chart height the tallest histogram bin reaches. */
+const HISTOGRAM_HEIGHT = 0.85;
+
 export type CurveEditorBaseProps = {
   label: string;
   valueLabel: string;
@@ -44,6 +47,8 @@ export type CurveEditorBaseProps = {
   endpointResetY: (point: EditableControlPoint) => number;
   bottomLabels?: [string, string];
   showToneGuide?: boolean;
+  /** Square chart with horizontal guides too, so both axes get the same resolution. */
+  square?: boolean;
 };
 
 export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
@@ -112,7 +117,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
     );
   const histogramSvgPath = () =>
     remapPath(
-      histogramPath(luminanceHistogram()?.bins ?? []),
+      histogramPath((luminanceHistogram()?.bins ?? []).map((v) => v * HISTOGRAM_HEIGHT)),
       svgSize().width,
       svgSize().height,
       graphPadding,
@@ -321,7 +326,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
         <svg
           ref={svgRef!}
           viewBox={`0 0 ${svgSize().width} ${svgSize().height}`}
-          class="block h-36 min-h-[136px] w-full select-none"
+          class={`block w-full select-none ${props.square ? "aspect-square" : "h-36 min-h-[136px]"}`}
           style={{
             cursor: draggingId() !== null ? "grabbing" : "crosshair",
             "touch-action": "none",
@@ -370,19 +375,31 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
               x2={chartThresholdX(boundary.value)}
               y2={graphPadding + innerHeight()}
               class="stroke-curve-guide"
-              stroke-width="0.7"
-              stroke-dasharray="4 6"
-              opacity="0.5"
+              stroke-width="1"
               pointer-events="none"
             />
           ))}
+          <Show when={props.square}>
+            {TONE_THRESHOLD_BOUNDARIES.map((boundary) => (
+              <line
+                x1={graphPadding}
+                y1={graphPadding + innerHeight() * (1 - boundary.value)}
+                x2={graphPadding + innerWidth()}
+                y2={graphPadding + innerHeight() * (1 - boundary.value)}
+                class="stroke-curve-guide"
+                stroke-width="1"
+                pointer-events="none"
+              />
+            ))}
+          </Show>
           <Show when={histogramSvgPath()}>
             {(path) => (
               <path
                 d={path()}
-                class="fill-curve-stroke"
-                fill-opacity="0.12"
-                stroke="none"
+                class="fill-curve-stroke stroke-curve-stroke"
+                fill-opacity="0.07"
+                stroke-opacity="0.18"
+                stroke-width="1"
                 pointer-events="none"
               />
             )}
@@ -393,9 +410,9 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
               y1={graphPadding}
               x2={graphPadding + 0.5}
               y2={graphPadding + innerHeight()}
-              stroke="#fff"
+              class="stroke-curve-stroke"
               stroke-width="1"
-              opacity="0.55"
+              opacity="0.3"
               pointer-events="none"
             />
           </Show>
@@ -405,19 +422,31 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
               y1={graphPadding}
               x2={graphPadding + innerWidth() - 0.5}
               y2={graphPadding + innerHeight()}
-              stroke="#fff"
+              class="stroke-curve-stroke"
               stroke-width="1"
-              opacity="0.55"
+              opacity="0.3"
               pointer-events="none"
             />
           </Show>
           <path
             d={midLinePath()}
             class="stroke-curve-mid-line"
-            stroke-width="0.8"
+            stroke-width="1"
             fill="none"
             pointer-events="none"
           />
+          <Show when={hoveredToneGuide()}>
+            {(guide) => (
+              <circle
+                cx={chartX(guide().x)}
+                cy={chartY(guide().y)}
+                r="4"
+                class="fill-curve-guide-mid"
+                opacity="0.6"
+                pointer-events="none"
+              />
+            )}
+          </Show>
           <path
             d={curveSvgPath()}
             class="stroke-curve-stroke"
@@ -425,31 +454,6 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
             fill="none"
             pointer-events="none"
           />
-          <Show when={hoveredToneGuide()}>
-            {(guide) => (
-              <>
-                <line
-                  x1={chartX(guide().x)}
-                  y1={graphPadding}
-                  x2={chartX(guide().x)}
-                  y2={graphPadding + innerHeight()}
-                  class="stroke-curve-guide-mid"
-                  stroke-width="1"
-                  stroke-dasharray="4 4"
-                  opacity="0.9"
-                  pointer-events="none"
-                />
-                <circle
-                  cx={chartX(guide().x)}
-                  cy={chartY(guide().y)}
-                  r="4"
-                  class="fill-curve-guide-mid stroke-curve-point-stroke"
-                  stroke-width="1.5"
-                  pointer-events="none"
-                />
-              </>
-            )}
-          </Show>
           {pts().map((point) => (
             <>
               <circle
@@ -501,7 +505,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
                 cx={chartX(point.x)}
                 cy={chartY(point.y)}
                 r="4.5"
-                class="fill-curve-stroke stroke-curve-point-stroke"
+                class={`stroke-curve-stroke ${draggingId() === point.id ? "fill-curve-stroke" : "fill-curve-bg"}`}
                 stroke-width="1.5"
                 pointer-events="none"
               />

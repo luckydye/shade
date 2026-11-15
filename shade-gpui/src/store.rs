@@ -260,6 +260,7 @@ impl Store {
                 unreachable!("pairing prompts are handled by the root view")
             }
         }
+        self.select_default_layer();
         self.sync_canvas();
         cx.notify();
     }
