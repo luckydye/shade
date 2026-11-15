@@ -19,10 +19,16 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{Icon, IconName};
 use shade_gpui::adjustments::AdjustmentField;
+use shade_gpui::adjustments::ColorZone;
 use shade_gpui::canvas::point;
+use shade_gpui::inspector_state::color_wheel_image;
 use shade_gpui::stage::paint_stage;
 use shade_gpui::store::Store;
-use shade_gpui::theme::Style;
+use shade_gpui::theme::{radius, Style};
+use shade_gpui::transition::ease_out_cubic;
+use shade_gpui::widgets::{
+    paint_color_wheel, slider_track, ColorWheelGeometry, ColorWheelView, SliderBar,
+};
 
 /// Zoom steps of a double tap on the stage.
 pub const DOUBLE_TAP_ZOOM_STEPS: i32 = 4;
@@ -34,8 +40,26 @@ pub const DOUBLE_TAP_DISTANCE: f32 = 40.;
 pub const BACK_BUTTON_SIZE: f32 = 40.;
 pub const DRAWER_HANDLE_HEIGHT: f32 = 36.;
 /// Heights the drawer's content settles at, as shares of the screen height.
+/// Side of the color wheel in the drawer, and height of its zone buttons.
+pub const MOBILE_WHEEL_SIZE: f64 = 232.;
+pub const WHEEL_ZONE_HEIGHT: f32 = 36.;
 pub const DRAWER_DETENTS: [f32; 3] = [0., 0.4, 0.75];
-pub const ROW_HEIGHT: f32 = 52.;
+/// How long the drawer takes to ease to its height after a release or tap.
+pub const DRAWER_SETTLE: Duration = Duration::from_millis(280);
+/// How far ahead a released drawer coasts at its last speed before it
+/// settles at the nearest detent.
+pub const DRAWER_FLICK: Duration = Duration::from_millis(150);
+/// Desktop's bar slider at touch height: its height, the space between two
+/// and its text size.
+pub const SLIDER_HEIGHT: f32 = 36.;
+/// From this window width (an iPad, a phone in landscape) the adjustments are
+/// a panel on the right, as on desktop, rather than the drawer; the panel's
+/// width and its inset from the edges.
+pub const SIDE_PANEL_MIN_WIDTH: f32 = 700.;
+pub const SIDE_PANEL_WIDTH: f32 = 300.;
+pub const SIDE_PANEL_INSET: f32 = 12.;
+pub const SLIDER_GAP: f32 = 6.;
+pub const SLIDER_TEXT_SIZE: f32 = 15.;
 /// Horizontal pan distance that scrubs a field across its whole range.
 pub const SCRUB_TRAVEL: f32 = 600.;
 
@@ -67,8 +91,11 @@ pub struct EditorScreen {
     pub store: Entity<Store>,
     /// Height of the drawer's content (0 when only the handle shows).
     pub drawer_height: f32,
-    /// Finger y and drawer height where the handle drag started.
-    pub drawer_drag: Option<(f32, f32)>,
+    /// The finger on the drawer's handle.
+    pub drawer_drag: Option<DrawerDrag>,
+    /// The drawer easing from one height to another (from, to, since) after a
+    /// release or tap.
+    pub drawer_settle: Option<(f32, f32, Instant)>,
     pub drawer_scroll: ScrollHandle,
     pub scrub: Scrub,
     /// Last position of the finger dragging the stage.
@@ -77,6 +104,38 @@ pub struct EditorScreen {
     pub last_tap: Option<(Instant, Point<Pixels>)>,
     /// The point between the pinching fingers at the last pinch step.
     pub pinch_center: Option<Point<Pixels>>,
+    /// The color wheel shown in the drawer.
+    pub wheel_zone: ColorZone,
+    /// A finger moving that wheel's puck.
+    pub wheel_drag: Option<WheelDrag>,
+    /// When the wheel was last tapped, to spot double taps (which reset it).
+    pub wheel_last_tap: Option<Instant>,
+}
+
+/// A finger on a color wheel: the puck moves by the finger's travel from
+/// where it was (so the finger never hides a jump).
+#[derive(Clone, Copy, Debug)]
+pub struct WheelDrag {
+    pub zone: ColorZone,
+    /// The puck where the finger came down.
+    pub start: (f32, f32),
+    /// Pixels per unit of puck travel.
+    pub scale: f32,
+    /// Whether it moved past the tap slop (else it is a tap).
+    pub moved: bool,
+}
+
+/// A finger dragging the drawer's handle.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawerDrag {
+    pub start_y: f32,
+    pub start_height: f32,
+    /// Whether it moved past the tap slop (else it is a tap).
+    pub moved: bool,
+    /// Its last position and when.
+    pub last: (f32, Instant),
+    /// Its speed upward at the last step, in pixels per second.
+    pub velocity: f32,
 }
 
 impl EditorScreen {
@@ -85,11 +144,15 @@ impl EditorScreen {
             store,
             drawer_height: 0.,
             drawer_drag: None,
+            drawer_settle: None,
             drawer_scroll: ScrollHandle::new(),
             scrub: Scrub::Idle,
             stage_drag: None,
             last_tap: None,
             pinch_center: None,
+            wheel_zone: ColorZone::Gamma,
+            wheel_drag: None,
+            wheel_last_tap: None,
         }
     }
 
@@ -169,8 +232,10 @@ impl EditorScreen {
     }
 
     /// A step of a finger on the drawer's handle (`screen_height` sizes the
-    /// detents): the drawer follows it and settles at the nearest detent; a tap
-    /// opens a closed drawer halfway and closes an open one.
+    /// detents): the drawer follows it once it moved past the tap slop and,
+    /// released, settles at the detent nearest to where it would coast (so a
+    /// flick reaches the next one); a tap opens a closed drawer halfway and
+    /// closes an open one.
     pub fn drag_drawer(
         &mut self,
         event: &TouchDragEvent,
@@ -179,36 +244,177 @@ impl EditorScreen {
     ) {
         let detents = DRAWER_DETENTS.map(|share| share * screen_height);
         let y = f32::from(event.position.y);
+        let now = Instant::now();
         match event.phase {
-            TouchPhase::Started => self.drawer_drag = Some((y, self.drawer_height)),
-            TouchPhase::Moved => {
-                let Some((start_y, start_height)) = self.drawer_drag else {
-                    return;
-                };
-                self.drawer_height = (start_height + start_y - y).clamp(0., detents[2]);
+            TouchPhase::Started => {
+                // Caught mid-way: it stays where it is and follows the finger.
+                self.drawer_settle = None;
+                self.drawer_drag = Some(DrawerDrag {
+                    start_y: y,
+                    start_height: self.drawer_height,
+                    moved: false,
+                    last: (y, now),
+                    velocity: 0.,
+                })
             }
-            TouchPhase::Ended | TouchPhase::Cancelled => {
-                let Some((_, start_height)) = self.drawer_drag.take() else {
+            TouchPhase::Moved => {
+                let Some(drag) = &mut self.drawer_drag else {
                     return;
                 };
-                self.drawer_height = if distance(event.start_position, event.position)
-                    < TAP_SLOP
-                {
-                    if start_height == 0. {
-                        detents[1]
-                    } else {
-                        0.
-                    }
-                } else {
-                    let height = self.drawer_height;
-                    detents
-                        .into_iter()
-                        .min_by(|a, b| (a - height).abs().total_cmp(&(b - height).abs()))
-                        .expect("there are detents")
+                drag.moved |= (y - drag.start_y).abs() >= TAP_SLOP;
+                let (last_y, last_at) = drag.last;
+                let elapsed = (now - last_at).as_secs_f32();
+                if elapsed > 0. {
+                    // Upward is positive: the drawer grows. Smoothed: single
+                    // steps are noisy.
+                    let step = (last_y - y) / elapsed;
+                    drag.velocity = drag.velocity * 0.4 + step * 0.6;
+                }
+                drag.last = (y, now);
+                if drag.moved {
+                    self.drawer_height =
+                        (drag.start_height + drag.start_y - y).clamp(0., detents[2]);
+                }
+            }
+            TouchPhase::Ended => {
+                let Some(drag) = self.drawer_drag.take() else {
+                    return;
                 };
+                let target = match drag.moved {
+                    // A tap opens a closed drawer halfway and closes an open one.
+                    false if drag.start_height == 0. => detents[1],
+                    false => 0.,
+                    // Where the drawer would coast to, so a flick reaches the
+                    // next height in its direction.
+                    true => {
+                        // A finger that rested before lifting does not flick.
+                        let velocity = match now - drag.last.1 < DRAWER_FLICK {
+                            true => drag.velocity,
+                            false => 0.,
+                        };
+                        let coasted =
+                            self.drawer_height + velocity * DRAWER_FLICK.as_secs_f32();
+                        detents
+                            .into_iter()
+                            .min_by(|a, b| {
+                                (a - coasted).abs().total_cmp(&(b - coasted).abs())
+                            })
+                            .expect("there are detents")
+                    }
+                };
+                self.settle_drawer(target);
+            }
+            // Taken from the handle (a second finger, the system): back to
+            // where it was.
+            TouchPhase::Cancelled => {
+                let Some(drag) = self.drawer_drag.take() else {
+                    return;
+                };
+                self.settle_drawer(drag.start_height);
             }
         }
         cx.notify();
+    }
+
+    /// A step of a finger on the color wheel in `bounds`: the puck follows
+    /// its travel, live; a double tap resets the wheel.
+    pub fn drag_wheel(
+        &mut self,
+        event: &TouchDragEvent,
+        bounds: gpui::Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        use AdjustmentField::{WheelX, WheelY};
+        match event.phase {
+            TouchPhase::Started => {
+                let zone = self.wheel_zone;
+                let state = self.store.read(cx);
+                self.wheel_drag = Some(WheelDrag {
+                    zone,
+                    start: (
+                        state.field_value(WheelX(zone)),
+                        state.field_value(WheelY(zone)),
+                    ),
+                    scale: ColorWheelGeometry::new(bounds, MOBILE_WHEEL_SIZE)
+                        .puck_scale(),
+                    moved: false,
+                });
+                self.store.update(cx, |s, _| s.begin_live_edits());
+            }
+            TouchPhase::Moved => {
+                let Some(drag) = &mut self.wheel_drag else {
+                    return;
+                };
+                drag.moved |= distance(event.start_position, event.position) >= TAP_SLOP;
+                if !drag.moved {
+                    return;
+                }
+                let travel = event.position - event.start_position;
+                let x = drag.start.0 + f32::from(travel.x) / drag.scale;
+                let y = drag.start.1 + f32::from(travel.y) / drag.scale;
+                let zone = drag.zone;
+                self.store.update(cx, |s, cx| {
+                    s.set_wheel_puck(zone, x, y, cx);
+                    s.defer_final_preview(cx);
+                });
+            }
+            TouchPhase::Ended => {
+                let Some(drag) = self.wheel_drag.take() else {
+                    return;
+                };
+                self.store.update(cx, |s, _| s.end_live_edits());
+                if drag.moved {
+                    self.wheel_last_tap = None;
+                    return;
+                }
+                let now = Instant::now();
+                match self
+                    .wheel_last_tap
+                    .take()
+                    .filter(|at| now - *at <= DOUBLE_TAP_INTERVAL)
+                {
+                    Some(_) => {
+                        self.store.update(cx, |s, cx| s.reset_wheel(drag.zone, cx))
+                    }
+                    None => self.wheel_last_tap = Some(now),
+                }
+            }
+            // Taken away (a second finger, the system): the puck goes back.
+            TouchPhase::Cancelled => {
+                let Some(drag) = self.wheel_drag.take() else {
+                    return;
+                };
+                self.store.update(cx, |s, cx| {
+                    s.set_wheel_puck(drag.zone, drag.start.0, drag.start.1, cx);
+                    s.end_live_edits();
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    /// Ease the drawer from its current height to `target`.
+    pub fn settle_drawer(&mut self, target: f32) {
+        self.drawer_settle = Some((self.drawer_height, target, Instant::now()));
+    }
+
+    /// Advance the drawer's easing to now; returns whether it still moves.
+    pub fn step_drawer(&mut self) -> bool {
+        let Some((from, to, since)) = self.drawer_settle else {
+            return false;
+        };
+        let t = (since.elapsed().as_secs_f32() / DRAWER_SETTLE.as_secs_f32()).min(1.);
+        self.drawer_height = from + (to - from) * ease_out_cubic(t);
+        if t >= 1. {
+            self.drawer_settle = None;
+        }
+        t < 1.
+    }
+
+    /// Whether the drawer is dragged or easing: the stage resizes with every
+    /// frame then.
+    pub fn drawer_moving(&self) -> bool {
+        self.drawer_drag.is_some_and(|drag| drag.moved) || self.drawer_settle.is_some()
     }
 
     /// A pan step over `field`'s row; returns whether it scrubbed (and so must
@@ -265,23 +471,41 @@ impl Render for EditorScreen {
         let insets = window.insets().effective();
         let style = *cx.global::<Style>();
         let store = self.store.clone();
+        if self.drawer_settle.is_some() {
+            match self.step_drawer() {
+                true => window.request_animation_frame(),
+                // Settled: observers (the root view unfreezing the preview)
+                // see it.
+                false => cx.notify(),
+            }
+        }
+        // Wide screens (iPad) put the adjustments in a panel on the right, as
+        // on desktop; narrower ones in the drawer.
+        let wide = window.viewport_size().width >= px(SIDE_PANEL_MIN_WIDTH);
+        let stage_area = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .mt(insets.top)
+            .when(wide, |area| area.mb(insets.bottom).ml(insets.left))
+            .overflow_hidden()
+            .child(stage(cx.entity(), store.clone()).absolute().size_full());
         div()
             .relative()
             .size_full()
             .flex()
-            .flex_col()
+            .map(|screen| match wide {
+                true => screen.flex_row(),
+                false => screen.flex_col(),
+            })
             .bg(gpui::black())
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .mt(insets.top)
-                    .overflow_hidden()
-                    .child(stage(cx.entity(), store.clone()).absolute().size_full()),
-            )
+            .child(stage_area)
             .child(back_button(&store, insets.top, insets.left))
-            .child(drawer(self, &style, insets.bottom, cx))
+            .map(|screen| match wide {
+                true => screen.child(side_panel(self, &style, insets, cx)),
+                false => screen.child(drawer(self, &style, insets.bottom, cx)),
+            })
     }
 }
 
@@ -339,107 +563,204 @@ pub fn drawer(
         .bg(style.panel)
         .child(handle)
         .when(screen.drawer_height > 0., |drawer| {
-            drawer.child(adjustments(screen, style, cx))
+            drawer.child(adjustments(screen, style, cx).h(px(screen.drawer_height)))
         })
 }
 
+/// The adjustments in a floating panel on the right, like desktop's
+/// inspector, clear of the system insets.
+pub fn side_panel(
+    screen: &EditorScreen,
+    style: &Style,
+    insets: gpui::Edges<Pixels>,
+    cx: &Context<EditorScreen>,
+) -> impl IntoElement {
+    let inset = px(SIDE_PANEL_INSET);
+    div()
+        .h_full()
+        .flex_none()
+        .pt(insets.top + inset)
+        .pb(insets.bottom + inset)
+        .pr(insets.right + inset)
+        .pl(inset)
+        .child(
+            div()
+                // Floats over the stage; touches stay with the panel.
+                .occlude()
+                .w(px(SIDE_PANEL_WIDTH))
+                .h_full()
+                .rounded(radius::LG)
+                .border_1()
+                .border_color(style.panel_border)
+                .bg(style.panel)
+                .shadow_lg()
+                .overflow_hidden()
+                .child(adjustments(screen, style, cx).size_full().pt_1()),
+        )
+}
+
+/// The adjustment controls, scrolling; the caller sizes them.
 pub fn adjustments(
     screen: &EditorScreen,
     style: &Style,
     cx: &Context<EditorScreen>,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     let state = screen.store.read(cx);
-    let body =
-        match state.adjustment_layer() {
-            None => {
-                let store = screen.store.clone();
-                div()
-                    .p_4()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        Button::new("add-adjustments")
-                            .label("Add Adjustments")
-                            .on_click(move |_, _, cx| {
-                                store.update(cx, |s, cx| s.add_adjustment_layer(cx))
-                            }),
-                    )
-                    .into_any_element()
-            }
-            Some(_) => div()
+    let body = match state.adjustment_layer() {
+        None => {
+            let store = screen.store.clone();
+            div()
+                .p_4()
                 .flex()
-                .flex_col()
-                .children(SECTIONS.iter().map(|(title, fields)| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .px_4()
-                                .pt_3()
-                                .pb_1()
-                                .text_xs()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(style.text_muted)
-                                .child(title.to_uppercase()),
-                        )
-                        .children(fields.iter().map(|&field| {
-                            slider_row(field, &screen.store, state, style, cx)
-                        }))
-                }))
-                .into_any_element(),
-        };
+                .justify_center()
+                .child(
+                    Button::new("add-adjustments")
+                        .label("Add Adjustments")
+                        .on_click(move |_, _, cx| {
+                            store.update(cx, |s, cx| s.add_adjustment_layer(cx))
+                        }),
+                )
+                .into_any_element()
+        }
+        Some(_) => div()
+            .flex()
+            .flex_col()
+            .children(SECTIONS.iter().flat_map(|(title, fields)| {
+                let section = div()
+                    .flex()
+                    .flex_col()
+                    .child(section_title(title, style))
+                    .children(
+                        fields
+                            .iter()
+                            .map(|&field| slider_row(field, screen, state, style, cx)),
+                    )
+                    .into_any_element();
+                // The wheels follow the color sliders, as on desktop.
+                let wheels = (*title == "Color")
+                    .then(|| color_wheels(screen, state, style, cx).into_any_element());
+                std::iter::once(section).chain(wheels)
+            }))
+            .into_any_element(),
+    };
     div()
         .id("adjustments")
-        .h(px(screen.drawer_height))
         .overflow_y_scroll()
         .track_scroll(&screen.drawer_scroll)
         .child(body)
 }
 
-/// Label and value over a bar showing where the value sits in its range.
-/// Pan sideways to scrub, double tap to reset.
+pub fn section_title(title: &str, style: &Style) -> impl IntoElement {
+    div()
+        .px_4()
+        .pt_3()
+        .pb_1()
+        .text_xs()
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(style.text_muted)
+        .child(title.to_uppercase())
+}
+
+/// Desktop's color wheels: a zone to pick (lift, gamma, gain), its wheel —
+/// drag the puck, double tap to reset — and its exposure and saturation.
+pub fn color_wheels(
+    screen: &EditorScreen,
+    state: &Store,
+    style: &Style,
+    cx: &Context<EditorScreen>,
+) -> impl IntoElement {
+    use AdjustmentField::{WheelExposure, WheelSaturation, WheelX, WheelY};
+    let zone = screen.wheel_zone;
+    let view = ColorWheelView {
+        image: color_wheel_image(),
+        disk_size: MOBILE_WHEEL_SIZE,
+        puck: (
+            state.field_value(WheelX(zone)),
+            state.field_value(WheelY(zone)),
+        ),
+    };
+    let (entity, style_copy) = (cx.entity(), *style);
+    let wheel = canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, _| {
+            paint_color_wheel(bounds, &view, style_copy, window);
+            on_touch_drag(&hitbox, window, move |event, _, cx| {
+                entity.update(cx, |this, cx| this.drag_wheel(event, bounds, cx))
+            });
+        },
+    )
+    .size(px(MOBILE_WHEEL_SIZE as f32));
+    let zones = ColorZone::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, option)| {
+            let entity = cx.entity();
+            let selected = option == zone;
+            div()
+                .id(("wheel-zone", index))
+                .px_4()
+                .h(px(WHEEL_ZONE_HEIGHT))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .text_sm()
+                .text_color(match selected {
+                    true => style.text,
+                    false => style.text_muted,
+                })
+                .when(selected, |zone| zone.bg(gpui::white().opacity(0.15)))
+                .active(|zone| zone.bg(gpui::white().opacity(0.1)))
+                .child(option.label())
+                .on_click(move |_, _, cx| {
+                    entity.update(cx, |this, cx| {
+                        this.wheel_zone = option;
+                        cx.notify();
+                    })
+                })
+        });
+    div()
+        .flex()
+        .flex_col()
+        .child(section_title("Color Wheels", style))
+        .child(div().py_1().flex().justify_center().gap_1().children(zones))
+        .child(div().py_2().flex().justify_center().child(wheel))
+        .child(slider_row(WheelExposure(zone), screen, state, style, cx))
+        .child(slider_row(WheelSaturation(zone), screen, state, style, cx))
+}
+
+/// Desktop's bar slider at touch height: label inside on the left, value on
+/// the right, filled up to where the value sits in its range. Pan sideways
+/// to scrub, double tap to reset.
 pub fn slider_row(
     field: AdjustmentField,
-    store: &Entity<Store>,
+    screen: &EditorScreen,
     state: &Store,
     style: &Style,
     cx: &Context<EditorScreen>,
 ) -> impl IntoElement {
     let value = state.field_value(field);
     let (min, max) = field.range();
-    let fraction = ((value - min) / (max - min)).clamp(0., 1.);
-    let active = value != field.default_value();
+    let bar = SliderBar {
+        fraction: ((value - min) / (max - min)).clamp(0., 1.),
+        accent: None,
+        dragging: matches!(screen.scrub, Scrub::Active { field: f, .. } if f == field),
+    };
     let entity = cx.entity();
-    let store = store.clone();
+    let store = screen.store.clone();
     div()
         .id(field.label())
-        .h(px(ROW_HEIGHT))
         .px_4()
-        .flex()
-        .flex_col()
-        .justify_center()
-        .gap_2()
+        .py(px(SLIDER_GAP / 2.))
         .child(
-            div().flex().justify_between().child(field.label()).child(
-                div()
-                    .text_color(if active { style.text } else { style.text_muted })
-                    .child(field.format(value)),
-            ),
-        )
-        .child(
-            div()
-                .h(px(4.))
-                .w_full()
-                .rounded_full()
-                .bg(style.slider_track)
-                .child(
-                    div()
-                        .h_full()
-                        .w(gpui::relative(fraction))
-                        .rounded_full()
-                        .bg(style.text_muted),
-                ),
+            slider_track(
+                gpui::SharedString::from(format!("slider-{field:?}")),
+                bar,
+                div().child(field.label()).into_any_element(),
+                div().child(field.format(value)).into_any_element(),
+                px(SLIDER_TEXT_SIZE),
+                *style,
+            )
+            .h(px(SLIDER_HEIGHT)),
         )
         .on_scroll(move |event: &ScrollEvent, window, cx| {
             let delta = event.delta.pixel_delta(window.line_height());

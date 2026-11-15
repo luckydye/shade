@@ -7,12 +7,10 @@
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, point, prelude::*, px, quad, relative, size, AnyElement, App,
-    BorderStyle, Bounds, Canvas, CursorStyle, DispatchPhase, Div, Hitbox, HitboxBehavior,
-    Hsla, MouseButton, MouseDownEvent, PathBuilder, Pixels, RenderImage, SharedString,
-    Stateful, Window,
+    canvas, point, prelude::*, px, size, AnyElement, App, BorderStyle, Bounds, Canvas,
+    CursorStyle, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla, MouseButton,
+    MouseDownEvent, PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
 };
-use gpui_component::h_flex;
 use shade_canvas::curve::{
     build_lut, sample_curve_value, ControlPoint, LuminanceHistogram,
 };
@@ -23,6 +21,10 @@ use shade_canvas::scope::{
 
 use shade_gpui::adjustments::CurveKind;
 use shade_gpui::theme::{c, Style, FONT_SIZE_SM};
+pub use shade_gpui::widgets::{
+    circle, paint_color_wheel, slider_track, stroke, ColorWheelGeometry, ColorWheelView,
+    SliderBar,
+};
 
 pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut App)>;
 
@@ -60,46 +62,6 @@ pub fn interactive_canvas(
     )
 }
 
-pub fn circle(
-    window: &mut Window,
-    center: gpui::Point<Pixels>,
-    radius: f32,
-    fill: Hsla,
-    border: f32,
-    border_color: Hsla,
-) {
-    let r = px(radius);
-    window.paint_quad(quad(
-        Bounds::new(point(center.x - r, center.y - r), size(r * 2., r * 2.)),
-        r,
-        fill,
-        px(border),
-        border_color,
-        BorderStyle::Solid,
-    ));
-}
-
-pub fn stroke(
-    window: &mut Window,
-    points: &[gpui::Point<Pixels>],
-    width: f32,
-    color: Hsla,
-    dash: Option<&[Pixels]>,
-) {
-    let mut builder = PathBuilder::stroke(px(width));
-    if let Some(dash) = dash {
-        builder = builder.dash_array(dash);
-    }
-    for (index, p) in points.iter().enumerate() {
-        if index == 0 {
-            builder.move_to(*p);
-        } else {
-            builder.line_to(*p);
-        }
-    }
-    window.paint_path(builder.build().expect("valid stroke path"), color);
-}
-
 pub fn fill_polygon(window: &mut Window, points: &[gpui::Point<Pixels>], color: Hsla) {
     let mut builder = PathBuilder::fill();
     for (index, p) in points.iter().enumerate() {
@@ -113,16 +75,8 @@ pub fn fill_polygon(window: &mut Window, points: &[gpui::Point<Pixels>], color: 
     window.paint_path(builder.build().expect("valid fill path"), color);
 }
 
-pub struct SliderBar {
-    pub fraction: f32,
-    /// Fill color; neutral when `None`.
-    pub accent: Option<Hsla>,
-    pub dragging: bool,
-}
-
-/// Blender-style bar slider: a rounded track filled from the left up to
-/// `fraction`, `label` inside on the left and `value` on the right. Track
-/// and fill light up on hover and while dragging; presses go to `on_down`.
+/// Blender-style bar slider ([`slider_track`]) at the inspector's height;
+/// presses go to `on_down`.
 pub fn slider_bar(
     id: impl Into<SharedString>,
     bar: SliderBar,
@@ -131,66 +85,12 @@ pub fn slider_bar(
     style: Style,
     on_down: OnDown,
 ) -> Stateful<Div> {
-    let id: SharedString = id.into();
-    let fill = |alpha: f32| match bar.accent {
-        Some(accent) => accent.opacity(alpha * 2.),
-        None => style.slider_fill.opacity(alpha / 0.2),
-    };
-    let (track, track_hover, fill_idle, fill_hover) = match bar.dragging {
-        true => (
-            style.slider_track_hover,
-            style.slider_track_hover,
-            fill(0.34),
-            fill(0.34),
-        ),
-        false => (
-            style.slider_track,
-            style.slider_track_hover,
-            fill(0.2),
-            fill(0.27),
-        ),
-    };
-    div()
-        .id(id.clone())
-        .group(id.clone())
-        .relative()
-        .w_full()
+    slider_track(id, bar, label, value, FONT_SIZE_SM, style)
         .h(SLIDER_HEIGHT)
-        .rounded(px(6.))
-        .bg(track)
-        .hover(|s| s.bg(track_hover))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .w(relative(bar.fraction))
-                // Clipping by the track is rectangular, so the fill rounds itself.
-                .rounded(px(6.))
-                .bg(fill_idle)
-                .group_hover(id.clone(), |s| s.bg(fill_hover)),
-        )
         .child(
             interactive_canvas(CursorStyle::ResizeLeftRight, |_, _, _| {}, on_down)
                 .absolute()
                 .size_full(),
-        )
-        .child(
-            h_flex()
-                .absolute()
-                .size_full()
-                .px(px(10.))
-                .justify_between()
-                .text_size(FONT_SIZE_SM)
-                .text_color(if bar.dragging {
-                    style.text
-                } else {
-                    style.text_strong
-                })
-                .group_hover(id, |s| s.text_color(style.text))
-                .child(label)
-                .child(value),
         )
 }
 
@@ -468,46 +368,6 @@ pub fn hsl_wheel(view: WheelView, style: Style, on_down: OnDown) -> Canvas<Hitbo
     )
 }
 
-/// Where the color wheel disk sits inside the widget bounds.
-#[derive(Clone, Copy)]
-pub struct ColorWheelGeometry {
-    pub center: gpui::Point<Pixels>,
-    /// Wheel geometry of the disk, local to its square.
-    pub disk: WheelGeometry,
-    pub disk_bounds: Bounds<Pixels>,
-}
-
-impl ColorWheelGeometry {
-    pub fn new(bounds: Bounds<Pixels>, disk_size: f64) -> Self {
-        let center = bounds.center();
-        let half = px(disk_size as f32 / 2.);
-        Self {
-            center,
-            disk: WheelGeometry::new(disk_size),
-            disk_bounds: Bounds::new(
-                point(center.x - half, center.y - half),
-                size(half * 2., half * 2.),
-            ),
-        }
-    }
-
-    /// Pixels per unit of puck travel.
-    pub fn puck_scale(&self) -> f32 {
-        self.disk.scope_radius as f32
-    }
-
-    pub fn puck_position(&self, x: f32, y: f32) -> gpui::Point<Pixels> {
-        let s = self.puck_scale();
-        point(self.center.x + px(x * s), self.center.y + px(y * s))
-    }
-}
-
-pub struct ColorWheelView {
-    pub image: Arc<RenderImage>,
-    pub disk_size: f64,
-    pub puck: (f32, f32),
-}
-
 /// Color balance wheel with a draggable puck.
 pub fn color_wheel(
     view: ColorWheelView,
@@ -516,45 +376,7 @@ pub fn color_wheel(
 ) -> Canvas<Hitbox> {
     interactive_canvas(
         CursorStyle::Crosshair,
-        move |bounds, window, _| {
-            let g = ColorWheelGeometry::new(bounds, view.disk_size);
-            window
-                .paint_image(
-                    g.disk_bounds,
-                    g.disk_bounds,
-                    (g.disk_bounds.size.width / 2.).into(),
-                    view.image.clone(),
-                    0,
-                    false,
-                )
-                .expect("failed to paint the color wheel");
-            let r = px(g.puck_scale());
-            let center = g.center;
-            let guide = style.vectorscope_guide_soft;
-            stroke(
-                window,
-                &[point(center.x - r, center.y), point(center.x + r, center.y)],
-                1.,
-                guide,
-                None,
-            );
-            stroke(
-                window,
-                &[point(center.x, center.y - r), point(center.x, center.y + r)],
-                1.,
-                guide,
-                None,
-            );
-            let puck = g.puck_position(view.puck.0, view.puck.1);
-            circle(
-                window,
-                puck,
-                5.,
-                style.text_strong,
-                1.5,
-                style.vectorscope_point_stroke,
-            );
-        },
+        move |bounds, window, _| paint_color_wheel(bounds, &view, style, window),
         on_down,
     )
 }

@@ -72,6 +72,8 @@ impl MobileApp {
         #[allow(unused_mut)]
         let mut subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
+            // The drawer moving or settling freezes or unfreezes the preview.
+            cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.observe_in(&store, window, |_, store, window, cx| {
                 shade_gpui::toasts::flush(&store, window, cx)
             }),
@@ -145,12 +147,24 @@ impl Render for MobileApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        // Evict replaced images (old previews, thumbnails) from the sprite
+        // atlas before drawing the new frame, or GPU memory grows with every
+        // preview until the system kills the app.
+        let drops = self
+            .store
+            .update(cx, |s, _| std::mem::take(&mut s.pending_drops));
+        for old in drops {
+            window
+                .drop_image(old)
+                .expect("failed to drop image from atlas");
+        }
         let style = *cx.global::<Style>();
         let view = self.store.read(cx).view;
         let progress = self.transitions.progress(view);
-        // The card resizes every frame: keep the editor's preview until it settles.
-        self.store
-            .update(cx, |s, _| s.set_viewport_frozen(progress.is_some()));
+        // The card, or the stage above a moving drawer, resizes every frame:
+        // keep showing the editor's preview, scaled, until it settles.
+        let frozen = progress.is_some() || self.editor.read(cx).drawer_moving();
+        self.store.update(cx, |s, _| s.set_viewport_frozen(frozen));
         let restoring = self.library.read(cx).restoring;
         match progress {
             Some(_) => window.request_animation_frame(),

@@ -20,3 +20,4 @@ pub mod store;
 pub mod theme;
 pub mod toasts;
 pub mod transition;
+pub mod widgets;
