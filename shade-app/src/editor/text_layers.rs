@@ -245,6 +245,106 @@ pub struct TextLayerValues {
     /// is registered. Rotation is carried separately in `transform`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounds: Option<TextBoundsValues>,
+    /// The laid-out glyphs, for drawing caret and selection over the rendered
+    /// text. `None` exactly when `bounds` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<TextLayoutValues>,
+}
+/// A text layer as laid out by the renderer, in canvas pixels with the
+/// layer's translation applied (unrotated, like `bounds`). Edits update
+/// `TextLayerValues::content` before the new layout arrives, so offsets into
+/// the edited text are clamped onto `text`, the text these glyphs show.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TextLayoutValues {
+    pub text: String,
+    /// At least one glyph.
+    pub glyphs: Vec<TextGlyphBox>,
+    /// Caret x on an empty line, from the layer's alignment.
+    pub empty_line_x: f32,
+}
+/// One glyph's pen box on its line and the byte range of its cluster.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+pub struct TextGlyphBox {
+    pub start: usize,
+    pub end: usize,
+    pub x: f32,
+    pub width: f32,
+    pub line_top: f32,
+    pub line_height: f32,
+}
+impl TextLayoutValues {
+    /// `offset` into the edited text as an offset into `text`.
+    pub fn clamp(&self, offset: usize) -> usize {
+        self.text.floor_char_boundary(offset)
+    }
+
+    /// Zero-width caret rect before byte `offset`. A caret at a wrap point
+    /// sits at the start of the next line.
+    pub fn caret(&self, offset: usize) -> TextBoundsValues {
+        let offset = self.clamp(offset);
+        let at = |x: f32, g: &TextGlyphBox, lines: usize| TextBoundsValues {
+            x,
+            y: g.line_top + lines as f32 * g.line_height,
+            width: 0.0,
+            height: g.line_height,
+        };
+        let newlines = |range: std::ops::Range<usize>| self.text[range].matches('\n').count();
+        if let Some(g) = self.glyphs.iter().find(|g| g.start <= offset && offset < g.end) {
+            let t = (offset - g.start) as f32 / (g.end - g.start) as f32;
+            return at(g.x + g.width * t, g, 0);
+        }
+        if let Some(g) = self.glyphs.iter().filter(|g| g.end <= offset).max_by_key(|g| g.end) {
+            return match newlines(g.end..offset) {
+                0 => at(g.x + g.width, g, 0),
+                n => at(self.empty_line_x, g, n),
+            };
+        }
+        let first = self.glyphs.iter().min_by_key(|g| g.start).expect("a layout has glyphs");
+        let mut caret = at(self.empty_line_x, first, 0);
+        caret.y -= newlines(offset..first.start) as f32 * first.line_height;
+        caret
+    }
+
+    /// One rect per line covering the glyphs of `range`.
+    pub fn selection(&self, range: std::ops::Range<usize>) -> Vec<TextBoundsValues> {
+        let (start, end) = (self.clamp(range.start), self.clamp(range.end));
+        let mut rects: Vec<TextBoundsValues> = Vec::new();
+        for g in self.glyphs.iter().filter(|g| g.start < end && start < g.end) {
+            let x_at = |offset: usize| g.x + g.width * (offset - g.start) as f32 / (g.end - g.start) as f32;
+            let (x0, x1) = (x_at(start.max(g.start)), x_at(end.min(g.end)));
+            match rects.iter_mut().find(|r| r.y == g.line_top) {
+                Some(r) => {
+                    let right = (r.x + r.width).max(x1);
+                    r.x = r.x.min(x0);
+                    r.width = right - r.x;
+                }
+                None => rects.push(TextBoundsValues { x: x0, y: g.line_top, width: x1 - x0, height: g.line_height }),
+            }
+        }
+        rects
+    }
+
+    /// Offset into `text` of the caret position nearest to (`x`, `y`).
+    pub fn offset_at(&self, x: f32, y: f32) -> usize {
+        let gap = |p: f32, lo: f32, len: f32| (lo - p).max(p - lo - len).max(0.0);
+        let line = self
+            .glyphs
+            .iter()
+            .min_by(|a, b| gap(y, a.line_top, a.line_height).total_cmp(&gap(y, b.line_top, b.line_height)))
+            .expect("a layout has glyphs")
+            .line_top;
+        let g = self
+            .glyphs
+            .iter()
+            .filter(|g| g.line_top == line)
+            .min_by(|a, b| gap(x, a.x, a.width).total_cmp(&gap(x, b.x, b.width)))
+            .expect("the nearest line has glyphs");
+        if x < g.x + g.width / 2.0 {
+            g.start
+        } else {
+            g.end
+        }
+    }
 }
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct TextBoundsValues {

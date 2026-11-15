@@ -105,6 +105,11 @@ pub struct Renderer {
     /// those pixels (brush stamps) reallocate, so pointer identity is a
     /// reliable version check.
     pub mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
+    /// A group member's mask multiplied with its group's mask, by (member,
+    /// group) mask id, with the pixels it was built from.
+    pub combined_mask_textures: RefCell<
+        HashMap<(shade_lib::MaskId, shade_lib::MaskId), (Arc<[u8]>, Arc<[u8]>, Arc<wgpu::Texture>)>,
+    >,
     readback_buffer_pool: Mutex<ReadbackBufferPool>,
 }
 
@@ -161,6 +166,7 @@ impl Renderer {
             preview_sources: RefCell::new(HashMap::new()),
             preview_readback: RefCell::new(None),
             mask_textures: RefCell::new(HashMap::new()),
+            combined_mask_textures: RefCell::new(HashMap::new()),
             readback_buffer_pool: Mutex::new(ReadbackBufferPool::new()),
         })
     }
@@ -599,6 +605,46 @@ impl Renderer {
         Ok(PreviewPixels { rect, bgra })
     }
 
+    /// Mask layer `idx` composites through: its own mask, its group's mask,
+    /// or both multiplied.
+    pub fn layer_mask_texture(&self, stack: &LayerStack, idx: usize) -> Option<Arc<wgpu::Texture>> {
+        let mask = |id: Option<shade_lib::MaskId>| id.and_then(|id| Some((id, stack.masks.get(&id)?)));
+        let own = mask(stack.layers[idx].mask);
+        let group = mask(stack.group_of(idx).and_then(|header| stack.layers[header].mask));
+        match (own, group) {
+            (None, None) => None,
+            (Some((id, data)), None) | (None, Some((id, data))) => Some(self.cached_mask_texture(id, data)),
+            (Some((own_id, own)), Some((group_id, group))) => {
+                let mut cache = self.combined_mask_textures.borrow_mut();
+                if let Some((a, b, texture)) = cache.get(&(own_id, group_id)) {
+                    if Arc::ptr_eq(a, &own.pixels) && Arc::ptr_eq(b, &group.pixels) {
+                        return Some(texture.clone());
+                    }
+                }
+                assert_eq!(
+                    (own.width, own.height),
+                    (group.width, group.height),
+                    "layer and group masks share the canvas size"
+                );
+                let pixels: Vec<u8> = own
+                    .pixels
+                    .iter()
+                    .zip(group.pixels.iter())
+                    .map(|(&a, &b)| ((u16::from(a) * u16::from(b) + 127) / 255) as u8)
+                    .collect();
+                let texture = Arc::new(upload_mask_texture(
+                    &self.ctx.device,
+                    &self.ctx.queue,
+                    &pixels,
+                    own.width,
+                    own.height,
+                ));
+                cache.insert((own_id, group_id), (own.pixels.clone(), group.pixels.clone(), texture.clone()));
+                Some(texture)
+            }
+        }
+    }
+
     /// The GPU texture of `mask`, uploaded only when its pixels changed.
     /// Masks of other stacks (other documents, exports) replace entries with
     /// the same id, so the cache holds at most one texture per id.
@@ -755,6 +801,9 @@ impl Renderer {
                                 quality == PreviewQuality::Final
                                     && stack.renders(idx + 1 + j)
                                     && e.mask.is_none()
+                                    && stack
+                                        .group_of(idx + 1 + j)
+                                        .is_none_or(|header| stack.layers[header].mask.is_none())
                                     && e.opacity == 1.0
                                     && e.blend_mode == shade_lib::BlendMode::Normal
                                     && matches!(e.layer, Layer::Adjustment { .. })
@@ -1026,12 +1075,7 @@ impl Renderer {
             // resolution. The composite shader projects each output texel through
             // `crop` into mask space and bilinearly samples it, so the mask is no
             // longer pre-resampled to the preview size with nearest-neighbour.
-            let mask_tex_opt = entry.mask.and_then(|mask_id| {
-                stack
-                    .masks
-                    .get(&mask_id)
-                    .map(|mask_data| self.cached_mask_texture(mask_id, mask_data))
-            });
+            let mask_tex_opt = self.layer_mask_texture(stack, idx);
 
             // 2c. Build composite params.
             let has_mask = if mask_tex_opt.is_some() { 1u32 } else { 0u32 };

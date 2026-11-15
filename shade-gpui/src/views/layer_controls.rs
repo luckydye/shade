@@ -12,9 +12,10 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{Icon, Sizable};
+use gpui_component::{ActiveTheme, Icon, Sizable};
 use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
-use shade_canvas::types::Point;
+use shade_app::editor::TextBoundsValues;
+use shade_canvas::types::{Point, Rect};
 
 use crate::canvas::{Tool, STRAIGHTEN_MAX};
 use crate::layer_tools::{BrushSettings, BRUSH_RADIUS_RANGE};
@@ -111,6 +112,8 @@ impl LayerControls {
                 InputEvent::PressEnter { .. } | InputEvent::Focus => {}
             }
         });
+        // Caret and selection are drawn here, from the input's selection.
+        let text_observer = cx.observe(&text, |_, _, cx| cx.notify());
         let store_sub = cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
             store.update(cx, |s, cx| s.sync_mask_overlay(cx));
             this.load_text_session(window, cx);
@@ -122,7 +125,7 @@ impl LayerControls {
             quick,
             pill_drag: None,
             text_session: 0,
-            _subscriptions: vec![text_sub, store_sub],
+            _subscriptions: vec![text_sub, text_observer, store_sub],
         }
     }
 
@@ -140,8 +143,12 @@ impl LayerControls {
         if session == self.text_session {
             return;
         }
+        let wraps = state.text_layer(idx).is_some_and(|t| t.style.max_width.is_some());
         self.text_session = session;
         self.text.update(cx, |t, cx| {
+            // Without a max width the layer never wraps; neither must the
+            // input, whose lines drive up/down caret movement.
+            t.set_soft_wrap(wraps, window, cx);
             t.set_value(content, window, cx);
             t.focus(window, cx);
             t.select_all(window, cx);
@@ -149,40 +156,55 @@ impl LayerControls {
     }
 
     /// Text field over the layer being edited. The rendered layer shows the
-    /// result live; the field draws caret and selection only.
-    pub fn text_field(&self, state: &Store, view: &OverlayView) -> Option<impl IntoElement> {
+    /// text; the field draws caret and selection from the layer's own layout
+    /// and maps clicks onto it. The input under them is invisible and only
+    /// takes the keyboard: its own text layout differs from the renderer's
+    /// (variable weights, letter spacing).
+    pub fn text_field(&self, state: &Store, view: &OverlayView, cx: &Context<Self>) -> Option<impl IntoElement> {
         let idx = state.layer_tools.editing_text?;
-        let rect = view.rect_to_screen(state.text_bounds(idx)?);
         let layer = state.text_layer(idx)?;
+        let layout = layer.layout.as_ref()?;
+        let rect = view.rect_to_screen(state.text_bounds(idx)?);
         let font_size = (f64::from(layer.style.size_px) * view.transform.scale).max(1.0);
         let line_height = font_size * f64::from(layer.style.line_height);
-        let family = state
-            .layer_tools
-            .fonts
-            .iter()
-            .find(|f| f.font_id == layer.style.font_id)
-            .map(|f| gpui::SharedString::from(f.family.clone()));
-        let weight = gpui::FontWeight(f32::from(layer.style.weight));
-        let italic = layer.style.italic;
+        let input = self.text.read(cx);
+        let selected = input.selected_range();
+        // Artboard rect -> rect relative to the field.
+        let local = |r: TextBoundsValues| {
+            let s = view.rect_to_screen(Rect {
+                x: f64::from(r.x),
+                y: f64::from(r.y),
+                width: f64::from(r.width),
+                height: f64::from(r.height),
+            });
+            div()
+                .absolute()
+                .left(px((s.x - rect.x) as f32))
+                .top(px((s.y - rect.y) as f32))
+                .w(px(s.width as f32))
+                .h(px(s.height as f32))
+        };
+        let highlights = layout
+            .selection(selected.clone())
+            .into_iter()
+            .map(|r| local(r).bg(cx.theme().selection));
+        let caret = selected
+            .is_empty()
+            .then(|| local(layout.caret(selected.start)).w(px(1.5)).bg(cx.theme().caret));
         let store = self.store.clone();
+        let pressed = cx.entity();
+        let dragged = cx.entity();
         Some(
             div()
                 .absolute()
                 .left(px(rect.x as f32))
                 .top(px(rect.y as f32))
-                .w(px(rect.width.max(24.0) as f32))
-                .h(px(rect.height.max(font_size) as f32))
+                .w(px(rect.width as f32))
+                .h(px(rect.height as f32))
                 .block_mouse_except_scroll()
                 .rounded(radius::XS5)
                 .border_1()
                 .border_color(hsla(0.55, 0.9, 0.6, 0.8))
-                .text_size(px(font_size as f32))
-                .line_height(px(line_height as f32))
-                .when_some(family, |field, family| field.font_family(family))
-                .font_weight(weight)
-                .when(italic, |field| field.italic())
-                .text_color(gpui::transparent_black())
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(move |event, _, cx| {
                     if event.keystroke.key == "escape" {
                         cx.stop_propagation();
@@ -190,17 +212,64 @@ impl LayerControls {
                     }
                 })
                 .child(
-                    // The input sets its own size and a fixed line height; both must
-                    // match the rendered layer for caret and selection to line up.
-                    Textarea::new(&self.text)
-                        .appearance(false)
-                        .h_full()
-                        .p_0()
-                        .text_size(px(font_size as f32))
-                        .line_height(px(line_height as f32))
-                        .text_color(gpui::transparent_black()),
+                    div().absolute().size_full().opacity(0.).child(
+                        Textarea::new(&self.text)
+                            .appearance(false)
+                            .h_full()
+                            .text_size(px(font_size as f32))
+                            .line_height(px(line_height as f32)),
+                    ),
+                )
+                .children(highlights)
+                .children(caret)
+                .child(
+                    // Above the input, so clicks land on the layer's layout
+                    // instead of the input's.
+                    div()
+                        .absolute()
+                        .size_full()
+                        .block_mouse_except_scroll()
+                        .cursor_text()
+                        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                            cx.stop_propagation();
+                            let extend = event.modifiers.shift;
+                            pressed.update(cx, |this, cx| this.text_pointer(event.position, extend, cx));
+                        })
+                        .on_mouse_move(move |event, _, cx| {
+                            if event.pressed_button == Some(MouseButton::Left) {
+                                dragged.update(cx, |this, cx| this.text_pointer(event.position, true, cx));
+                            }
+                        }),
                 ),
         )
+    }
+
+    /// Place the caret at the window `position` in the edited layer, or with
+    /// `extend` move the selection's head there.
+    pub fn text_pointer(&mut self, position: gpui::Point<gpui::Pixels>, extend: bool, cx: &mut Context<Self>) {
+        let state = self.store.read(cx);
+        let Some(view) = state.overlay_view() else {
+            return;
+        };
+        let idx = state.layer_tools.editing_text.expect("the text field is shown while editing");
+        let layout = state
+            .text_layer(idx)
+            .and_then(|t| t.layout.as_ref())
+            .expect("the text field is shown for a laid-out layer");
+        let at = view.to_artboard(Point {
+            x: f64::from(f32::from(position.x)) - view.origin.x,
+            y: f64::from(f32::from(position.y)) - view.origin.y,
+        });
+        let head = layout.offset_at(at.x as f32, at.y as f32);
+        self.text.update(cx, |input, cx| {
+            let selected = input.selected_range();
+            let anchor = match (extend, input.is_selection_reversed()) {
+                (false, _) => head,
+                (true, false) => selected.start,
+                (true, true) => selected.end,
+            };
+            input.set_selected_range_with_direction(anchor.min(head)..anchor.max(head), head < anchor, cx);
+        });
     }
 
     /// Quick controls under the selected text layer's bounds.
@@ -509,7 +578,7 @@ impl Render for LayerControls {
             .size_0()
         });
         root.children(drag_listener)
-            .children(self.text_field(state, &view))
+            .children(self.text_field(state, &view, cx))
             .children(self.quick_controls(state, &view))
             .children(self.brush_controls(state, &entity, cx))
             .children(self.crop_controls(state, &entity, cx))

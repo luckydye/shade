@@ -10,6 +10,9 @@ pub const LIBRARY_CONTEXT: &str = "Library";
 pub const LIBRARY_KEYS: &str = "Library && !Input";
 /// Key context of the root view while the editor is shown (`editor.*`).
 pub const EDITOR_CONTEXT: &str = "Editor";
+/// Editor key bindings stay out of text inputs (text layer field, inspector
+/// fields), where arrows, backspace and undo edit the text.
+pub const EDITOR_KEYS: &str = "Editor && !Input";
 
 actions!(
     shade,
@@ -60,7 +63,7 @@ macro_rules! secondary {
 }
 
 pub fn init(cx: &mut App) {
-    let editor = Some(EDITOR_CONTEXT);
+    let editor = Some(EDITOR_KEYS);
     let library = Some(LIBRARY_KEYS);
     cx.bind_keys([
         KeyBinding::new(secondary!("z"), Undo, editor),

@@ -67,6 +67,9 @@ pub enum OpenMode {
     /// Dropped onto the viewport: a new artboard centered on this world
     /// point; the view stays as it is.
     Drop(Point),
+    /// Replaces the selected artboard: centered where it was (`center`),
+    /// keeping the on-screen scale it had (`fit`, its fit rect).
+    Swap { center: Point, fit: Rect },
 }
 
 pub struct Artboard {
@@ -253,15 +256,31 @@ impl Store {
 
     /// Open each `(locator, placement)` in turn; each finishes before the
     /// next starts, and a failure drops the rest.
-    pub fn open_media(&mut self, opens: Vec<(String, OpenMode)>, cx: &mut Context<Self>) {
+    pub fn open_media(&mut self, mut opens: Vec<(String, OpenMode)>, cx: &mut Context<Self>) {
         // Switching artboards keeps the canvas; fresh opens show the thumbnail.
         // A drop keeps the canvas too, its artboard starts out as the thumbnail.
         self.open_placeholder = match &opens[0] {
             (_, OpenMode::Select) => None,
             (path, OpenMode::Drop(_)) => self.thumbnail_of(path).map(|image| (path.clone(), image)),
             (path, mode) => {
+                // A lone artboard is just replaced and fitted.
+                let shared = self.canvas.artboards.len() > 1;
+                let swap = match (*mode, self.selected_artboard(), self.canvas.fit) {
+                    (OpenMode::Replace, Some(artboard), Some(fit)) if shared => Some(OpenMode::Swap {
+                        center: Point {
+                            x: artboard.world.x + artboard.width / 2.,
+                            y: artboard.world.y + artboard.height / 2.,
+                        },
+                        fit,
+                    }),
+                    _ => None,
+                };
                 self.release_selected_artboard(*mode);
-                self.thumbnail_of(path).map(|image| (path.clone(), image))
+                let placeholder = self.thumbnail_of(path).map(|image| (path.clone(), image));
+                if let Some(swap) = swap {
+                    opens[0].1 = swap;
+                }
+                placeholder
             }
         };
         self.canvas.open_modes.extend(opens.iter().cloned());
@@ -495,7 +514,9 @@ impl Store {
                     title: title.clone(),
                     path: path.clone(),
                     world: match mode {
-                        OpenMode::Drop(at) => Point { x: at.x - width / 2., y: at.y - height / 2. },
+                        OpenMode::Drop(at) | OpenMode::Swap { center: at, .. } => {
+                            Point { x: at.x - width / 2., y: at.y - height / 2. }
+                        }
                         _ => Point { x: next_artboard_world_x(&shapes), y: 0.0 },
                     },
                     width,
@@ -540,6 +561,7 @@ impl Store {
         let fit = artboard.to_world(artboard.frame);
         self.canvas.fit = Some(fit);
         match (mode, previous_fit) {
+            (OpenMode::Swap { fit: previous, .. }, _) => self.refit(previous, fit),
             (OpenMode::Select | OpenMode::Drop(_), Some(previous)) => self.refit(previous, fit),
             _ => self.viewport.camera = reset_viewport_camera(fit),
         }

@@ -4,7 +4,8 @@ use super::layers::{
     LsCurveValues, MaskParamsInfo, SharpenValues, ToneValues, VignetteValues,
 };
 use super::text_layers::{
-    text_align_str, text_anchor_str, TextBoundsValues, TextLayerValues, TextStyleValues,
+    text_align_str, text_anchor_str, TextBoundsValues, TextGlyphBox, TextLayerValues, TextLayoutValues,
+    TextStyleValues,
     TextTransformValues,
 };
 use serde::{Deserialize, Serialize};
@@ -524,10 +525,10 @@ impl EditorState {
                         style,
                         transform,
                     } => {
-                        let bounds = layout_engine
-                            .as_mut()
-                            .and_then(|e| e.layout(content, style).ok())
-                            .and_then(|placed| shade_lib::compute_text_aabb(&placed))
+                        let placed = layout_engine.as_mut().and_then(|e| e.layout(content, style).ok());
+                        let bounds = placed
+                            .as_deref()
+                            .and_then(shade_lib::compute_text_aabb)
                             .map(|b| TextBoundsValues {
                                 // Keep this as the translated, unrotated layout
                                 // AABB. The viewport applies `transform.rotation`
@@ -537,6 +538,25 @@ impl EditorState {
                                 width: b.width,
                                 height: b.height,
                             });
+                        let layout = placed.zip(bounds).map(|(placed, b)| TextLayoutValues {
+                            text: content.text.clone(),
+                            glyphs: placed
+                                .iter()
+                                .map(|g| TextGlyphBox {
+                                    start: g.text_start,
+                                    end: g.text_end,
+                                    x: g.x + transform.tx,
+                                    width: g.advance,
+                                    line_top: g.line_top + transform.ty,
+                                    line_height: g.line_height,
+                                })
+                                .collect(),
+                            empty_line_x: match style.align {
+                                shade_lib::TextAlign::Left | shade_lib::TextAlign::Justify => b.x,
+                                shade_lib::TextAlign::Center => b.x + b.width * 0.5,
+                                shade_lib::TextAlign::Right => b.x + b.width,
+                            },
+                        });
                         Some(TextLayerValues {
                             content: content.text.clone(),
                             style: TextStyleValues {
@@ -559,6 +579,7 @@ impl EditorState {
                                 rotation: transform.rotation,
                             },
                             bounds,
+                            layout,
                         })
                     }
                     _ => None,

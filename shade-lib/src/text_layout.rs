@@ -247,9 +247,22 @@ impl TextLayoutEngine {
         // alignment pass below needs all three.
         let mut lines: Vec<LineInfo> = Vec::new();
 
+        // Byte offset in `content.text` where each buffer line starts; glyph
+        // clusters are line-relative.
+        let text_line_starts: Vec<usize> = buffer
+            .lines
+            .iter()
+            .scan(0, |offset, line| {
+                let start = *offset;
+                *offset += line.text().len() + line.ending().as_str().len();
+                Some(start)
+            })
+            .collect();
+
         let mut placed = Vec::new();
         for run in buffer.layout_runs() {
             let line_start = placed.len();
+            let text_offset = text_line_starts[run.line_i];
             let line_text = run.text;
             let mut ws = Vec::with_capacity(run.glyphs.len());
             let mut corr_px = 0.0f32;
@@ -292,6 +305,8 @@ impl TextLayoutEngine {
                     line_height: run.line_height,
                     color: style.color,
                     weight: style.weight,
+                    text_start: text_offset + glyph.start,
+                    text_end: text_offset + glyph.end,
                 });
 
                 // Whether this glyph's source cluster is pure whitespace, used

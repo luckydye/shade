@@ -105,6 +105,9 @@ pub struct PlacedGlyph {
     /// outline but still discriminates the glyph cache key, so it should mirror
     /// the requested weight. See [`crate::text_outline::outline_glyph`].
     pub weight: u16,
+    /// Byte range in the layer's text of the cluster this glyph renders.
+    pub text_start: usize,
+    pub text_end: usize,
 }
 
 /// Accumulator that builds the four shared storage buffers from a stream of
@@ -499,6 +502,8 @@ mod tests {
                 line_height: 24.0,
                 color: [1.0, 0.0, 0.0, 1.0],
                 weight: 400,
+                text_start: 0,
+                text_end: 1,
             },
             PlacedGlyph {
                 font_id: 1,
@@ -511,6 +516,8 @@ mod tests {
                 line_height: 24.0,
                 color: [0.0, 1.0, 0.0, 1.0],
                 weight: 400,
+                text_start: 0,
+                text_end: 1,
             },
         ];
         let instances = layout.build_instances(&placed).unwrap();
@@ -549,6 +556,8 @@ mod tests {
             line_height: 16.0,
             color: [1.0; 4],
             weight: 400,
+            text_start: 0,
+            text_end: 1,
         }];
         let err = layout.build_instances(&placed).unwrap_err();
         let msg = format!("{err}");
