@@ -210,6 +210,8 @@ export function getLayerDefaultName(kind: LayerInfo["kind"]) {
       return "Adjustment";
     case "text":
       return "Text";
+    case "group":
+      return "Group";
     default:
       throw new Error(`unknown layer kind: ${String(kind)}`);
   }

@@ -507,6 +507,7 @@ impl Render for Inspector {
                 &entity,
                 vec![self.text_editor.clone().into_any_element()],
             )],
+            Some(layer) if layer.kind == "group" => Vec::new(),
             Some(_) => self.image_sections(state, style, &entity),
             None => Vec::new(),
         };
@@ -594,7 +595,7 @@ impl Inspector {
     /// Opacity of the selected (non-image) layer, atop the scrolling sections.
     pub fn opacity_row(&self, state: &Store, style: Style, entity: &Entity<Self>) -> Option<AnyElement> {
         let layer_idx = state.selected_layer?;
-        let layer = state.layer_info(layer_idx).filter(|layer| layer.kind != "image")?;
+        let layer = state.layer_info(layer_idx).filter(|layer| layer.kind != "image" && layer.kind != "group")?;
         let opacity = layer.opacity;
         let down = entity.clone();
         Some(

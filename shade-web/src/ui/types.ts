@@ -148,6 +148,10 @@ export interface LayerInfo {
   kind: string;
   name?: string | null;
   visible: boolean;
+  /** Member of the nearest group header above it. */
+  grouped: boolean;
+  /** Group headers only: folded in the layers panel. */
+  collapsed: boolean;
   opacity: number;
   blend_mode?: string;
   has_mask?: boolean;
@@ -461,6 +465,9 @@ export type EditorMutationRequest =
   | { type: "add_layer"; kind: string }
   | { type: "delete_layer"; layer_idx: number }
   | { type: "move_layer"; from_idx: number; to_idx: number }
+  | { type: "group_layer"; layer_idx: number }
+  | { type: "ungroup"; group_idx: number }
+  | { type: "set_group_collapsed"; group_idx: number; collapsed: boolean }
   | { type: "set_layer_visible"; layer_idx: number; visible: boolean }
   | { type: "set_layer_opacity"; layer_idx: number; opacity: number }
   | { type: "rename_layer"; layer_idx: number; name: string | null }

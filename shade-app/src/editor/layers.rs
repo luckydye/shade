@@ -47,6 +47,24 @@ pub struct MoveLayerParams {
     pub from_idx: usize,
     pub to_idx: usize,
 }
+#[derive(Serialize, Deserialize, Debug)]
+pub struct GroupLayerParams {
+    pub layer_idx: usize,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct UngroupParams {
+    pub group_idx: usize,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct GroupCollapsedParams {
+    pub group_idx: usize,
+    pub collapsed: bool,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct StepLayerParams {
+    pub layer_idx: usize,
+    pub up: bool,
+}
 impl EditorState {
     pub fn add_layer(&mut self, kind: &str) -> Result<usize, String> {
         Ok(match kind {
@@ -157,14 +175,162 @@ impl EditorState {
         Ok(())
     }
 
+    /// Delete a layer; a group header deletes the group with its members.
     pub fn delete_layer(&mut self, params: DeleteLayerParams) -> Result<(), String> {
-        if let Some(mask_id) = self.layer_mut(params.layer_idx)?.mask {
-            self.stack.masks.remove(&mask_id);
-            self.stack.mask_params.remove(&mask_id);
+        self.layer_mut(params.layer_idx)?;
+        for entry in self.stack.layers.drain(self.stack.block(params.layer_idx)) {
+            if let Some(mask_id) = entry.mask {
+                self.stack.masks.remove(&mask_id);
+                self.stack.mask_params.remove(&mask_id);
+            }
         }
-        self.stack.layers.remove(params.layer_idx);
         self.stack.generation += 1;
         Ok(())
+    }
+
+    /// Wrap layer `layer_idx` in a new group; returns the header index.
+    pub fn group_layer(&mut self, params: GroupLayerParams) -> Result<usize, String> {
+        let entry = self.layer_mut(params.layer_idx)?;
+        if matches!(entry.layer, shade_lib::Layer::Image { .. } | shade_lib::Layer::Group { .. }) {
+            return Err("only adjustment and text layers can be grouped".into());
+        }
+        if entry.grouped {
+            return Err("layer is already in a group".into());
+        }
+        entry.grouped = true;
+        let header = params.layer_idx + 1;
+        self.stack.layers.insert(
+            header,
+            shade_lib::LayerEntry {
+                layer: shade_lib::Layer::Group { collapsed: false },
+                name: None,
+                precision: shade_lib::LayerPrecision::Half,
+                blend_mode: shade_lib::BlendMode::Normal,
+                opacity: 1.0,
+                mask: None,
+                visible: true,
+                grouped: false,
+            },
+        );
+        self.stack.generation += 1;
+        Ok(header)
+    }
+
+    /// Dissolve a group: its members stay in place, ungrouped.
+    pub fn ungroup(&mut self, params: UngroupParams) -> Result<(), String> {
+        let block = self.group_block(params.group_idx)?;
+        for entry in &mut self.stack.layers[block] {
+            entry.grouped = false;
+        }
+        self.stack.layers.remove(params.group_idx);
+        self.stack.generation += 1;
+        Ok(())
+    }
+
+    pub fn set_group_collapsed(&mut self, params: GroupCollapsedParams) -> Result<(), String> {
+        self.group_block(params.group_idx)?;
+        self.stack.layers[params.group_idx].layer =
+            shade_lib::Layer::Group { collapsed: params.collapsed };
+        self.stack.generation += 1;
+        Ok(())
+    }
+
+    /// Members and header of the group headed at `group_idx`.
+    pub fn group_block(&self, group_idx: usize) -> Result<std::ops::Range<usize>, String> {
+        if group_idx >= self.stack.layers.len() || !self.stack.is_group(group_idx) {
+            return Err("not a group".into());
+        }
+        Ok(self.stack.block(group_idx))
+    }
+
+    /// Layers panel up / down arrow. A member at the edge of its group steps
+    /// out of it, a layer next to a group steps into it, a group moves as a
+    /// whole past its neighbor. Returns the layer's new index, or `None` when
+    /// it cannot move further.
+    pub fn step_layer(&mut self, params: StepLayerParams) -> Result<Option<usize>, String> {
+        let idx = params.layer_idx;
+        let layers = &self.stack.layers;
+        if idx >= layers.len() {
+            return Err("index out of bounds".into());
+        }
+        if matches!(layers[idx].layer, shade_lib::Layer::Image { .. }) {
+            return Ok(None);
+        }
+        let stack = &self.stack;
+        let new_idx = if stack.is_group(idx) {
+            // Move the whole group past the neighboring block.
+            let block = stack.block(idx);
+            if params.up {
+                let Some(above) = (block.end < layers.len()).then_some(block.end) else {
+                    return Ok(None);
+                };
+                let above = stack.group_of(above).unwrap_or(above);
+                self.move_block(block, above + 1)
+            } else {
+                let Some(below) = block.start.checked_sub(1).filter(|&b| b > 0) else {
+                    return Ok(None);
+                };
+                let below = stack.block(stack.group_of(below).unwrap_or(below)).start;
+                self.move_block(block, below)
+            }
+        } else if layers[idx].grouped {
+            let at_top = stack.is_group(idx + 1);
+            let at_bottom = idx == 0 || !layers[idx - 1].grouped;
+            match (params.up, at_top, at_bottom) {
+                // Leave above the header.
+                (true, true, _) => {
+                    let entry = self.stack.layers.remove(idx);
+                    self.stack.layers.insert(idx + 1, entry);
+                    self.stack.layers[idx + 1].grouped = false;
+                    idx + 1
+                }
+                (true, false, _) => {
+                    self.stack.layers.swap(idx, idx + 1);
+                    idx + 1
+                }
+                // Leave below the group, in place.
+                (false, _, true) => {
+                    self.stack.layers[idx].grouped = false;
+                    idx
+                }
+                (false, _, false) => {
+                    self.stack.layers.swap(idx, idx - 1);
+                    idx - 1
+                }
+            }
+        } else if params.up {
+            let Some(above) = (idx + 1 < layers.len()).then_some(idx + 1) else {
+                return Ok(None);
+            };
+            if layers[above].grouped || stack.is_group(above) {
+                // Enter the group above as its bottom member, in place.
+                self.stack.layers[idx].grouped = true;
+                idx
+            } else {
+                self.stack.layers.swap(idx, above);
+                above
+            }
+        } else {
+            let Some(below) = idx.checked_sub(1).filter(|&b| b > 0) else {
+                return Ok(None);
+            };
+            let enters = stack.is_group(below);
+            self.stack.layers.swap(idx, below);
+            self.stack.layers[below].grouped = enters;
+            below
+        };
+        self.stack.generation += 1;
+        Ok(Some(new_idx))
+    }
+
+    /// Move the entries in `block` so they land before the entry currently at
+    /// `to`; returns the new index of the block's last entry.
+    pub fn move_block(&mut self, block: std::ops::Range<usize>, to: usize) -> usize {
+        let len = block.len();
+        let entries: Vec<_> = self.stack.layers.drain(block.clone()).collect();
+        let insert = if to > block.start { to - len } else { to };
+        self.stack.layers.splice(insert..insert, entries);
+        insert + len - 1
     }
 
     /// Returns the layer's new index, or `None` when the move is a no-op
@@ -180,18 +346,29 @@ impl EditorState {
         if params.to_idx > len {
             return Err("target index out of bounds".into());
         }
-        if params.to_idx == params.from_idx || params.to_idx == params.from_idx + 1 {
+        let block = self.stack.block(params.from_idx);
+        // Anywhere from the block's bottom to just above it is where it already is.
+        if (block.start..=block.end).contains(&params.to_idx) {
             return Ok(None);
         }
-        let entry = self.stack.layers.remove(params.from_idx);
-        let insert_idx = if params.to_idx > params.from_idx {
-            params.to_idx - 1
+        let layers = &self.stack.layers;
+        // Neighbors at the drop position: the entry below and the one above.
+        let below = params.to_idx.checked_sub(1).map(|i| &layers[i]);
+        let above = layers.get(params.to_idx);
+        let inside_group = above.is_some_and(|a| a.grouped || matches!(a.layer, shade_lib::Layer::Group { .. }))
+            && (below.is_some_and(|b| b.grouped)
+                || above.is_some_and(|a| matches!(a.layer, shade_lib::Layer::Group { .. })));
+        if self.stack.is_group(params.from_idx) {
+            // Groups don't nest.
+            if inside_group {
+                return Ok(None);
+            }
         } else {
-            params.to_idx
-        };
-        self.stack.layers.insert(insert_idx, entry);
+            self.stack.layers[params.from_idx].grouped = inside_group;
+        }
+        let moved = self.move_block(block, params.to_idx);
         self.stack.generation += 1;
-        Ok(Some(insert_idx))
+        Ok(Some(moved))
     }
 
     /// The document's edits (everything but the image layer) as JSON:
@@ -272,6 +449,10 @@ pub struct LayerEntryInfo {
     pub kind: String,
     pub name: Option<String>,
     pub visible: bool,
+    /// Member of the nearest group header above it.
+    pub grouped: bool,
+    /// Group headers only: folded in the layers panel.
+    pub collapsed: bool,
     pub opacity: f32,
     pub blend_mode: String,
     pub has_mask: bool,

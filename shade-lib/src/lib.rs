@@ -676,6 +676,11 @@ pub enum Layer {
         style: TextStyle,
         transform: AffineTransform,
     },
+    /// Group header: renders nothing itself. Its members are the contiguous
+    /// `grouped` entries directly below it; hiding it hides them.
+    Group {
+        collapsed: bool,
+    },
 }
 
 /// Blend modes for layer compositing.
@@ -723,6 +728,10 @@ pub struct LayerEntry {
     pub opacity: f32,
     pub mask: Option<MaskId>,
     pub visible: bool,
+    /// Member of the nearest [`Layer::Group`] above it. `serde(default)`:
+    /// documents saved before layer groups have no groups.
+    #[serde(default)]
+    pub grouped: bool,
 }
 
 /// Smallest deterministic [`FontId`]. Font ids are stored as JavaScript numbers
@@ -785,6 +794,7 @@ impl LayerStack {
             opacity: 1.0,
             mask: None,
             visible: true,
+            grouped: false,
         });
         self.generation += 1;
         idx
@@ -808,6 +818,7 @@ impl LayerStack {
             opacity: 1.0,
             mask: None,
             visible: true,
+            grouped: false,
         });
         self.generation += 1;
         idx
@@ -827,6 +838,40 @@ impl LayerStack {
     pub fn set_frame(&mut self, frame: Frame) {
         self.frame = Some(frame);
         self.generation += 1;
+    }
+
+    pub fn is_group(&self, idx: usize) -> bool {
+        matches!(self.layers[idx].layer, Layer::Group { .. })
+    }
+
+    /// Header index of the group layer `idx` belongs to.
+    pub fn group_of(&self, idx: usize) -> Option<usize> {
+        if !self.layers[idx].grouped {
+            return None;
+        }
+        let header = (idx + 1..self.layers.len()).find(|&j| self.is_group(j));
+        Some(header.expect("a grouped layer sits below its group header"))
+    }
+
+    /// Indices a move of `idx` carries along: the whole group (members and
+    /// header) for a header, else just the layer.
+    pub fn block(&self, idx: usize) -> std::ops::Range<usize> {
+        if !self.is_group(idx) {
+            return idx..idx + 1;
+        }
+        let mut start = idx;
+        while start > 0 && self.layers[start - 1].grouped {
+            start -= 1;
+        }
+        start..idx + 1
+    }
+
+    /// Whether layer `idx` contributes to the image: visible, inside a
+    /// visible group (if any), and not a group header itself.
+    pub fn renders(&self, idx: usize) -> bool {
+        self.layers[idx].visible
+            && !self.is_group(idx)
+            && self.group_of(idx).is_none_or(|header| self.layers[header].visible)
     }
 
     pub fn set_background_color(&mut self, color: Option<ArtboardBackgroundColor>) {
@@ -857,6 +902,7 @@ impl LayerStack {
             opacity: 1.0,
             mask: None,
             visible: true,
+            grouped: false,
         });
         self.generation += 1;
         idx

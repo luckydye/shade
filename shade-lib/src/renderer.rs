@@ -462,7 +462,7 @@ impl Renderer {
         quality: PreviewQuality,
         primaries: &ColorMatrix3x3,
     ) -> Result<Vec<u16>> {
-        for entry in stack.layers.iter().filter(|e| e.visible) {
+        for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
             if let Layer::Image { texture_id, .. } = &entry.layer {
                 if !self.preview_sources.borrow().contains_key(texture_id) {
                     anyhow::bail!("preview source {texture_id} was not uploaded");
@@ -544,7 +544,7 @@ impl Renderer {
         quality: PreviewQuality,
         dirty: Option<PixelRect>,
     ) -> Result<PreviewPixels> {
-        for entry in stack.layers.iter().filter(|e| e.visible) {
+        for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
             if let Layer::Image { texture_id, .. } = &entry.layer {
                 if !self.preview_sources.borrow().contains_key(texture_id) {
                     anyhow::bail!("preview source {texture_id} was not uploaded");
@@ -724,7 +724,7 @@ impl Renderer {
 
         // 2. For each visible layer, composite it onto the accumulator.
         for (idx, entry) in stack.layers.iter().enumerate() {
-            if !entry.visible {
+            if !stack.renders(idx) {
                 continue;
             }
             if let Layer::Adjustment { ops } = &entry.layer {
@@ -737,6 +737,7 @@ impl Renderer {
 
             // 2a. Compute layer result texture.
             let layer_result: wgpu::Texture = match &entry.layer {
+                Layer::Group { .. } => unreachable!("group headers do not render"),
                 Layer::Image {
                     texture_id,
                     transform,
@@ -750,9 +751,9 @@ impl Renderer {
                         let next_adj = stack.layers[idx + 1..]
                             .iter()
                             .enumerate()
-                            .find(|(_, e)| {
+                            .find(|(j, e)| {
                                 quality == PreviewQuality::Final
-                                    && e.visible
+                                    && stack.renders(idx + 1 + j)
                                     && e.mask.is_none()
                                     && e.opacity == 1.0
                                     && e.blend_mode == shade_lib::BlendMode::Normal

@@ -13,9 +13,10 @@ use gpui_component::notification::NotificationType;
 use image::{Frame, RgbaImage};
 use shade_app::editor::{
     AddFontParams, AddTextLayerParams, CreateBrushMaskParams, DeleteLayerParams, FontInfo,
-    GetMaskThumbnailParams, GradientMaskParams, LayerOpacityParams, LayerVisibility,
-    MaskParamsInfo, MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetTextTransformParams,
-    StampBrushMaskParams, TextLayerValues, UpdateTextContentParams, UpdateTextStyleParams,
+    GetMaskThumbnailParams, GradientMaskParams, GroupCollapsedParams, GroupLayerParams,
+    LayerOpacityParams, LayerVisibility, MaskParamsInfo, MoveLayerParams, RemoveMaskParams,
+    RenameLayerParams, SetTextTransformParams, StampBrushMaskParams, StepLayerParams,
+    TextLayerValues, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
 use shade_canvas::freehand::{
@@ -340,12 +341,17 @@ impl Store {
             Some("image"),
             "the image layer cannot be deleted"
         );
-        self.stack.as_mut().expect("a layer implies a stack").layers.remove(layer_idx);
-        self.selected_layer = match self.selected_layer {
-            Some(sel) if sel == layer_idx => None,
-            Some(sel) if sel > layer_idx => Some(sel - 1),
-            other => other,
-        };
+        if self.layer_info(layer_idx).is_some_and(|l| l.kind == "group") {
+            // A group takes its members along; the next snapshot shows the result.
+            self.selected_layer = None;
+        } else {
+            self.stack.as_mut().expect("a layer implies a stack").layers.remove(layer_idx);
+            self.selected_layer = match self.selected_layer {
+                Some(sel) if sel == layer_idx => None,
+                Some(sel) if sel > layer_idx => Some(sel - 1),
+                other => other,
+            };
+        }
         if self.layer_tools.editing_text == Some(layer_idx) {
             self.layer_tools.editing_text = None;
         }
@@ -356,30 +362,66 @@ impl Store {
         cx.notify();
     }
 
-    /// Move layer `from` so it lands before the layer currently at `to`
-    /// (`to == len` moves it to the top).
+    /// Move layer `from` (a group with its members) so it lands before the
+    /// layer currently at `to` (`to == len` moves it to the top). Group
+    /// membership follows the drop position, so the core decides the result.
     pub fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        if to == from || to == from + 1 {
-            return;
+        let was_selected = self.selected_layer == Some(from);
+        self.queue_then(
+            move |app| async move {
+                let moved = app.editor().move_layer(MoveLayerParams { from_idx: from, to_idx: to })?;
+                if moved.is_some() {
+                    app.commit_editor_change().await?;
+                }
+                Ok(moved)
+            },
+            move |s, moved, cx| s.select_moved(was_selected, moved, cx),
+            cx,
+        );
+    }
+
+    /// Layers panel arrow: step `layer_idx` up / down, into or out of groups.
+    pub fn step_layer(&mut self, layer_idx: usize, up: bool, cx: &mut Context<Self>) {
+        self.queue_then(
+            move |app| async move {
+                let moved = app.editor().step_layer(StepLayerParams { layer_idx, up })?;
+                if moved.is_some() {
+                    app.commit_editor_change().await?;
+                }
+                Ok(moved)
+            },
+            |s, moved, cx| s.select_moved(true, moved, cx),
+            cx,
+        );
+    }
+
+    /// Follow a moved layer with the selection.
+    pub fn select_moved(&mut self, was_selected: bool, moved: Option<usize>, cx: &mut Context<Self>) {
+        if let (true, Some(idx)) = (was_selected, moved) {
+            self.clear_mask_thumbnails();
+            self.select_layer(idx, cx);
         }
-        let layers = &mut self.stack.as_mut().expect("a layer implies a stack").layers;
-        let entry = layers.remove(from);
-        let insert = if to > from { to - 1 } else { to };
-        layers.insert(insert, entry);
-        if self.selected_layer == Some(from) {
-            self.selected_layer = Some(insert);
-        }
-        self.clear_mask_thumbnails();
-        self.queue(move |app| async move {
-            let moved = app.editor().move_layer(MoveLayerParams {
-                from_idx: from,
-                to_idx: to,
-            })?;
-            if moved.is_some() {
-                app.commit_editor_change().await?;
-            }
-            Ok(())
-        });
+    }
+
+    /// Wrap the selected layer in a new group and select the group.
+    pub fn group_selected_layer(&mut self, cx: &mut Context<Self>) {
+        let layer_idx = self.selected_layer.expect("grouping needs a selected layer");
+        self.queue_then(
+            move |app| async move { app.edit(|st| st.group_layer(GroupLayerParams { layer_idx })).await },
+            |s, idx, cx| s.select_layer(idx, cx),
+            cx,
+        );
+    }
+
+    pub fn ungroup(&mut self, group_idx: usize, cx: &mut Context<Self>) {
+        self.selected_layer = None;
+        self.queue_edit(move |st| st.ungroup(UngroupParams { group_idx }));
+        cx.notify();
+    }
+
+    pub fn set_group_collapsed(&mut self, group_idx: usize, collapsed: bool, cx: &mut Context<Self>) {
+        self.layer_info_mut(group_idx).collapsed = collapsed;
+        self.queue_edit(move |st| st.set_group_collapsed(GroupCollapsedParams { group_idx, collapsed }));
         cx.notify();
     }
 

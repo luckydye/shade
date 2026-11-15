@@ -22,6 +22,8 @@ pub const ICON_IMAGE: &[u8] = include_bytes!("../../assets/icons/image.svg");
 pub const ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const MASK_ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const ICON_SIZE: gpui::Pixels = px(14.);
+/// Left inset of a group's member rows.
+pub const GROUP_INDENT: gpui::Pixels = px(16.);
 
 /// Drag payload of a layer row; also renders as the drag preview.
 #[derive(Clone)]
@@ -100,11 +102,27 @@ impl LayersPanel {
         idx: usize,
         layer: &LayerEntryInfo,
         selected: bool,
+        group_hidden: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let style = *cx.global::<Style>();
         let store = &self.store;
         let movable = layer.kind != "image";
+        let collapsed = layer.collapsed;
+        let chevron = (layer.kind == "group").then(|| {
+            let store = store.clone();
+            div()
+                .id(("group-toggle", idx))
+                .flex()
+                .items_center()
+                .text_color(style.text_faint)
+                .hover(|s| s.text_color(style.text))
+                .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).size(ICON_SIZE))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    store.update(cx, |s, cx| s.set_group_collapsed(idx, !collapsed, cx))
+                })
+        });
         let name: SharedString = display_name(layer).into();
         let renaming = self.rename.as_ref().filter(|(i, _)| *i == idx).map(|(_, input)| input);
         let name_cell = match renaming {
@@ -146,6 +164,8 @@ impl LayersPanel {
             .id(("layer", idx))
             .h(ROW_HEIGHT)
             .px(px(8.))
+            .when(layer.grouped, |row| row.ml(GROUP_INDENT))
+            .when(group_hidden, |row| row.opacity(0.5))
             .gap(spacing::XS4)
             .rounded(radius::SM)
             .map(|row| {
@@ -159,6 +179,7 @@ impl LayersPanel {
             .child(div().w(ICON_SIZE).flex_shrink_0().children(visibility).when(!movable, |slot| {
                 slot.text_color(style.text_faint).child(Icon::default().data(ICON_IMAGE).size(ICON_SIZE))
             }))
+            .children(chevron)
             .child(name_cell)
             .when(layer.kind == "text", |row| row.child(type_glyph("T", &style)))
             .when(movable, |row| {
@@ -223,7 +244,7 @@ impl LayersPanel {
         let remove_store = self.store.clone();
         h_flex()
             .id(("mask", idx))
-            .ml(px(26.))
+            .ml(px(26.) + if layer.grouped { GROUP_INDENT } else { px(0.) })
             .h(MASK_ROW_HEIGHT)
             .px(spacing::XS4)
             .gap(px(10.))
@@ -276,10 +297,22 @@ impl Render for LayersPanel {
         };
         let mask_selected = state.layer_tools.mask_selected;
         let mut rows = Vec::new();
+        // Header of the group the rows walked so far belong to (top to bottom).
+        let mut group: Option<&LayerEntryInfo> = None;
         for (idx, layer) in stack.layers.iter().enumerate().rev() {
+            if layer.kind == "group" {
+                group = Some(layer);
+            } else if !layer.grouped {
+                group = None;
+            }
+            let member_of = group.filter(|_| layer.grouped);
+            if member_of.is_some_and(|g| g.collapsed) {
+                continue;
+            }
+            let group_hidden = member_of.is_some_and(|g| !g.visible);
             let selected = state.selected_layer == Some(idx);
             rows.push(
-                self.render_layer_row(idx, layer, selected && !mask_selected, cx)
+                self.render_layer_row(idx, layer, selected && !mask_selected, group_hidden, cx)
                     .into_any_element(),
             );
             if layer.has_mask {
@@ -298,15 +331,27 @@ impl Render for LayersPanel {
         let tool = |id: &'static str, icon: IconName, tooltip: &'static str| {
             Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
         };
-        let move_by = |id, icon, tooltip, to: Option<usize>| {
-            let (store, from) = (store.clone(), selected.map(|(idx, _)| idx));
-            tool(id, icon, tooltip).disabled(to.is_none()).on_click(move |_, _, cx| {
-                let (from, to) = (from.expect("move needs a selection"), to.expect("move needs a target"));
-                store.update(cx, |s, cx| s.move_layer(from, to, cx))
+        let step = |id, icon, tooltip, up: bool, enabled: bool| {
+            let (store, idx) = (store.clone(), selected.map(|(idx, _)| idx));
+            tool(id, icon, tooltip).disabled(!enabled).on_click(move |_, _, cx| {
+                let idx = idx.expect("move needs a selection");
+                store.update(cx, |s, cx| s.step_layer(idx, up, cx))
             })
         };
-        let up = selected.map(|(idx, _)| idx + 2).filter(|to| *to <= count);
-        let down = selected.map(|(idx, _)| idx - 1).filter(|to| *to >= 1);
+        // Bottom index of the selected block (a group spans its members).
+        let block_start = |idx: usize| {
+            let mut start = idx;
+            if stack.layers[idx].kind == "group" {
+                while start > 0 && stack.layers[start - 1].grouped {
+                    start -= 1;
+                }
+            }
+            start
+        };
+        let can_up = selected.is_some_and(|(idx, layer)| layer.grouped || idx + 1 < count);
+        let can_down = selected.is_some_and(|(idx, layer)| layer.grouped || block_start(idx) > 1);
+        let groupable = selected.filter(|(_, layer)| !layer.grouped && layer.kind != "group").map(|(idx, _)| idx);
+        let group_header = selected.filter(|(_, layer)| layer.kind == "group").map(|(idx, _)| idx);
         let add_store = store.clone();
         let delete_store = store.clone();
         let header = h_flex()
@@ -315,16 +360,27 @@ impl Render for LayersPanel {
             .gap(px(2.))
             .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(style.text).child("Layers"))
             .child(tool("layer-add", IconName::Plus, "Add layer").dropdown_menu(move |menu, _, _| {
-                let (adjustment, text) = (add_store.clone(), add_store.clone());
-                menu.item(PopupMenuItem::new("Adjustment Layer").on_click(move |_, _, cx| {
-                    adjustment.update(cx, |s, cx| s.add_adjustment_layer(cx))
-                }))
-                .item(PopupMenuItem::new("Text Layer").on_click(move |_, _, cx| {
-                    text.update(cx, |s, cx| s.set_tool(crate::canvas::Tool::Text, cx))
-                }))
+                let (adjustment, text, group) = (add_store.clone(), add_store.clone(), add_store.clone());
+                let menu = menu
+                    .item(PopupMenuItem::new("Adjustment Layer").on_click(move |_, _, cx| {
+                        adjustment.update(cx, |s, cx| s.add_adjustment_layer(cx))
+                    }))
+                    .item(PopupMenuItem::new("Text Layer").on_click(move |_, _, cx| {
+                        text.update(cx, |s, cx| s.set_tool(crate::canvas::Tool::Text, cx))
+                    }));
+                match group_header {
+                    Some(group_idx) => menu.item(PopupMenuItem::new("Ungroup").on_click(move |_, _, cx| {
+                        group.update(cx, |s, cx| s.ungroup(group_idx, cx))
+                    })),
+                    None => menu.item(
+                        PopupMenuItem::new("Group Selected Layer")
+                            .disabled(groupable.is_none())
+                            .on_click(move |_, _, cx| group.update(cx, |s, cx| s.group_selected_layer(cx))),
+                    ),
+                }
             }))
-            .child(move_by("layer-up", IconName::ArrowUp, "Move up", up))
-            .child(move_by("layer-down", IconName::ArrowDown, "Move down", down))
+            .child(step("layer-up", IconName::ArrowUp, "Move up", true, can_up))
+            .child(step("layer-down", IconName::ArrowDown, "Move down", false, can_down))
             .child(
                 Button::new("layer-delete")
                     .ghost()
@@ -346,6 +402,7 @@ pub fn default_name(kind: &str) -> &'static str {
         "image" => "Image",
         "adjustment" => "Adjustment",
         "text" => "Text",
+        "group" => "Group",
         other => panic!("unknown layer kind: {other}"),
     }
 }

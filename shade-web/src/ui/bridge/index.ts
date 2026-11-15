@@ -88,10 +88,21 @@ export async function deleteLayer(idx: number): Promise<void> {
   return;
 }
 
-export async function moveLayer(fromIdx: number, toIdx: number): Promise<number> {
-  await sendMutation({ type: "move_layer", from_idx: fromIdx, to_idx: toIdx });
+export async function moveLayer(fromIdx: number, toIdx: number): Promise<void> {
   // New idx is derivable from from/to; callers use getMovedLayerIndex().
-  return toIdx > fromIdx ? toIdx - 1 : toIdx;
+  await sendMutation({ type: "move_layer", from_idx: fromIdx, to_idx: toIdx });
+}
+
+export async function groupLayer(idx: number): Promise<void> {
+  await sendMutation({ type: "group_layer", layer_idx: idx });
+}
+
+export async function ungroup(groupIdx: number): Promise<void> {
+  await sendMutation({ type: "ungroup", group_idx: groupIdx });
+}
+
+export async function setGroupCollapsed(groupIdx: number, collapsed: boolean): Promise<void> {
+  await sendMutation({ type: "set_group_collapsed", group_idx: groupIdx, collapsed });
 }
 
 export function listMediaLibraries(): Promise<MediaLibrary[]> {

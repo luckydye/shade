@@ -1789,6 +1789,24 @@ export const Inspector: Component = () => {
     </div>
   );
 
+  /** Header of the group layer `idx` belongs to. */
+  const groupOf = (idx: number): LayerInfo | null => {
+    if (!state.layers[idx]?.grouped) return null;
+    for (let j = idx + 1; j < state.layers.length; j += 1) {
+      if (state.layers[j].kind === "group") return state.layers[j];
+    }
+    throw new Error("a grouped layer sits below its group header");
+  };
+
+  /** Group / ungroup offered for the selected layer. */
+  const selectedGroupAction = () => {
+    const idx = state.selectedLayerIdx;
+    const layer = state.layers[idx];
+    if (!layer || layer.kind === "image") return null;
+    if (layer.kind === "group") return { kind: "ungroup" as const, idx };
+    return layer.grouped ? null : { kind: "group" as const, idx };
+  };
+
   const DesktopLayerList: Component = () => (
     <div class="mobile-slider-fade flex flex-col gap-5xs transition-opacity duration-150">
       <div
@@ -1816,13 +1834,37 @@ export const Inspector: Component = () => {
           <span />
           <span />
         </Button>
+        <Show when={selectedGroupAction()}>
+          {(action) => (
+            <Button
+              type="button"
+              onClick={() =>
+                void (action().kind === "ungroup"
+                  ? layers.ungroup(action().idx)
+                  : layers.groupLayer(action().idx))
+              }
+              class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs text-left type-body style-text-faint transition-colors hover:style-surface-subtle hover:style-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
+            >
+              <span />
+              <span />
+              <span class="inline-block h-3.5 w-3.5 rounded-sm border style-border" />
+              <span>{action().kind === "ungroup" ? "Ungroup" : "Group Layer"}</span>
+              <span />
+              <span />
+            </Button>
+          )}
+        </Show>
         {[...state.layers].reverse().map((layer, reverseIdx) => {
           const realIdx = state.layers.length - 1 - reverseIdx;
+          const group = () => groupOf(realIdx);
           return (
-            <>
+            <Show when={!group()?.collapsed}>
               <div
                 data-layer-idx={realIdx}
+                style={layer.grouped ? { "margin-left": "16px" } : undefined}
                 class={`grid h-8 grid-cols-[16px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs ${
+                  group() && !group()?.visible ? "opacity-50" : ""
+                } ${
                   state.selectedLayerIdx === realIdx &&
                   state.selectedLayerPart === "layer"
                     ? "style-surface-item style-text shadow-inset-border-active"
@@ -1861,7 +1903,20 @@ export const Inspector: Component = () => {
                     {layer.visible ? "●" : "○"}
                   </button>
                 </Show>
-                <LayerTypeIcon layer={layer} />
+                <Show when={layer.kind === "group"} fallback={<LayerTypeIcon layer={layer} />}>
+                  <button
+                    type="button"
+                    class="inline-flex h-4 w-4 items-center justify-center text-xs leading-none style-text-faint transition-colors hover:style-text"
+                    title={layer.collapsed ? "Expand group" : "Collapse group"}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void layers.setGroupCollapsed(realIdx, !layer.collapsed);
+                    }}
+                  >
+                    {layer.collapsed ? "▸" : "▾"}
+                  </button>
+                </Show>
                 <Show
                   when={editingLayerIdx() === realIdx}
                   fallback={
@@ -1933,6 +1988,7 @@ export const Inspector: Component = () => {
               </div>
               <Show when={layer.has_mask}>
                 <div
+                  style={layer.grouped ? { "margin-left": "42px" } : undefined}
                   class={`ml-6.5 grid h-7 grid-cols-[16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs border style-border-subtle style-surface px-4xs type-body style-text-muted ${
                     state.selectedLayerIdx === realIdx &&
                     state.selectedLayerPart === "mask"
@@ -1981,7 +2037,7 @@ export const Inspector: Component = () => {
                   </Button>
                 </div>
               </Show>
-            </>
+            </Show>
           );
         })}
       </div>

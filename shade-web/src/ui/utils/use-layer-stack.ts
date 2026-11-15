@@ -275,11 +275,22 @@ function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unkno
   }
 }
 
-function getMovedLayerIndex(idx: number, fromIdx: number, toIdx: number) {
-  if (idx === fromIdx) return toIdx > fromIdx ? toIdx - 1 : toIdx;
-  if (toIdx > fromIdx && idx > fromIdx && idx < toIdx) return idx - 1;
-  if (toIdx < fromIdx && idx >= toIdx && idx < fromIdx) return idx + 1;
-  return idx;
+/** Index of layer `idx` after the `blockLen` entries ending at `fromIdx`
+ * (a group header carries its members) moved before the entry at `toIdx`. */
+function getMovedLayerIndex(idx: number, fromIdx: number, toIdx: number, blockLen = 1) {
+  const start = fromIdx - blockLen + 1;
+  const insert = toIdx > start ? toIdx - blockLen : toIdx;
+  if (idx >= start && idx <= fromIdx) return insert + (idx - start);
+  const shifted = idx > fromIdx ? idx - blockLen : idx;
+  return shifted >= insert ? shifted + blockLen : shifted;
+}
+
+/** Entries a move of `idx` carries: a group header with its members. */
+function layerBlockLength(idx: number) {
+  if (state.layers[idx]?.kind !== "group") return 1;
+  let start = idx;
+  while (start > 0 && state.layers[start - 1]?.grouped) start -= 1;
+  return idx - start + 1;
 }
 
 // ── Operations ─────────────────────────────────────────────────────────────
@@ -397,24 +408,49 @@ async function addLayer(kind: string, position: number) {
 }
 
 async function moveLayer(fromIdx: number, toIdx: number) {
-  if (fromIdx === toIdx || fromIdx + 1 === toIdx) return;
   if (fromIdx < 0 || fromIdx >= state.layers.length) {
     throw new Error("source layer index is out of bounds");
   }
   if (toIdx < 0 || toIdx > state.layers.length) {
     throw new Error("target layer index is out of bounds");
   }
-  const nextSelectedIdx =
-    state.selectedLayerIdx < 0
-      ? -1
-      : getMovedLayerIndex(state.selectedLayerIdx, fromIdx, toIdx);
+  const blockLen = layerBlockLength(fromIdx);
+  if (toIdx >= fromIdx - blockLen + 1 && toIdx <= fromIdx + 1) return;
+  const above = state.layers[toIdx];
+  const below = state.layers[toIdx - 1];
+  const insideGroup = above?.kind === "group" || (!!above?.grouped && !!below?.grouped);
+  // Groups don't nest; the core refuses this move.
+  if (state.layers[fromIdx]?.kind === "group" && insideGroup) return;
   const selectedLayerPart = state.selectedLayerPart;
+  const selectedIdx = state.selectedLayerIdx;
   await bridge.moveLayer(fromIdx, toIdx);
   await refresh();
-  if (nextSelectedIdx >= 0) {
-    setState({ selectedLayerIdx: nextSelectedIdx, selectedLayerPart });
+  if (selectedIdx >= 0) {
+    setState({
+      selectedLayerIdx: getMovedLayerIndex(selectedIdx, fromIdx, toIdx, blockLen),
+      selectedLayerPart,
+    });
   }
   await useOpenImage().refreshPreview();
+}
+
+async function groupLayer(idx: number) {
+  await bridge.groupLayer(idx);
+  await refresh();
+  // The header lands directly above the grouped layer.
+  setState({ selectedLayerIdx: idx + 1, selectedLayerPart: "layer" });
+}
+
+async function ungroup(groupIdx: number) {
+  await bridge.ungroup(groupIdx);
+  await refresh();
+  setState({ selectedLayerIdx: groupIdx - 1, selectedLayerPart: "layer" });
+  await useOpenImage().refreshPreview();
+}
+
+async function setGroupCollapsed(groupIdx: number, collapsed: boolean) {
+  await bridge.setGroupCollapsed(groupIdx, collapsed);
+  await refresh();
 }
 
 async function loadPreset(name: string) {
@@ -510,6 +546,9 @@ export function useLayerStack() {
     renameLayer,
     deleteLayer,
     moveLayer,
+    groupLayer,
+    ungroup,
+    setGroupCollapsed,
     setVisible,
     setOpacity,
     applyEdit,
