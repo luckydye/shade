@@ -9,8 +9,9 @@ use std::sync::Arc;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui::{
-    div, prelude::*, px, size, AnyElement, App, Bounds, Context, Entity, Pixels, Size,
-    Subscription, Task, Window, WindowAppearance, WindowBounds, WindowOptions,
+    div, prelude::*, px, size, AnyElement, App, Bounds, Context, Entity, FocusHandle,
+    KeyDownEvent, Pixels, Size, Subscription, Task, Window, WindowAppearance,
+    WindowBounds, WindowOptions,
 };
 use gpui_component::Root;
 use shade_gpui::core::{Core, HostMessage};
@@ -34,6 +35,8 @@ pub struct MobileApp {
     pub library: Entity<LibraryScreen>,
     pub editor: Entity<EditorScreen>,
     pub transitions: ViewTransitions,
+    /// Focused so key events (Android's Back arrives as escape) reach the app.
+    pub focus: FocusHandle,
     pub _pump: Task<()>,
     pub _subscriptions: Vec<Subscription>,
 }
@@ -48,6 +51,8 @@ impl MobileApp {
         let store = cx.new(|cx| Store::new(core, cx));
         let library = cx.new(|_| LibraryScreen::new(store.clone()));
         let editor = cx.new(|_| EditorScreen::new(store.clone()));
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         // Messages are applied strictly in arrival order on the foreground.
         let pump = cx.spawn_in(window, async move |this, cx| {
             while let Some(message) = messages.next().await {
@@ -73,8 +78,25 @@ impl MobileApp {
             library,
             editor,
             transitions: ViewTransitions::new(),
+            focus,
             _pump: pump,
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// System Back (escape): close an open sheet or menu, else leave the editor, else
+    /// send the app to the background like any Android root screen.
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        let library = self.library.read(cx);
+        if self.store.read(cx).media.device_dialog {
+            self.store.update(cx, |s, cx| s.close_device_dialog(cx));
+        } else if library.menu.is_some() && library.menu_closing.is_none() {
+            self.library
+                .update(cx, |library, cx| library.set_menu(None, cx));
+        } else if self.store.read(cx).view == View::Editor {
+            self.store.update(cx, |s, cx| s.show_library(cx));
+        } else {
+            cx.hide();
         }
     }
 
@@ -83,7 +105,7 @@ impl MobileApp {
         messages: UnboundedReceiver<HostMessage>,
         cx: &mut App,
     ) {
-        let options = match cfg!(target_os = "ios") {
+        let options = match cfg!(any(target_os = "ios", target_os = "android")) {
             true => WindowOptions::default(),
             false => {
                 let (width, height) = DEVELOPMENT_WINDOW;
@@ -108,7 +130,11 @@ impl MobileApp {
 }
 
 impl Render for MobileApp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let style = *cx.global::<Style>();
         let view = self.store.read(cx).view;
         let progress = self.transitions.progress(view);
@@ -150,14 +176,19 @@ impl Render for MobileApp {
                 let library = frame
                     .library_y
                     .map(|_| self.library.clone().into_any_element());
-                let editor = frame
-                    .editor
-                    .map(|_| self.editor.clone().into_any_element());
+                let editor = frame.editor.map(|_| self.editor.clone().into_any_element());
                 stacked_views(library, editor, frame, gpui::black()).into_any_element()
             }
         };
         div()
             .id("shade")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    this.back(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .bg(style.surface)
             .text_color(style.text)

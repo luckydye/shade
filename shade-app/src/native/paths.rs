@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Filesystem locations of the application. Passed in by the host.
 #[derive(Clone, Debug)]
@@ -45,6 +45,15 @@ impl AppPaths {
             config_dir: home.join("Library/Application Support/shade"),
             pictures_dir: home.join("Documents"),
         })
+    }
+    /// The Android app layout: settings in the app's private storage
+    /// (`internal`), pictures in its external files directory (`external`),
+    /// which `adb push` and file managers can reach without permissions.
+    pub fn android(internal: &Path, external: &Path) -> Self {
+        Self {
+            config_dir: internal.join("shade"),
+            pictures_dir: external.join("Pictures"),
+        }
     }
     pub fn presets_dir(&self) -> PathBuf {
         self.config_dir.join("presets")

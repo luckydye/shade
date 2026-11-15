@@ -5,14 +5,25 @@ edition = "2021"
 
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.11" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit"] }
 gpui-component = "0.9.0"
 # Icon SVGs drawn inside gpui-component controls (already a gpui-component dependency).
 gpui-kit-assets = "0.9.0"
 shade-gpui = { path = "../shade-gpui" }
 shade-app = { path = "../shade-app" }
 futures = "0.3"
+
+# gpui-pre has no Android platform; there the app runs on `gpui-android`.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit"] }
 env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+gpui-android = { path = "../vendor/gpui-android" }
+android_logger = "0.15"
+log = "0.4"
+libc = "0.2"
+# Same version as gpui-android's, for the multicast lock (`android.rs`).
+jni = "0.22"
 
 # Status bar appearance and native alerts (`alert.rs`); all already in the tree
 # through gpui_platform's iOS backend.
@@ -31,6 +42,10 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = [
   "UIWindow",
 ] }
 raw-window-handle = "0.6"
+
+# Android loads the app as a shared library (`libshade_mobile.so`).
+[lib]
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "Shade"

@@ -59,6 +59,18 @@ tasks:
       - xcrun simctl install "{{.DEVICE}}" target/aarch64-apple-ios-sim/debug/bundle/Shade.app
       - xcrun simctl launch --console-pty --terminate-running-process "{{.DEVICE}}" com.tihav.shade
 
+  android:build:
+    desc: Build the Android APK (target/aarch64-linux-android/release/bundle/Shade.apk)
+    cmd: bash scripts/bundle-android.sh --release
+
+  android:run:
+    desc: Build, install and launch on the connected Android device or emulator, then follow its log
+    deps: [android:build]
+    cmds:
+      - adb install -r target/aarch64-linux-android/release/bundle/Shade.apk
+      - adb shell am start -S -n com.tihav.shade/android.app.NativeActivity
+      - adb logcat -v brief -s shade:I
+
   install:
     desc: Build the macOS desktop bundle and install it into /Applications
     deps: [build]

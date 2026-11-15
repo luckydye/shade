@@ -1,29 +1,9 @@
-//! Shade for touch devices (iOS). Shares state and logic with the desktop app
-//! through `shade-gpui`; every view here is designed for touch input.
-
-mod alert;
-mod app;
-mod editor;
-mod library;
+//! Entry point on iOS, and for running the touch UI on a desktop while
+//! developing. Android enters through `android_main` (see `android.rs`).
 
 fn main() {
     env_logger::init();
-    let paths = app_paths_from_args();
-    let remote_control_info = paths
-        .config_dir
-        .join(shade_app::remote_control::SERVER_INFO_FILE);
-    let (core, messages) = shade_gpui::core::Core::start(paths);
-    shade_gpui::remote_control::start(&core, remote_control_info);
-    gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
-        .run(move |cx| {
-            gpui_component::init(cx);
-            // Light status bar content: both screens put dark imagery under it.
-            #[cfg(target_os = "ios")]
-            gpui_ios::ios::set_status_bar_style(gpui_ios::StatusBarContentStyle::Light);
-            app::MobileApp::open_window(core, messages, cx);
-            cx.activate(true);
-        });
+    shade_mobile::run(app_paths_from_args(), gpui_platform::application());
 }
 
 /// `Shade [--data-dir <dir>]`: on iOS the app container by default; elsewhere

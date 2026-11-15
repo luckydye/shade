@@ -12,8 +12,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, ease_out_quint, img, quadratic, Animation, AnimationExt, linear_color_stop, linear_gradient, prelude::*, px, size,
-    point, AnyElement, App, Bounds, Edges, Size, ClickEvent, Context, Entity, Hsla, ObjectFit, Pixels, SharedString,
+    canvas, div, ease_out_quint, img, linear_color_stop, linear_gradient, point,
+    prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
+    ClickEvent, Context, Edges, Entity, Hsla, ObjectFit, Pixels, SharedString, Size,
     Task, Window,
 };
 use gpui_component::rating::Rating;
@@ -119,7 +120,10 @@ pub fn minimized_bounds(size: Size<Pixels>, insets: Edges<Pixels>) -> Bounds<Pix
     let margin = px(MINIMIZED_MARGIN);
     let bottom = insets.bottom.max(margin);
     Bounds::new(
-        point(insets.left + margin, size.height - bottom - px(MINIMIZED_HEIGHT)),
+        point(
+            insets.left + margin,
+            size.height - bottom - px(MINIMIZED_HEIGHT),
+        ),
         gpui::size(
             size.width - insets.left - insets.right - margin * 2.,
             px(MINIMIZED_HEIGHT),
@@ -203,6 +207,9 @@ impl Render for LibraryScreen {
                 let open = self.menu_closing.is_none();
                 menu_overlay(&cx.entity(), menu, open, rows, insets.top, &style)
             }))
+            .when(state.media.device_dialog, |screen| {
+                screen.child(device_sheet(&self.store, state, insets.bottom, &style))
+            })
     }
 }
 
@@ -459,7 +466,9 @@ pub fn minimized_bar(
         .source_name
         .as_deref()
         .and_then(|path| Path::new(path).file_name())
-        .map_or("Untitled".into(), |name| name.to_string_lossy().into_owned());
+        .map_or("Untitled".into(), |name| {
+            name.to_string_lossy().into_owned()
+        });
     div()
         .id("minimized")
         .absolute()
@@ -487,7 +496,12 @@ pub fn minimized_bar(
                 .flex()
                 .flex_col()
                 .child(div().truncate().text_color(style.text).child(name))
-                .child(div().text_sm().text_color(style.text_muted).child("Editing")),
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(style.text_muted)
+                        .child("Editing"),
+                ),
         )
         .child(Icon::new(IconName::ChevronUp).text_color(style.text_muted))
         .on_click(move |_, _, cx| {
@@ -501,12 +515,138 @@ pub fn minimized_bar(
 /// The open photo as last rendered in the editor (edits included), whole.
 pub fn minimized_photo(state: &Store) -> gpui::Div {
     // Absolute: in flow `img` lays out at the image's own size.
-    div().relative().children(state.preview.as_ref().map(|preview| {
-        img(preview.image.clone())
-            .absolute()
-            .size_full()
-            .object_fit(ObjectFit::Contain)
-    }))
+    div()
+        .relative()
+        .children(state.preview.as_ref().map(|preview| {
+            img(preview.image.clone())
+                .absolute()
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+        }))
+}
+
+/// Add Device: peers found on the local network that are not libraries yet,
+/// in a sheet from the bottom; tapping one pairs it (desktop's dialog).
+pub fn device_sheet(
+    store: &Entity<Store>,
+    state: &Store,
+    bottom_inset: Pixels,
+    style: &Style,
+) -> impl IntoElement {
+    let peers = state.suggested_peers();
+    let busy = state.media.busy;
+    let close = store.clone();
+    let done = store.clone();
+    let sheet = div()
+        .id("device-sheet")
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .pb(bottom_inset.max(px(MINIMIZED_MARGIN)))
+        .pt_2()
+        .rounded_t(px(MINIMIZED_RADIUS))
+        .bg(style.panel)
+        .border_t_1()
+        .border_color(gpui::white().opacity(0.08))
+        .occlude()
+        .child(
+            div()
+                .px_4()
+                .h(px(MENU_ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Add Device"),
+                )
+                .child(
+                    div()
+                        .id("device-sheet-done")
+                        .px_3()
+                        .py_1()
+                        .rounded_full()
+                        .text_color(theme::c(theme::ACCENT))
+                        .active(|button| button.bg(gpui::white().opacity(0.1)))
+                        .child("Done")
+                        .on_click(move |_, _, cx| {
+                            done.update(cx, |s, cx| s.close_device_dialog(cx))
+                        }),
+                ),
+        )
+        .children(peers.is_empty().then(|| {
+            div()
+                .px_4()
+                .h(px(MENU_ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .text_color(style.text_muted)
+                .child("Searching for devices on your network…")
+        }))
+        .children(peers.into_iter().map(|peer| {
+            let id = peer.endpoint_id.clone();
+            let pair = store.clone();
+            div()
+                .id(SharedString::from(format!("pair-{id}")))
+                .mx_2()
+                .px_3()
+                .h(px(MENU_ROW_HEIGHT + 12.))
+                .rounded(px(12.))
+                .flex()
+                .items_center()
+                .gap_3()
+                .when(busy, |row| row.opacity(0.4))
+                .when(!busy, |row| {
+                    row.active(|row| row.bg(gpui::white().opacity(0.1)))
+                        .on_click(move |_, _, cx| {
+                            pair.update(cx, |s, cx| s.pair_peer(id.clone(), cx))
+                        })
+                })
+                .child(Icon::new(IconName::HardDrive).text_color(style.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().text_lg().child(peer.name.clone()))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(style.text_muted)
+                                .child(peer.endpoint_id.clone()),
+                        ),
+                )
+                .child(div().text_color(theme::c(theme::ACCENT)).child("Pair"))
+        }))
+        .with_animation(
+            "device-sheet-enter",
+            Animation::new(MENU_OPEN_DURATION).with_easing(ease_out_quint()),
+            |sheet, delta| sheet.mb(px(-MENU_SLIDE * 2. * (1. - delta))).opacity(delta),
+        );
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(
+            div()
+                .id("device-sheet-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .bg(gpui::black().opacity(0.35))
+                .occlude()
+                .on_click(move |_, _, cx| {
+                    close.update(cx, |s, cx| s.close_device_dialog(cx))
+                }),
+        )
+        .child(sheet)
 }
 
 /// A row of a header menu.
@@ -563,6 +703,13 @@ pub fn library_rows(state: &Store) -> Vec<MenuRow> {
         }
         row
     }));
+    rows.push(MenuRow::Separator);
+    let mut add = MenuRow::item("Add Device", |s, cx| s.open_device_dialog(cx));
+    if let MenuRow::Item { icon, enabled, .. } = &mut add {
+        *icon = Some(IconName::Plus);
+        *enabled = !state.media.busy;
+    }
+    rows.push(add);
     rows
 }
 
@@ -632,38 +779,43 @@ pub fn menu_overlay(
     // Opening eases in quickly and settles; closing accelerates away. Distinct
     // ids restart the animation when the menu starts closing.
     let (id, animation) = match open {
-        true => ("menu-open", Animation::new(MENU_OPEN_DURATION).with_easing(ease_out_quint())),
-        false => ("menu-close", Animation::new(MENU_CLOSE_DURATION).with_easing(quadratic)),
+        true => (
+            "menu-open",
+            Animation::new(MENU_OPEN_DURATION).with_easing(ease_out_quint()),
+        ),
+        false => (
+            "menu-close",
+            Animation::new(MENU_CLOSE_DURATION).with_easing(quadratic),
+        ),
     };
     let shown = move |delta: f32| match open {
         true => delta,
         false => 1. - delta,
     };
-    let panel =
-        div()
-            .id("menu-panel")
-            .absolute()
-            .w(px(MENU_WIDTH))
-            .map(|panel| match menu {
-                HeaderMenu::Libraries => panel.left(px(12.)),
-                HeaderMenu::Actions => panel.right(px(12.)),
-            })
-            .py_2()
-            .rounded(px(18.))
-            .bg(style.panel)
-            .border_1()
-            .border_color(gpui::white().opacity(0.08))
-            .shadow_lg()
-            .occlude()
-            .children(rows.into_iter().enumerate().map(|(index, row)| {
-                menu_row(screen, index, row, open, style).into_any_element()
-            }))
-            .with_animation((id, 0usize), animation.clone(), move |panel, delta| {
-                let shown = shown(delta);
-                panel
-                    .top(top_inset + px(MENU_TOP - MENU_SLIDE * (1. - shown)))
-                    .opacity(shown)
-            });
+    let panel = div()
+        .id("menu-panel")
+        .absolute()
+        .w(px(MENU_WIDTH))
+        .map(|panel| match menu {
+            HeaderMenu::Libraries => panel.left(px(12.)),
+            HeaderMenu::Actions => panel.right(px(12.)),
+        })
+        .py_2()
+        .rounded(px(18.))
+        .bg(style.panel)
+        .border_1()
+        .border_color(gpui::white().opacity(0.08))
+        .shadow_lg()
+        .occlude()
+        .children(rows.into_iter().enumerate().map(|(index, row)| {
+            menu_row(screen, index, row, open, style).into_any_element()
+        }))
+        .with_animation((id, 0usize), animation.clone(), move |panel, delta| {
+            let shown = shown(delta);
+            panel
+                .top(top_inset + px(MENU_TOP - MENU_SLIDE * (1. - shown)))
+                .opacity(shown)
+        });
     // Pinned to the corner: an absolute element without insets sits where the
     // flow would put it, after the full-height grid, off screen.
     div()
