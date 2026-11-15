@@ -112,6 +112,8 @@ pub struct MediaState {
     /// Number of external files hovering the grid.
     pub upload_drag: Option<usize>,
     pub s3_draft: Option<S3Draft>,
+    /// The "Add Device" dialog listing discovered peers is open.
+    pub device_dialog: bool,
 }
 
 impl Store {
@@ -159,7 +161,9 @@ impl Store {
                     total: u64::from(total),
                 });
             }
-            AppEvent::MediaMetadataChanged { .. } | AppEvent::SnapshotSaved { .. } => {
+            AppEvent::MediaMetadataChanged { .. }
+            | AppEvent::SnapshotSaved { .. }
+            | AppEvent::PeerEditsSynced { .. } => {
                 if self.active_library.is_some() {
                     self.load_images(cx);
                 }
@@ -411,12 +415,23 @@ impl Store {
         cx.notify();
     }
 
+    pub fn open_device_dialog(&mut self, cx: &mut Context<Self>) {
+        self.media.device_dialog = true;
+        cx.notify();
+    }
+
+    pub fn close_device_dialog(&mut self, cx: &mut Context<Self>) {
+        self.media.device_dialog = false;
+        cx.notify();
+    }
+
     pub fn pair_peer(&mut self, peer_id: String, cx: &mut Context<Self>) {
         let library_id = format!("peer:{peer_id}");
         self.media_job(
             true,
             move |app| async move { app.pair_peer_device(peer_id).await },
             move |s, (), cx| {
+                s.media.device_dialog = false;
                 s.load_libraries(cx);
                 s.select_library(library_id, cx);
             },
@@ -716,7 +731,12 @@ impl Store {
         }
     }
 
+    /// Escape in the media view: closes the device dialog, else clears the selection.
     pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        if self.media.device_dialog {
+            self.close_device_dialog(cx);
+            return;
+        }
         self.media.selection.clear();
         cx.notify();
     }

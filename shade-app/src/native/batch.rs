@@ -1,5 +1,6 @@
 use crate::editor::{build_persisted_layer_stack, texture_id_for_fingerprint};
 use crate::native::app::App;
+use crate::native::peer_sync::delete_edit_version;
 use crate::native::events::AppEvent;
 use serde::{Deserialize, Serialize};
 use shade_lib::LayerStack;
@@ -41,24 +42,30 @@ impl App {
     /// images cleared.
     pub async fn batch_clear_edits(&self, paths: Vec<String>) -> Result<u32, String> {
         let conn = self.library_db_conn().await;
+        let now = shade_io::media_metadata::unix_timestamp_millis()?;
         let mut count = 0u32;
         for path in paths {
             let mut rows = conn
                 .query(
-                    "SELECT fingerprint FROM images WHERE source_name = ?1",
+                    "SELECT ev.id, ev.fingerprint FROM images i
+                     JOIN edit_versions ev ON ev.fingerprint = i.fingerprint
+                     WHERE i.source_name = ?1",
                     [path],
                 )
                 .await
                 .map_err(|e| e.to_string())?;
+            let mut versions: Vec<(String, String)> = Vec::new();
             while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-                let fingerprint: String = row.get(0).map_err(|e| e.to_string())?;
-                conn.execute(
-                    "DELETE FROM edit_versions WHERE fingerprint = ?1",
-                    [fingerprint],
-                )
-                .await
-                .map_err(|e| e.to_string())?;
+                versions.push((
+                    row.get(0).map_err(|e| e.to_string())?,
+                    row.get(1).map_err(|e| e.to_string())?,
+                ));
+            }
+            if !versions.is_empty() {
                 count += 1;
+            }
+            for (id, fingerprint) in versions {
+                delete_edit_version(&conn, &id, &fingerprint, now).await?;
             }
         }
         drop(conn);

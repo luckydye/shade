@@ -234,13 +234,26 @@ impl App {
             ensure_non_image_layers(&data.layers)?;
             let conn = self.library_db_conn().await;
             let now = shade_io::media_metadata::unix_timestamp_millis()?;
+            // Upsert: a peer may have deleted this version while it was open;
+            // the newer local edit wins and resurrects it.
             conn.execute(
-                "UPDATE edit_versions SET layers_json = ?1, created_at = ?2 WHERE id = ?3",
+                "INSERT INTO edit_versions (id, fingerprint, created_at, layers_json)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET
+                     layers_json = excluded.layers_json,
+                     created_at = excluded.created_at",
                 libsql::params![
-                    serde_json::to_string(&data).map_err(|e| e.to_string())?,
-                    now,
                     existing_id.as_str(),
+                    fingerprint.as_str(),
+                    now,
+                    serde_json::to_string(&data).map_err(|e| e.to_string())?,
                 ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            conn.execute(
+                "DELETE FROM edit_version_tombstones WHERE id = ?1",
+                [existing_id.as_str()],
             )
             .await
             .map_err(|e| e.to_string())?;

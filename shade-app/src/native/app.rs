@@ -38,6 +38,7 @@ pub struct App {
     /// Serializes pairing prompts (inbound and outbound).
     pub pairing_lock: Arc<tokio::sync::Mutex<()>>,
     pub library_sync_wake: Arc<tokio::sync::Notify>,
+    pub peer_sync_wake: Arc<tokio::sync::Notify>,
 }
 
 impl App {
@@ -97,6 +98,7 @@ impl App {
             )),
             pairing_lock: Arc::new(tokio::sync::Mutex::new(())),
             library_sync_wake: Arc::new(tokio::sync::Notify::new()),
+            peer_sync_wake: Arc::new(tokio::sync::Notify::new()),
             editor: Mutex::new(EditorState::default()),
             host,
             paths,
@@ -122,6 +124,7 @@ impl App {
         app.spawn_camera_discovery();
         app.prime_missing_library_indexes().await?;
         app.spawn_library_sync_scheduler();
+        app.spawn_peer_sync();
         Ok(app)
     }
 

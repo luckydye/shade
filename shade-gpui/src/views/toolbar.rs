@@ -57,42 +57,8 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
 
 /// Library / Editing segmented switch.
 pub fn view_switch(state: &Store, store: &Entity<Store>, style: &Style) -> impl IntoElement {
-    let style = *style;
-    let segment = |id: &'static str, label: &'static str, selected: bool, enabled: bool, library: bool| {
-        div()
-            .id(id)
-            .h(SEGMENT_HEIGHT)
-            .px(px(10.))
-            .flex()
-            .items_center()
-            // Concentric with the switch's corners, 2px further out.
-            .rounded(radius::XS4)
-            .font_weight(FontWeight::MEDIUM)
-            .map(|segment| match (selected, enabled) {
-                (true, _) => segment
-                    .bg(style.surface_active.opacity(1.4))
-                    .text_color(style.text)
-                    .shadow_xs(),
-                (false, true) => segment
-                    .cursor_pointer()
-                    .text_color(style.text_muted)
-                    .hover(|segment| segment.bg(style.surface_hover).text_color(style.text)),
-                (false, false) => segment.text_color(style.text_faint.opacity(0.6)),
-            })
-            .child(label)
-            .when(enabled && !selected, |segment| {
-                let store = store.clone();
-                segment.on_click(move |_, _, cx| {
-                    store.update(cx, |state, cx| {
-                        if library {
-                            state.show_library(cx);
-                        } else {
-                            state.show_editor(cx);
-                        }
-                    })
-                })
-            })
-    };
+    let to_library = store.clone();
+    let to_editor = store.clone();
     h_flex()
         .id("view-switch")
         // The title bar is a window-drag region: on Windows a press there is the OS's
@@ -101,18 +67,68 @@ pub fn view_switch(state: &Store, store: &Entity<Store>, style: &Style) -> impl 
         .occlude()
         // Elsewhere the title bar's own 12px padding already lines it up with the panels below.
         .when(cfg!(target_os = "macos"), |switch| switch.ml(spacing::XS2))
+        .child(segmented(style, SEGMENT_HEIGHT, [
+            Segment {
+                id: "view-library",
+                label: "Library",
+                selected: state.view == View::Library,
+                enabled: true,
+                on_click: Box::new(move |cx| to_library.update(cx, |s, cx| s.show_library(cx))),
+            },
+            Segment {
+                id: "view-editor",
+                label: "Editing",
+                selected: state.view == View::Editor,
+                enabled: state.document.is_some(),
+                on_click: Box::new(move |cx| to_editor.update(cx, |s, cx| s.show_editor(cx))),
+            },
+        ]))
+}
+
+pub struct Segment {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub selected: bool,
+    pub enabled: bool,
+    pub on_click: Box<dyn Fn(&mut App)>,
+}
+
+/// Segmented switch: flush segments, the selected one raised.
+pub fn segmented(style: &Style, height: Pixels, segments: impl IntoIterator<Item = Segment>) -> gpui::Div {
+    let style = *style;
+    h_flex()
         .p(px(2.))
         .gap(px(2.))
         .rounded(radius::SM)
         .bg(style.surface)
-        .child(segment("view-library", "Library", state.view == View::Library, true, true))
-        .child(segment(
-            "view-editor",
-            "Editing",
-            state.view == View::Editor,
-            state.document.is_some(),
-            false,
-        ))
+        .children(segments.into_iter().map(move |segment| {
+            let Segment { id, label, selected, enabled, on_click } = segment;
+            div()
+                .id(id)
+                .h(height)
+                .px(px(10.))
+                // Segments share the width of a stretched switch.
+                .flex_grow(1.)
+                .flex()
+                .items_center()
+                .justify_center()
+                // Concentric with the switch's corners, 2px further out.
+                .rounded(radius::XS4)
+                .font_weight(FontWeight::MEDIUM)
+                .map(|segment| match (selected, enabled) {
+                    (true, _) => segment
+                        .bg(style.surface_active.opacity(1.4))
+                        .text_color(style.text)
+                        .shadow_xs(),
+                    (false, true) => segment
+                        .cursor_pointer()
+                        .text_color(style.text_muted)
+                        .hover(|segment| segment.bg(style.surface_hover).text_color(style.text)),
+                    (false, false) => segment.text_color(style.text_faint.opacity(0.6)),
+                })
+                .child(label)
+                .when(enabled && !selected, |segment| segment.on_click(move |_, _, cx| on_click(cx)))
+        }))
 }
 
 pub fn action_button(id: &'static str, icon: &'static [u8], action: impl Action) -> Button {

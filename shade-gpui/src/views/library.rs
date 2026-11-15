@@ -184,6 +184,7 @@ impl Render for LibraryView {
             .when_some(self.s3.as_ref(), |view, inputs| {
                 view.child(s3_form(&store, inputs, state.media.s3_draft.as_ref().is_some_and(|d| d.library_id.is_some()), &style, cx))
             })
+            .when(state.media.device_dialog, |view| view.child(device_dialog(&store, state, &style)))
     }
 }
 
@@ -284,8 +285,7 @@ pub fn library_item(name: String, icon: IconName, indicator: Option<Hsla>, style
     })
 }
 
-/// Select box of the libraries; also holds pairing suggested peers and
-/// adding libraries.
+/// Select box of the libraries; also holds adding libraries.
 pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
     let style = *style;
     let store = store.clone();
@@ -296,8 +296,6 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
         .iter()
         .map(|l| (l.id.clone(), l.name.clone(), library_icon(l), library_indicator(l)))
         .collect();
-    let peers: Vec<(String, String)> =
-        state.suggested_peers().into_iter().map(|p| (p.endpoint_id.clone(), p.name.clone())).collect();
     let label: SharedString = active.as_ref().map_or("Select Library".into(), |l| l.name.clone().into());
     let button = Button::new("library-select")
         .ghost()
@@ -355,17 +353,6 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
                         .on_click(act(&store, move |s, cx| s.select_library(id.clone(), cx))),
                 );
             }
-            if !peers.is_empty() {
-                menu = menu.separator().label("Nearby");
-                for (id, name) in &peers {
-                    let id = id.clone();
-                    menu = menu.item(
-                        library_item(format!("Pair {name}"), IconName::HardDrive, None, style)
-                            .disabled(busy)
-                            .on_click(act(&store, move |s, cx| s.pair_peer(id.clone(), cx))),
-                    );
-                }
-            }
             menu.separator()
                 .item(
                     PopupMenuItem::new("Add Directory Library")
@@ -378,6 +365,12 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
                         .icon(IconName::Plus)
                         .disabled(busy)
                         .on_click(act(&store, |s, cx| s.open_s3_form(None, cx))),
+                )
+                .item(
+                    PopupMenuItem::new("Add Device")
+                        .icon(IconName::Plus)
+                        .disabled(busy)
+                        .on_click(act(&store, |s, cx| s.open_device_dialog(cx))),
                 )
         });
     // The card's border and hover live on a wrapper: the button sets its own hover.
@@ -452,8 +445,7 @@ pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement
         })
 }
 
-/// The S3 library form as a dialog over the library view; Esc or a click
-/// on the backdrop cancels.
+/// The S3 library form as a dialog over the library view.
 pub fn s3_form(
     store: &Entity<Store>,
     inputs: &S3Inputs,
@@ -471,10 +463,117 @@ pub fn s3_form(
     };
     let pair = |a, b| h_flex().gap(spacing::XS4).child(a).child(b);
     let cancel = store.clone();
+    let title = if editing { "Edit S3 Library" } else { "Add S3 Library" };
+    dialog("s3-dialog", title, store, Store::close_s3_form, style, |panel| {
+        panel
+            .child(field("Name", &inputs.name))
+            .child(field("Endpoint", &inputs.endpoint))
+            .child(pair(field("Bucket", &inputs.bucket), field("Region", &inputs.region)))
+            .child(field("Prefix", &inputs.prefix))
+            .child(pair(field("Access Key ID", &inputs.access_key_id), field("Secret Access Key", &inputs.secret_access_key)))
+            .child(
+                h_flex()
+                    .pt(spacing::XS4)
+                    .justify_end()
+                    .gap(spacing::XS4)
+                    .child(
+                        Button::new("s3-cancel")
+                            .ghost()
+                            .label("Cancel")
+                            .on_click(move |_, _, cx| cancel.update(cx, |s, cx| s.close_s3_form(cx))),
+                    )
+                    .child(
+                        Button::new("s3-submit")
+                            .primary()
+                            .label(if editing { "Save" } else { "Add Library" })
+                            .disabled(store.read(cx).media.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_s3(cx))),
+                    ),
+            )
+    })
+}
+
+/// Peers discovered on the local network that are not libraries yet; "Pair"
+/// starts the pairing flow.
+pub fn device_dialog(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+    let peers = state.suggested_peers();
+    let busy = state.media.busy;
+    let close = store.clone();
+    dialog("device-dialog", "Add Device", store, Store::close_device_dialog, style, |panel| {
+        panel
+            .children(peers.is_empty().then(|| {
+                div().py(spacing::XS3).text_color(style.text_faint).child("Searching for devices on your network…")
+            }))
+            .children(peers.into_iter().map(|peer| {
+                let id = peer.endpoint_id.clone();
+                h_flex()
+                    .gap(spacing::XS3)
+                    .child(Icon::new(IconName::HardDrive).text_color(style.text_muted))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().text_color(style.text).child(peer.name.clone()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(FONT_SIZE_XS)
+                                    .text_color(style.text_faint)
+                                    .child(peer.endpoint_id.clone()),
+                            ),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("pair-{id}")))
+                            .small()
+                            .label("Pair")
+                            .disabled(busy)
+                            .on_click(act(store, move |s, cx| s.pair_peer(id.clone(), cx))),
+                    )
+            }))
+            .child(
+                h_flex().pt(spacing::XS4).justify_end().child(
+                    Button::new("device-close")
+                        .ghost()
+                        .label("Close")
+                        .on_click(move |_, _, cx| close.update(cx, |s, cx| s.close_device_dialog(cx))),
+                ),
+            )
+    })
+}
+
+/// Modal over the library view: `content` fills the panel below `title`.
+/// Esc (with focus inside) or a click on the backdrop calls `close`.
+pub fn dialog(
+    id: &'static str,
+    title: &'static str,
+    store: &Entity<Store>,
+    close: fn(&mut Store, &mut Context<Store>),
+    style: &Style,
+    content: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>,
+) -> gpui::Stateful<gpui::Div> {
     let escape = store.clone();
     let backdrop = store.clone();
+    let panel = v_flex()
+        .id(id)
+        .w(px(440.))
+        .p(spacing::XS2)
+        .gap(spacing::XS3)
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(style.panel_border)
+        .bg(style.panel)
+        .shadow_lg()
+        // Clicks inside the panel do not reach the backdrop.
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .on_key_down(move |event, _, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                escape.update(cx, close);
+            }
+        })
+        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.text).child(title));
     div()
-        .id("s3-dialog")
+        .id("dialog-backdrop")
         .absolute()
         .inset_0()
         .flex()
@@ -482,57 +581,8 @@ pub fn s3_form(
         .justify_center()
         .bg(gpui::black().opacity(0.55))
         .occlude()
-        .on_click(move |_, _, cx| backdrop.update(cx, |s, cx| s.close_s3_form(cx)))
-        .child(
-            v_flex()
-                .id("s3-dialog-panel")
-                .w(px(440.))
-                .p(spacing::XS2)
-                .gap(spacing::XS3)
-                .rounded(radius::LG)
-                .border_1()
-                .border_color(style.panel_border)
-                .bg(style.panel)
-                .shadow_lg()
-                // Clicks inside the panel do not reach the backdrop.
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .on_key_down(move |event, _, cx| {
-                    if event.keystroke.key == "escape" {
-                        cx.stop_propagation();
-                        escape.update(cx, |s, cx| s.close_s3_form(cx));
-                    }
-                })
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(style.text)
-                        .child(if editing { "Edit S3 Library" } else { "Add S3 Library" }),
-                )
-                .child(field("Name", &inputs.name))
-                .child(field("Endpoint", &inputs.endpoint))
-                .child(pair(field("Bucket", &inputs.bucket), field("Region", &inputs.region)))
-                .child(field("Prefix", &inputs.prefix))
-                .child(pair(field("Access Key ID", &inputs.access_key_id), field("Secret Access Key", &inputs.secret_access_key)))
-                .child(
-                    h_flex()
-                        .pt(spacing::XS4)
-                        .justify_end()
-                        .gap(spacing::XS4)
-                        .child(
-                            Button::new("s3-cancel")
-                                .ghost()
-                                .label("Cancel")
-                                .on_click(move |_, _, cx| cancel.update(cx, |s, cx| s.close_s3_form(cx))),
-                        )
-                        .child(
-                            Button::new("s3-submit")
-                                .primary()
-                                .label(if editing { "Save" } else { "Add Library" })
-                                .disabled(store.read(cx).media.busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.submit_s3(cx))),
-                        ),
-                ),
-        )
+        .on_click(move |_, _, cx| backdrop.update(cx, close))
+        .child(content(panel))
 }
 
 pub fn add_first_library(store: &Entity<Store>, style: &Style) -> impl IntoElement {

@@ -41,15 +41,6 @@ impl App {
         Ok(response)
     }
 
-    /// Best-effort pull of peers' snapshots for `fingerprint`.
-    pub async fn sync_snapshots_from_peers(&self, fingerprint: &str) {
-        if let Some(peer) = self.p2p.get() {
-            let _ = self
-                .sync_snapshots_from_all_peers_for_fingerprint(peer, fingerprint)
-                .await;
-        }
-    }
-
     pub async fn open_image(&self, path: &str) -> Result<LayerInfoResponse, String> {
         let open_request_id = self.editor().begin_open_request();
         let opened = self.open_source_image(path, true).await?;
@@ -58,7 +49,6 @@ impl App {
             self.register_image_source(&fingerprint, Some(source_name))
                 .await?;
         }
-        self.sync_snapshots_from_peers(&fingerprint).await;
         let persisted = self
             .load_latest_edit_version_for(&fingerprint, opened.source_name.as_deref())
             .await?;
@@ -86,7 +76,6 @@ impl App {
             self.register_image_source(&fingerprint, Some(file_name))
                 .await?;
         }
-        self.sync_snapshots_from_peers(&fingerprint).await;
         let persisted = self.load_latest_edit_version(&fingerprint).await?;
         let file_name_clone = file_name.clone();
         let (image, info) = tokio::task::spawn_blocking(move || {
@@ -119,7 +108,6 @@ impl App {
             ));
         }
         let fingerprint = shade_io::fingerprint_from_bytes(&pixels).to_hex();
-        self.sync_snapshots_from_peers(&fingerprint).await;
         let persisted = self.load_latest_edit_version(&fingerprint).await?;
         self.install_opened_image(open_request_id, fingerprint, None, persisted, |st| {
             st.replace_with_image(

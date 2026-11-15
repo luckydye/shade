@@ -1,7 +1,8 @@
-//! Inspector panel (port of the desktop half of `Inspector.tsx`): the layers
-//! panel on top, the selected layer's controls (adjustment sections, or
-//! artboard + image info for the image layer, or the text style editor), and
-//! the presets panel at the bottom.
+//! Inspector panel (port of the desktop half of `Inspector.tsx`): an Edit /
+//! Presets switch on top. Edit shows the layers panel and the selected layer's
+//! controls (adjustment sections, or artboard + image info for the image layer,
+//! or the text style editor); Presets shows the document-wide presets and
+//! snapshots.
 //!
 //! The view owns UI-only state (HSL tab, scope toggle, the active drag, the
 //! value being typed) and the histogram / vectorscope cache; edits go through
@@ -35,6 +36,7 @@ use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::layers_panel::LayersPanel;
 use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 use crate::views::presets_panel::PresetsPanel;
+use crate::views::toolbar::{segmented, Segment};
 use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::inspector_widgets::{
     color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, CurveView,
@@ -100,8 +102,15 @@ pub enum Drag {
     },
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum InspectorTab {
+    Edit,
+    Presets,
+}
+
 pub struct Inspector {
     pub store: Entity<Store>,
+    pub tab: InspectorTab,
     pub hsl_channel: HslChannel,
     pub hsl_scope: bool,
     pub drag: Option<Drag>,
@@ -148,10 +157,11 @@ impl Inspector {
         ];
         Self {
             store,
+            tab: InspectorTab::Edit,
             hsl_channel: HslChannel::Red,
             hsl_scope: false,
             drag: None,
-            collapsed: vec!["Presets"],
+            collapsed: Vec::new(),
             scopes: None,
             scopes_task: None,
             dropped: Vec::new(),
@@ -537,8 +547,66 @@ impl Render for Inspector {
             .size_0()
         });
 
-        // A floating panel on the right of the viewport: the layers and the
-        // layer's sections scroll, presets stay at the bottom.
+        let tab_segment = |id, label, tab| {
+            let target = entity.clone();
+            Segment {
+                id,
+                label,
+                selected: self.tab == tab,
+                enabled: true,
+                on_click: Box::new(move |cx| {
+                    target.update(cx, |this, cx| {
+                        this.tab = tab;
+                        cx.notify();
+                    })
+                }),
+            }
+        };
+        let tabs = div().flex_none().px(spacing::XS4).py(spacing::XS5).border_b_1().border_color(style.panel_border).child(
+            segmented(&style, px(22.), [
+                tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
+                tab_segment("inspector-tab-presets", "Presets", InspectorTab::Presets),
+            ])
+            .w_full()
+            .text_size(FONT_SIZE_SM),
+        );
+
+        // A floating panel on the right of the viewport. Edit: the layers stay put
+        // above the layer's scrolling sections. Presets: the presets panel scrolls.
+        let content: Vec<AnyElement> = match self.tab {
+            InspectorTab::Edit => vec![
+                // The border stays on the outside: inside the scroll area it
+                // would scroll away with the layers.
+                div()
+                    .flex_none()
+                    .border_b_1()
+                    .border_color(style.panel_border)
+                    .child(
+                        div()
+                            .id("inspector-layers")
+                            .max_h(px(280.))
+                            .overflow_y_scrollbar()
+                            .p(spacing::XS4)
+                            .child(self.layers_panel.clone().into_any_element()),
+                    )
+                    .into_any_element(),
+                div()
+                    .id("inspector-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(v_flex().children(opacity).children(body))
+                    .into_any_element(),
+            ],
+            InspectorTab::Presets => vec![div()
+                .id("inspector-presets")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .p(spacing::XS4)
+                .child(self.presets_panel.clone().into_any_element())
+                .into_any_element()],
+        };
         div()
             .h_full()
             .flex_shrink_0()
@@ -557,38 +625,8 @@ impl Render for Inspector {
                     .bg(style.panel)
                     .shadow_lg()
                     .overflow_hidden()
-                    // Layers stay put above the scrolling sections (scrolling on their own
-                    // when there are many).
-                    .child(
-                        // The border stays on the outside: inside the scroll area it
-                        // would scroll away with the layers.
-                        div().flex_none().border_b_1().border_color(style.panel_border).child(
-                            div()
-                                .id("inspector-layers")
-                                .max_h(px(280.))
-                                .overflow_y_scrollbar()
-                                .p(spacing::XS4)
-                                .child(self.layers_panel.clone().into_any_element()),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .id("inspector-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .child(
-                                v_flex()
-                                    .children(opacity)
-                                    .children(body)
-                                    .child(self.section(
-                                        "Presets",
-                                        style,
-                                        &entity,
-                                        vec![self.presets_panel.clone().into_any_element()],
-                                    )),
-                            ),
-                    ),
+                    .child(tabs)
+                    .children(content),
             )
     }
 }

@@ -1,4 +1,3 @@
-use crate::editor::PersistedLayerData;
 use crate::native::app::App;
 use crate::native::events::{AppEvent, PairingRequest};
 use crate::native::image_loaders::peer_thumbnail_cache_path;
@@ -16,20 +15,9 @@ pub struct PeerPictureInfo {
     pub latest_snapshot_id: Option<String>,
 }
 #[derive(Serialize, Debug)]
-pub struct SyncPeerSnapshotsResult {
-    pub synced_ids: Vec<String>,
-}
-#[derive(Serialize, Debug)]
 pub struct SyncPeerThumbnailsResult {
     pub thumbnails_synced: usize,
-    pub snapshots_synced: usize,
 }
-#[derive(Serialize, Debug)]
-pub struct ApplyPeerMetadataResult {
-    pub ratings_updated: u32,
-    pub tags_added: u32,
-}
-
 pub fn peer_library_for_endpoint(
     peer_endpoint_id: &str,
     name: &str,
@@ -50,114 +38,6 @@ pub fn peer_library_for_endpoint(
 }
 
 impl App {
-    pub async fn sync_peer_snapshots_for_fingerprint(
-        &self,
-        peer_endpoint_id: &str,
-        fingerprint: &str,
-        p2p: &shade_io::p2p::LocalPeerDiscovery,
-        source_name: Option<&str>,
-    ) -> Result<Vec<String>, String> {
-        let peer_snapshots = p2p
-            .list_peer_snapshots(peer_endpoint_id, fingerprint)
-            .await
-            .map_err(|e| e.to_string())?;
-        if peer_snapshots.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let local_ids = {
-            let conn = self.library_db_conn().await;
-            let mut rows = conn
-                .query(
-                    "SELECT id FROM edit_versions WHERE fingerprint = ?1",
-                    [fingerprint],
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-            let mut ids = std::collections::HashSet::new();
-            while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-                if let Ok(id) = row.get::<String>(0) {
-                    ids.insert(id);
-                }
-            }
-            ids
-        };
-
-        let mut synced_ids = Vec::new();
-        for snap in peer_snapshots {
-            if local_ids.contains(&snap.id) {
-                if let Some(source_name) = source_name {
-                    let conn = self.library_db_conn().await;
-                    conn.execute(
-                        "UPDATE images SET source_name = ?1 WHERE fingerprint = ?2",
-                        libsql::params![source_name, fingerprint],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
-                }
-                continue;
-            }
-            let data_bytes = match p2p
-                .get_peer_snapshot_data(peer_endpoint_id, &snap.id)
-                .await
-            {
-                Ok(b) => b,
-                Err(e) => {
-                    log::warn!("failed to fetch snapshot {} from peer: {}", snap.id, e);
-                    continue;
-                }
-            };
-            let layers_json = match String::from_utf8(data_bytes) {
-                Ok(j) => j,
-                Err(e) => {
-                    log::warn!("invalid UTF-8 in snapshot {} from peer: {}", snap.id, e);
-                    continue;
-                }
-            };
-            let data: PersistedLayerData = match serde_json::from_str(&layers_json) {
-                Ok(d) => d,
-                Err(e) => {
-                    log::warn!("invalid JSON in snapshot {} from peer: {}", snap.id, e);
-                    continue;
-                }
-            };
-            if let Err(e) = self
-                .persist_snapshot(
-                    fingerprint,
-                    source_name,
-                    Some(&snap.id),
-                    Some(peer_endpoint_id),
-                    &data,
-                )
-                .await
-            {
-                log::warn!("failed to insert snapshot {} from peer: {}", snap.id, e);
-                continue;
-            }
-            synced_ids.push(snap.id);
-        }
-
-        Ok(synced_ids)
-    }
-    pub async fn sync_snapshots_from_all_peers_for_fingerprint(
-        &self,
-        p2p: &shade_io::p2p::LocalPeerDiscovery,
-        fingerprint: &str,
-    ) -> Result<Vec<String>, String> {
-        let mut synced_ids = Vec::new();
-        for peer in p2p.snapshot().await.peers {
-            synced_ids.extend(
-                self.sync_peer_snapshots_for_fingerprint(
-                    &peer.endpoint_id,
-                    fingerprint,
-                    p2p,
-                    None,
-                )
-                .await?,
-            );
-        }
-        Ok(synced_ids)
-    }
     pub async fn discovered_peers_by_endpoint(
         &self,
     ) -> HashMap<String, shade_io::p2p::LocalPeer> {
@@ -281,27 +161,9 @@ impl App {
             .await
             .map_err(|error| error.to_string())
     }
-    /// Pull snapshots from a peer for `fingerprint` that we don't have locally.
-    pub async fn sync_peer_snapshots(
-        &self,
-        peer_endpoint_id: &str,
-        fingerprint: &str,
-    ) -> Result<SyncPeerSnapshotsResult, String> {
-        let p2p = self.require_p2p()?;
-        Ok(SyncPeerSnapshotsResult {
-            synced_ids: self
-                .sync_peer_snapshots_for_fingerprint(
-                    peer_endpoint_id,
-                    fingerprint,
-                    &p2p,
-                    None,
-                )
-                .await?,
-        })
-    }
-    /// Bulk-sync a peer's library into the local caches: fetch thumbnails (+their
-    /// fingerprints) into the thumbnail cache under `peer://` keys, then pull
-    /// all edit snapshots for the learned fingerprints into `edit_versions`.
+    /// Bulk-sync a peer's library into the local caches: fetch thumbnails into
+    /// the thumbnail cache under `peer://` keys and register their fingerprints
+    /// as image sources, so edits pulled by the peer edit sync show up on them.
     ///
     /// Incremental: pictures whose thumbnail is already cached (same `modified_at`)
     /// are skipped, so re-running on opening a peer library is cheap. Progress is
@@ -335,16 +197,12 @@ impl App {
         if total == 0 {
             return Ok(SyncPeerThumbnailsResult {
                 thumbnails_synced: 0,
-                snapshots_synced: 0,
             });
         }
         self.broadcast_sync_progress(&library_id, total, 0, None);
 
         let mut completed = 0usize;
         let mut thumbnails_synced = 0usize;
-        // fingerprint -> a source picture_id (bare), for snapshot sync. Deduped.
-        let mut fingerprints: Vec<(String, String)> = Vec::new();
-        let mut seen_fingerprints = std::collections::HashSet::new();
 
         for chunk in pending.chunks(shade_io::p2p::THUMBNAIL_BATCH_SIZE) {
             let ids: Vec<String> = chunk.iter().map(|p| p.id.clone()).collect();
@@ -373,155 +231,19 @@ impl App {
                 // Store with no fingerprint to match the on-demand peer caching
                 // path (peer:// thumbnails serve from cache without one) and avoid
                 // the shared cache-hit path rewriting images.source_name to the
-                // prefixed peer path. We still use the fingerprint below.
+                // prefixed peer path.
                 cache.put(&key, None, &bytes).await?;
                 thumbnails_synced += 1;
                 if let Some(fingerprint) = item.fingerprint {
                     self.register_image_source(&fingerprint, Some(&item.picture_id))
                         .await?;
-                    if seen_fingerprints.insert(fingerprint.clone()) {
-                        fingerprints.push((fingerprint, item.picture_id.clone()));
-                    }
                 }
             }
             self.broadcast_sync_progress(&library_id, total, completed, None);
         }
 
-        // Bulk snapshot sync for everything we just learned a fingerprint for.
-        let mut snapshots_synced = 0usize;
-        for (fingerprint, source) in &fingerprints {
-            match self
-                .sync_peer_snapshots_for_fingerprint(
-                    peer_endpoint_id,
-                    fingerprint,
-                    &p2p,
-                    Some(source),
-                )
-                .await
-            {
-                Ok(ids) => snapshots_synced += ids.len(),
-                Err(error) => {
-                    log::warn!("peer snapshot sync failed for {fingerprint}: {error}");
-                }
-            }
-        }
-
         self.broadcast_sync_progress(&library_id, total, total, None);
-        Ok(SyncPeerThumbnailsResult {
-            thumbnails_synced,
-            snapshots_synced,
-        })
-    }
-    /// Fetch metadata from a peer for the given file hashes and apply it locally
-    /// using last-write-wins for ratings and additive union for tags.
-    pub async fn apply_peer_metadata(
-        &self,
-        peer_endpoint_id: &str,
-        fingerprints: Vec<String>,
-    ) -> Result<ApplyPeerMetadataResult, String> {
-        let p2p = self.require_p2p()?;
-        let result = self
-            .merge_peer_metadata(&p2p, peer_endpoint_id, &fingerprints)
-            .await?;
-        self.emit(AppEvent::MediaMetadataChanged { fingerprints });
-        Ok(result)
-    }
-    pub async fn merge_peer_metadata(
-        &self,
-        p2p: &shade_io::p2p::LocalPeerDiscovery,
-        peer_endpoint_id: &str,
-        fingerprints: &[String],
-    ) -> Result<ApplyPeerMetadataResult, String> {
-        if fingerprints.is_empty() {
-            return Ok(ApplyPeerMetadataResult {
-                ratings_updated: 0,
-                tags_added: 0,
-            });
-        }
-        let peer_metadata = p2p
-            .get_peer_metadata(peer_endpoint_id, fingerprints)
-            .await
-            .map_err(|e| e.to_string())?;
-        if peer_metadata.is_empty() {
-            return Ok(ApplyPeerMetadataResult {
-                ratings_updated: 0,
-                tags_added: 0,
-            });
-        }
-        let conn = self.library_db_conn().await;
-        let mut ratings_updated: u32 = 0;
-        let mut tags_added: u32 = 0;
-
-        for meta in peer_metadata {
-            // ── Rating: last-write-wins ──────────────────────────────────────
-            if let Some(peer_rating) = meta.rating {
-                let peer_ts = meta.rating_updated_at.unwrap_or(0);
-                let local_ts: i64 = conn
-                    .query(
-                        "SELECT updated_at FROM media_ratings WHERE fingerprint = ?1 LIMIT 1",
-                        [meta.fingerprint.as_str()],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .next()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .and_then(|row| row.get::<i64>(0).ok())
-                    .unwrap_or(0);
-
-                if peer_ts > local_ts {
-                    conn.execute(
-                        "INSERT INTO media_ratings (fingerprint, rating, updated_at)
-                         VALUES (?1, ?2, ?3)
-                         ON CONFLICT(fingerprint)
-                         DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at",
-                        libsql::params![meta.fingerprint.as_str(), i64::from(peer_rating), peer_ts],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
-                    ratings_updated += 1;
-                }
-            }
-
-            // ── Tags: additive union ─────────────────────────────────────────
-            if !meta.tags.is_empty() {
-                let peer_tags_ts = meta.tags_updated_at.unwrap_or(0);
-                let mut existing_tags = std::collections::HashSet::new();
-                let mut tag_rows = conn
-                    .query(
-                        "SELECT tag FROM media_tags WHERE fingerprint = ?1",
-                        [meta.fingerprint.as_str()],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
-                while let Some(row) = tag_rows.next().await.map_err(|e| e.to_string())? {
-                    if let Ok(tag) = row.get::<String>(0) {
-                        existing_tags.insert(tag);
-                    }
-                }
-                for tag in &meta.tags {
-                    if !existing_tags.contains(tag) {
-                        conn.execute(
-                            "INSERT INTO media_tags (fingerprint, tag, updated_at)
-                             VALUES (?1, ?2, ?3)",
-                            libsql::params![
-                                meta.fingerprint.as_str(),
-                                tag.as_str(),
-                                peer_tags_ts
-                            ],
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?;
-                        tags_added += 1;
-                    }
-                }
-            }
-        }
-
-        Ok(ApplyPeerMetadataResult {
-            ratings_updated,
-            tags_added,
-        })
+        Ok(SyncPeerThumbnailsResult { thumbnails_synced })
     }
 }
 
@@ -605,34 +327,15 @@ impl shade_io::p2p::PeerProvider for AppPeerProvider {
         Ok(self.app()?.awareness.lock().await.clone())
     }
 
-    async fn list_snapshots(
+    async fn list_edit_changes(
         &self,
-        fingerprint: &str,
-    ) -> anyhow::Result<Vec<shade_io::p2p::SyncSnapshotInfo>> {
-        let app = self.app()?;
-        let conn = app.library_db_conn().await;
-        let mut rows = conn
-            .query(
-                "SELECT id, created_at FROM edit_versions WHERE fingerprint = ?1 ORDER BY created_at DESC",
-                [fingerprint],
-            )
+        after_seq: i64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<shade_io::p2p::EditChange>> {
+        self.app()?
+            .list_edit_changes(after_seq, limit)
             .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        let mut list = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-        {
-            let id = row
-                .get::<String>(0)
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            let created_at = row
-                .get::<i64>(1)
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            list.push(shade_io::p2p::SyncSnapshotInfo { id, created_at });
-        }
-        Ok(list)
+            .map_err(anyhow::Error::msg)
     }
 
     async fn get_snapshot_data(&self, id: &str) -> anyhow::Result<Vec<u8>> {
@@ -658,70 +361,14 @@ impl shade_io::p2p::PeerProvider for AppPeerProvider {
         Ok(layers_json.into_bytes())
     }
 
-    async fn get_metadata(
+    async fn list_metadata_changes(
         &self,
-        fingerprints: &[String],
-    ) -> anyhow::Result<Vec<shade_io::p2p::PictureMetadata>> {
-        if fingerprints.is_empty() {
-            return Ok(Vec::new());
-        }
-        let app = self.app()?;
-        let conn = app.library_db_conn().await;
-        let mut result = Vec::new();
-        for fingerprint in fingerprints {
-            let mut rating_rows = conn
-                .query(
-                    "SELECT rating, updated_at FROM media_ratings WHERE fingerprint = ?1 LIMIT 1",
-                    [fingerprint.as_str()],
-                )
-                .await
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            let (rating, rating_updated_at) = if let Some(row) = rating_rows
-                .next()
-                .await
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            {
-                let r = row
-                    .get::<i64>(0)
-                    .ok()
-                    .and_then(|value| u8::try_from(value).ok());
-                let t = row.get::<i64>(1).ok();
-                (r, t)
-            } else {
-                (None, None)
-            };
-            let mut tag_rows = conn
-                .query(
-                    "SELECT tag, updated_at FROM media_tags WHERE fingerprint = ?1",
-                    [fingerprint.as_str()],
-                )
-                .await
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            let mut tags = Vec::new();
-            let mut tags_updated_at: Option<i64> = None;
-            while let Some(row) = tag_rows
-                .next()
-                .await
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            {
-                let tag = row
-                    .get::<String>(0)
-                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-                let t = row.get::<i64>(1).ok();
-                tags.push(tag);
-                if let Some(t) = t {
-                    tags_updated_at =
-                        Some(tags_updated_at.map_or(t, |existing| existing.max(t)));
-                }
-            }
-            result.push(shade_io::p2p::PictureMetadata {
-                fingerprint: fingerprint.clone(),
-                rating,
-                tags,
-                rating_updated_at,
-                tags_updated_at,
-            });
-        }
-        Ok(result)
+        after_seq: i64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<shade_io::p2p::MetadataChange>> {
+        self.app()?
+            .list_metadata_changes(after_seq, limit)
+            .await
+            .map_err(anyhow::Error::msg)
     }
 }

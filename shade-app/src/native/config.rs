@@ -36,6 +36,7 @@ impl App {
         if shade_io::pair_peer(&mut config, peer_endpoint_id, peer_name) {
             self.save_app_config(&config)?;
         }
+        self.wake_peer_sync();
         self.emit(AppEvent::PeerPaired {
             peer_id: peer_endpoint_id.to_owned(),
             name: String::new(),

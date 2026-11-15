@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use tokio::{sync::RwLock, task::JoinHandle};
 use tokio_stream::StreamExt;
 
-const SHADE_P2P_ALPN: &[u8] = b"/shade/p2p/1";
+const SHADE_P2P_ALPN: &[u8] = b"/shade/p2p/2";
 const MAX_REQUEST_MESSAGE_BYTES: usize = 64 * 1024;
 const MAX_THUMBNAIL_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_THUMBNAIL_BATCH_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -22,6 +22,12 @@ pub const THUMBNAIL_BATCH_SIZE: usize = 48;
 const MAX_IMAGE_MESSAGE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SNAPSHOT_MESSAGE_BYTES: usize = 1024 * 1024;
 const PEER_PICTURE_PAGE_SIZE: usize = 256;
+/// Edit changes per `ListEditChanges` page. Each entry is ~150 bytes of JSON,
+/// keeping a page well under `MAX_SNAPSHOT_MESSAGE_BYTES`.
+const EDIT_CHANGES_PAGE_SIZE: usize = 2048;
+/// Metadata changes per `ListMetadataChanges` page. Entries carry their tag
+/// lists, so pages are smaller than edit change pages.
+const METADATA_CHANGES_PAGE_SIZE: usize = 512;
 
 /// Ephemeral presence state for a peer. Never persisted.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -31,20 +37,30 @@ pub struct AwarenessState {
     pub active_snapshot_id: Option<String>,
 }
 
-/// Lightweight snapshot descriptor used for sync diffing.
+/// One edit version as last written on the provider. `changed_seq` is the
+/// provider's local change clock (only comparable to its own values);
+/// `updated_at` is the wall-clock time of the edit, or of the deletion when
+/// `deleted`, used for latest-edit-wins merging.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SyncSnapshotInfo {
+pub struct EditChange {
     pub id: String,
-    pub created_at: i64,
+    pub fingerprint: String,
+    pub changed_seq: i64,
+    pub updated_at: i64,
+    pub deleted: bool,
 }
 
-/// Metadata for a picture, used for batch sync of ratings and tags.
+/// Current rating and tag set of a picture on the provider. `changed_seq` is
+/// the provider's local change clock; the `*_updated_at` wall-clock times
+/// (also set when the rating or tags were removed) drive latest-edit-wins
+/// merging of the rating and of the tag set as a whole.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct PictureMetadata {
+pub struct MetadataChange {
     pub fingerprint: String,
+    pub changed_seq: i64,
     pub rating: Option<u8>,
-    pub tags: Vec<String>,
     pub rating_updated_at: Option<i64>,
+    pub tags: Vec<String>,
     pub tags_updated_at: Option<i64>,
 }
 
@@ -86,10 +102,13 @@ pub trait PeerProvider: Send + Sync + 'static {
     }
 
     async fn get_awareness(&self) -> Result<AwarenessState>;
-    async fn list_snapshots(&self, fingerprint: &str) -> Result<Vec<SyncSnapshotInfo>>;
+    /// Up to `limit` edit changes with `changed_seq > after_seq`, ascending.
+    async fn list_edit_changes(&self, after_seq: i64, limit: usize)
+        -> Result<Vec<EditChange>>;
     async fn get_snapshot_data(&self, id: &str) -> Result<Vec<u8>>;
-    async fn get_metadata(&self, fingerprints: &[String])
-        -> Result<Vec<PictureMetadata>>;
+    /// Up to `limit` metadata changes with `changed_seq > after_seq`, ascending.
+    async fn list_metadata_changes(&self, after_seq: i64, limit: usize)
+        -> Result<Vec<MetadataChange>>;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -109,10 +128,10 @@ enum Request {
     // presence
     GetAwareness,
     // snapshot sync
-    ListSnapshots { fingerprint: String },
+    ListEditChanges { after_seq: i64 },
     GetSnapshotData { id: String },
     // metadata sync
-    GetMetadata { fingerprints: Vec<String> },
+    ListMetadataChanges { after_seq: i64 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,10 +149,10 @@ enum Response {
     // presence
     Awareness(AwarenessState),
     // snapshot sync
-    SnapshotList(Vec<SyncSnapshotInfo>),
+    EditChanges(Vec<EditChange>),
     SnapshotData(Vec<u8>),
     // metadata sync
-    Metadata(Vec<PictureMetadata>),
+    MetadataChanges(Vec<MetadataChange>),
     Error(String),
 }
 
@@ -342,25 +361,25 @@ impl LocalPeerDiscovery {
 
     // ── snapshot sync ─────────────────────────────────────────────────────────
 
-    pub async fn list_peer_snapshots(
+    /// All of the peer's edit changes after `after_seq`, ascending by
+    /// `changed_seq`.
+    pub async fn list_peer_edit_changes(
         &self,
         peer_endpoint_id: &str,
-        fingerprint: &str,
-    ) -> Result<Vec<SyncSnapshotInfo>> {
-        match self
-            .send_request(
-                peer_endpoint_id,
-                Request::ListSnapshots {
-                    fingerprint: fingerprint.to_owned(),
-                },
-                MAX_REQUEST_MESSAGE_BYTES,
-            )
-            .await?
-        {
-            Response::SnapshotList(list) => Ok(list),
-            Response::Error(message) => Err(anyhow::anyhow!(message)),
-            _ => Err(anyhow::anyhow!("unexpected response for ListSnapshots")),
-        }
+        after_seq: i64,
+    ) -> Result<Vec<EditChange>> {
+        self.list_peer_changes(
+            peer_endpoint_id,
+            after_seq,
+            EDIT_CHANGES_PAGE_SIZE,
+            |after_seq| Request::ListEditChanges { after_seq },
+            |response| match response {
+                Response::EditChanges(page) => Some(page),
+                _ => None,
+            },
+            |change| change.changed_seq,
+        )
+        .await
     }
 
     pub async fn get_peer_snapshot_data(
@@ -384,28 +403,61 @@ impl LocalPeerDiscovery {
 
     // ── metadata sync ─────────────────────────────────────────────────────────
 
-    pub async fn get_peer_metadata(
+    /// All of the peer's rating/tag changes after `after_seq`, ascending by
+    /// `changed_seq`.
+    pub async fn list_peer_metadata_changes(
         &self,
         peer_endpoint_id: &str,
-        fingerprints: &[String],
-    ) -> Result<Vec<PictureMetadata>> {
-        match self
-            .send_request(
-                peer_endpoint_id,
-                Request::GetMetadata {
-                    fingerprints: fingerprints.to_vec(),
-                },
-                MAX_REQUEST_MESSAGE_BYTES,
-            )
-            .await?
-        {
-            Response::Metadata(meta) => Ok(meta),
-            Response::Error(message) => Err(anyhow::anyhow!(message)),
-            _ => Err(anyhow::anyhow!("unexpected response for GetMetadata")),
-        }
+        after_seq: i64,
+    ) -> Result<Vec<MetadataChange>> {
+        self.list_peer_changes(
+            peer_endpoint_id,
+            after_seq,
+            METADATA_CHANGES_PAGE_SIZE,
+            |after_seq| Request::ListMetadataChanges { after_seq },
+            |response| match response {
+                Response::MetadataChanges(page) => Some(page),
+                _ => None,
+            },
+            |change| change.changed_seq,
+        )
+        .await
     }
 
     // ── internal ──────────────────────────────────────────────────────────────
+
+    /// Pages through a peer's change feed until it returns a short page.
+    async fn list_peer_changes<T>(
+        &self,
+        peer_endpoint_id: &str,
+        after_seq: i64,
+        page_size: usize,
+        request: impl Fn(i64) -> Request,
+        page_of: impl Fn(Response) -> Option<Vec<T>>,
+        seq_of: impl Fn(&T) -> i64,
+    ) -> Result<Vec<T>> {
+        let mut changes = Vec::new();
+        let mut cursor = after_seq;
+        loop {
+            let response = self
+                .send_request(peer_endpoint_id, request(cursor), MAX_SNAPSHOT_MESSAGE_BYTES)
+                .await?;
+            let page = match response {
+                Response::Error(message) => return Err(anyhow::anyhow!(message)),
+                response => page_of(response)
+                    .ok_or_else(|| anyhow::anyhow!("unexpected response to change feed request"))?,
+            };
+            let is_last = page.len() < page_size;
+            if let Some(last) = page.last() {
+                anyhow::ensure!(seq_of(last) > cursor, "peer changes not ascending");
+                cursor = seq_of(last);
+            }
+            changes.extend(page);
+            if is_last {
+                return Ok(changes);
+            }
+        }
+    }
 
     async fn send_request(
         &self,
@@ -581,9 +633,13 @@ impl ProtocolHandler for ShadeProtocol {
                 Ok(state) => Response::Awareness(state),
                 Err(error) => Response::Error(error.to_string()),
             },
-            Request::ListSnapshots { fingerprint } => {
-                match self.peer_provider.list_snapshots(&fingerprint).await {
-                    Ok(list) => Response::SnapshotList(list),
+            Request::ListEditChanges { after_seq } => {
+                match self
+                    .peer_provider
+                    .list_edit_changes(after_seq, EDIT_CHANGES_PAGE_SIZE)
+                    .await
+                {
+                    Ok(list) => Response::EditChanges(list),
                     Err(error) => Response::Error(error.to_string()),
                 }
             }
@@ -593,9 +649,13 @@ impl ProtocolHandler for ShadeProtocol {
                     Err(error) => Response::Error(error.to_string()),
                 }
             }
-            Request::GetMetadata { fingerprints } => {
-                match self.peer_provider.get_metadata(&fingerprints).await {
-                    Ok(meta) => Response::Metadata(meta),
+            Request::ListMetadataChanges { after_seq } => {
+                match self
+                    .peer_provider
+                    .list_metadata_changes(after_seq, METADATA_CHANGES_PAGE_SIZE)
+                    .await
+                {
+                    Ok(list) => Response::MetadataChanges(list),
                     Err(error) => Response::Error(error.to_string()),
                 }
             }
@@ -653,10 +713,11 @@ mod tests {
             Ok(AwarenessState::default())
         }
 
-        async fn list_snapshots(
+        async fn list_edit_changes(
             &self,
-            _fingerprint: &str,
-        ) -> Result<Vec<SyncSnapshotInfo>> {
+            _after_seq: i64,
+            _limit: usize,
+        ) -> Result<Vec<EditChange>> {
             Ok(Vec::new())
         }
 
@@ -664,10 +725,11 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn get_metadata(
+        async fn list_metadata_changes(
             &self,
-            _fingerprints: &[String],
-        ) -> Result<Vec<PictureMetadata>> {
+            _after_seq: i64,
+            _limit: usize,
+        ) -> Result<Vec<MetadataChange>> {
             Ok(Vec::new())
         }
     }

@@ -76,6 +76,10 @@ pub enum AppEvent {
         fingerprint: Option<String>,
         id: String,
     },
+    /// Edit versions of these fingerprints changed by syncing with a peer.
+    PeerEditsSynced {
+        fingerprints: Vec<String>,
+    },
     /// The configured media-library list changed (add/remove/reorder/mode).
     MediaLibrariesChanged,
     /// A media library was added or updated.

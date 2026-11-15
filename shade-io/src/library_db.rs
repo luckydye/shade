@@ -157,11 +157,149 @@ pub async fn init_library_db(path: &Path) -> Result<LibraryDb, String> {
         .await
         .map_err(|e| e.to_string())?;
     }
+    create_edit_sync_tables(&conn).await?;
+    create_metadata_sync_tables(&conn).await?;
     crate::collections::create_collections_tables(&conn).await?;
     Ok(LibraryDb {
         _db: db,
         conn: Mutex::new(conn),
     })
+}
+
+/// Peer edit sync bookkeeping. Every write to `edit_versions` or
+/// `edit_version_tombstones` stamps the row with the next value of a local
+/// monotonic clock (`changed_seq`), so peers can pull "everything changed after
+/// N". Triggers do the stamping, so no write path can forget it.
+async fn create_edit_sync_tables(conn: &libsql::Connection) -> Result<(), String> {
+    if !table_has_column(conn, "edit_versions", "changed_seq").await? {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE edit_versions ADD COLUMN changed_seq INTEGER NOT NULL DEFAULT 0;
+             UPDATE edit_versions SET changed_seq = rowid;
+             COMMIT;",
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS edit_sync_clock (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             seq INTEGER NOT NULL
+         );
+         INSERT OR IGNORE INTO edit_sync_clock (id, seq)
+             VALUES (1, (SELECT COALESCE(MAX(changed_seq), 0) FROM edit_versions));
+         CREATE TABLE IF NOT EXISTS edit_version_tombstones (
+             id TEXT PRIMARY KEY NOT NULL,
+             fingerprint TEXT NOT NULL,
+             deleted_at INTEGER NOT NULL,
+             changed_seq INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX IF NOT EXISTS idx_edit_versions_changed_seq
+             ON edit_versions(changed_seq);
+         CREATE INDEX IF NOT EXISTS idx_edit_version_tombstones_changed_seq
+             ON edit_version_tombstones(changed_seq);
+         CREATE TRIGGER IF NOT EXISTS edit_versions_stamp_insert
+         AFTER INSERT ON edit_versions BEGIN
+             UPDATE edit_sync_clock SET seq = seq + 1;
+             UPDATE edit_versions SET changed_seq = (SELECT seq FROM edit_sync_clock)
+                 WHERE id = NEW.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS edit_versions_stamp_update
+         AFTER UPDATE OF layers_json, created_at ON edit_versions BEGIN
+             UPDATE edit_sync_clock SET seq = seq + 1;
+             UPDATE edit_versions SET changed_seq = (SELECT seq FROM edit_sync_clock)
+                 WHERE id = NEW.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS edit_version_tombstones_stamp_insert
+         AFTER INSERT ON edit_version_tombstones BEGIN
+             UPDATE edit_sync_clock SET seq = seq + 1;
+             UPDATE edit_version_tombstones
+                 SET changed_seq = (SELECT seq FROM edit_sync_clock) WHERE id = NEW.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS edit_version_tombstones_stamp_update
+         AFTER UPDATE OF deleted_at ON edit_version_tombstones BEGIN
+             UPDATE edit_sync_clock SET seq = seq + 1;
+             UPDATE edit_version_tombstones
+                 SET changed_seq = (SELECT seq FROM edit_sync_clock) WHERE id = NEW.id;
+         END;",
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Peer metadata sync bookkeeping: one row per fingerprint recording when its
+/// rating and its tag set were last changed (including removals) and the
+/// `edit_sync_clock` value of that change. Maintained by triggers on
+/// `media_ratings` and `media_tags`.
+async fn create_metadata_sync_tables(conn: &libsql::Connection) -> Result<(), String> {
+    let mut rows = conn
+        .query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_metadata_sync'",
+            (),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let exists = rows.next().await.map_err(|e| e.to_string())?.is_some();
+    drop(rows);
+    if !exists {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE media_metadata_sync (
+                 fingerprint TEXT PRIMARY KEY NOT NULL,
+                 rating_updated_at INTEGER,
+                 tags_updated_at INTEGER,
+                 changed_seq INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT INTO media_metadata_sync (fingerprint, rating_updated_at, tags_updated_at)
+                 SELECT fingerprint, MAX(rating_at), MAX(tags_at) FROM (
+                     SELECT fingerprint, updated_at AS rating_at, NULL AS tags_at
+                         FROM media_ratings
+                     UNION ALL
+                     SELECT fingerprint, NULL, MAX(updated_at) FROM media_tags
+                         GROUP BY fingerprint
+                 ) GROUP BY fingerprint;
+             UPDATE media_metadata_sync
+                 SET changed_seq = (SELECT seq FROM edit_sync_clock) + rowid;
+             UPDATE edit_sync_clock
+                 SET seq = seq + (SELECT COALESCE(MAX(rowid), 0) FROM media_metadata_sync);
+             COMMIT;",
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    let stamp = |column: &str, value: &str, fingerprint: &str| {
+        format!(
+            "UPDATE edit_sync_clock SET seq = seq + 1;
+             INSERT INTO media_metadata_sync (fingerprint, {column}, changed_seq)
+                 VALUES ({fingerprint}, {value}, (SELECT seq FROM edit_sync_clock))
+                 ON CONFLICT(fingerprint) DO UPDATE SET
+                     {column} = excluded.{column},
+                     changed_seq = excluded.changed_seq;"
+        )
+    };
+    let now_ms = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+    let rating_set = stamp("rating_updated_at", "NEW.updated_at", "NEW.fingerprint");
+    let rating_removed = stamp("rating_updated_at", now_ms, "OLD.fingerprint");
+    let tag_added = stamp("tags_updated_at", "NEW.updated_at", "NEW.fingerprint");
+    let tag_removed = stamp("tags_updated_at", now_ms, "OLD.fingerprint");
+    conn.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS idx_media_metadata_sync_changed_seq
+             ON media_metadata_sync(changed_seq);
+         CREATE TRIGGER IF NOT EXISTS media_ratings_stamp_insert
+         AFTER INSERT ON media_ratings BEGIN {rating_set} END;
+         CREATE TRIGGER IF NOT EXISTS media_ratings_stamp_update
+         AFTER UPDATE OF rating, updated_at ON media_ratings BEGIN {rating_set} END;
+         CREATE TRIGGER IF NOT EXISTS media_ratings_stamp_delete
+         AFTER DELETE ON media_ratings BEGIN {rating_removed} END;
+         CREATE TRIGGER IF NOT EXISTS media_tags_stamp_insert
+         AFTER INSERT ON media_tags BEGIN {tag_added} END;
+         CREATE TRIGGER IF NOT EXISTS media_tags_stamp_delete
+         AFTER DELETE ON media_tags BEGIN {tag_removed} END;"
+    ))
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// One-shot rename of a legacy `file_hash` column to `fingerprint` on an

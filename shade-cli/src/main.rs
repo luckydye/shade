@@ -2,8 +2,8 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use shade_io::p2p::{
-    AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
-    SyncSnapshotInfo,
+    AwarenessState, LocalPeerDiscovery, PeerProvider, MetadataChange, SharedPicture,
+    EditChange,
 };
 use shade_io::{
     generate_desktop_thumbnail, load_image, load_image_f32_with_info, save_image,
@@ -350,7 +350,7 @@ impl PeerProvider for ServePeerProvider {
         Ok(self.awareness.clone())
     }
 
-    async fn list_snapshots(&self, _fingerprint: &str) -> Result<Vec<SyncSnapshotInfo>> {
+    async fn list_edit_changes(&self, _after_seq: i64, _limit: usize) -> Result<Vec<EditChange>> {
         Ok(Vec::new())
     }
 
@@ -358,10 +358,11 @@ impl PeerProvider for ServePeerProvider {
         anyhow::bail!("snapshot data is not available for served directories")
     }
 
-    async fn get_metadata(
+    async fn list_metadata_changes(
         &self,
-        _fingerprints: &[String],
-    ) -> Result<Vec<PictureMetadata>> {
+        _after_seq: i64,
+        _limit: usize,
+    ) -> Result<Vec<MetadataChange>> {
         Ok(Vec::new())
     }
 }
@@ -963,8 +964,8 @@ mod tests {
     use anyhow::Result;
     use image::{ImageBuffer, Rgba};
     use shade_io::p2p::{
-        AwarenessState, LocalPeerDiscovery, PeerProvider, PictureMetadata, SharedPicture,
-        SyncSnapshotInfo,
+        AwarenessState, LocalPeerDiscovery, PeerProvider, MetadataChange, SharedPicture,
+        EditChange,
     };
     use std::fs;
     use std::sync::Arc;
@@ -995,10 +996,11 @@ mod tests {
             Ok(AwarenessState::default())
         }
 
-        async fn list_snapshots(
+        async fn list_edit_changes(
             &self,
-            _fingerprint: &str,
-        ) -> Result<Vec<SyncSnapshotInfo>> {
+            _after_seq: i64,
+            _limit: usize,
+        ) -> Result<Vec<EditChange>> {
             Ok(Vec::new())
         }
 
@@ -1006,10 +1008,11 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn get_metadata(
+        async fn list_metadata_changes(
             &self,
-            _fingerprints: &[String],
-        ) -> Result<Vec<PictureMetadata>> {
+            _after_seq: i64,
+            _limit: usize,
+        ) -> Result<Vec<MetadataChange>> {
             Ok(Vec::new())
         }
     }
