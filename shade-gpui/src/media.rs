@@ -9,7 +9,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage, SharedString};
+use gpui::{
+    ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage,
+    SharedString,
+};
 use image::{Frame, RgbaImage};
 use shade_app::media::{
     filename_from_url, format_month, media_grid_rows, modification_month,
@@ -131,7 +134,11 @@ impl Store {
             | AppEvent::PeerPaired { .. }
             | AppEvent::CameraHostsChanged { .. } => self.load_libraries(cx),
             // Scan progress is shown for the active library only.
-            AppEvent::LibraryScanProgress { library_id, scanned, total } => {
+            AppEvent::LibraryScanProgress {
+                library_id,
+                scanned,
+                total,
+            } => {
                 if active(self, &library_id) {
                     self.media.scan = Some(Progress {
                         label: "Scanning library".into(),
@@ -147,14 +154,26 @@ impl Store {
                     self.load_images(cx);
                 }
             }
-            AppEvent::LibrarySyncProgress { total, completed, current_name, .. } => {
+            AppEvent::LibrarySyncProgress {
+                total,
+                completed,
+                current_name,
+                ..
+            } => {
                 self.media.sync = (completed < total).then(|| Progress {
-                    label: current_name.map_or("Syncing".into(), |name| format!("Syncing {name}").into()),
+                    label: current_name.map_or("Syncing".into(), |name| {
+                        format!("Syncing {name}").into()
+                    }),
                     completed,
                     total,
                 });
             }
-            AppEvent::BatchExportProgress { current, total, name, .. } => {
+            AppEvent::BatchExportProgress {
+                current,
+                total,
+                name,
+                ..
+            } => {
                 self.media.batch = (current < total).then(|| Progress {
                     label: format!("Exporting {name}").into(),
                     completed: u64::from(current),
@@ -197,7 +216,11 @@ impl Store {
     {
         if exclusive {
             if self.media.busy {
-                self.notify(NotificationType::Warning, "A media library operation is already in progress", cx);
+                self.notify(
+                    NotificationType::Warning,
+                    "A media library operation is already in progress",
+                    cx,
+                );
                 return;
             }
             self.media.busy = true;
@@ -233,7 +256,10 @@ impl Store {
             };
             let alive = this.update(cx, |s, cx| {
                 let online = |peers: &[LocalPeer]| {
-                    peers.iter().map(|peer| peer.endpoint_id.clone()).collect::<HashSet<_>>()
+                    peers
+                        .iter()
+                        .map(|peer| peer.endpoint_id.clone())
+                        .collect::<HashSet<_>>()
                 };
                 if online(&s.media.peers) != online(&snapshot.peers) {
                     s.media.peers = snapshot.peers;
@@ -263,7 +289,11 @@ impl Store {
                     .is_some_and(|id| s.libraries.iter().any(|l| &l.id == id));
                 if !active_exists {
                     // The library open at the last quit, else the first local one.
-                    let saved = s.session.active_library.clone().filter(|id| s.libraries.iter().any(|l| &l.id == id));
+                    let saved = s
+                        .session
+                        .active_library
+                        .clone()
+                        .filter(|id| s.libraries.iter().any(|l| &l.id == id));
                     if let Some(id) = saved {
                         s.select_library(id, cx);
                         return;
@@ -284,7 +314,8 @@ impl Store {
     }
 
     pub fn can_write_active_library(&self) -> bool {
-        self.active_library_entry().is_some_and(MediaLibrary::is_writable)
+        self.active_library_entry()
+            .is_some_and(MediaLibrary::is_writable)
     }
 
     /// Discovered peers that are not added as libraries yet.
@@ -292,7 +323,12 @@ impl Store {
         self.media
             .peers
             .iter()
-            .filter(|peer| !self.libraries.iter().any(|l| l.peer_id() == Some(&peer.endpoint_id)))
+            .filter(|peer| {
+                !self
+                    .libraries
+                    .iter()
+                    .any(|l| l.peer_id() == Some(&peer.endpoint_id))
+            })
             .collect()
     }
 
@@ -311,7 +347,12 @@ impl Store {
                 );
             }
         }
-        self.tile_size_index = self.session.library_zoom.get(&library_id).copied().unwrap_or(DEFAULT_ZOOM_INDEX);
+        self.tile_size_index = self
+            .session
+            .library_zoom
+            .get(&library_id)
+            .copied()
+            .unwrap_or(DEFAULT_ZOOM_INDEX);
         self.active_library = Some(library_id);
         self.save_session(cx);
         self.images.clear();
@@ -351,7 +392,8 @@ impl Store {
             prompt: Some("Add Library".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Some(mut paths)) = paths.await.expect("path prompt was dropped") else {
+            let Ok(Some(mut paths)) = paths.await.expect("path prompt was dropped")
+            else {
                 return;
             };
             let path = paths.remove(0).to_string_lossy().into_owned();
@@ -388,7 +430,10 @@ impl Store {
         let params = self.core.app.get_s3_media_library(&id);
         match params {
             Ok(params) => {
-                self.media.s3_draft = Some(S3Draft { library_id: Some(id), params });
+                self.media.s3_draft = Some(S3Draft {
+                    library_id: Some(id),
+                    params,
+                });
                 cx.notify();
             }
             Err(error) => self.set_status(error, cx),
@@ -461,7 +506,12 @@ impl Store {
         );
     }
 
-    pub fn set_library_mode(&mut self, mode: &'static str, target: Option<String>, cx: &mut Context<Self>) {
+    pub fn set_library_mode(
+        &mut self,
+        mode: &'static str,
+        target: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let id = self.active_library.clone().expect("no active library");
         self.media_job(
             false,
@@ -521,18 +571,27 @@ impl Store {
             .enumerate()
             .filter(|(_, item)| {
                 members.is_none_or(|members| {
-                    item.collection_fingerprint().is_some_and(|fp| members.contains(fp))
+                    item.collection_fingerprint()
+                        .is_some_and(|fp| members.contains(fp))
                 })
             })
             .filter(|(_, item)| item.matches_filters(filters))
             .map(|(index, _)| index)
             .collect();
-        self.media.displayed_keys =
-            self.media.displayed.iter().map(|&i| self.images[i].key.clone()).collect();
-        self.media.selection.retain_available(&self.media.displayed_keys);
+        self.media.displayed_keys = self
+            .media
+            .displayed
+            .iter()
+            .map(|&i| self.images[i].key.clone())
+            .collect();
+        self.media
+            .selection
+            .retain_available(&self.media.displayed_keys);
         let min_tile = ZOOM_LEVELS[self.tile_size_index];
         self.media.columns =
-            (((self.media.grid_width + GRID_GAP) / (min_tile + GRID_GAP)).floor() as usize).max(1);
+            (((self.media.grid_width + GRID_GAP) / (min_tile + GRID_GAP)).floor()
+                as usize)
+                .max(1);
         let offset = self.media.utc_offset;
         let months: Vec<_> = self
             .media
@@ -652,7 +711,12 @@ impl Store {
     }
 
     /// Tile click: shift extends, cmd/ctrl toggles, plain click opens.
-    pub fn click_item(&mut self, key: &str, modifiers: Modifiers, cx: &mut Context<Self>) {
+    pub fn click_item(
+        &mut self,
+        key: &str,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         self.media.selection.focused = Some(key.to_owned());
         if modifiers.shift {
             let keys = self.media.displayed_keys.clone();
@@ -661,11 +725,21 @@ impl Store {
             self.media.selection.toggle(key);
         } else {
             self.media.selection.clear();
-            let thumbnail = self.item_by_key(key).expect("clicked item is listed").thumbnail_id();
-            if matches!(self.thumbnails.entries.get(&thumbnail), Some(Thumbnail::Failed(_))) {
+            let thumbnail = self
+                .item_by_key(key)
+                .expect("clicked item is listed")
+                .thumbnail_id();
+            if matches!(
+                self.thumbnails.entries.get(&thumbnail),
+                Some(Thumbnail::Failed(_))
+            ) {
                 self.thumbnails.entries.remove(&thumbnail);
             }
-            let index = self.images.iter().position(|item| item.key == key).expect("listed");
+            let index = self
+                .images
+                .iter()
+                .position(|item| item.key == key)
+                .expect("listed");
             self.open_item(index, cx);
         }
         cx.notify();
@@ -696,16 +770,30 @@ impl Store {
 
     /// Open the items `keys` dropped at window position `at`: centered there
     /// when artboards are shown, else as the first ones.
-    pub fn drop_media(&mut self, keys: &[String], at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+    pub fn drop_media(
+        &mut self,
+        keys: &[String],
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let mode = match self.overlay_view() {
             Some(view) => OpenMode::Drop(
-                view.transform.screen_to_world(self.local(crate::views::editor::point(at))),
+                view.transform
+                    .screen_to_world(self.local(crate::views::editor::point(at))),
             ),
             None => OpenMode::Append,
         };
         let opens = keys
             .iter()
-            .map(|key| (self.item_by_key(key).expect("dragged item is listed").path.clone(), mode))
+            .map(|key| {
+                (
+                    self.item_by_key(key)
+                        .expect("dragged item is listed")
+                        .path
+                        .clone(),
+                    mode,
+                )
+            })
             .collect();
         self.canvas.drop_preview = None;
         self.open_media(opens, cx);
@@ -713,7 +801,11 @@ impl Store {
 
     /// Open every selected item as side-by-side artboards, in selection order.
     pub fn open_selected(&mut self, cx: &mut Context<Self>) {
-        let paths = self.selected_items().into_iter().map(|item| item.path.clone()).collect();
+        let paths = self
+            .selected_items()
+            .into_iter()
+            .map(|item| item.path.clone())
+            .collect();
         self.media.selection.clear();
         self.open_paths(paths, cx);
     }
@@ -743,7 +835,11 @@ impl Store {
 
     /// Arrow keys: `columns` steps for up/down.
     pub fn move_focus(&mut self, delta: isize, vertical: bool, cx: &mut Context<Self>) {
-        let step = if vertical { delta * self.media.columns as isize } else { delta };
+        let step = if vertical {
+            delta * self.media.columns as isize
+        } else {
+            delta
+        };
         let keys = self.media.displayed_keys.clone();
         self.media.selection.move_focus(&keys, step);
         cx.notify();
@@ -775,10 +871,17 @@ impl Store {
     pub fn apply_preset_to_selected(&mut self, name: String, cx: &mut Context<Self>) {
         let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         let count = items.len();
-        self.notify(NotificationType::Info, format!("Applying {name} to {count} image{}…", plural(count)), cx);
+        self.notify(
+            NotificationType::Info,
+            format!("Applying {name} to {count} image{}…", plural(count)),
+            cx,
+        );
         let batch: Vec<BatchPresetItem> = items
             .into_iter()
-            .map(|item| BatchPresetItem { path: item.path, fingerprint: item.fingerprint })
+            .map(|item| BatchPresetItem {
+                path: item.path,
+                fingerprint: item.fingerprint,
+            })
             .collect();
         let preset = name.clone();
         self.media_job(
@@ -794,13 +897,20 @@ impl Store {
 
     pub fn clear_edits_of_selected(&mut self, cx: &mut Context<Self>) {
         // Edits are stored locally by source name, peer pictures included.
-        let paths: Vec<String> =
-            self.selected_items().into_iter().map(|item| item.source_name().to_owned()).collect();
+        let paths: Vec<String> = self
+            .selected_items()
+            .into_iter()
+            .map(|item| item.source_name().to_owned())
+            .collect();
         self.media_job(
             true,
             move |app| async move { app.batch_clear_edits(paths).await },
             |s, count, cx| {
-                s.notify(NotificationType::Success, format!("Cleared edits for {count} image{}", plural(count as usize)), cx);
+                s.notify(
+                    NotificationType::Success,
+                    format!("Cleared edits for {count} image{}", plural(count as usize)),
+                    cx,
+                );
                 s.load_images(cx);
             },
             cx,
@@ -847,7 +957,10 @@ impl Store {
 
     pub fn delete_selected(&mut self, cx: &mut Context<Self>) {
         // Peer libraries are never writable, so peer pictures never get here.
-        assert!(self.can_write_active_library(), "selected library is readonly");
+        assert!(
+            self.can_write_active_library(),
+            "selected library is readonly"
+        );
         let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
         self.media_job(
             true,
@@ -867,7 +980,12 @@ impl Store {
 
     /// Copy items into another writable library (tile drop on a tab, or the
     /// selection bar).
-    pub fn copy_to_library(&mut self, library_id: String, keys: Vec<String>, cx: &mut Context<Self>) {
+    pub fn copy_to_library(
+        &mut self,
+        library_id: String,
+        keys: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let target = self
             .libraries
             .iter()
@@ -893,7 +1011,13 @@ impl Store {
                 }
                 Ok(())
             },
-            move |s, (), cx| s.notify(NotificationType::Success, format!("Copied {count} image{}", plural(count)), cx),
+            move |s, (), cx| {
+                s.notify(
+                    NotificationType::Success,
+                    format!("Copied {count} image{}", plural(count)),
+                    cx,
+                )
+            },
             cx,
         );
     }
@@ -919,7 +1043,11 @@ impl Store {
         );
     }
 
-    pub fn select_collection(&mut self, collection_id: Option<String>, cx: &mut Context<Self>) {
+    pub fn select_collection(
+        &mut self,
+        collection_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.media.selected_collection = collection_id;
         self.media.collection_members = None;
         self.refresh_display();
@@ -949,7 +1077,11 @@ impl Store {
 
     pub fn fingerprints_of(&self, keys: &[String]) -> Vec<String> {
         keys.iter()
-            .filter_map(|key| self.item_by_key(key)?.collection_fingerprint().map(str::to_owned))
+            .filter_map(|key| {
+                self.item_by_key(key)?
+                    .collection_fingerprint()
+                    .map(str::to_owned)
+            })
             .collect()
     }
 
@@ -962,7 +1094,8 @@ impl Store {
             move |app| async move {
                 let collection = app.create_collection(&library_id, "Untitled").await?;
                 if !fingerprints.is_empty() {
-                    app.add_to_collection(collection.id.clone(), fingerprints).await?;
+                    app.add_to_collection(collection.id.clone(), fingerprints)
+                        .await?;
                 }
                 Ok(collection.id)
             },
@@ -971,7 +1104,12 @@ impl Store {
         );
     }
 
-    pub fn add_to_collection(&mut self, collection_id: String, keys: Vec<String>, cx: &mut Context<Self>) {
+    pub fn add_to_collection(
+        &mut self,
+        collection_id: String,
+        keys: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let fingerprints = self.fingerprints_of(&keys);
         if fingerprints.is_empty() {
             return;
@@ -985,18 +1123,30 @@ impl Store {
     }
 
     pub fn remove_selected_from_collection(&mut self, cx: &mut Context<Self>) {
-        let collection_id = self.media.selected_collection.clone().expect("no collection selected");
+        let collection_id = self
+            .media
+            .selected_collection
+            .clone()
+            .expect("no collection selected");
         let fingerprints = self.fingerprints_of(&self.media.selection.selected.clone());
         self.media.selection.clear();
         self.media_job(
             false,
-            move |app| async move { app.remove_from_collection(collection_id, fingerprints).await },
+            move |app| async move {
+                app.remove_from_collection(collection_id, fingerprints)
+                    .await
+            },
             |_, (), _| {},
             cx,
         );
     }
 
-    pub fn rename_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+    pub fn rename_collection(
+        &mut self,
+        id: String,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
         let name = name.trim().to_owned();
         if name.is_empty() {
             return;
@@ -1038,19 +1188,32 @@ impl Store {
     pub fn upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.media.upload_drag = None;
         if !self.can_write_active_library() {
-            self.notify(NotificationType::Warning, "The selected library is readonly", cx);
+            self.notify(
+                NotificationType::Warning,
+                "The selected library is readonly",
+                cx,
+            );
             return;
         }
-        let library = self.active_library_entry().expect("writable implies active");
+        let library = self
+            .active_library_entry()
+            .expect("writable implies active");
         let (library_id, refresh) = (library.id.clone(), library.is_s3());
-        self.media.upload = Some(Progress { label: "Uploading".into(), completed: 0, total: paths.len() as u64 });
+        self.media.upload = Some(Progress {
+            label: "Uploading".into(),
+            completed: 0,
+            total: paths.len() as u64,
+        });
         self.media_job(
             true,
             move |app| async move {
                 let mut files = Vec::new();
                 for path in paths {
                     if path.is_dir() {
-                        let images = shade_app::media_libraries::collect_images_in_directory(&path)?;
+                        let images =
+                            shade_app::media_libraries::collect_images_in_directory(
+                                &path,
+                            )?;
                         files.extend(images.into_iter().map(|image| image.path));
                     } else {
                         files.push(path.to_string_lossy().into_owned());
@@ -1066,7 +1229,11 @@ impl Store {
             },
             |s, count, cx| {
                 s.media.upload = None;
-                s.notify(NotificationType::Success, format!("Uploaded {count} file{}", plural(count)), cx);
+                s.notify(
+                    NotificationType::Success,
+                    format!("Uploaded {count} file{}", plural(count)),
+                    cx,
+                );
                 s.load_images(cx);
             },
             cx,
@@ -1093,7 +1260,10 @@ impl Store {
                 }
                 ClipboardEntry::Image(image) => {
                     let Some(extension) = pasted_image_extension(image.format) else {
-                        let message = format!("Unsupported pasted image type: {}", image.format.mime_type());
+                        let message = format!(
+                            "Unsupported pasted image type: {}",
+                            image.format.mime_type()
+                        );
                         return self.set_status(message, cx);
                     };
                     let name = pasted_image_file_name(extension, now_ms, files.len() + 1);
@@ -1102,7 +1272,10 @@ impl Store {
                 ClipboardEntry::String(_) => {}
             }
         }
-        let library_id = self.active_library.clone().expect("writable implies active");
+        let library_id = self
+            .active_library
+            .clone()
+            .expect("writable implies active");
         let refresh = self.active_library_entry().is_some_and(MediaLibrary::is_s3);
         if files.is_empty() {
             let Some(text) = clipboard.text() else {
@@ -1119,7 +1292,8 @@ impl Store {
             self.media_job(
                 true,
                 move |app| async move {
-                    app.upload_media_library_url(&library_id, &url, &name).await?;
+                    app.upload_media_library_url(&library_id, &url, &name)
+                        .await?;
                     if refresh {
                         app.refresh_library_index(&library_id).await?;
                     }
@@ -1134,7 +1308,8 @@ impl Store {
             true,
             move |app| async move {
                 for (name, bytes) in files {
-                    app.upload_media_library_file(&library_id, &name, bytes, None, true).await?;
+                    app.upload_media_library_file(&library_id, &name, bytes, None, true)
+                        .await?;
                 }
                 if refresh {
                     app.refresh_library_index(&library_id).await?;
@@ -1184,7 +1359,8 @@ impl Store {
     pub fn pump_thumbnails(&mut self, cx: &mut Context<Self>) {
         while self.thumbnails.active.len() < MAX_ACTIVE_THUMBNAIL_LOADS {
             let next = self.thumbnails.visible.iter().find(|id| {
-                !self.thumbnails.entries.contains_key(*id) && !self.thumbnails.active.contains_key(*id)
+                !self.thumbnails.entries.contains_key(*id)
+                    && !self.thumbnails.active.contains_key(*id)
             });
             let Some(id) = next.cloned() else {
                 return;
@@ -1199,10 +1375,13 @@ impl Store {
                     .await
                     .expect("thumbnail decode panicked")
             });
-            self.thumbnails.active.insert(id.clone(), (generation, task.abort_handle()));
+            self.thumbnails
+                .active
+                .insert(id.clone(), (generation, task.abort_handle()));
             cx.spawn(async move |this, cx| {
                 let result = task.await;
-                this.update(cx, |s, cx| s.finish_thumbnail(id, generation, result, cx)).ok();
+                this.update(cx, |s, cx| s.finish_thumbnail(id, generation, result, cx))
+                    .ok();
             })
             .detach();
         }
@@ -1221,7 +1400,10 @@ impl Store {
         }
         self.thumbnails.active.remove(&id);
         let entry = match result.expect("thumbnail load was aborted but still active") {
-            Ok(image) => Thumbnail::Ready { image: Arc::new(image), used: self.thumbnails.tick },
+            Ok(image) => Thumbnail::Ready {
+                image: Arc::new(image),
+                used: self.thumbnails.tick,
+            },
             Err(error) => Thumbnail::Failed(error.into()),
         };
         self.thumbnails.entries.insert(id, entry);

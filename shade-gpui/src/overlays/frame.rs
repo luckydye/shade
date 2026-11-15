@@ -39,7 +39,11 @@ pub fn in_rotate_band(store: &Store, view: &OverlayView, position: Point) -> boo
 
 pub struct FrameOverlay;
 
-pub fn handle_at(store: &Store, view: &OverlayView, position: Point) -> Option<FrameResizeHandle> {
+pub fn handle_at(
+    store: &Store,
+    view: &OverlayView,
+    position: Point,
+) -> Option<FrameResizeHandle> {
     if store.canvas.tool != Tool::Crop {
         return None;
     }
@@ -51,18 +55,32 @@ pub fn handle_at(store: &Store, view: &OverlayView, position: Point) -> Option<F
 }
 
 impl Overlay for FrameOverlay {
-    fn pointer_down(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, _: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        _: &mut Context<Store>,
+    ) -> bool {
         let Some(handle) = handle_at(store, view, pointer.position) else {
             if !in_rotate_band(store, view, pointer.position) {
                 return false;
             }
-            let (layer_idx, origin) = store.transform_target().expect("the rotate band implies a layer");
-            let frame = store.committed_frame().expect("the rotate band implies a frame");
+            let (layer_idx, origin) = store
+                .transform_target()
+                .expect("the rotate band implies a layer");
+            let frame = store
+                .committed_frame()
+                .expect("the rotate band implies a frame");
             let center = view.to_screen(rect_center(frame));
-            let start_angle = (pointer.position.y - center.y).atan2(pointer.position.x - center.x);
+            let start_angle =
+                (pointer.position.y - center.y).atan2(pointer.position.x - center.x);
             store.canvas.image_drag = Some(ImageDrag {
                 layer_idx,
-                kind: ImageDragKind::Rotate { center, start_angle },
+                kind: ImageDragKind::Rotate {
+                    center,
+                    start_angle,
+                },
                 origin,
                 transform: origin,
             });
@@ -79,25 +97,50 @@ impl Overlay for FrameOverlay {
         true
     }
 
-    fn pointer_move(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_move(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         if let Some(drag) = &store.canvas.image_drag {
-            let ImageDragKind::Rotate { center, start_angle } = drag.kind else {
+            let ImageDragKind::Rotate {
+                center,
+                start_angle,
+            } = drag.kind
+            else {
                 unreachable!("the crop tool only rotates");
             };
             let (layer_idx, origin) = (drag.layer_idx, drag.origin);
-            let angle = (pointer.position.y - center.y).atan2(pointer.position.x - center.x) - start_angle;
+            let angle = (pointer.position.y - center.y)
+                .atan2(pointer.position.x - center.x)
+                - start_angle;
             let angle = match pointer.modifiers.shift {
-                true => ((origin.rotation + angle) / ROTATION_SNAP_STEP).round() * ROTATION_SNAP_STEP - origin.rotation,
+                true => {
+                    ((origin.rotation + angle) / ROTATION_SNAP_STEP).round()
+                        * ROTATION_SNAP_STEP
+                        - origin.rotation
+                }
                 false => angle,
             };
             let transform = store.turn_about_frame(origin, angle);
-            store.canvas.image_drag.as_mut().expect("checked above").transform = transform;
+            store
+                .canvas
+                .image_drag
+                .as_mut()
+                .expect("checked above")
+                .transform = transform;
             store.defer_final_preview(cx);
             store.set_image_transform(layer_idx, transform, cx);
             return;
         }
         let ratio = store.crop_aspect_ratio();
-        let drag = store.canvas.frame_drag.as_mut().expect("frame gesture without a drag");
+        let drag = store
+            .canvas
+            .frame_drag
+            .as_mut()
+            .expect("frame gesture without a drag");
         let scale = view.transform.scale;
         drag.frame = drag_frame_handle(
             drag.start_frame,
@@ -108,17 +151,34 @@ impl Overlay for FrameOverlay {
         );
     }
 
-    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_up(
+        &self,
+        store: &mut Store,
+        _: &OverlayView,
+        _: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         if store.canvas.image_drag.take().is_some() {
             store.end_live_edits();
             return;
         }
-        let drag = store.canvas.frame_drag.take().expect("frame gesture without a drag");
+        let drag = store
+            .canvas
+            .frame_drag
+            .take()
+            .expect("frame gesture without a drag");
         store.set_frame(drag.frame, cx);
     }
 
-    fn cursor(&self, store: &Store, view: &OverlayView, position: Point) -> Option<CursorStyle> {
-        if in_rotate_band(store, view, position) && handle_at(store, view, position).is_none() {
+    fn cursor(
+        &self,
+        store: &Store,
+        view: &OverlayView,
+        position: Point,
+    ) -> Option<CursorStyle> {
+        if in_rotate_band(store, view, position)
+            && handle_at(store, view, position).is_none()
+        {
             return Some(CursorStyle::PointingHand);
         }
         Some(match handle_at(store, view, position)? {
@@ -128,8 +188,12 @@ impl Overlay for FrameOverlay {
             FrameResizeHandle::TopRight | FrameResizeHandle::BottomLeft => {
                 CursorStyle::ResizeUpRightDownLeft
             }
-            FrameResizeHandle::Top | FrameResizeHandle::Bottom => CursorStyle::ResizeUpDown,
-            FrameResizeHandle::Left | FrameResizeHandle::Right => CursorStyle::ResizeLeftRight,
+            FrameResizeHandle::Top | FrameResizeHandle::Bottom => {
+                CursorStyle::ResizeUpDown
+            }
+            FrameResizeHandle::Left | FrameResizeHandle::Right => {
+                CursorStyle::ResizeLeftRight
+            }
         })
     }
 
@@ -146,10 +210,30 @@ impl Overlay for FrameOverlay {
         let dim = gpui::hsla(0., 0., 0., 0.55);
         // Four bands around the frame.
         for band in [
-            Rect { x: 0.0, y: 0.0, width: w, height: rect.y.max(0.0) },
-            Rect { x: 0.0, y: bottom, width: w, height: (h - bottom).max(0.0) },
-            Rect { x: 0.0, y: rect.y, width: rect.x.max(0.0), height: rect.height },
-            Rect { x: right, y: rect.y, width: (w - right).max(0.0), height: rect.height },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: w,
+                height: rect.y.max(0.0),
+            },
+            Rect {
+                x: 0.0,
+                y: bottom,
+                width: w,
+                height: (h - bottom).max(0.0),
+            },
+            Rect {
+                x: 0.0,
+                y: rect.y,
+                width: rect.x.max(0.0),
+                height: rect.height,
+            },
+            Rect {
+                x: right,
+                y: rect.y,
+                width: (w - right).max(0.0),
+                height: rect.height,
+            },
         ] {
             window.paint_quad(gpui::fill(view.window_bounds(band), dim));
         }
@@ -157,8 +241,18 @@ impl Overlay for FrameOverlay {
             let line = gpui::hsla(0., 0., 1., 0.45);
             for i in 1..3 {
                 let t = f64::from(i) / 3.0;
-                let vertical = Rect { x: rect.x + rect.width * t, y: rect.y, width: 1.0, height: rect.height };
-                let horizontal = Rect { x: rect.x, y: rect.y + rect.height * t, width: rect.width, height: 1.0 };
+                let vertical = Rect {
+                    x: rect.x + rect.width * t,
+                    y: rect.y,
+                    width: 1.0,
+                    height: rect.height,
+                };
+                let horizontal = Rect {
+                    x: rect.x,
+                    y: rect.y + rect.height * t,
+                    width: rect.width,
+                    height: 1.0,
+                };
                 window.paint_quad(gpui::fill(view.window_bounds(vertical), line));
                 window.paint_quad(gpui::fill(view.window_bounds(horizontal), line));
             }
@@ -169,7 +263,13 @@ impl Overlay for FrameOverlay {
             gpui::BorderStyle::Solid,
         ));
         for handle_kind in FrameResizeHandle::ALL {
-            handle(view, view.to_screen(handle_kind.point(frame)), HANDLE_SIZE, gpui::white(), window);
+            handle(
+                view,
+                view.to_screen(handle_kind.point(frame)),
+                HANDLE_SIZE,
+                gpui::white(),
+                window,
+            );
         }
     }
 }

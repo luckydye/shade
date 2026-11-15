@@ -263,7 +263,11 @@ pub const CONTROL_HEIGHT: Pixels = px(32.);
 /// Shade tokens for that mode.
 pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut App) {
     let mode = ThemeMode::from(appearance);
-    let style = if mode.is_dark() { Style::dark() } else { Style::light() };
+    let style = if mode.is_dark() {
+        Style::dark()
+    } else {
+        Style::light()
+    };
     // `change` reloads the registered base theme, so overrides come after it.
     Theme::change(mode, window, cx);
     Theme::update(cx, |theme| {

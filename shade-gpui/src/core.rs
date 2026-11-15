@@ -97,7 +97,10 @@ impl AppHost for Bridge {
 /// A queued document mutation. `None`: the job reported its result itself
 /// ([`Core::run_ordered`]) and no `JobDone` is sent.
 pub type Job = Box<
-    dyn FnOnce(Arc<App>) -> Pin<Box<dyn Future<Output = Option<Result<(), String>>> + Send>>
+    dyn FnOnce(
+            Arc<App>,
+        )
+            -> Pin<Box<dyn Future<Output = Option<Result<(), String>>> + Send>>
         + Send,
 >;
 
@@ -153,13 +156,18 @@ impl Core {
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
         self.jobs
-            .send(Box::new(move |app| Box::pin(async move { Some(job(app).await) })))
+            .send(Box::new(move |app| {
+                Box::pin(async move { Some(job(app).await) })
+            }))
             .expect("core job queue closed");
     }
 
     /// Like [`Core::queue`] (runs after every previously queued mutation),
     /// but the result goes to the returned future instead of `JobDone`.
-    pub fn run_ordered<F, Fut, T>(&self, job: F) -> impl Future<Output = Result<T, String>>
+    pub fn run_ordered<F, Fut, T>(
+        &self,
+        job: F,
+    ) -> impl Future<Output = Result<T, String>>
     where
         F: FnOnce(Arc<App>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, String>> + Send + 'static,

@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, px, uniform_list, Context, Entity, IntoElement, ObjectFit, RenderImage,
-    ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
+    div, img, prelude::*, px, uniform_list, Context, Entity, IntoElement, ObjectFit,
+    RenderImage, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle,
+    Window,
 };
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::v_flex;
@@ -62,7 +63,11 @@ impl MediaStrip {
 /// Position of the open document among the displayed pictures.
 pub fn open_position(state: &Store) -> Option<usize> {
     let open = state.open_image_index()?;
-    state.media.displayed.iter().position(|index| *index == open)
+    state
+        .media
+        .displayed
+        .iter()
+        .position(|index| *index == open)
 }
 
 impl Render for MediaStrip {
@@ -82,65 +87,95 @@ impl Render for MediaStrip {
                 })
                 .into_any_element()
         } else {
-            uniform_list("media-strip", count, cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                let store = this.store.clone();
-                let state = store.read(cx);
-                let style = *cx.global::<Style>();
-                let open = state.open_image_index();
-                let mut visible = Vec::new();
-                let rows: Vec<_> = range
-                    .map(|position| {
-                        let index = state.media.displayed[position];
-                        let item = &state.images[index];
-                        visible.push(item.thumbnail_id());
-                        let thumbnail = state.thumbnails.entries.get(&item.thumbnail_id());
-                        let target = store.clone();
-                        let drag_store = store.clone();
-                        let drag_image = match thumbnail {
-                            Some(Thumbnail::Ready { image, .. }) => Some(image.clone()),
-                            _ => None,
-                        };
-                        div().h(px(STRIP_ROW_HEIGHT)).pb(px(6.)).child(
-                            div()
-                                .id(SharedString::from(format!("strip-{}", item.key)))
-                                .size_full()
-                                .rounded(radius::SM)
-                                .overflow_hidden()
-                                .border_1()
-                                .cursor_pointer()
-                                .bg(style.surface)
-                                .map(|tile| match open == Some(index) {
-                                    true => tile.border_color(style.text_muted),
-                                    false => tile
-                                        .border_color(gpui::transparent_black())
-                                        .hover(|tile| tile.border_color(style.border_active)),
-                                })
-                                .relative()
-                                .child(thumbnail_picture(thumbnail, &style))
-                                .children(item.rating.map(|rating| rating_overlay(&item.key, rating)))
-                                .when(item.has_snapshots, |tile| tile.child(edited_dot().absolute().top(px(6.)).right(px(6.))))
-                                .on_drag(DraggedMedia { keys: vec![item.key.clone()] }, move |_, _, _, cx| {
-                                    let image = drag_image.clone();
-                                    let store = drag_store.clone();
-                                    cx.new(|cx| DragThumbnail {
-                                        _subscription: cx.observe(&store, |_, _, cx| cx.notify()),
-                                        store,
-                                        image,
+            uniform_list(
+                "media-strip",
+                count,
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    let store = this.store.clone();
+                    let state = store.read(cx);
+                    let style = *cx.global::<Style>();
+                    let open = state.open_image_index();
+                    let mut visible = Vec::new();
+                    let rows: Vec<_> = range
+                        .map(|position| {
+                            let index = state.media.displayed[position];
+                            let item = &state.images[index];
+                            visible.push(item.thumbnail_id());
+                            let thumbnail =
+                                state.thumbnails.entries.get(&item.thumbnail_id());
+                            let target = store.clone();
+                            let drag_store = store.clone();
+                            let drag_image = match thumbnail {
+                                Some(Thumbnail::Ready { image, .. }) => {
+                                    Some(image.clone())
+                                }
+                                _ => None,
+                            };
+                            div().h(px(STRIP_ROW_HEIGHT)).pb(px(6.)).child(
+                                div()
+                                    .id(SharedString::from(format!("strip-{}", item.key)))
+                                    .size_full()
+                                    .rounded(radius::SM)
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .cursor_pointer()
+                                    .bg(style.surface)
+                                    .map(|tile| match open == Some(index) {
+                                        true => tile.border_color(style.text_muted),
+                                        false => tile
+                                            .border_color(gpui::transparent_black())
+                                            .hover(|tile| {
+                                                tile.border_color(style.border_active)
+                                            }),
                                     })
-                                })
-                                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.open_item(index, cx))),
-                        )
-                    })
-                    .collect();
-                // As in the grid: only the frame's last render (the visible range) reaches the store.
-                this.rendered_thumbnails = visible;
-                let strip = cx.entity();
-                cx.defer(move |cx| {
-                    let visible = strip.read(cx).rendered_thumbnails.clone();
-                    store.update(cx, |s, cx| s.set_visible_thumbnails(visible, cx));
-                });
-                rows
-            }))
+                                    .relative()
+                                    .child(thumbnail_picture(thumbnail, &style))
+                                    .children(
+                                        item.rating.map(|rating| {
+                                            rating_overlay(&item.key, rating)
+                                        }),
+                                    )
+                                    .when(item.has_snapshots, |tile| {
+                                        tile.child(
+                                            edited_dot()
+                                                .absolute()
+                                                .top(px(6.))
+                                                .right(px(6.)),
+                                        )
+                                    })
+                                    .on_drag(
+                                        DraggedMedia {
+                                            keys: vec![item.key.clone()],
+                                        },
+                                        move |_, _, _, cx| {
+                                            let image = drag_image.clone();
+                                            let store = drag_store.clone();
+                                            cx.new(|cx| DragThumbnail {
+                                                _subscription: cx
+                                                    .observe(&store, |_, _, cx| {
+                                                        cx.notify()
+                                                    }),
+                                                store,
+                                                image,
+                                            })
+                                        },
+                                    )
+                                    .on_click(move |_, _, cx| {
+                                        target.update(cx, |s, cx| s.open_item(index, cx))
+                                    }),
+                            )
+                        })
+                        .collect();
+                    // As in the grid: only the frame's last render (the visible range) reaches the store.
+                    this.rendered_thumbnails = visible;
+                    let strip = cx.entity();
+                    cx.defer(move |cx| {
+                        let visible = strip.read(cx).rendered_thumbnails.clone();
+                        store.update(cx, |s, cx| s.set_visible_thumbnails(visible, cx));
+                    });
+                    rows
+                }),
+            )
             .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
@@ -198,7 +233,10 @@ impl Render for DragThumbnail {
             .shadow_lg()
             .opacity(0.9)
             .children(self.image.clone().map(|image| {
-                img(image).size(size).aspect_square().object_fit(ObjectFit::Contain)
+                img(image)
+                    .size(size)
+                    .aspect_square()
+                    .object_fit(ObjectFit::Contain)
             }))
     }
 }

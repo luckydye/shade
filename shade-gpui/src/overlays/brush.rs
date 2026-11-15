@@ -5,8 +5,8 @@
 //! controls live in `views/layer_controls.rs` (they own slider state).
 
 use gpui::{
-    hsla, px, App, BorderStyle, Context, CursorStyle, FillOptions, Hsla, PathBuilder, PathStyle,
-    Window,
+    hsla, px, App, BorderStyle, Context, CursorStyle, FillOptions, Hsla, PathBuilder,
+    PathStyle, Window,
 };
 use shade_canvas::freehand::{freehand_outline, FreehandOutline, FreehandStroke};
 use shade_canvas::types::{Point, Rect};
@@ -32,7 +32,13 @@ pub fn paint_color(erase: bool) -> Hsla {
 }
 
 impl Overlay for BrushOverlay {
-    fn pointer_down(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) -> bool {
         if !store.brush_active() {
             return false;
         }
@@ -41,11 +47,23 @@ impl Overlay for BrushOverlay {
         true
     }
 
-    fn pointer_move(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_move(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         store.extend_stroke(view, pointer.position, cx);
     }
 
-    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_up(
+        &self,
+        store: &mut Store,
+        _: &OverlayView,
+        _: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         store.end_stroke(cx);
     }
 
@@ -77,20 +95,44 @@ impl Overlay for BrushOverlay {
         }
         if let Some(hover) = store.canvas.hover {
             let r = (f64::from(tools.brush.radius) * view.transform.scale).max(2.0);
-            ring(view, hover, r, 3.0, hsla(0., 0., 0., 0.4), BorderStyle::Solid, window);
-            ring(view, hover, r, 1.5, hsla(0., 0., 1., 0.85), BorderStyle::Solid, window);
+            ring(
+                view,
+                hover,
+                r,
+                3.0,
+                hsla(0., 0., 0., 0.4),
+                BorderStyle::Solid,
+                window,
+            );
+            ring(
+                view,
+                hover,
+                r,
+                1.5,
+                hsla(0., 0., 1., 0.85),
+                BorderStyle::Solid,
+                window,
+            );
             disc(view, hover, 1.5, hsla(0., 0., 1., 0.9), window);
         }
     }
 }
 
-pub fn paint_stroke(view: &OverlayView, stroke: &FreehandStroke, erase: bool, window: &mut Window) {
-    let Some(outline) = freehand_outline(&stroke.path, view.artboard_transform(), &stroke.style) else {
+pub fn paint_stroke(
+    view: &OverlayView,
+    stroke: &FreehandStroke,
+    erase: bool,
+    window: &mut Window,
+) {
+    let Some(outline) =
+        freehand_outline(&stroke.path, view.artboard_transform(), &stroke.style)
+    else {
         return;
     };
     // Non-zero: the ribbon crosses itself on tight turns and its round caps
     // overlap it. Even-odd (gpui's default) turns every overlap into a hole.
-    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
+    let mut path =
+        PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
     let at = |x: f64, y: f64| view.window(Point { x, y });
     let circle = |path: &mut PathBuilder, x: f64, y: f64, r: f64| {
         let r = r.max(0.5);
@@ -103,12 +145,24 @@ pub fn paint_stroke(view: &OverlayView, stroke: &FreehandStroke, erase: bool, wi
     };
     match outline {
         FreehandOutline::Dot(dot) => circle(&mut path, dot.x, dot.y, dot.width / 2.0),
-        FreehandOutline::Ribbon { left, right, start, end } => {
-            let points: Vec<_> = left.iter().chain(right.iter().rev()).map(|p| at(p.x, p.y)).collect();
+        FreehandOutline::Ribbon {
+            left,
+            right,
+            start,
+            end,
+        } => {
+            let points: Vec<_> = left
+                .iter()
+                .chain(right.iter().rev())
+                .map(|p| at(p.x, p.y))
+                .collect();
             path.add_polygon(&points, true);
             circle(&mut path, start.x, start.y, start.width / 2.0);
             circle(&mut path, end.x, end.y, end.width / 2.0);
         }
     }
-    window.paint_path(path.build().expect("brush stroke path is valid"), paint_color(erase));
+    window.paint_path(
+        path.build().expect("brush stroke path is valid"),
+        paint_color(erase),
+    );
 }

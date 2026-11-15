@@ -18,9 +18,19 @@ pub const OUTLINE: u32 = 0x60a5fa;
 pub struct TextOverlay;
 
 impl Overlay for TextOverlay {
-    fn pointer_down(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) -> bool {
         let under = store.text_layer_at(view, pointer.position);
-        if store.layer_tools.editing_text.is_some_and(|editing| under != Some(editing)) {
+        if store
+            .layer_tools
+            .editing_text
+            .is_some_and(|editing| under != Some(editing))
+        {
             store.finish_text_editing(cx);
         }
         if store.canvas.tool == Tool::Text {
@@ -40,13 +50,27 @@ impl Overlay for TextOverlay {
         let t = &store.text_layer(idx).expect("hit a text layer").transform;
         let origin = (t.tx, t.ty);
         store.select_layer(idx, cx);
-        let bounds = store.text_bounds(idx).expect("hit a text layer with bounds");
-        store.layer_tools.text_drag = Some(TextDrag { idx, start: pointer.position, origin, bounds, moved: false });
+        let bounds = store
+            .text_bounds(idx)
+            .expect("hit a text layer with bounds");
+        store.layer_tools.text_drag = Some(TextDrag {
+            idx,
+            start: pointer.position,
+            origin,
+            bounds,
+            moved: false,
+        });
         store.begin_live_edits();
         true
     }
 
-    fn pointer_move(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_move(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         let Some(drag) = store.layer_tools.text_drag.as_mut() else {
             return;
         };
@@ -61,17 +85,30 @@ impl Overlay for TextOverlay {
         store.set_text_position(idx, tx, ty, cx);
     }
 
-    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, cx: &mut Context<Store>) {
+    fn pointer_up(
+        &self,
+        store: &mut Store,
+        _: &OverlayView,
+        _: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
         if store.layer_tools.text_drag.take().is_some() {
             store.end_live_edits();
             cx.notify();
         }
     }
 
-    fn cursor(&self, store: &Store, view: &OverlayView, position: Point) -> Option<CursorStyle> {
+    fn cursor(
+        &self,
+        store: &Store,
+        view: &OverlayView,
+        position: Point,
+    ) -> Option<CursorStyle> {
         match store.canvas.tool {
             Tool::Text => Some(CursorStyle::IBeam),
-            Tool::Select if store.text_layer_at(view, position).is_some() => Some(CursorStyle::OpenHand),
+            Tool::Select if store.text_layer_at(view, position).is_some() => {
+                Some(CursorStyle::OpenHand)
+            }
             _ => None,
         }
     }
@@ -87,7 +124,12 @@ impl Overlay for TextOverlay {
         }
         // During a drag, re-rendered bounds arrive late; place the bounds from
         // the press by the move so far instead.
-        let rect = match store.layer_tools.text_drag.as_ref().filter(|d| d.idx == idx) {
+        let rect = match store
+            .layer_tools
+            .text_drag
+            .as_ref()
+            .filter(|d| d.idx == idx)
+        {
             Some(drag) => Rect {
                 x: drag.bounds.x + f64::from(text.transform.tx - drag.origin.0),
                 y: drag.bounds.y + f64::from(text.transform.ty - drag.origin.1),
@@ -101,10 +143,27 @@ impl Overlay for TextOverlay {
         let r = view.rect_to_screen(rect);
         let corners = [
             Point { x: r.x, y: r.y },
-            Point { x: r.x + r.width, y: r.y },
-            Point { x: r.x + r.width, y: r.y + r.height },
-            Point { x: r.x, y: r.y + r.height },
+            Point {
+                x: r.x + r.width,
+                y: r.y,
+            },
+            Point {
+                x: r.x + r.width,
+                y: r.y + r.height,
+            },
+            Point {
+                x: r.x,
+                y: r.y + r.height,
+            },
         ];
-        stroke(view, &corners, true, 1., None, crate::theme::c(OUTLINE), window);
+        stroke(
+            view,
+            &corners,
+            true,
+            1.,
+            None,
+            crate::theme::c(OUTLINE),
+            window,
+        );
     }
 }

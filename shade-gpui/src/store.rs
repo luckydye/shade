@@ -23,7 +23,6 @@ use crate::core::{Core, HostMessage};
 use crate::layer_tools::LayerTools;
 use crate::media::{MediaState, Thumbnails};
 
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Library,
@@ -125,7 +124,8 @@ pub struct Store {
 impl Store {
     pub fn new(core: Arc<Core>, cx: &mut Context<Self>) -> Self {
         let session_path = crate::session::session_path(&core.app.paths.config_dir);
-        let session = crate::session::load(&session_path).expect("failed to load the saved UI state");
+        let session = crate::session::load(&session_path)
+            .expect("failed to load the saved UI state");
         let mut store = Self {
             core,
             view: View::Library,
@@ -189,7 +189,9 @@ impl Store {
         if self.restoring > 0 {
             return;
         }
-        let selected = self.selected_artboard().map(|artboard| artboard.path.clone());
+        let selected = self
+            .selected_artboard()
+            .map(|artboard| artboard.path.clone());
         let session = crate::session::Session {
             active_library: self.active_library.clone(),
             library_zoom: self.session.library_zoom.clone(),
@@ -199,7 +201,10 @@ impl Store {
                 .iter()
                 .map(|artboard| crate::session::SessionArtboard {
                     path: artboard.path.clone(),
-                    center: (artboard.world.x + artboard.width / 2., artboard.world.y + artboard.height / 2.),
+                    center: (
+                        artboard.world.x + artboard.width / 2.,
+                        artboard.world.y + artboard.height / 2.,
+                    ),
                 })
                 .collect(),
             selected,
@@ -225,7 +230,15 @@ impl Store {
         self.restoring = artboards.len();
         let opens = artboards
             .into_iter()
-            .map(|a| (a.path, crate::canvas::OpenMode::Drop(Point { x: a.center.0, y: a.center.1 })))
+            .map(|a| {
+                (
+                    a.path,
+                    crate::canvas::OpenMode::Drop(Point {
+                        x: a.center.0,
+                        y: a.center.1,
+                    }),
+                )
+            })
             .collect();
         self.open_media(opens, cx);
     }
@@ -244,7 +257,11 @@ impl Store {
                     .checked_sub(1)
                     .expect("job finished that was never queued");
                 if let Err(error) = result {
-                    self.notify(gpui_component::notification::NotificationType::Error, error, cx);
+                    self.notify(
+                        gpui_component::notification::NotificationType::Error,
+                        error,
+                        cx,
+                    );
                 }
                 if self.jobs_in_flight == 0 {
                     if let Some(stack) = self.pending_stack.take() {
@@ -372,14 +389,18 @@ impl Store {
     /// while a drag gesture runs (see `live_edits`).
     pub fn queue_edit<T: Send + 'static>(
         &mut self,
-        mutate: impl FnOnce(&mut shade_app::editor::EditorState) -> Result<T, String> + Send + 'static,
+        mutate: impl FnOnce(&mut shade_app::editor::EditorState) -> Result<T, String>
+            + Send
+            + 'static,
     ) {
         match &mut self.live_edits {
             Some(applied) => {
                 *applied = true;
                 self.queue(move |app| async move { app.edit_live(mutate).map(|_| ()) });
             }
-            None => self.queue(move |app| async move { app.edit(mutate).await.map(|_| ()) }),
+            None => {
+                self.queue(move |app| async move { app.edit(mutate).await.map(|_| ()) })
+            }
         }
     }
 
@@ -397,17 +418,27 @@ impl Store {
 
     /// The adjustment layer the inspector edits: the inspected layer when it
     /// is an adjustment layer (see `inspected_layer`).
-    pub fn adjustment_layer(&self) -> Option<(usize, &shade_app::editor::AdjustmentValues)> {
+    pub fn adjustment_layer(
+        &self,
+    ) -> Option<(usize, &shade_app::editor::AdjustmentValues)> {
         let idx = self.inspected_layer()?;
         Some((idx, self.stack.as_ref()?.layers[idx].adjustments.as_ref()?))
     }
 
-    pub fn set_adjustment(&mut self, field: AdjustmentField, value: f32, cx: &mut Context<Self>) {
+    pub fn set_adjustment(
+        &mut self,
+        field: AdjustmentField,
+        value: f32,
+        cx: &mut Context<Self>,
+    ) {
         let Some((layer_idx, _)) = self.adjustment_layer() else {
             return;
         };
-        let values = self.stack.as_mut().expect("adjustment layer implies a stack").layers
-            [layer_idx]
+        let values = self
+            .stack
+            .as_mut()
+            .expect("adjustment layer implies a stack")
+            .layers[layer_idx]
             .adjustments
             .as_mut()
             .expect("adjustment layer has values");
@@ -440,7 +471,9 @@ impl Store {
                 cx.write_to_clipboard(ClipboardItem::new_string(json));
                 self.notify(NotificationType::Success, "Edits copied", cx);
             }
-            Err(error) => self.notify(NotificationType::Error, format!("Copy failed: {error}"), cx),
+            Err(error) => {
+                self.notify(NotificationType::Error, format!("Copy failed: {error}"), cx)
+            }
         }
     }
 
@@ -460,7 +493,10 @@ impl Store {
         let Some(layer_idx) = self.selected_layer else {
             return;
         };
-        let stack = self.stack.as_ref().expect("a selected layer implies a stack");
+        let stack = self
+            .stack
+            .as_ref()
+            .expect("a selected layer implies a stack");
         if stack.layers[layer_idx].kind != "image" {
             self.delete_layer_at(layer_idx, cx);
         }
@@ -484,8 +520,10 @@ impl Store {
                     .collect(),
                 Ok(None) => return,
                 Err(error) => {
-                    this.update(cx, |s, cx| s.set_status(format!("Open failed: {error}"), cx))
-                        .ok();
+                    this.update(cx, |s, cx| {
+                        s.set_status(format!("Open failed: {error}"), cx)
+                    })
+                    .ok();
                     return;
                 }
             };
@@ -528,14 +566,17 @@ impl Store {
             .and_then(|path| path.file_stem())
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_else(|| "export".into());
-        let target = cx.prompt_for_new_path(&directory, Some(&format!("{stem}-edited.jpg")));
+        let target =
+            cx.prompt_for_new_path(&directory, Some(&format!("{stem}-edited.jpg")));
         cx.spawn(async move |this, cx| {
             let path = match target.await.expect("save prompt was dropped") {
                 Ok(Some(path)) => path.to_string_lossy().into_owned(),
                 Ok(None) => return,
                 Err(error) => {
-                    this.update(cx, |s, cx| s.set_status(format!("Export failed: {error}"), cx))
-                        .ok();
+                    this.update(cx, |s, cx| {
+                        s.set_status(format!("Export failed: {error}"), cx)
+                    })
+                    .ok();
                     return;
                 }
             };
@@ -548,7 +589,9 @@ impl Store {
             };
             let exported = exported.await;
             this.update(cx, |s, cx| match exported {
-                Ok(()) => s.notify(NotificationType::Success, format!("Saved {path}"), cx),
+                Ok(()) => {
+                    s.notify(NotificationType::Success, format!("Saved {path}"), cx)
+                }
                 Err(error) => s.set_status(format!("Export failed: {error}"), cx),
             })
             .ok();
@@ -601,7 +644,9 @@ impl Store {
     /// Index of the open document in the active library listing.
     pub fn open_image_index(&self) -> Option<usize> {
         let source = self.document.as_ref()?.source_name.as_ref()?;
-        self.images.iter().position(|image| image.source_name() == source)
+        self.images
+            .iter()
+            .position(|image| image.source_name() == source)
     }
 
     /// Rating of the open document's library item, with the id it is stored
@@ -638,7 +683,9 @@ impl Store {
 }
 
 pub fn display_name(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().expect("rsplit yields at least one item")
+    path.rsplit(['/', '\\'])
+        .next()
+        .expect("rsplit yields at least one item")
 }
 
 /// Wrap a BGRA8 frame as a gpui image without copying or swizzling.

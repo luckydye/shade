@@ -24,14 +24,29 @@ pub struct Placement {
 
 impl Placement {
     /// Above the rect, horizontally centered.
-    pub const TOP: Self = Self { anchor: (0.5, 0.0), origin: (0.5, 1.0) };
+    pub const TOP: Self = Self {
+        anchor: (0.5, 0.0),
+        origin: (0.5, 1.0),
+    };
     /// Below the rect, horizontally centered.
-    pub const BOTTOM: Self = Self { anchor: (0.5, 1.0), origin: (0.5, 0.0) };
+    pub const BOTTOM: Self = Self {
+        anchor: (0.5, 1.0),
+        origin: (0.5, 0.0),
+    };
     /// Above the rect's top-left corner, left-aligned.
-    pub const TOP_LEFT: Self = Self { anchor: (0.0, 0.0), origin: (0.0, 1.0) };
+    pub const TOP_LEFT: Self = Self {
+        anchor: (0.0, 0.0),
+        origin: (0.0, 1.0),
+    };
     /// Above the rect's top-right corner, right-aligned.
-    pub const TOP_RIGHT: Self = Self { anchor: (1.0, 0.0), origin: (1.0, 1.0) };
-    pub const CENTER: Self = Self { anchor: (0.5, 0.5), origin: (0.5, 0.5) };
+    pub const TOP_RIGHT: Self = Self {
+        anchor: (1.0, 0.0),
+        origin: (1.0, 1.0),
+    };
+    pub const CENTER: Self = Self {
+        anchor: (0.5, 0.5),
+        origin: (0.5, 0.5),
+    };
 }
 
 /// Viewport-local point of `placement.anchor` on artboard-local `rect`.
@@ -44,7 +59,13 @@ pub fn anchor_point(view: &OverlayView, rect: Rect, placement: Placement) -> Poi
 
 /// Position `child` so its `placement.origin` sits on the anchor point of
 /// `rect`, shifted by `offset` screen pixels.
-pub fn anchor(view: &OverlayView, rect: Rect, placement: Placement, offset: Point, child: impl IntoElement) -> AnyElement {
+pub fn anchor(
+    view: &OverlayView,
+    rect: Rect,
+    placement: Placement,
+    offset: Point,
+    child: impl IntoElement,
+) -> AnyElement {
     let at = anchor_point(view, rect, placement);
     anchor_at(
         Point {

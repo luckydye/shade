@@ -31,7 +31,11 @@ pub fn render(state: &Store, cx: &App) -> Option<impl IntoElement> {
     )
 }
 
-pub fn panel(title: &'static str, progress: &ProgressState, style: &Style) -> impl IntoElement {
+pub fn panel(
+    title: &'static str,
+    progress: &ProgressState,
+    style: &Style,
+) -> impl IntoElement {
     let known = progress.total > 0;
     let count = if known {
         format!("{}/{}", progress.completed, progress.total)

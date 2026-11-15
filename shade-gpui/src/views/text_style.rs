@@ -2,15 +2,17 @@
 //! section (shade-web `TextLayerEditor.tsx`) and the floating on-canvas bar
 //! (shade-web `TextQuickControls.tsx`).
 
+use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui::{
-    div, prelude::*, px, Context, Entity, Focusable, Hsla, Rgba, SharedString, Subscription,
-    Window,
+    div, prelude::*, px, Context, Entity, Focusable, Hsla, Rgba, SharedString,
+    Subscription, Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_component::input::{Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
-use gpui_component::select::{Select, SelectEvent, SelectItem, SelectState};
+use gpui_component::input::{
+    Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction,
+};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_component::{h_flex, v_flex, IconName, Sizable};
 use shade_app::editor::{TextLayerValues, UpdateTextStyleParams};
 
@@ -88,7 +90,13 @@ impl NumberField {
     }
 
     /// Store `value` (`None` = empty field) on text layer `idx`.
-    pub fn apply(self, idx: usize, value: Option<f32>, store: &mut Store, cx: &mut Context<Store>) {
+    pub fn apply(
+        self,
+        idx: usize,
+        value: Option<f32>,
+        store: &mut Store,
+        cx: &mut Context<Store>,
+    ) {
         let Some(text) = store.text_layer(idx) else {
             return;
         };
@@ -103,7 +111,9 @@ impl NumberField {
         match (self, value) {
             (Self::Size, Some(v)) => params.size_px = Some(v.clamp(1.0, 2000.0).round()),
             (Self::LineHeight, Some(v)) => params.line_height = Some(v.clamp(0.1, 4.0)),
-            (Self::LetterSpacing, Some(v)) => params.letter_spacing = Some(v.clamp(-100.0, 300.0)),
+            (Self::LetterSpacing, Some(v)) => {
+                params.letter_spacing = Some(v.clamp(-100.0, 300.0))
+            }
             (Self::MaxWidth, v) => params.max_width = Some(v.filter(|v| *v > 0.0)),
             (Self::X, Some(v)) => return store.set_text_position(idx, v, ty, cx),
             (Self::Y, Some(v)) => return store.set_text_position(idx, tx, v, cx),
@@ -149,7 +159,9 @@ impl TextStyleEditor {
                 return;
             };
             let font_id = *font_id;
-            target.update(cx, |s, cx| style_patch(s, cx, |p| p.font_id = Some(font_id)));
+            target.update(cx, |s, cx| {
+                style_patch(s, cx, |p| p.font_id = Some(font_id))
+            });
         }));
         let target = store.clone();
         subscriptions.push(cx.subscribe(&weight, move |_, _, event, cx| {
@@ -166,9 +178,18 @@ impl TextStyleEditor {
             };
             let rgba = Rgba::from(*color);
             target.update(cx, |s, cx| {
-                let alpha = s.selected_text_layer().map_or(1.0, |(_, t)| t.style.color[3]);
-                let linear = [srgb_to_linear(rgba.r), srgb_to_linear(rgba.g), srgb_to_linear(rgba.b), alpha];
-                if s.selected_text_layer().is_some_and(|(_, t)| colors_match(t.style.color, linear)) {
+                let alpha = s
+                    .selected_text_layer()
+                    .map_or(1.0, |(_, t)| t.style.color[3]);
+                let linear = [
+                    srgb_to_linear(rgba.r),
+                    srgb_to_linear(rgba.g),
+                    srgb_to_linear(rgba.b),
+                    alpha,
+                ];
+                if s.selected_text_layer()
+                    .is_some_and(|(_, t)| colors_match(t.style.color, linear))
+                {
                     return;
                 }
                 style_patch(s, cx, |p| p.color = Some(linear));
@@ -191,22 +212,28 @@ impl TextStyleEditor {
                     }
                 });
                 let target = store.clone();
-                subscriptions.push(cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
-                    if !matches!(event, InputEvent::Change) {
-                        return;
-                    }
-                    let text = input.read(cx).value();
-                    let value = text.trim().parse::<f32>().ok().filter(|v| v.is_finite());
-                    // Only max width treats an empty field as a value (no wrap).
-                    if value.is_none() && !(field == NumberField::MaxWidth && text.trim().is_empty()) {
-                        return;
-                    }
-                    target.update(cx, |s, cx| {
-                        if let Some((idx, _)) = s.selected_text_layer() {
-                            field.apply(idx, value, s, cx);
+                subscriptions.push(cx.subscribe(
+                    &input,
+                    move |_, input, event: &InputEvent, cx| {
+                        if !matches!(event, InputEvent::Change) {
+                            return;
                         }
-                    });
-                }));
+                        let text = input.read(cx).value();
+                        let value =
+                            text.trim().parse::<f32>().ok().filter(|v| v.is_finite());
+                        // Only max width treats an empty field as a value (no wrap).
+                        if value.is_none()
+                            && !(field == NumberField::MaxWidth && text.trim().is_empty())
+                        {
+                            return;
+                        }
+                        target.update(cx, |s, cx| {
+                            if let Some((idx, _)) = s.selected_text_layer() {
+                                field.apply(idx, value, s, cx);
+                            }
+                        });
+                    },
+                ));
                 let target = store.clone();
                 subscriptions.push(cx.subscribe_in(
                     &input,
@@ -223,7 +250,9 @@ impl TextStyleEditor {
                             .and_then(|(_, text)| field.value(text))
                             .unwrap_or(0.0);
                         let next = current + sign * field.step();
-                        input.update(cx, |i, cx| i.set_value(field.format(Some(next)), window, cx));
+                        input.update(cx, |i, cx| {
+                            i.set_value(field.format(Some(next)), window, cx)
+                        });
                         target.update(cx, |s, cx| {
                             if let Some((idx, _)) = s.selected_text_layer() {
                                 field.apply(idx, Some(next), s, cx);
@@ -235,9 +264,13 @@ impl TextStyleEditor {
             })
             .collect();
 
-        subscriptions.push(cx.observe_in(&store, window, |this: &mut Self, _, window, cx| {
-            this.sync(window, cx);
-        }));
+        subscriptions.push(cx.observe_in(
+            &store,
+            window,
+            |this: &mut Self, _, window, cx| {
+                this.sync(window, cx);
+            },
+        ));
         let mut editor = Self {
             store,
             layout,
@@ -272,7 +305,8 @@ impl TextStyleEditor {
             })
             .collect();
         let font_ids: Vec<u64> = fonts.iter().map(|f| f.value).collect();
-        let (font_id, weight, color) = (text.style.font_id, text.style.weight, text.style.color);
+        let (font_id, weight, color) =
+            (text.style.font_id, text.style.weight, text.style.color);
         let values: Vec<(Entity<InputState>, String)> = self
             .numbers
             .iter()
@@ -283,10 +317,12 @@ impl TextStyleEditor {
             self.font.update(cx, |s, cx| s.set_items(fonts, window, cx));
         }
         if self.font.read(cx).selected_value() != Some(&font_id) {
-            self.font.update(cx, |s, cx| s.set_selected_value(&font_id, window, cx));
+            self.font
+                .update(cx, |s, cx| s.set_selected_value(&font_id, window, cx));
         }
         if self.weight.read(cx).selected_value() != Some(&weight) {
-            self.weight.update(cx, |s, cx| s.set_selected_value(&weight, window, cx));
+            self.weight
+                .update(cx, |s, cx| s.set_selected_value(&weight, window, cx));
         }
         for (input, value) in values {
             let editing = input.read(cx).focus_handle(cx).is_focused(window);
@@ -303,7 +339,12 @@ impl TextStyleEditor {
         let shown = self.color.read(cx).value().map(Rgba::from);
         let differs = shown.is_none_or(|c| {
             colors_match(
-                [srgb_to_linear(c.r), srgb_to_linear(c.g), srgb_to_linear(c.b), color[3]],
+                [
+                    srgb_to_linear(c.r),
+                    srgb_to_linear(c.g),
+                    srgb_to_linear(c.b),
+                    color[3],
+                ],
                 color,
             )
             .then_some(())
@@ -325,24 +366,36 @@ impl TextStyleEditor {
     }
 
     /// Filled field typing a number (`field`), with an optional short label inside.
-    pub fn number_field(&self, field: NumberField, prefix: Option<&'static str>, style: &Style) -> impl IntoElement {
+    pub fn number_field(
+        &self,
+        field: NumberField,
+        prefix: Option<&'static str>,
+        style: &Style,
+    ) -> impl IntoElement {
         let (_, input) = self
             .numbers
             .iter()
             .find(|(f, _)| *f == field)
             .expect("field exists in this layout");
         field_box(style).flex_1().min_w_0().child(
-            Input::new(input)
-                .appearance(false)
-                .small()
-                .when_some(prefix, |input, prefix| {
-                    input.prefix(div().w(px(14.)).text_color(style.text_faint).child(prefix))
-                }),
+            Input::new(input).appearance(false).small().when_some(
+                prefix,
+                |input, prefix| {
+                    input.prefix(
+                        div().w(px(14.)).text_color(style.text_faint).child(prefix),
+                    )
+                },
+            ),
         )
     }
 
     /// Segmented align control.
-    pub fn align_segments(&self, idx: usize, align: &str, style: &Style) -> impl IntoElement {
+    pub fn align_segments(
+        &self,
+        idx: usize,
+        align: &str,
+        style: &Style,
+    ) -> impl IntoElement {
         let style = *style;
         h_flex()
             .flex_1()
@@ -366,7 +419,9 @@ impl TextStyleEditor {
                     .text_size(FONT_SIZE_SM)
                     .map(|segment| match selected {
                         true => segment.bg(style.surface_active).text_color(style.text),
-                        false => segment.text_color(style.text_muted).hover(|s| s.text_color(style.text)),
+                        false => segment
+                            .text_color(style.text_muted)
+                            .hover(|s| s.text_color(style.text)),
                     })
                     .child(capitalize(value))
                     .on_click(move |_, _, cx| {
@@ -385,7 +440,12 @@ impl TextStyleEditor {
     }
 
     /// Italic as a toggle beside the align control.
-    pub fn italic_button(&self, idx: usize, italic: bool, style: &Style) -> impl IntoElement {
+    pub fn italic_button(
+        &self,
+        idx: usize,
+        italic: bool,
+        style: &Style,
+    ) -> impl IntoElement {
         let style = *style;
         let store = self.store.clone();
         div()
@@ -424,9 +484,12 @@ impl TextStyleEditor {
         let idx = shown.idx;
         let fonts = self.store.clone();
         let column = |label: &'static str, field: NumberField| {
-            v_flex().flex_1().min_w_0().gap(px(6.)).child(group_label(label, style)).child(
-                h_flex().child(self.number_field(field, None, style)),
-            )
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .child(group_label(label, style))
+                .child(h_flex().child(self.number_field(field, None, style)))
         };
         v_flex()
             .gap(px(6.))
@@ -440,29 +503,57 @@ impl TextStyleEditor {
                             .xsmall()
                             .icon(IconName::Ellipsis)
                             .tooltip("Font actions")
-                            .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |menu, _, _| {
-                                let (upload, prune) = (fonts.clone(), fonts.clone());
-                                menu.item(PopupMenuItem::new("Upload Font…").on_click(move |_, _, cx| {
-                                    upload.update(cx, |s, cx| s.add_font_file(idx, cx))
-                                }))
-                                .item(PopupMenuItem::new("Prune Unused Fonts").on_click(move |_, _, cx| {
-                                    prune.update(cx, |s, cx| s.prune_fonts(cx))
-                                }))
-                            }),
+                            .dropdown_menu_with_anchor(
+                                gpui::Anchor::TopRight,
+                                move |menu, _, _| {
+                                    let (upload, prune) = (fonts.clone(), fonts.clone());
+                                    menu.item(
+                                        PopupMenuItem::new("Upload Font…").on_click(
+                                            move |_, _, cx| {
+                                                upload.update(cx, |s, cx| {
+                                                    s.add_font_file(idx, cx)
+                                                })
+                                            },
+                                        ),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new("Prune Unused Fonts")
+                                            .on_click(move |_, _, cx| {
+                                                prune
+                                                    .update(cx, |s, cx| s.prune_fonts(cx))
+                                            }),
+                                    )
+                                },
+                            ),
                     ),
             )
-            .child(select_box(Select::new(&self.font).small().appearance(false).w_full(), style))
+            .child(select_box(
+                Select::new(&self.font).small().appearance(false).w_full(),
+                style,
+            ))
             .child(
                 h_flex()
                     .gap(px(6.))
-                    .child(select_box(Select::new(&self.weight).small().appearance(false).w_full(), style).flex_1().min_w_0())
+                    .child(
+                        select_box(
+                            Select::new(&self.weight).small().appearance(false).w_full(),
+                            style,
+                        )
+                        .flex_1()
+                        .min_w_0(),
+                    )
                     .child(
                         field_box(style)
                             .flex_1()
                             .min_w_0()
                             .gap(spacing::XS4)
                             .child(ColorPicker::new(&self.color))
-                            .child(div().text_size(FONT_SIZE_SM).text_color(style.text_muted).child("Color")),
+                            .child(
+                                div()
+                                    .text_size(FONT_SIZE_SM)
+                                    .text_color(style.text_muted)
+                                    .child("Color"),
+                            ),
                     ),
             )
             .child(
@@ -480,7 +571,11 @@ impl TextStyleEditor {
                     .child(self.italic_button(idx, shown.italic, style)),
             )
             .child(group_label("Max width", style))
-            .child(h_flex().child(self.number_field(NumberField::MaxWidth, Some("W"), style)))
+            .child(h_flex().child(self.number_field(
+                NumberField::MaxWidth,
+                Some("W"),
+                style,
+            )))
             .child(group_label("Position", style))
             .child(
                 h_flex()
@@ -505,11 +600,16 @@ impl TextStyleEditor {
 impl Render for TextStyleEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = *cx.global::<Style>();
-        let Some(shown) = self.store.read(cx).selected_text_layer().map(|(idx, text)| ShownText {
-            idx,
-            italic: text.style.italic,
-            align: text.style.align.clone(),
-        }) else {
+        let Some(shown) = self
+            .store
+            .read(cx)
+            .selected_text_layer()
+            .map(|(idx, text)| ShownText {
+                idx,
+                italic: text.style.italic,
+                align: text.style.align.clone(),
+            })
+        else {
             return div().into_any_element();
         };
         match self.layout {

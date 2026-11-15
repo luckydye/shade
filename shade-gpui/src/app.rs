@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui::{
-    div, ease_out_quint, prelude::*, px, size, AnyElement, App, Bounds, Context, Entity, FocusHandle, PromptLevel,
-    Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, ease_out_quint, prelude::*, px, size, AnyElement, App, Bounds, Context, Entity,
+    FocusHandle, PromptLevel, Subscription, Task, TitlebarOptions, Window, WindowBounds,
+    WindowOptions,
 };
 use gpui_component::{v_flex, ActiveTheme, Root};
 
@@ -16,8 +17,8 @@ use crate::actions::*;
 use crate::core::{Core, HostMessage};
 use crate::store::{Store, View};
 use crate::theme;
-use crate::views::layer_controls::LayerControls;
 use crate::views::inspector::PANEL_INSET_PX;
+use crate::views::layer_controls::LayerControls;
 use crate::views::media_panels::COLLECTION_SIDEBAR_WIDTH;
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 use crate::views::{editor, inspector::Inspector, library::LibraryView, toolbar};
@@ -72,8 +73,21 @@ pub struct Card {
 impl TransitionFrame {
     pub fn resting(view: View) -> Self {
         match view {
-            View::Library => Self { library_y: Some(0.), editor: None, dim: 0., morph: None },
-            View::Editor => Self { library_y: None, editor: Some(Card { inset: 0., opacity: 1. }), dim: 0., morph: None },
+            View::Library => Self {
+                library_y: Some(0.),
+                editor: None,
+                dim: 0.,
+                morph: None,
+            },
+            View::Editor => Self {
+                library_y: None,
+                editor: Some(Card {
+                    inset: 0.,
+                    opacity: 1.,
+                }),
+                dim: 0.,
+                morph: None,
+            },
         }
     }
 
@@ -90,9 +104,15 @@ impl TransitionFrame {
         let zoom = ease_out_quint()(p);
         Self {
             library_y: Some(library_y),
-            editor: (p > 0.).then_some(Card { inset: CARD_INSET * (1. - zoom), opacity: (p / 0.35).min(1.) }),
+            editor: (p > 0.).then_some(Card {
+                inset: CARD_INSET * (1. - zoom),
+                opacity: (p / 0.35).min(1.),
+            }),
             dim: LIBRARY_DIM * ease_out_cubic(t),
-            morph: Some(Morph { at: zoom, opacity: morph_opacity(t, 0.15) }),
+            morph: Some(Morph {
+                at: zoom,
+                opacity: morph_opacity(t, 0.15),
+            }),
         }
     }
 
@@ -103,10 +123,16 @@ impl TransitionFrame {
         let shrink = p * p * p;
         Self {
             library_y: Some(LIBRARY_SINK * (1. - ease_out_cubic(t))),
-            editor: (p < 1.).then_some(Card { inset: CARD_INSET * shrink, opacity: 1. - p }),
+            editor: (p < 1.).then_some(Card {
+                inset: CARD_INSET * shrink,
+                opacity: 1. - p,
+            }),
             dim: LIBRARY_DIM * (1. - ease_out_cubic(t)),
             // Covers the photo strip almost at once, so it leaves quickly.
-            morph: Some(Morph { at: 1. - ease_in_out_cubic(t), opacity: morph_opacity(t, 0.06) }),
+            morph: Some(Morph {
+                at: 1. - ease_in_out_cubic(t),
+                opacity: morph_opacity(t, 0.06),
+            }),
         }
     }
 }
@@ -116,7 +142,11 @@ pub fn ease_out_cubic(t: f32) -> f32 {
 }
 
 pub fn ease_in_out_cubic(t: f32) -> f32 {
-    if t < 0.5 { 4. * t * t * t } else { 1. - (-2. * t + 2.).powi(3) / 2. }
+    if t < 0.5 {
+        4. * t * t * t
+    } else {
+        1. - (-2. * t + 2.).powi(3) / 2.
+    }
 }
 
 /// A running switch away from `from`.
@@ -156,9 +186,8 @@ impl ShadeApp {
         // Messages are applied strictly in arrival order on the foreground.
         let pump = cx.spawn_in(window, async move |this, cx| {
             while let Some(message) = messages.next().await {
-                let delivered = this.update_in(cx, |this, window, cx| {
-                    this.deliver(message, window, cx)
-                });
+                let delivered = this
+                    .update_in(cx, |this, window, cx| this.deliver(message, window, cx));
                 if delivered.is_err() {
                     break;
                 }
@@ -187,12 +216,18 @@ impl ShadeApp {
         }
     }
 
-    pub fn deliver(&mut self, message: HostMessage, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn deliver(
+        &mut self,
+        message: HostMessage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let HostMessage::ConfirmPairing { message, reply } = message else {
             self.store.update(cx, |store, cx| store.handle(message, cx));
             return;
         };
-        let answer = window.prompt(PromptLevel::Info, &message, None, &["Pair", "Deny"], cx);
+        let answer =
+            window.prompt(PromptLevel::Info, &message, None, &["Pair", "Deny"], cx);
         cx.spawn(async move |_, _| {
             let pair = answer.await == Ok(0);
             // The core waits on this; it only goes away while quitting.
@@ -201,7 +236,11 @@ impl ShadeApp {
         .detach();
     }
 
-    pub fn open_window(core: Arc<Core>, messages: UnboundedReceiver<HostMessage>, cx: &mut App) {
+    pub fn open_window(
+        core: Arc<Core>,
+        messages: UnboundedReceiver<HostMessage>,
+        cx: &mut App,
+    ) {
         let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -225,7 +264,11 @@ impl ShadeApp {
 }
 
 impl Render for ShadeApp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         // Evict replaced images from the sprite atlas before drawing the new frame.
         let drops = self
             .store
@@ -239,10 +282,19 @@ impl Render for ShadeApp {
         let view = self.store.read(cx).view;
         let frame = self.transition_frame(view, window, cx);
         let state = self.store.read(cx);
-        let library = frame.library_y.map(|_| self.library.clone().into_any_element());
+        let library = frame
+            .library_y
+            .map(|_| self.library.clone().into_any_element());
         let editor = frame.editor.map(|_| {
-            editor::render(&self.store, state, self.media_strip.clone(), self.inspector.clone(), self.layer_controls.clone(), cx)
-                .into_any_element()
+            editor::render(
+                &self.store,
+                state,
+                self.media_strip.clone(),
+                self.inspector.clone(),
+                self.layer_controls.clone(),
+                cx,
+            )
+            .into_any_element()
         });
         let body = stacked_views(library, editor, frame, cx.global::<theme::Style>());
         let s = &self.store;
@@ -292,9 +344,17 @@ impl Render for ShadeApp {
 
 impl ShadeApp {
     /// The frame to draw for `view`: a change starts a transition.
-    pub fn transition_frame(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) -> TransitionFrame {
+    pub fn transition_frame(
+        &mut self,
+        view: View,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> TransitionFrame {
         if view != self.shown_view {
-            self.transition = Some(ViewTransition { from: self.shown_view, started: Instant::now() });
+            self.transition = Some(ViewTransition {
+                from: self.shown_view,
+                started: Instant::now(),
+            });
             self.shown_view = view;
         }
         let Some(transition) = &self.transition else {
@@ -316,7 +376,8 @@ impl ShadeApp {
         let sidebar_shift = frame.morph.map_or(0., |morph| -SIDEBAR_SLIDE * morph.at);
         let moved = self.store.update(cx, |s, _| {
             s.set_viewport_frozen(running);
-            std::mem::replace(&mut s.library_sidebar_shift, sidebar_shift) != sidebar_shift
+            std::mem::replace(&mut s.library_sidebar_shift, sidebar_shift)
+                != sidebar_shift
         });
         if moved {
             self.library.update(cx, |_, cx| cx.notify());
@@ -343,11 +404,18 @@ pub fn stacked_views(
         .relative()
         .size_full()
         .overflow_hidden()
-        .children(library.zip(frame.library_y).map(|(library, y)| {
-            div().absolute().size_full().top(px(y)).child(library)
-        }))
+        .children(
+            library.zip(frame.library_y).map(|(library, y)| {
+                div().absolute().size_full().top(px(y)).child(library)
+            }),
+        )
         .when(frame.dim > 0., |stack| {
-            stack.child(div().absolute().inset_0().bg(gpui::black().opacity(frame.dim)))
+            stack.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui::black().opacity(frame.dim)),
+            )
         })
         .children(editor.zip(frame.editor).map(|(editor, card)| {
             let corner = CARD_RADIUS * (card.inset / CARD_INSET).min(1.);

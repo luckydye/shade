@@ -3,7 +3,10 @@
 //! frame fields, reset, and the layer transform fields. The crop aspect preset
 //! lives in the crop tool's settings pill. Fields commit on Enter or blur.
 
-use gpui::{div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Subscription, Window};
+use gpui::{
+    div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Subscription,
+    Window,
+};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Sizable};
@@ -51,7 +54,10 @@ impl PanelField {
     }
 
     pub fn is_frame(self) -> bool {
-        matches!(self, Self::FrameX | Self::FrameY | Self::FrameWidth | Self::FrameHeight)
+        matches!(
+            self,
+            Self::FrameX | Self::FrameY | Self::FrameWidth | Self::FrameHeight
+        )
     }
 
     /// Current value shown in the field (rotation in degrees).
@@ -86,23 +92,42 @@ impl PanelField {
     /// Commit `value` typed into this field.
     pub fn commit(self, store: &mut Store, value: f64, cx: &mut Context<Store>) {
         if self.is_frame() {
-            let Some(frame) = store.committed_frame() else { return };
+            let Some(frame) = store.committed_frame() else {
+                return;
+            };
             let frame = match self {
                 Self::FrameX => Rect { x: value, ..frame },
                 Self::FrameY => Rect { y: value, ..frame },
-                Self::FrameWidth => Rect { width: value, ..frame },
-                _ => Rect { height: value, ..frame },
+                Self::FrameWidth => Rect {
+                    width: value,
+                    ..frame
+                },
+                _ => Rect {
+                    height: value,
+                    ..frame
+                },
             };
             store.set_frame(frame, cx);
             return;
         }
-        let Some((idx, t)) = store.transform_target() else { return };
+        let Some((idx, t)) = store.transform_target() else {
+            return;
+        };
         let next = match self {
             Self::PositionX => ImageTransform { tx: value, ..t },
             Self::PositionY => ImageTransform { ty: value, ..t },
-            Self::ScaleX => ImageTransform { scale_x: value, ..t },
-            Self::ScaleY => ImageTransform { scale_y: value, ..t },
-            _ => ImageTransform { rotation: value.to_radians(), ..t },
+            Self::ScaleX => ImageTransform {
+                scale_x: value,
+                ..t
+            },
+            Self::ScaleY => ImageTransform {
+                scale_y: value,
+                ..t
+            },
+            _ => ImageTransform {
+                rotation: value.to_radians(),
+                ..t
+            },
         };
         if next != t {
             store.set_image_transform(idx, next, cx);
@@ -117,30 +142,46 @@ pub struct FramePanel {
 }
 
 impl FramePanel {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut subscriptions = Vec::new();
         let fields = PanelField::ALL
             .into_iter()
             .map(|field| {
                 let input = cx.new(|cx| InputState::new(window, cx));
                 let target = store.clone();
-                subscriptions.push(cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
-                    if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        return;
-                    }
-                    let text = input.read(cx).value();
-                    let Ok(value) = text.trim().parse::<f64>() else { return };
-                    if value.is_finite() {
-                        target.update(cx, |s, cx| field.commit(s, value, cx));
-                    }
-                }));
+                subscriptions.push(cx.subscribe(
+                    &input,
+                    move |_, input, event: &InputEvent, cx| {
+                        if !matches!(
+                            event,
+                            InputEvent::PressEnter { .. } | InputEvent::Blur
+                        ) {
+                            return;
+                        }
+                        let text = input.read(cx).value();
+                        let Ok(value) = text.trim().parse::<f64>() else {
+                            return;
+                        };
+                        if value.is_finite() {
+                            target.update(cx, |s, cx| field.commit(s, value, cx));
+                        }
+                    },
+                ));
                 (field, input)
             })
             .collect();
-        subscriptions.push(cx.observe_in(&store, window, |this: &mut Self, _, window, cx| {
-            this.sync_fields(window, cx);
-            cx.notify();
-        }));
+        subscriptions.push(cx.observe_in(
+            &store,
+            window,
+            |this: &mut Self, _, window, cx| {
+                this.sync_fields(window, cx);
+                cx.notify();
+            },
+        ));
         Self {
             store,
             fields,
@@ -151,7 +192,9 @@ impl FramePanel {
     /// Show the store's values in every field that is not being edited.
     pub fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (field, input) in &self.fields {
-            let Some(value) = field.value(self.store.read(cx)) else { continue };
+            let Some(value) = field.value(self.store.read(cx)) else {
+                continue;
+            };
             let text = field.format(value);
             let editing = input.read(cx).focus_handle(cx).is_focused(window);
             if !editing && input.read(cx).value() != text {
@@ -167,15 +210,14 @@ impl FramePanel {
             .iter()
             .find(|(f, _)| *f == field)
             .expect("every panel field has an input");
-        field_box(style)
-            .flex_1()
-            .min_w_0()
-            .child(
-                Input::new(input)
-                    .appearance(false)
-                    .small()
-                    .prefix(div().w(px(14.)).text_color(style.text_faint).child(field.prefix())),
-            )
+        field_box(style).flex_1().min_w_0().child(
+            Input::new(input).appearance(false).small().prefix(
+                div()
+                    .w(px(14.))
+                    .text_color(style.text_faint)
+                    .child(field.prefix()),
+            ),
+        )
     }
 }
 
@@ -196,12 +238,18 @@ pub fn field_box(style: &Style) -> gpui::Div {
 /// but draws at its own; an auto-height wrapper lets the box center it, and
 /// the select brings its own side padding.
 pub fn select_box(select: impl IntoElement, style: &Style) -> gpui::Div {
-    field_box(style).px(px(0.)).child(div().w_full().child(select))
+    field_box(style)
+        .px(px(0.))
+        .child(div().w_full().child(select))
 }
 
 /// Small label above a group of fields.
 pub fn group_label(label: &'static str, style: &Style) -> impl IntoElement {
-    div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_muted).child(label)
+    div()
+        .pt(px(4.))
+        .text_size(FONT_SIZE_SM)
+        .text_color(style.text_muted)
+        .child(label)
 }
 
 impl Render for FramePanel {
@@ -212,7 +260,12 @@ impl Render for FramePanel {
             return div();
         };
         let target = self.store.clone();
-        let pair = |a: PanelField, b: PanelField| h_flex().gap(px(6.)).child(self.field(a, &style)).child(self.field(b, &style));
+        let pair = |a: PanelField, b: PanelField| {
+            h_flex()
+                .gap(px(6.))
+                .child(self.field(a, &style))
+                .child(self.field(b, &style))
+        };
         let size = format!("{} × {}", frame.width, frame.height);
         v_flex()
             .gap(px(6.))
@@ -223,14 +276,22 @@ impl Render for FramePanel {
                     .child(
                         h_flex()
                             .gap(px(6.))
-                            .child(div().pt(px(4.)).text_size(FONT_SIZE_SM).text_color(style.text_faint).child(size))
+                            .child(
+                                div()
+                                    .pt(px(4.))
+                                    .text_size(FONT_SIZE_SM)
+                                    .text_color(style.text_faint)
+                                    .child(size),
+                            )
                             .child(
                                 Button::new("frame-reset")
                                     .ghost()
                                     .small()
                                     .label("Reset")
                                     .tooltip("Reset the frame to the image")
-                                    .on_click(move |_, _, cx| target.update(cx, |s, cx| s.reset_frame(cx))),
+                                    .on_click(move |_, _, cx| {
+                                        target.update(cx, |s, cx| s.reset_frame(cx))
+                                    }),
                             ),
                     ),
             )

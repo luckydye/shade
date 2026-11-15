@@ -20,16 +20,26 @@ pub fn payload(
     cx: &mut App,
 ) -> Option<ExternalDragPayload> {
     let state = store.read(cx);
-    let items: Vec<MediaItem> = keys.iter().filter_map(|key| state.item_by_key(key).cloned()).collect();
-    let local: Option<Vec<PathBuf>> =
-        items.iter().map(|item| item.local_file_path().map(PathBuf::from)).collect();
+    let items: Vec<MediaItem> = keys
+        .iter()
+        .filter_map(|key| state.item_by_key(key).cloned())
+        .collect();
+    let local: Option<Vec<PathBuf>> = items
+        .iter()
+        .map(|item| item.local_file_path().map(PathBuf::from))
+        .collect();
     if let Some(paths) = local {
-        return (!paths.is_empty())
-            .then(|| ExternalDragPayload::Files(FileDragPaths::new(paths.into_iter().map(|path| (path, false)))));
+        return (!paths.is_empty()).then(|| {
+            ExternalDragPayload::Files(FileDragPaths::new(
+                paths.into_iter().map(|path| (path, false)),
+            ))
+        });
     }
     #[cfg(target_os = "macos")]
     if let Err(error) = promise::start(store, items, window, cx) {
-        store.update(cx, |s, cx| s.set_status(format!("Drag out failed: {error}"), cx));
+        store.update(cx, |s, cx| {
+            s.set_status(format!("Drag out failed: {error}"), cx)
+        });
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window;
@@ -49,9 +59,12 @@ mod promise {
     use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker};
     use objc2_app_kit::{
         NSApp, NSDraggingItem, NSDraggingSession, NSEventType, NSFilePromiseProvider,
-        NSFilePromiseProviderDelegate, NSImage, NSImageNameMultipleDocuments, NSPasteboardWriting,
+        NSFilePromiseProviderDelegate, NSImage, NSImageNameMultipleDocuments,
+        NSPasteboardWriting,
     };
-    use objc2_foundation::{NSArray, NSError, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURL};
+    use objc2_foundation::{
+        NSArray, NSError, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURL,
+    };
     use shade_app::media::MediaItem;
 
     use crate::core::Core;
@@ -76,14 +89,21 @@ mod promise {
 
         unsafe impl NSFilePromiseProviderDelegate for PromiseDelegate {
             #[unsafe(method_id(filePromiseProvider:fileNameForType:))]
-            fn file_name(&self, _provider: &NSFilePromiseProvider, _file_type: &NSString) -> Retained<NSString> {
+            fn file_name(
+                &self,
+                _provider: &NSFilePromiseProvider,
+                _file_type: &NSString,
+            ) -> Retained<NSString> {
                 NSString::from_str(&self.ivars().item.name)
             }
 
             /// A queue per promise, so several dropped items download in
             /// parallel and none of them blocks the main thread.
             #[unsafe(method_id(operationQueueForFilePromiseProvider:))]
-            fn operation_queue(&self, _provider: &NSFilePromiseProvider) -> Retained<NSOperationQueue> {
+            fn operation_queue(
+                &self,
+                _provider: &NSFilePromiseProvider,
+            ) -> Retained<NSOperationQueue> {
                 NSOperationQueue::new()
             }
 
@@ -98,7 +118,10 @@ mod promise {
                     Ok(()) => completion.call((std::ptr::null_mut(),)),
                     Err(message) => {
                         // The receiver is gone only while the app quits.
-                        let _ = self.ivars().failures.unbounded_send(format!("{}: {message}", self.ivars().item.name));
+                        let _ = self.ivars().failures.unbounded_send(format!(
+                            "{}: {message}",
+                            self.ivars().item.name
+                        ));
                         let error = NSError::new(1, &NSString::from_str("ShadeDragOut"));
                         completion.call((Retained::as_ptr(&error).cast_mut(),));
                     }
@@ -116,39 +139,61 @@ mod promise {
         /// Fetch the item on the core runtime and write it to `url`. Blocks
         /// the promise's own operation queue until done.
         pub fn write(&self, url: &NSURL) -> Result<(), String> {
-            let destination = url.to_file_path().ok_or("drop destination is not a file URL")?;
+            let destination = url
+                .to_file_path()
+                .ok_or("drop destination is not a file URL")?;
             let item = self.ivars().item.clone();
             let bytes = futures::executor::block_on(
-                self.ivars().core.spawn(|app| async move { app.load_media_bytes(&item).await }),
+                self.ivars()
+                    .core
+                    .spawn(|app| async move { app.load_media_bytes(&item).await }),
             )?;
-            std::fs::write(&destination, bytes).map_err(|error| format!("{}: {error}", destination.display()))
+            std::fs::write(&destination, bytes)
+                .map_err(|error| format!("{}: {error}", destination.display()))
         }
     }
 
     /// Start a native drag of `items` from the current mouse-dragged event and
     /// end gpui's in-app drag, which AppKit's drag session replaces.
-    pub fn start(store: &Entity<Store>, items: Vec<MediaItem>, window: &mut Window, cx: &mut App) -> Result<(), String> {
+    pub fn start(
+        store: &Entity<Store>,
+        items: Vec<MediaItem>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<(), String> {
         let mtm = MainThreadMarker::new().expect("gpui starts drags on the main thread");
         let event = NSApp(mtm).currentEvent().ok_or("no current mouse event")?;
         if event.r#type() != NSEventType::LeftMouseDragged {
             return Err(format!("drag started from a {:?} event", event.r#type()));
         }
         let ns_window = event.window(mtm).ok_or("the drag event has no window")?;
-        let view = ns_window.contentView().ok_or("the window has no content view")?;
+        let view = ns_window
+            .contentView()
+            .ok_or("the window has no content view")?;
         let location = view.convertPoint_fromView(event.locationInWindow(), None);
-        let frame = NSRect::new(NSPoint::new(location.x - 16., location.y - 16.), NSSize::new(32., 32.));
-        let icon = NSImage::imageNamed(unsafe { NSImageNameMultipleDocuments }).ok_or("missing drag icon")?;
+        let frame = NSRect::new(
+            NSPoint::new(location.x - 16., location.y - 16.),
+            NSSize::new(32., 32.),
+        );
+        let icon = NSImage::imageNamed(unsafe { NSImageNameMultipleDocuments })
+            .ok_or("missing drag icon")?;
         let core = store.read(cx).core.clone();
         let (failures, mut failed) = unbounded();
         let dragging_items: Vec<Retained<NSDraggingItem>> = items
             .into_iter()
             .map(|item| {
-                let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> = match item.local_file_path() {
+                let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> = match item
+                    .local_file_path()
+                {
                     Some(path) => ProtocolObject::from_retained(
                         NSURL::from_file_path(path).expect("library paths are absolute"),
                     ),
                     None => {
-                        let delegate = PromiseDelegate::new(PromiseIvars { item, core: core.clone(), failures: failures.clone() });
+                        let delegate = PromiseDelegate::new(PromiseIvars {
+                            item,
+                            core: core.clone(),
+                            failures: failures.clone(),
+                        });
                         let provider = NSFilePromiseProvider::initWithFileType_delegate(
                             NSFilePromiseProvider::alloc(),
                             &NSString::from_str("public.data"),
@@ -160,7 +205,10 @@ mod promise {
                         ProtocolObject::from_retained(provider)
                     }
                 };
-                let dragging_item = NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), &writer);
+                let dragging_item = NSDraggingItem::initWithPasteboardWriter(
+                    NSDraggingItem::alloc(),
+                    &writer,
+                );
                 unsafe { dragging_item.setDraggingFrame_contents(frame, Some(&icon)) };
                 dragging_item
             })
@@ -182,7 +230,9 @@ mod promise {
         // Ends once every promise delegate (and its sender) is released.
         cx.spawn(async move |cx| {
             while let Some(message) = failed.next().await {
-                store.update(cx, |s, cx| s.set_status(format!("Drag out failed: {message}"), cx));
+                store.update(cx, |s, cx| {
+                    s.set_status(format!("Drag out failed: {message}"), cx)
+                });
             }
         })
         .detach();

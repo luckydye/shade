@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, size, Context, ExternalPaths, ObjectFit, SharedString,
+    canvas, div, img, prelude::*, px, size, Context, ExternalPaths, ObjectFit,
+    SharedString,
 };
 use gpui_component::rating::Rating;
 use gpui_component::scroll::ScrollableElement;
@@ -15,7 +16,8 @@ use shade_app::media::MediaGridRow;
 
 use crate::drag_out;
 use crate::media::{
-    plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT, TILE_LABEL_HEIGHT,
+    plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT,
+    TILE_LABEL_HEIGHT,
 };
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style, FONT_SIZE_SM};
@@ -47,7 +49,9 @@ pub fn grid_area(
                     // virtual list's row sizes, which were computed in this frame's render.
                     let width = f32::from(bounds.size.width) - GRID_PADDING * 2.;
                     let width_sink = width_sink.clone();
-                    cx.defer(move |cx| width_sink.update(cx, |s, cx| s.set_grid_width(width, cx)));
+                    cx.defer(move |cx| {
+                        width_sink.update(cx, |s, cx| s.set_grid_width(width, cx))
+                    });
                 },
                 |_, _, _, _| {},
             )
@@ -55,7 +59,9 @@ pub fn grid_area(
             .size_full(),
         )
         .child(grid_body(view, state, style, cx))
-        .when(!state.media.displayed.is_empty(), |area| area.vertical_scrollbar(&view.scroll))
+        .when(!state.media.displayed.is_empty(), |area| {
+            area.vertical_scrollbar(&view.scroll)
+        })
         .on_drag_move(move |event: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
             let inside = event.bounds.contains(&event.event.position);
             let count = inside.then(|| event.drag(cx).paths().len());
@@ -66,11 +72,18 @@ pub fn grid_area(
             drop_store.update(cx, |s, cx| s.upload_paths(paths, cx));
         })
         .children(uploading.map(|count| upload_overlay(count, state, style)))
-        .children((!state.media.selection.selected.is_empty()).then(|| selection_bar(&store, state, style)))
+        .children(
+            (!state.media.selection.selected.is_empty())
+                .then(|| selection_bar(&store, state, style)),
+        )
 }
 
 pub fn upload_overlay(count: usize, state: &Store, style: &Style) -> impl IntoElement {
-    let label = if count == 1 { "Drop 1 File To Upload".to_owned() } else { format!("Drop {count} Files To Upload") };
+    let label = if count == 1 {
+        "Drop 1 File To Upload".to_owned()
+    } else {
+        format!("Drop {count} Files To Upload")
+    };
     div()
         .absolute()
         .inset(spacing::XS3)
@@ -94,9 +107,11 @@ pub fn upload_overlay(count: usize, state: &Store, style: &Style) -> impl IntoEl
                 .bg(style.surface_header)
                 .child(div().text_color(style.text).child(label))
                 .child(
-                    div()
-                        .text_color(style.text_faint)
-                        .child(state.active_library_entry().map_or("Selected library".into(), |l| l.name.clone())),
+                    div().text_color(style.text_faint).child(
+                        state
+                            .active_library_entry()
+                            .map_or("Selected library".into(), |l| l.name.clone()),
+                    ),
                 ),
         )
 }
@@ -112,7 +127,17 @@ pub fn grid_body(
     }
     let sizes: Rc<Vec<_>> = Rc::new(
         (0..state.media.rows.len())
-            .map(|row| size(px(0.), px(state.row_height(row) + if row + 1 < state.media.rows.len() { GRID_GAP } else { 0. })))
+            .map(|row| {
+                size(
+                    px(0.),
+                    px(state.row_height(row)
+                        + if row + 1 < state.media.rows.len() {
+                            GRID_GAP
+                        } else {
+                            0.
+                        }),
+                )
+            })
             .collect(),
     );
     v_virtual_list(cx.entity(), "media-grid", sizes, |this, range, _, cx| {
@@ -162,7 +187,13 @@ pub fn grid_body(
 }
 
 /// `open` is the index of the open document in `state.images`.
-pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: Option<usize>, style: &Style) -> impl IntoElement {
+pub fn tile(
+    store: &gpui::Entity<Store>,
+    state: &Store,
+    position: usize,
+    open: Option<usize>,
+    style: &Style,
+) -> impl IntoElement {
     let item = &state.images[state.media.displayed[position]];
     let selection = &state.media.selection;
     let selected = selection.contains(&item.key);
@@ -200,15 +231,19 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
         .cursor_pointer()
         .map(|tile| {
             if highlighted {
-                tile.border_color(style.border_active).bg(style.surface_active)
+                tile.border_color(style.border_active)
+                    .bg(style.surface_active)
             } else if failed.is_some() {
-                tile.border_color(theme_hex(0xef4444).opacity(0.5)).bg(style.surface_subtle)
+                tile.border_color(theme_hex(0xef4444).opacity(0.5))
+                    .bg(style.surface_subtle)
             } else {
                 tile.border_color(gpui::transparent_black())
                     .hover(|tile| tile.border_color(style.border).bg(style.surface_hover))
             }
         })
-        .when(focused, |tile| tile.border_2().border_color(style.text_muted))
+        .when(focused, |tile| {
+            tile.border_2().border_color(style.text_muted)
+        })
         .child(
             div()
                 .relative()
@@ -234,7 +269,11 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
                         .min_w_0()
                         .truncate()
                         .text_size(FONT_SIZE_SM)
-                        .text_color(if highlighted { style.text } else { style.text_faint })
+                        .text_color(if highlighted {
+                            style.text
+                        } else {
+                            style.text_faint
+                        })
                         .child(item.name.clone()),
                 )
                 .when(item.has_snapshots, |row| row.child(edited_dot())),
@@ -255,15 +294,23 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
                     .text_xs()
                     .map(|check| {
                         if selected {
-                            check.border_color(style.border_active).bg(style.surface_solid_active).text_color(style.text).child("✓")
+                            check
+                                .border_color(style.border_active)
+                                .bg(style.surface_solid_active)
+                                .text_color(style.text)
+                                .child("✓")
                         } else {
-                            check.border_color(gpui::white().opacity(0.45)).bg(gpui::black().opacity(0.35))
+                            check
+                                .border_color(gpui::white().opacity(0.45))
+                                .bg(gpui::black().opacity(0.35))
                         }
                     })
                     .on_click(move |event, _, cx| {
                         cx.stop_propagation();
                         let shift = event.modifiers().shift;
-                        toggle_store.update(cx, |s, cx| s.toggle_selection(&toggle_key, shift, cx));
+                        toggle_store.update(cx, |s, cx| {
+                            s.toggle_selection(&toggle_key, shift, cx)
+                        });
                     }),
             )
         })
@@ -275,7 +322,10 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
             drag_store.update(cx, |s, cx| s.set_upload_drag(None, cx));
             let count = dragged.keys.len();
             let label = format!("image{}", plural(count)).into();
-            cx.new(|_| DragBadge { label, count: Some(count) })
+            cx.new(|_| DragBadge {
+                label,
+                count: Some(count),
+            })
         })
         .external_drag_payload(move |dragged: &DraggedMedia, window, cx| {
             drag_out::payload(&payload_store, &dragged.keys, window, cx)
@@ -284,12 +334,19 @@ pub fn tile(store: &gpui::Entity<Store>, state: &Store, position: usize, open: O
 
 /// The thumbnail of a tile: the image (contained in a square), its load
 /// error, or a placeholder while loading.
-pub fn thumbnail_picture(thumbnail: Option<&Thumbnail>, style: &Style) -> gpui::AnyElement {
+pub fn thumbnail_picture(
+    thumbnail: Option<&Thumbnail>,
+    style: &Style,
+) -> gpui::AnyElement {
     match thumbnail {
         Some(Thumbnail::Ready { image, .. }) => {
             // `img` lays itself out at the image's aspect ratio unless one is set, which
             // makes portrait images taller than the tile and crops them.
-            img(image.clone()).size_full().aspect_square().object_fit(ObjectFit::Contain).into_any_element()
+            img(image.clone())
+                .size_full()
+                .aspect_square()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
         }
         Some(Thumbnail::Failed(error)) => v_flex()
             .size_full()
@@ -297,8 +354,18 @@ pub fn thumbnail_picture(thumbnail: Option<&Thumbnail>, style: &Style) -> gpui::
             .items_center()
             .p(spacing::XS4)
             .bg(gpui::black().opacity(0.8))
-            .child(div().text_color(theme_hex(0xf87171)).child("Thumbnail failed"))
-            .child(div().text_xs().text_color(theme_hex(0xfecaca)).line_clamp(3).child(error.clone()))
+            .child(
+                div()
+                    .text_color(theme_hex(0xf87171))
+                    .child("Thumbnail failed"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme_hex(0xfecaca))
+                    .line_clamp(3)
+                    .child(error.clone()),
+            )
             .into_any_element(),
         None => div().size_full().bg(style.surface_hover).into_any_element(),
     }
@@ -314,9 +381,17 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
         )
     } else if state.media.loading_items || !state.media.listing_complete {
         // A scan lists the whole bucket / tree before items arrive; its total grows meanwhile.
-        let found = state.media.scan.as_ref().map_or(state.images.len() as u64, |scan| scan.total);
+        let found = state
+            .media
+            .scan
+            .as_ref()
+            .map_or(state.images.len() as u64, |scan| scan.total);
         (
-            if found > 0 { format!("Found {found} images...") } else { "Scanning library...".into() },
+            if found > 0 {
+                format!("Found {found} images...")
+            } else {
+                "Scanning library...".into()
+            },
             if state.media.loading_items {
                 "Loading your library.".into()
             } else {
@@ -324,10 +399,16 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
             },
         )
     } else if !state.media.filters.is_empty() {
-        (format!("No media match \"{}\".", state.media.filters.join(", ")), String::new())
+        (
+            format!("No media match \"{}\".", state.media.filters.join(", ")),
+            String::new(),
+        )
     } else {
         (
-            format!("No images found in {}.", library.map_or("this library", |l| l.name.as_str())),
+            format!(
+                "No images found in {}.",
+                library.map_or("this library", |l| l.name.as_str())
+            ),
             String::new(),
         )
     };
@@ -336,22 +417,41 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
         .items_center()
         .pt(spacing::M)
         .gap(spacing::XS4)
-        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.text).child(title))
-        .child(div().max_w(px(384.)).text_color(style.text_faint).child(body))
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(style.text)
+                .child(title),
+        )
+        .child(
+            div()
+                .max_w(px(384.))
+                .text_color(style.text_faint)
+                .child(body),
+        )
 }
 
 /// Read-only stars over the bottom of a picture's thumbnail.
 pub fn rating_overlay(key: &str, rating: u8) -> impl IntoElement {
-    div().absolute().bottom(px(6.)).w_full().flex().justify_center().child(
-        Rating::new(SharedString::from(format!("rating-{key}")))
-            .value(usize::from(rating))
-            .xsmall()
-            .color(theme_hex(AMBER))
-            .disabled(true),
-    )
+    div()
+        .absolute()
+        .bottom(px(6.))
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(
+            Rating::new(SharedString::from(format!("rating-{key}")))
+                .value(usize::from(rating))
+                .xsmall()
+                .color(theme_hex(AMBER))
+                .disabled(true),
+        )
 }
 
 /// Marks a picture that has saved edits (snapshots).
 pub fn edited_dot() -> gpui::Div {
-    div().size(px(8.)).rounded_full().bg(theme_hex(BLUE).opacity(0.9))
+    div()
+        .size(px(8.))
+        .rounded_full()
+        .bg(theme_hex(BLUE).opacity(0.9))
 }

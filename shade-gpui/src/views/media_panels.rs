@@ -12,7 +12,9 @@ use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 use crate::media::{DraggedCollection, DraggedMedia};
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS};
-use crate::views::library::{act, library_select, theme_hex, DragBadge, LibraryView, AMBER};
+use crate::views::library::{
+    act, library_select, theme_hex, DragBadge, LibraryView, AMBER,
+};
 
 pub const COLLECTION_SIDEBAR_WIDTH: f32 = 240.;
 /// Height of the sidebar header and the grid bar, so their borders line up.
@@ -26,7 +28,11 @@ pub fn format_count(count: usize) -> String {
     }
 }
 
-pub fn sidebar_item(id: impl Into<gpui::ElementId>, active: bool, style: &Style) -> gpui::Stateful<gpui::Div> {
+pub fn sidebar_item(
+    id: impl Into<gpui::ElementId>,
+    active: bool,
+    style: &Style,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
@@ -58,55 +64,105 @@ pub fn collection_sidebar(
     let style = *style;
     let store = &view.store;
     let selected = state.media.selected_collection.as_ref();
-    let collections = state.media.collections.iter().enumerate().map(|(index, collection)| {
-        if let Some((_, input, _)) = view.rename.as_ref().filter(|(id, _, _)| id == &collection.id) {
-            return div().h(CONTROL_HEIGHT).flex().items_center().child(Input::new(input)).into_any_element();
-        }
-        let id = collection.id.clone();
-        let name: SharedString = collection.name.clone().into();
-        let (rename_id, rename_name) = (id.clone(), collection.name.clone());
-        let (menu_store, menu_id, menu_name) = (store.clone(), id.clone(), collection.name.clone());
-        let view_entity = cx.entity();
-        let (drop_store, drop_id) = (store.clone(), id.clone());
-        let reorder_store = store.clone();
-        sidebar_item(SharedString::from(format!("collection-{}", collection.id)), selected == Some(&collection.id), &style)
-            .child(div().min_w_0().truncate().child(name.clone()))
-            .child(count_label(collection.item_count as usize, &style))
-            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                if event.click_count() == 2 {
-                    this.start_rename(rename_id.clone(), rename_name.clone(), window, cx);
-                    return;
+    let collections =
+        state
+            .media
+            .collections
+            .iter()
+            .enumerate()
+            .map(|(index, collection)| {
+                if let Some((_, input, _)) = view
+                    .rename
+                    .as_ref()
+                    .filter(|(id, _, _)| id == &collection.id)
+                {
+                    return div()
+                        .h(CONTROL_HEIGHT)
+                        .flex()
+                        .items_center()
+                        .child(Input::new(input))
+                        .into_any_element();
                 }
-                let id = id.clone();
-                this.store.update(cx, |s, cx| s.select_collection(Some(id), cx));
-            }))
-            .drag_over::<DraggedMedia>(move |item, _, _, _| item.bg(style.surface_active).border_1().border_color(style.border_active))
-            .on_drop(move |dragged: &DraggedMedia, _, cx| {
-                let (id, keys) = (drop_id.clone(), dragged.keys.clone());
-                drop_store.update(cx, |s, cx| s.add_to_collection(id, keys, cx));
-            })
-            .on_drag(DraggedCollection { id: collection.id.clone(), name: name.clone() }, |dragged, _, _, cx| {
-                cx.new(|_| DragBadge { label: dragged.name.clone(), count: None })
-            })
-            .drag_over::<DraggedCollection>(move |item, _, _, _| item.border_t_2().border_color(style.border_active))
-            .on_drop(move |dragged: &DraggedCollection, _, cx| {
-                let id = dragged.id.clone();
-                reorder_store.update(cx, |s, cx| s.move_collection(id, index, cx));
-            })
-            .context_menu(move |menu, _, _| {
-                let (rename_id, rename_name) = (menu_id.clone(), menu_name.clone());
-                let view_entity = view_entity.clone();
-                let delete_id = menu_id.clone();
-                menu.item(PopupMenuItem::new("Rename").on_click(move |_, window, cx| {
-                    let (id, name) = (rename_id.clone(), rename_name.clone());
-                    view_entity.update(cx, |view, cx| view.start_rename(id, name, window, cx));
-                }))
-                .item(PopupMenuItem::new("Delete").on_click(act(&menu_store, move |s, cx| {
-                    s.delete_collection(delete_id.clone(), cx)
-                })))
-            })
-            .into_any_element()
-    });
+                let id = collection.id.clone();
+                let name: SharedString = collection.name.clone().into();
+                let (rename_id, rename_name) = (id.clone(), collection.name.clone());
+                let (menu_store, menu_id, menu_name) =
+                    (store.clone(), id.clone(), collection.name.clone());
+                let view_entity = cx.entity();
+                let (drop_store, drop_id) = (store.clone(), id.clone());
+                let reorder_store = store.clone();
+                sidebar_item(
+                    SharedString::from(format!("collection-{}", collection.id)),
+                    selected == Some(&collection.id),
+                    &style,
+                )
+                .child(div().min_w_0().truncate().child(name.clone()))
+                .child(count_label(collection.item_count as usize, &style))
+                .on_click(cx.listener(
+                    move |this, event: &gpui::ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            this.start_rename(
+                                rename_id.clone(),
+                                rename_name.clone(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let id = id.clone();
+                        this.store
+                            .update(cx, |s, cx| s.select_collection(Some(id), cx));
+                    },
+                ))
+                .drag_over::<DraggedMedia>(move |item, _, _, _| {
+                    item.bg(style.surface_active)
+                        .border_1()
+                        .border_color(style.border_active)
+                })
+                .on_drop(move |dragged: &DraggedMedia, _, cx| {
+                    let (id, keys) = (drop_id.clone(), dragged.keys.clone());
+                    drop_store.update(cx, |s, cx| s.add_to_collection(id, keys, cx));
+                })
+                .on_drag(
+                    DraggedCollection {
+                        id: collection.id.clone(),
+                        name: name.clone(),
+                    },
+                    |dragged, _, _, cx| {
+                        cx.new(|_| DragBadge {
+                            label: dragged.name.clone(),
+                            count: None,
+                        })
+                    },
+                )
+                .drag_over::<DraggedCollection>(move |item, _, _, _| {
+                    item.border_t_2().border_color(style.border_active)
+                })
+                .on_drop(move |dragged: &DraggedCollection, _, cx| {
+                    let id = dragged.id.clone();
+                    reorder_store.update(cx, |s, cx| s.move_collection(id, index, cx));
+                })
+                .context_menu(move |menu, _, _| {
+                    let (rename_id, rename_name) = (menu_id.clone(), menu_name.clone());
+                    let view_entity = view_entity.clone();
+                    let delete_id = menu_id.clone();
+                    menu.item(PopupMenuItem::new("Rename").on_click(
+                        move |_, window, cx| {
+                            let (id, name) = (rename_id.clone(), rename_name.clone());
+                            view_entity.update(cx, |view, cx| {
+                                view.start_rename(id, name, window, cx)
+                            });
+                        },
+                    ))
+                    .item(
+                        PopupMenuItem::new("Delete")
+                            .on_click(act(&menu_store, move |s, cx| {
+                                s.delete_collection(delete_id.clone(), cx)
+                            })),
+                    )
+                })
+                .into_any_element()
+            });
     let shift = px(state.library_sidebar_shift);
     v_flex()
         .w(px(COLLECTION_SIDEBAR_WIDTH))
@@ -125,7 +181,12 @@ pub fn collection_sidebar(
                 .gap(spacing::XS5)
                 .border_b_1()
                 .border_color(style.border)
-                .child(div().flex_1().min_w_0().child(library_select(store, state, &style))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(library_select(store, state, &style)),
+                ),
         )
         .when(state.active_library.is_some(), |sidebar| {
             sidebar.child(
@@ -140,7 +201,7 @@ pub fn collection_sidebar(
                     .child(
                         sidebar_item("all-photos", selected.is_none(), &style)
                             .child(div().min_w_0().truncate().child("All Photos"))
-                                .child(count_label(state.images.len(), &style))
+                            .child(count_label(state.images.len(), &style))
                             .on_click(act(store, |s, cx| s.select_collection(None, cx))),
                     )
                     .child(
@@ -158,7 +219,9 @@ pub fn collection_sidebar(
                                     .small()
                                     .icon(IconName::Plus)
                                     .tooltip("New Collection")
-                                    .on_click(act(store, |s, cx| s.create_collection(Vec::new(), cx))),
+                                    .on_click(act(store, |s, cx| {
+                                        s.create_collection(Vec::new(), cx)
+                                    })),
                             ),
                     )
                     .children(collections),
@@ -167,7 +230,11 @@ pub fn collection_sidebar(
 }
 
 pub fn count_label(count: usize, style: &Style) -> impl IntoElement {
-    div().flex_shrink_0().text_size(FONT_SIZE_SM).text_color(style.text_faint).child(format_count(count))
+    div()
+        .flex_shrink_0()
+        .text_size(FONT_SIZE_SM)
+        .text_color(style.text_faint)
+        .child(format_count(count))
 }
 
 pub fn bar_button(id: &'static str, label: &'static str, style: &Style) -> Button {
@@ -180,12 +247,20 @@ pub fn bar_button(id: &'static str, label: &'static str, style: &Style) -> Butto
         .text_color(style.text_muted)
 }
 
-pub fn selection_bar(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+pub fn selection_bar(
+    store: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> impl IntoElement {
     let busy = state.media.busy;
     let count = state.media.selection.selected.len();
     let presets_store = store.clone();
-    let collections: Vec<(String, String)> =
-        state.media.collections.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+    let collections: Vec<(String, String)> = state
+        .media
+        .collections
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
     let collection_store = store.clone();
     let copy_targets: Vec<(String, String)> = state
         .libraries

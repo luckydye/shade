@@ -38,12 +38,15 @@ pub fn load(path: &Path) -> Result<Session, String> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map_err(|error| format!("invalid UI state in {}: {error}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Session::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(Session::default())
+        }
         Err(error) => Err(format!("failed to read {}: {error}", path.display())),
     }
 }
 
 pub fn save(path: &Path, session: &Session) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(session).map_err(|error| error.to_string())?;
-    std::fs::write(path, json).map_err(|error| format!("failed to write {}: {error}", path.display()))
+    std::fs::write(path, json)
+        .map_err(|error| format!("failed to write {}: {error}", path.display()))
 }

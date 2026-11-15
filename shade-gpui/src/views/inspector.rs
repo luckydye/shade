@@ -10,14 +10,14 @@
 
 use std::sync::Arc;
 
+use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, DispatchPhase, Entity,
-    FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    RenderImage, SharedString, Subscription, Task, Window,
+    canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, DispatchPhase,
+    Entity, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, RenderImage, SharedString, Subscription, Task, Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
-use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
@@ -26,23 +26,24 @@ use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPo
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 
 use crate::adjustments::{
-    AdjustmentField, ColorZone, CurveKind, HslChannel, ICON_PICKER, ICON_RESET, ICON_VECTORSCOPE,
+    AdjustmentField, ColorZone, CurveKind, HslChannel, ICON_PICKER, ICON_RESET,
+    ICON_VECTORSCOPE,
 };
 use crate::inspector_state::{
     color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
 };
 use crate::store::Store;
-use crate::views::frame_panel::{field_box, group_label, FramePanel};
-use crate::views::layers_panel::LayersPanel;
-use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
-use crate::views::presets_panel::PresetsPanel;
-use crate::views::toolbar::{segmented, Segment};
 use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
+use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::inspector_widgets::{
-    color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, CurveView,
-    ColorWheelGeometry, ColorWheelView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS, TONE_CURVE_SIZE,
-    WHEEL_HIT_RADIUS,
+    color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, ColorWheelGeometry,
+    ColorWheelView, CurveView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS,
+    TONE_CURVE_SIZE, WHEEL_HIT_RADIUS,
 };
+use crate::views::layers_panel::LayersPanel;
+use crate::views::presets_panel::PresetsPanel;
+use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
+use crate::views::toolbar::{segmented, Segment};
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
 pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
@@ -133,13 +134,28 @@ pub struct Inspector {
 }
 
 impl Inspector {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let background = cx.new(|cx| ColorPickerState::new(window, cx));
-        let presets_panel = cx.new(|cx| PresetsPanel::new(store.clone(), window, cx)).into();
+        let presets_panel = cx
+            .new(|cx| PresetsPanel::new(store.clone(), window, cx))
+            .into();
         let frame_panel = cx.new(|cx| FramePanel::new(store.clone(), window, cx));
-        let layers_panel = cx.new(|cx| LayersPanel::new(store.clone(), window, cx)).into();
+        let layers_panel = cx
+            .new(|cx| LayersPanel::new(store.clone(), window, cx))
+            .into();
         let text_editor = cx
-            .new(|cx| TextStyleEditor::new(store.clone(), TextStyleLayout::Inspector, window, cx))
+            .new(|cx| {
+                TextStyleEditor::new(
+                    store.clone(),
+                    TextStyleLayout::Inspector,
+                    window,
+                    cx,
+                )
+            })
             .into();
         let target = store.clone();
         let subscriptions = vec![
@@ -148,7 +164,9 @@ impl Inspector {
                     return;
                 };
                 let rgba = color.to_rgb();
-                target.update(cx, |s, cx| s.set_background(Some([rgba.r, rgba.g, rgba.b, 1.0]), cx));
+                target.update(cx, |s, cx| {
+                    s.set_background(Some([rgba.r, rgba.g, rgba.b, 1.0]), cx)
+                });
             }),
             cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
                 this.sync(&store, window, cx);
@@ -177,34 +195,40 @@ impl Inspector {
 
     /// Follow the store: rebuild scopes for a new preview frame, mirror the
     /// artboard background into the color picker.
-    pub fn sync(&mut self, store: &Entity<Store>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn sync(
+        &mut self,
+        store: &Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = store.read(cx);
         let generation = state.preview.as_ref().map(|p| p.generation);
-        let stale = self
-            .scopes
-            .as_ref()
-            .is_none_or(|s| Some(s.generation) != generation || s.wheel.is_some() != self.hsl_scope);
+        let stale = self.scopes.as_ref().is_none_or(|s| {
+            Some(s.generation) != generation || s.wheel.is_some() != self.hsl_scope
+        });
         // One computation at a time; when it lands, `sync` runs again and picks
         // up whatever preview is current by then.
         if stale && self.scopes_task.is_none() {
             match state.preview.as_ref() {
                 None => self.replace_scopes(None),
                 Some(preview) => {
-                    let (image, generation, with_wheel) = (preview.image.clone(), preview.generation, self.hsl_scope);
-                    let scopes = cx
-                        .background_executor()
-                        .spawn(async move { PreviewScopes::new(&image, generation, with_wheel) });
-                    self.scopes_task = Some(cx.spawn_in(window, async move |this, cx| {
-                        let scopes = scopes.await;
-                        this.update_in(cx, |this, window, cx| {
-                            this.scopes_task = None;
-                            this.replace_scopes(Some(scopes));
-                            let store = this.store.clone();
-                            this.sync(&store, window, cx);
-                            cx.notify();
-                        })
-                        .ok();
-                    }));
+                    let (image, generation, with_wheel) =
+                        (preview.image.clone(), preview.generation, self.hsl_scope);
+                    let scopes = cx.background_executor().spawn(async move {
+                        PreviewScopes::new(&image, generation, with_wheel)
+                    });
+                    self.scopes_task =
+                        Some(cx.spawn_in(window, async move |this, cx| {
+                            let scopes = scopes.await;
+                            this.update_in(cx, |this, window, cx| {
+                                this.scopes_task = None;
+                                this.replace_scopes(Some(scopes));
+                                let store = this.store.clone();
+                                this.sync(&store, window, cx);
+                                cx.notify();
+                            })
+                            .ok();
+                        }));
                 }
             }
         }
@@ -212,13 +236,16 @@ impl Inspector {
         if let Some([r, g, b, a]) = background {
             let color: Hsla = gpui::Rgba { r, g, b, a }.into();
             if self.background.read(cx).value() != Some(color) {
-                self.background.update(cx, |p, cx| p.set_value(color, window, cx));
+                self.background
+                    .update(cx, |p, cx| p.set_value(color, window, cx));
             }
         }
     }
 
     pub fn replace_scopes(&mut self, scopes: Option<PreviewScopes>) {
-        if let Some(wheel) = std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel) {
+        if let Some(wheel) =
+            std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel)
+        {
             self.dropped.push(wheel);
         }
     }
@@ -234,7 +261,13 @@ impl Inspector {
             return;
         };
         match drag {
-            Drag::Slider { field, start_x, start_value, width, fine } => {
+            Drag::Slider {
+                field,
+                start_x,
+                start_value,
+                width,
+                fine,
+            } => {
                 let field = *field;
                 if *fine != event.modifiers.alt {
                     *start_value = field_value(&store, field, cx);
@@ -246,18 +279,31 @@ impl Inspector {
                 let value = *start_value + (x - *start_x) / *width * scale * (max - min);
                 self.set_field(field, stepped(field, value), cx);
             }
-            Drag::Scrub { field, start_x, start_value, scrubbing } => {
+            Drag::Scrub {
+                field,
+                start_x,
+                start_value,
+                scrubbing,
+            } => {
                 let field = *field;
                 *scrubbing |= (x - *start_x).abs() > SCRUB_THRESHOLD;
                 if !*scrubbing {
                     return;
                 }
                 let (min, max) = field.range();
-                let scale = if event.modifiers.shift { 0.0005 } else { 0.005 } * (max - min);
+                let scale =
+                    if event.modifiers.shift { 0.0005 } else { 0.005 } * (max - min);
                 let value = *start_value + (x - *start_x) * scale;
                 self.set_field(field, stepped(field, value), cx);
             }
-            Drag::Curve { kind, others, start, current, pointer, size } => {
+            Drag::Curve {
+                kind,
+                others,
+                start,
+                current,
+                pointer,
+                size,
+            } => {
                 let kind = *kind;
                 let max_y = kind.range().max_y();
                 let dx = f64::from(f32::from(event.position.x - pointer.x));
@@ -267,7 +313,10 @@ impl Inspector {
                     y: start.y - dy * max_y / f64::from(f32::from(size.height)),
                 };
                 *current = if is_endpoint_point(*start) {
-                    ControlPoint { x: start.x, y: moved.y.clamp(0., max_y) }
+                    ControlPoint {
+                        x: start.x,
+                        y: moved.y.clamp(0., max_y),
+                    }
                 } else {
                     normalize_interior_point(moved, kind.range())
                 };
@@ -275,12 +324,27 @@ impl Inspector {
                 points.push(*current);
                 self.store.update(cx, |s, cx| s.set_curve(kind, points, cx));
             }
-            Drag::Opacity { layer_idx, start_x, start_value, width } => {
-                let opacity = ((*start_value + (x - *start_x) / *width) * 100.).round().clamp(0., 100.) / 100.;
+            Drag::Opacity {
+                layer_idx,
+                start_x,
+                start_value,
+                width,
+            } => {
+                let opacity = ((*start_value + (x - *start_x) / *width) * 100.)
+                    .round()
+                    .clamp(0., 100.)
+                    / 100.;
                 let layer_idx = *layer_idx;
-                self.store.update(cx, |s, cx| s.set_layer_opacity(layer_idx, opacity, cx));
+                self.store
+                    .update(cx, |s, cx| s.set_layer_opacity(layer_idx, opacity, cx));
             }
-            Drag::Wheel { channel, start, angle, pointer, constrained } => {
+            Drag::Wheel {
+                channel,
+                start,
+                angle,
+                pointer,
+                constrained,
+            } => {
                 let channel = *channel;
                 *constrained = event.modifiers.shift;
                 let g = WheelGeometry::new(WHEEL_SIZE);
@@ -291,14 +355,21 @@ impl Inspector {
                 if *constrained {
                     point.angle = *angle;
                 }
-                self.store.update(cx, |s, cx| s.set_hsl_wheel_point(channel, point, cx));
+                self.store
+                    .update(cx, |s, cx| s.set_hsl_wheel_point(channel, point, cx));
             }
-            Drag::WheelPuck { zone, start, pointer, scale } => {
+            Drag::WheelPuck {
+                zone,
+                start,
+                pointer,
+                scale,
+            } => {
                 let zone = *zone;
                 let d = event.position - *pointer;
                 let x = start.0 + f32::from(d.x) / *scale;
                 let y = start.1 + f32::from(d.y) / *scale;
-                self.store.update(cx, |s, cx| s.set_wheel_puck(zone, x, y, cx));
+                self.store
+                    .update(cx, |s, cx| s.set_wheel_puck(zone, x, y, cx));
             }
         }
         self.store.update(cx, |s, cx| s.defer_final_preview(cx));
@@ -313,7 +384,12 @@ impl Inspector {
     }
 
     pub fn drag_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Drag::Scrub { field, scrubbing: false, .. }) = self.drag {
+        if let Some(Drag::Scrub {
+            field,
+            scrubbing: false,
+            ..
+        }) = self.drag
+        {
             self.start_editing(field, window, cx);
         }
         self.drag = None;
@@ -330,18 +406,27 @@ impl Inspector {
             .update(cx, |s, cx| s.set_adjustment(field, field.clamp(value), cx));
     }
 
-    pub fn slider_down(&mut self, field: AdjustmentField, event: &MouseDownEvent, width: f32, cx: &mut Context<Self>) {
+    pub fn slider_down(
+        &mut self,
+        field: AdjustmentField,
+        event: &MouseDownEvent,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) {
         if event.click_count >= 2 {
             self.set_field(field, field.default_value(), cx);
             return;
         }
-        self.start_drag(Drag::Slider {
-            field,
-            start_x: f32::from(event.position.x),
-            start_value: self.field_value(field, cx),
-            width: width.max(1.),
-            fine: event.modifiers.alt,
-        }, cx);
+        self.start_drag(
+            Drag::Slider {
+                field,
+                start_x: f32::from(event.position.x),
+                start_value: self.field_value(field, cx),
+                width: width.max(1.),
+                fine: event.modifiers.alt,
+            },
+            cx,
+        );
     }
 
     pub fn curve_down(
@@ -384,21 +469,30 @@ impl Inspector {
                 );
                 let mut with_new = points.clone();
                 with_new.push(new);
-                self.store.update(cx, |s, cx| s.set_curve(kind, with_new, cx));
+                self.store
+                    .update(cx, |s, cx| s.set_curve(kind, with_new, cx));
                 new
             }
         };
-        self.start_drag(Drag::Curve {
-            kind,
-            others: points,
-            start,
-            current: start,
-            pointer: event.position,
-            size: bounds.size,
-        }, cx);
+        self.start_drag(
+            Drag::Curve {
+                kind,
+                others: points,
+                start,
+                current: start,
+                pointer: event.position,
+                size: bounds.size,
+            },
+            cx,
+        );
     }
 
-    pub fn wheel_down(&mut self, event: &MouseDownEvent, bounds: gpui::Bounds<Pixels>, cx: &mut Context<Self>) {
+    pub fn wheel_down(
+        &mut self,
+        event: &MouseDownEvent,
+        bounds: gpui::Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let Some((_, values)) = self.store.read(cx).adjustment_layer() else {
             return;
         };
@@ -429,18 +523,28 @@ impl Inspector {
         }
         let point = points[channel.index()];
         let pos = g.point_position(point);
-        self.start_drag(Drag::Wheel {
-            channel,
-            start: (pos.x, pos.y),
-            angle: point.angle,
-            pointer: event.position,
-            constrained: event.modifiers.shift,
-        }, cx);
+        self.start_drag(
+            Drag::Wheel {
+                channel,
+                start: (pos.x, pos.y),
+                angle: point.angle,
+                pointer: event.position,
+                constrained: event.modifiers.shift,
+            },
+            cx,
+        );
     }
 
-    pub fn color_wheel_down(&mut self, zone: ColorZone, event: &MouseDownEvent, bounds: gpui::Bounds<Pixels>, cx: &mut Context<Self>) {
+    pub fn color_wheel_down(
+        &mut self,
+        zone: ColorZone,
+        event: &MouseDownEvent,
+        bounds: gpui::Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if event.click_count >= 2 {
-            self.store.update(cx, |s, cx| s.set_wheel_puck(zone, 0., 0., cx));
+            self.store
+                .update(cx, |s, cx| s.set_wheel_puck(zone, 0., 0., cx));
             return;
         }
         let g = ColorWheelGeometry::new(bounds, COLOR_WHEEL_SIZE);
@@ -448,20 +552,34 @@ impl Inspector {
             self.field_value(AdjustmentField::WheelX(zone), cx),
             self.field_value(AdjustmentField::WheelY(zone), cx),
         );
-        self.start_drag(Drag::WheelPuck { zone, start, pointer: event.position, scale: g.puck_scale() }, cx);
+        self.start_drag(
+            Drag::WheelPuck {
+                zone,
+                start,
+                pointer: event.position,
+                scale: g.puck_scale(),
+            },
+            cx,
+        );
     }
 
     // ── Typed values ─────────────────────────────────────────────────────
 
-    pub fn start_editing(&mut self, field: AdjustmentField, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn start_editing(
+        &mut self,
+        field: AdjustmentField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let value = format!("{}", self.field_value(field, cx));
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
         input.update(cx, |input, cx| input.focus(window, cx));
-        let subscription = cx.subscribe_in(&input, window, move |this, _, event, _, cx| {
-            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                this.commit_editing(cx);
-            }
-        });
+        let subscription =
+            cx.subscribe_in(&input, window, move |this, _, event, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.commit_editing(cx);
+                }
+            });
         self.editing = Some((field, input, subscription));
     }
 
@@ -496,20 +614,33 @@ pub fn stepped(field: AdjustmentField, value: f32) -> f32 {
 // ── Rendering ───────────────────────────────────────────────────────────────
 
 impl Render for Inspector {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         for image in self.dropped.drain(..) {
-            window.drop_image(image).expect("failed to drop scope image from atlas");
+            window
+                .drop_image(image)
+                .expect("failed to drop scope image from atlas");
         }
         let style = *cx.global::<Style>();
         let entity = cx.entity();
         let state = self.store.read(cx);
-        let layer = state
-            .inspected_layer()
-            .map(|idx| &state.stack.as_ref().expect("inspected layer implies a stack").layers[idx]);
+        let layer = state.inspected_layer().map(|idx| {
+            &state
+                .stack
+                .as_ref()
+                .expect("inspected layer implies a stack")
+                .layers[idx]
+        });
 
         let body: Vec<AnyElement> = match layer {
             Some(layer) if layer.kind == "adjustment" => {
-                let values = layer.adjustments.as_ref().expect("adjustment layer has values");
+                let values = layer
+                    .adjustments
+                    .as_ref()
+                    .expect("adjustment layer has values");
                 self.adjustment_sections(values, state, style, &entity)
             }
             Some(layer) if layer.kind == "text" => vec![self.section(
@@ -536,11 +667,15 @@ impl Render for Inspector {
                         }
                     });
                     let ended = entity.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                            ended.update(cx, |this, cx| this.drag_end(window, cx));
-                        }
-                    });
+                    window.on_mouse_event(
+                        move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble
+                                && event.button == MouseButton::Left
+                            {
+                                ended.update(cx, |this, cx| this.drag_end(window, cx));
+                            }
+                        },
+                    );
                 },
             )
             .absolute()
@@ -562,14 +697,28 @@ impl Render for Inspector {
                 }),
             }
         };
-        let tabs = div().flex_none().px(spacing::XS4).py(spacing::XS5).border_b_1().border_color(style.panel_border).child(
-            segmented(&style, px(22.), [
-                tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
-                tab_segment("inspector-tab-presets", "Presets", InspectorTab::Presets),
-            ])
-            .w_full()
-            .text_size(FONT_SIZE_SM),
-        );
+        let tabs = div()
+            .flex_none()
+            .px(spacing::XS4)
+            .py(spacing::XS5)
+            .border_b_1()
+            .border_color(style.panel_border)
+            .child(
+                segmented(
+                    &style,
+                    px(22.),
+                    [
+                        tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
+                        tab_segment(
+                            "inspector-tab-presets",
+                            "Presets",
+                            InspectorTab::Presets,
+                        ),
+                    ],
+                )
+                .w_full()
+                .text_size(FONT_SIZE_SM),
+            );
 
         // A floating panel on the right of the viewport. Edit: the layers stay put
         // above the layer's scrolling sections. Presets: the presets panel scrolls.
@@ -633,9 +782,16 @@ impl Render for Inspector {
 
 impl Inspector {
     /// Opacity of the selected (non-image) layer, atop the scrolling sections.
-    pub fn opacity_row(&self, state: &Store, style: Style, entity: &Entity<Self>) -> Option<AnyElement> {
+    pub fn opacity_row(
+        &self,
+        state: &Store,
+        style: Style,
+        entity: &Entity<Self>,
+    ) -> Option<AnyElement> {
         let layer_idx = state.selected_layer?;
-        let layer = state.layer_info(layer_idx).filter(|layer| layer.kind != "image" && layer.kind != "group")?;
+        let layer = state
+            .layer_info(layer_idx)
+            .filter(|layer| layer.kind != "image" && layer.kind != "group")?;
         let opacity = layer.opacity;
         let down = entity.clone();
         Some(
@@ -644,15 +800,26 @@ impl Inspector {
                 .pt(spacing::XS4)
                 .child(slider_bar(
                     "layer-opacity",
-                    SliderBar { fraction: opacity, accent: None, dragging: matches!(self.drag, Some(Drag::Opacity { .. })) },
+                    SliderBar {
+                        fraction: opacity,
+                        accent: None,
+                        dragging: matches!(self.drag, Some(Drag::Opacity { .. })),
+                    },
                     div().child("Opacity").into_any_element(),
-                    div().child(format!("{}%", (opacity * 100.0).round())).into_any_element(),
+                    div()
+                        .child(format!("{}%", (opacity * 100.0).round()))
+                        .into_any_element(),
                     style,
                     Box::new(move |event, bounds, _, cx| {
                         let width = f32::from(bounds.size.width).max(1.);
                         down.update(cx, |this, cx| {
                             this.start_drag(
-                                Drag::Opacity { layer_idx, start_x: f32::from(event.position.x), start_value: opacity, width },
+                                Drag::Opacity {
+                                    layer_idx,
+                                    start_x: f32::from(event.position.x),
+                                    start_value: opacity,
+                                    width,
+                                },
                                 cx,
                             )
                         });
@@ -672,21 +839,27 @@ impl Inspector {
         use AdjustmentField::*;
         let row = |field| self.slider_row(field, values, None, style, entity);
         let histogram = self.scopes.as_ref().map(|s| s.histogram.clone());
-        let picker_active =
-            state.white_balance_picker.is_some() && state.white_balance_picker == state.adjustment_layer().map(|(i, _)| i);
+        let picker_active = state.white_balance_picker.is_some()
+            && state.white_balance_picker == state.adjustment_layer().map(|(i, _)| i);
         let store = self.store.clone();
-        let picker = div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
-            Button::new("wb-picker")
-                .ghost()
-                .small()
-                .icon(Icon::default().data(ICON_PICKER))
-                .selected(picker_active)
-                .tooltip(if picker_active { "Cancel white balance picker" } else { "Pick neutral white balance" })
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    store.update(cx, |s, cx| s.toggle_white_balance_picker(cx))
-                }),
-        );
+        let picker = div()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new("wb-picker")
+                    .ghost()
+                    .small()
+                    .icon(Icon::default().data(ICON_PICKER))
+                    .selected(picker_active)
+                    .tooltip(if picker_active {
+                        "Cancel white balance picker"
+                    } else {
+                        "Pick neutral white balance"
+                    })
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        store.update(cx, |s, cx| s.toggle_white_balance_picker(cx))
+                    }),
+            );
         vec![
             self.section(
                 "Light",
@@ -696,7 +869,14 @@ impl Inspector {
                     row(Exposure),
                     row(Gamma),
                     row(Contrast),
-                    self.curve_row(CurveKind::Tone, values, histogram.clone(), state.tone_sample, style, entity),
+                    self.curve_row(
+                        CurveKind::Tone,
+                        values,
+                        histogram.clone(),
+                        state.tone_sample,
+                        style,
+                        entity,
+                    ),
                     row(Blacks),
                     row(Whites),
                 ],
@@ -718,16 +898,35 @@ impl Inspector {
                 "Color Wheels",
                 style,
                 entity,
-                ColorZone::ALL.into_iter().map(|zone| self.color_wheel_row(zone, values, style, entity)).collect(),
+                ColorZone::ALL
+                    .into_iter()
+                    .map(|zone| self.color_wheel_row(zone, values, style, entity))
+                    .collect(),
             ),
-            self.section("HSL", style, entity, vec![self.hsl_section(values, style, entity)]),
+            self.section(
+                "HSL",
+                style,
+                entity,
+                vec![self.hsl_section(values, style, entity)],
+            ),
             self.section(
                 "Effects",
                 style,
                 entity,
-                vec![row(Glow), row(Vignette), row(Sharpen), row(Grain), row(GrainSize)],
+                vec![
+                    row(Glow),
+                    row(Vignette),
+                    row(Sharpen),
+                    row(Grain),
+                    row(GrainSize),
+                ],
             ),
-            self.section("Denoise", style, entity, vec![row(DenoiseLuma), row(DenoiseChroma)]),
+            self.section(
+                "Denoise",
+                style,
+                entity,
+                vec![row(DenoiseLuma), row(DenoiseChroma)],
+            ),
         ]
     }
 
@@ -744,7 +943,8 @@ impl Inspector {
         let value = field.value(values);
         let (min, max) = field.range();
         let fraction = ((value - min) / (max - min)).clamp(0., 1.);
-        let dragging = matches!(self.drag, Some(Drag::Slider { field: f, .. }) if f == field);
+        let dragging =
+            matches!(self.drag, Some(Drag::Slider { field: f, .. }) if f == field);
         let value_label = match &self.editing {
             Some((editing, input, _)) if *editing == field => {
                 Input::new(input).xsmall().w(px(64.)).into_any_element()
@@ -758,12 +958,15 @@ impl Inspector {
                     .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                         cx.stop_propagation();
                         scrub.update(cx, |this, cx| {
-                            this.start_drag(Drag::Scrub {
-                                field,
-                                start_x: f32::from(event.position.x),
-                                start_value: this.field_value(field, cx),
-                                scrubbing: false,
-                            }, cx);
+                            this.start_drag(
+                                Drag::Scrub {
+                                    field,
+                                    start_x: f32::from(event.position.x),
+                                    start_value: this.field_value(field, cx),
+                                    scrubbing: false,
+                                },
+                                cx,
+                            );
                         });
                     })
                     .into_any_element()
@@ -772,7 +975,11 @@ impl Inspector {
         let down = entity.clone();
         slider_bar(
             format!("slider-{field:?}"),
-            SliderBar { fraction, accent, dragging },
+            SliderBar {
+                fraction,
+                accent,
+                dragging,
+            },
             div().child(field.label()).into_any_element(),
             value_label,
             style,
@@ -794,7 +1001,9 @@ impl Inspector {
         entity: &Entity<Self>,
     ) -> AnyElement {
         let dragging = match &self.drag {
-            Some(Drag::Curve { kind: k, current, .. }) if *k == kind => Some(*current),
+            Some(Drag::Curve {
+                kind: k, current, ..
+            }) if *k == kind => Some(*current),
             _ => None,
         };
         let down = entity.clone();
@@ -811,7 +1020,13 @@ impl Inspector {
         v_flex()
             .pt(spacing::XS4)
             .gap(px(6.))
-            .child(div().pl(px(10.)).text_size(FONT_SIZE_SM).text_color(style.text_muted).child(kind.label()))
+            .child(
+                div()
+                    .pl(px(10.))
+                    .text_size(FONT_SIZE_SM)
+                    .text_color(style.text_muted)
+                    .child(kind.label()),
+            )
             .child(
                 v_flex()
                     .rounded(radius::SM)
@@ -827,11 +1042,17 @@ impl Inspector {
                             },
                             style,
                             Box::new(move |event, bounds, _, cx| {
-                                down.update(cx, |this, cx| this.curve_down(kind, event, bounds, cx));
+                                down.update(cx, |this, cx| {
+                                    this.curve_down(kind, event, bounds, cx)
+                                });
                             }),
                         )
                         .w_full()
-                        .h(if kind == CurveKind::Tone { TONE_CURVE_SIZE } else { CURVE_HEIGHT }),
+                        .h(if kind == CurveKind::Tone {
+                            TONE_CURVE_SIZE
+                        } else {
+                            CURVE_HEIGHT
+                        }),
                     )
                     .children(labels),
             )
@@ -840,7 +1061,13 @@ impl Inspector {
 
     /// `zone`'s color wheel: title with a reset button, the wheel, and its
     /// Exp / Sat sliders below.
-    pub fn color_wheel_row(&self, zone: ColorZone, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
+    pub fn color_wheel_row(
+        &self,
+        zone: ColorZone,
+        values: &AdjustmentValues,
+        style: Style,
+        entity: &Entity<Self>,
+    ) -> AnyElement {
         use AdjustmentField::{WheelExposure, WheelSaturation, WheelX, WheelY};
         let store = self.store.clone();
         let reset = Button::new(SharedString::from(format!("reset-{zone:?}")))
@@ -858,7 +1085,9 @@ impl Inspector {
             },
             style,
             Box::new(move |event, bounds, _, cx| {
-                down.update(cx, |this, cx| this.color_wheel_down(zone, event, bounds, cx));
+                down.update(cx, |this, cx| {
+                    this.color_wheel_down(zone, event, bounds, cx)
+                });
             }),
         )
         .size(px(COLOR_WHEEL_SIZE as f32));
@@ -879,13 +1108,30 @@ impl Inspector {
             .child(
                 h_flex()
                     .gap(px(6.))
-                    .child(div().flex_1().child(self.slider_row(WheelExposure(zone), values, None, style, entity)))
-                    .child(div().flex_1().child(self.slider_row(WheelSaturation(zone), values, None, style, entity))),
+                    .child(div().flex_1().child(self.slider_row(
+                        WheelExposure(zone),
+                        values,
+                        None,
+                        style,
+                        entity,
+                    )))
+                    .child(div().flex_1().child(self.slider_row(
+                        WheelSaturation(zone),
+                        values,
+                        None,
+                        style,
+                        entity,
+                    ))),
             )
             .into_any_element()
     }
 
-    pub fn hsl_section(&self, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
+    pub fn hsl_section(
+        &self,
+        values: &AdjustmentValues,
+        style: Style,
+        entity: &Entity<Self>,
+    ) -> AnyElement {
         let channel = self.hsl_channel;
         let accent = c(channel.accent());
         let toggle = entity.clone();
@@ -910,8 +1156,14 @@ impl Inspector {
                     .cursor_pointer()
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(active, |d| d.bg(c(tab.accent()).opacity(0.15)).text_color(c(tab.accent())))
-                    .when(!active, |d| d.text_color(style.text_muted).hover(|d| d.text_color(style.text)))
+                    .when(active, |d| {
+                        d.bg(c(tab.accent()).opacity(0.15))
+                            .text_color(c(tab.accent()))
+                    })
+                    .when(!active, |d| {
+                        d.text_color(style.text_muted)
+                            .hover(|d| d.text_color(style.text))
+                    })
                     .child(tab.label().to_uppercase())
                     .on_click(move |_, _, cx| {
                         select.update(cx, |this, cx| {
@@ -920,51 +1172,87 @@ impl Inspector {
                         })
                     })
             }));
-        let header = h_flex()
-            .gap(spacing::XS4)
-            .child(tabs)
-            .child(
-                Button::new("hsl-scope")
-                    .icon(Icon::default().data(ICON_VECTORSCOPE))
-                    .small()
-                    .selected(self.hsl_scope)
-                    .tooltip(if self.hsl_scope { "Show HSL sliders" } else { "Show vectorscope" })
-                    .on_click(move |_, window, cx| {
-                        toggle.update(cx, |this, cx| {
-                            this.hsl_scope = !this.hsl_scope;
-                            let store = this.store.clone();
-                            this.sync(&store, window, cx);
-                            cx.notify();
-                        })
-                    }),
-            );
+        let header = h_flex().gap(spacing::XS4).child(tabs).child(
+            Button::new("hsl-scope")
+                .icon(Icon::default().data(ICON_VECTORSCOPE))
+                .small()
+                .selected(self.hsl_scope)
+                .tooltip(if self.hsl_scope {
+                    "Show HSL sliders"
+                } else {
+                    "Show vectorscope"
+                })
+                .on_click(move |_, window, cx| {
+                    toggle.update(cx, |this, cx| {
+                        this.hsl_scope = !this.hsl_scope;
+                        let store = this.store.clone();
+                        this.sync(&store, window, cx);
+                        cx.notify();
+                    })
+                }),
+        );
         let middle = if self.hsl_scope {
-            div().flex().justify_center().py(spacing::XS4).child(self.wheel(values, style, entity)).into_any_element()
+            div()
+                .flex()
+                .justify_center()
+                .py(spacing::XS4)
+                .child(self.wheel(values, style, entity))
+                .into_any_element()
         } else {
             v_flex()
                 .gap(px(3.))
-                .child(self.slider_row(AdjustmentField::HslHue(channel), values, Some(accent), style, entity))
-                .child(self.slider_row(AdjustmentField::HslSat(channel), values, Some(accent), style, entity))
+                .child(self.slider_row(
+                    AdjustmentField::HslHue(channel),
+                    values,
+                    Some(accent),
+                    style,
+                    entity,
+                ))
+                .child(self.slider_row(
+                    AdjustmentField::HslSat(channel),
+                    values,
+                    Some(accent),
+                    style,
+                    entity,
+                ))
                 .into_any_element()
         };
         v_flex()
             .gap(px(3.))
             .child(div().pb(spacing::XS5).child(header))
             .child(middle)
-            .child(self.slider_row(AdjustmentField::HslLum(channel), values, Some(accent), style, entity))
+            .child(self.slider_row(
+                AdjustmentField::HslLum(channel),
+                values,
+                Some(accent),
+                style,
+                entity,
+            ))
             .into_any_element()
     }
 
-    pub fn wheel(&self, values: &AdjustmentValues, style: Style, entity: &Entity<Self>) -> AnyElement {
+    pub fn wheel(
+        &self,
+        values: &AdjustmentValues,
+        style: Style,
+        entity: &Entity<Self>,
+    ) -> AnyElement {
         let g = WheelGeometry::new(WHEEL_SIZE);
         let constrained = match &self.drag {
-            Some(Drag::Wheel { channel, constrained: true, .. }) => Some(channel.index()),
+            Some(Drag::Wheel {
+                channel,
+                constrained: true,
+                ..
+            }) => Some(channel.index()),
             _ => None,
         };
         let down = entity.clone();
         let labels = SCOPE_TARGETS.iter().map(|(label, color, rgb)| {
             let v = rgb_to_scope_vector(rgb[0], rgb[1], rgb[2]);
-            let (x, y) = (g.center + v.x * g.scope_radius, g.center + v.y * g.scope_radius);
+            let (x, y) = (
+                g.center + v.x * g.scope_radius,
+                g.center + v.y * g.scope_radius,
+            );
             div()
                 .absolute()
                 .left(px(x as f32 - 10.))
@@ -1000,7 +1288,12 @@ impl Inspector {
     }
 
     /// Image layer: artboard background and image details.
-    pub fn image_sections(&self, state: &Store, style: Style, entity: &Entity<Self>) -> Vec<AnyElement> {
+    pub fn image_sections(
+        &self,
+        state: &Store,
+        style: Style,
+        entity: &Entity<Self>,
+    ) -> Vec<AnyElement> {
         let stack = state.stack.as_ref().expect("image layer implies a stack");
         let transparent = stack.background_color.is_none();
         let store = self.store.clone();
@@ -1029,15 +1322,31 @@ impl Inspector {
                             }),
                     ),
             );
-        let details = v_flex().gap(px(2.)).children(state.image_details().into_iter().map(|(label, value)| {
-            h_flex()
-                .items_start()
-                .gap(spacing::XS4)
-                .py(px(3.))
-                .text_size(FONT_SIZE_SM)
-                .child(div().w(px(76.)).flex_none().whitespace_nowrap().text_color(style.text_faint).child(label))
-                .child(div().flex_1().min_w_0().text_color(style.text_strong).child(value))
-        }));
+        let details =
+            v_flex()
+                .gap(px(2.))
+                .children(state.image_details().into_iter().map(|(label, value)| {
+                    h_flex()
+                        .items_start()
+                        .gap(spacing::XS4)
+                        .py(px(3.))
+                        .text_size(FONT_SIZE_SM)
+                        .child(
+                            div()
+                                .w(px(76.))
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .text_color(style.text_faint)
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(style.text_strong)
+                                .child(value),
+                        )
+                }));
         vec![
             self.section("Artboard", style, entity, vec![artboard.into_any_element()]),
             self.section("Image", style, entity, vec![details.into_any_element()]),
@@ -1055,7 +1364,13 @@ pub fn section_header(title: &'static str, style: Style) -> impl IntoElement {
 impl Inspector {
     /// Foldable section: disclosure header, then its controls; sections are
     /// separated by a rule.
-    pub fn section(&self, title: &'static str, style: Style, entity: &Entity<Self>, children: Vec<AnyElement>) -> AnyElement {
+    pub fn section(
+        &self,
+        title: &'static str,
+        style: Style,
+        entity: &Entity<Self>,
+        children: Vec<AnyElement>,
+    ) -> AnyElement {
         self.section_with_action(title, None, style, entity, children)
     }
 
@@ -1082,9 +1397,13 @@ impl Inspector {
                     .gap(spacing::XS4)
                     .cursor_pointer()
                     .child(
-                        Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight })
-                            .xsmall()
-                            .text_color(style.text_faint),
+                        Icon::new(if open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .xsmall()
+                        .text_color(style.text_faint),
                     )
                     .child(div().flex_1().child(section_header(title, style)))
                     .children(action)
@@ -1100,7 +1419,15 @@ impl Inspector {
                         })
                     }),
             )
-            .when(open, |section| section.child(v_flex().pt(px(2.)).pb(spacing::XS5).gap(px(3.)).children(children)))
+            .when(open, |section| {
+                section.child(
+                    v_flex()
+                        .pt(px(2.))
+                        .pb(spacing::XS5)
+                        .gap(px(3.))
+                        .children(children),
+                )
+            })
             .into_any_element()
     }
 }

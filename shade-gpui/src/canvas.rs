@@ -12,8 +12,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{Context, Modifiers, MouseButton, SharedString, Task};
+use shade_app::editor::{
+    FrameValues, ImageTransformValues, SetFrameParams, SetImageTransformParams,
+};
 use shade_app::media::media_source_name;
-use shade_app::editor::{FrameValues, ImageTransformValues, SetFrameParams, SetImageTransformParams};
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
 use shade_canvas::controls::{pan_camera_by_screen_delta, zoom_camera_at_point};
@@ -21,14 +23,16 @@ use shade_canvas::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
     resolve_crop_aspect_ratio, rotate_frame_quarter, CropAspectRatioPreset,
 };
-use shade_canvas::layer_transform::{mirror_about, rotate_about, straighten_angle, ImageTransform};
+use shade_canvas::layer_transform::{
+    mirror_about, rotate_about, straighten_angle, ImageTransform,
+};
 use shade_canvas::snap::SnapGuide;
 use shade_canvas::transform::{build_transform, compute_fit_scale};
 use shade_canvas::types::{Point, Rect, WorldTransform};
 use shade_canvas::view::{
-    backdrop_spec, next_artboard_world_x, preview_spec_in, rect_union, reset_viewport_camera,
-    viewport_zoom_limits, viewport_zoom_percent, zoom_for_absolute_scale, zoom_viewport,
-    PreviewQuality as ViewQuality, ViewportSpec,
+    backdrop_spec, next_artboard_world_x, preview_spec_in, rect_union,
+    reset_viewport_camera, viewport_zoom_limits, viewport_zoom_percent,
+    zoom_for_absolute_scale, zoom_viewport, PreviewQuality as ViewQuality, ViewportSpec,
 };
 
 use crate::overlays::{OverlayView, Pointer, OVERLAYS};
@@ -247,7 +251,11 @@ impl Store {
             .into_iter()
             .enumerate()
             .map(|(index, path)| {
-                let mode = if index == 0 { OpenMode::Replace } else { OpenMode::Append };
+                let mode = if index == 0 {
+                    OpenMode::Replace
+                } else {
+                    OpenMode::Append
+                };
                 (path, mode)
             })
             .collect();
@@ -256,27 +264,36 @@ impl Store {
 
     /// Open each `(locator, placement)` in turn; each finishes before the
     /// next starts, and a failure drops the rest.
-    pub fn open_media(&mut self, mut opens: Vec<(String, OpenMode)>, cx: &mut Context<Self>) {
+    pub fn open_media(
+        &mut self,
+        mut opens: Vec<(String, OpenMode)>,
+        cx: &mut Context<Self>,
+    ) {
         // Switching artboards keeps the canvas; fresh opens show the thumbnail.
         // A drop keeps the canvas too, its artboard starts out as the thumbnail.
         self.open_placeholder = match &opens[0] {
             (_, OpenMode::Select) => None,
-            (path, OpenMode::Drop(_)) => self.thumbnail_of(path).map(|image| (path.clone(), image)),
+            (path, OpenMode::Drop(_)) => {
+                self.thumbnail_of(path).map(|image| (path.clone(), image))
+            }
             (path, mode) => {
                 // A lone artboard is just replaced and fitted.
                 let shared = self.canvas.artboards.len() > 1;
                 let swap = match (*mode, self.selected_artboard(), self.canvas.fit) {
-                    (OpenMode::Replace, Some(artboard), Some(fit)) if shared => Some(OpenMode::Swap {
-                        center: Point {
-                            x: artboard.world.x + artboard.width / 2.,
-                            y: artboard.world.y + artboard.height / 2.,
-                        },
-                        fit,
-                    }),
+                    (OpenMode::Replace, Some(artboard), Some(fit)) if shared => {
+                        Some(OpenMode::Swap {
+                            center: Point {
+                                x: artboard.world.x + artboard.width / 2.,
+                                y: artboard.world.y + artboard.height / 2.,
+                            },
+                            fit,
+                        })
+                    }
                     _ => None,
                 };
                 self.release_selected_artboard(*mode);
-                let placeholder = self.thumbnail_of(path).map(|image| (path.clone(), image));
+                let placeholder =
+                    self.thumbnail_of(path).map(|image| (path.clone(), image));
                 if let Some(swap) = swap {
                     opens[0].1 = swap;
                 }
@@ -330,12 +347,23 @@ impl Store {
     }
 
     /// A picture (`key`) is dragged at window position `at`, or off the viewport.
-    pub fn drag_media_over(&mut self, key: &str, at: Option<gpui::Point<gpui::Pixels>>, cx: &mut Context<Self>) {
+    pub fn drag_media_over(
+        &mut self,
+        key: &str,
+        at: Option<gpui::Point<gpui::Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
         let preview = match (at, self.overlay_view()) {
             (Some(at), Some(view)) => {
-                let path = self.item_by_key(key).expect("dragged item is listed").path.clone();
+                let path = self
+                    .item_by_key(key)
+                    .expect("dragged item is listed")
+                    .path
+                    .clone();
                 self.read_media_size(&path, cx);
-                let at = view.transform.screen_to_world(self.local(crate::views::editor::point(at)));
+                let at = view
+                    .transform
+                    .screen_to_world(self.local(crate::views::editor::point(at)));
                 Some(DropPreview { path, at })
             }
             _ => None,
@@ -365,9 +393,13 @@ impl Store {
         let path = path.to_owned();
         cx.spawn(async move |this, cx| {
             // Formats the `image` crate cannot read (RAW, EXR) keep the estimate.
-            let Ok((width, height)) = read.await else { return };
+            let Ok((width, height)) = read.await else {
+                return;
+            };
             this.update(cx, |s, cx| {
-                s.canvas.media_sizes.insert(path, Some((f64::from(width), f64::from(height))));
+                s.canvas
+                    .media_sizes
+                    .insert(path, Some((f64::from(width), f64::from(height))));
                 cx.notify();
             })
             .ok();
@@ -382,10 +414,14 @@ impl Store {
         let thumbnail = self.thumbnail_of(path)?.size(0);
         let aspect = f64::from(thumbnail.width.0) / f64::from(thumbnail.height.0);
         Some(match self.canvas.media_sizes.get(path) {
-            Some(Some((width, height))) if (width > height) == (aspect > 1.) => (*width, *height),
+            Some(Some((width, height))) if (width > height) == (aspect > 1.) => {
+                (*width, *height)
+            }
             Some(Some((width, height))) => (*height, *width),
             _ => {
-                let height = self.selected_artboard().map_or(1000., |artboard| artboard.height);
+                let height = self
+                    .selected_artboard()
+                    .map_or(1000., |artboard| artboard.height);
                 (height * aspect, height)
             }
         })
@@ -427,7 +463,11 @@ impl Store {
         self.set_preview(None);
         // Frames still in flight belong to the closed artboard.
         self.min_preview_generation = self.preview_generation + 1;
-        match self.canvas.artboards.get(index.min(self.canvas.artboards.len().saturating_sub(1))) {
+        match self
+            .canvas
+            .artboards
+            .get(index.min(self.canvas.artboards.len().saturating_sub(1)))
+        {
             Some(next) => {
                 let next = next.id;
                 self.select_artboard(next, cx);
@@ -458,7 +498,12 @@ impl Store {
             return;
         };
         if mode == OpenMode::Replace {
-            let index = self.canvas.artboards.iter().position(|a| a.id == id).expect("selected artboard exists");
+            let index = self
+                .canvas
+                .artboards
+                .iter()
+                .position(|a| a.id == id)
+                .expect("selected artboard exists");
             if let Some(backdrop) = self.canvas.artboards.remove(index).backdrop {
                 self.pending_drops.push(backdrop.image);
             }
@@ -475,7 +520,10 @@ impl Store {
 
     /// Place the document announced by `ImageOpened` on an artboard and frame it.
     pub fn artboard_opened(&mut self) {
-        let doc = self.document.as_ref().expect("artboard_opened without a document");
+        let doc = self
+            .document
+            .as_ref()
+            .expect("artboard_opened without a document");
         let source_name = doc.source_name.clone().unwrap_or_default();
         let (width, height) = (
             f64::from(doc.info.canvas_width),
@@ -506,7 +554,8 @@ impl Store {
                 .position(|a| Some(a.id) == self.canvas.selected_artboard)
                 .expect("selected artboard exists"),
             (None, _) => {
-                let shapes: Vec<_> = self.canvas.artboards.iter().map(Artboard::shape).collect();
+                let shapes: Vec<_> =
+                    self.canvas.artboards.iter().map(Artboard::shape).collect();
                 let id = self.canvas.next_artboard_id;
                 self.canvas.next_artboard_id += 1;
                 self.canvas.artboards.push(Artboard {
@@ -514,10 +563,14 @@ impl Store {
                     title: title.clone(),
                     path: path.clone(),
                     world: match mode {
-                        OpenMode::Drop(at) | OpenMode::Swap { center: at, .. } => {
-                            Point { x: at.x - width / 2., y: at.y - height / 2. }
-                        }
-                        _ => Point { x: next_artboard_world_x(&shapes), y: 0.0 },
+                        OpenMode::Drop(at) | OpenMode::Swap { center: at, .. } => Point {
+                            x: at.x - width / 2.,
+                            y: at.y - height / 2.,
+                        },
+                        _ => Point {
+                            x: next_artboard_world_x(&shapes),
+                            y: 0.0,
+                        },
                     },
                     width,
                     height,
@@ -562,7 +615,9 @@ impl Store {
         self.canvas.fit = Some(fit);
         match (mode, previous_fit) {
             (OpenMode::Swap { fit: previous, .. }, _) => self.refit(previous, fit),
-            (OpenMode::Select | OpenMode::Drop(_), Some(previous)) => self.refit(previous, fit),
+            (OpenMode::Select | OpenMode::Drop(_), Some(previous)) => {
+                self.refit(previous, fit)
+            }
             _ => self.viewport.camera = reset_viewport_camera(fit),
         }
     }
@@ -574,10 +629,16 @@ impl Store {
         let Some(frame) = self.committed_frame() else {
             return;
         };
-        let artboard = self.selected_artboard_mut().expect("committed frame implies an artboard");
+        let artboard = self
+            .selected_artboard_mut()
+            .expect("committed frame implies an artboard");
         artboard.frame = frame;
         let fit = artboard.to_world(frame);
-        let previous = self.canvas.fit.replace(fit).expect("an artboard always has a fit");
+        let previous = self
+            .canvas
+            .fit
+            .replace(fit)
+            .expect("an artboard always has a fit");
         if previous != fit {
             self.refit(previous, fit);
             self.request_preview();
@@ -644,7 +705,11 @@ impl Store {
     }
 
     pub fn zoom_percent(&self) -> Option<f64> {
-        viewport_zoom_percent(self.viewport.screen, self.fit()?, self.viewport.camera.zoom)
+        viewport_zoom_percent(
+            self.viewport.screen,
+            self.fit()?,
+            self.viewport.camera.zoom,
+        )
     }
 
     // ── Preview scheduling ───────────────────────────────────────────────
@@ -866,7 +931,9 @@ impl Store {
         let screen = self.viewport.screen;
         let camera = self.viewport.camera;
         let next = if precise && !zoom_modifier {
-            Some(pan_camera_by_screen_delta(camera, screen, fit, -delta.x, -delta.y))
+            Some(pan_camera_by_screen_delta(
+                camera, screen, fit, -delta.x, -delta.y,
+            ))
         } else {
             // `zoomViewport` takes DOM deltas (positive = zoom out).
             zoom_viewport(camera, screen, fit, -delta.y, false, self.local(position))
@@ -926,7 +993,11 @@ impl Store {
         cx.notify();
     }
 
-    pub fn set_camera(&mut self, camera: shade_canvas::types::ViewportCamera, cx: &mut Context<Self>) {
+    pub fn set_camera(
+        &mut self,
+        camera: shade_canvas::types::ViewportCamera,
+        cx: &mut Context<Self>,
+    ) {
         if camera == self.viewport.camera {
             return;
         }
@@ -956,7 +1027,8 @@ impl Store {
     /// Switch the tool; the crop tool renders a larger region.
     pub fn put_tool(&mut self, tool: Tool) {
         let crop = Tool::Crop;
-        let rerender = self.canvas.tool != tool && (tool == crop || self.canvas.tool == crop);
+        let rerender =
+            self.canvas.tool != tool && (tool == crop || self.canvas.tool == crop);
         self.canvas.tool = tool;
         if rerender {
             self.request_preview();
@@ -1070,7 +1142,11 @@ impl Store {
                 // The camera stays put: the artboard moves under the pointer. Its fit
                 // reference moves with it (only its size affects the view scale).
                 if self.canvas.selected_artboard == Some(id) {
-                    let fit = self.canvas.fit.as_mut().expect("selected artboard has a fit");
+                    let fit = self
+                        .canvas
+                        .fit
+                        .as_mut()
+                        .expect("selected artboard has a fit");
                     fit.x += delta.x;
                     fit.y += delta.y;
                 }
@@ -1136,7 +1212,10 @@ impl Store {
         if self.committed_frame() == Some(frame) {
             return;
         }
-        let stack = self.stack.as_mut().expect("a frame edit needs a layer stack");
+        let stack = self
+            .stack
+            .as_mut()
+            .expect("a frame edit needs a layer stack");
         stack.frame = Some(FrameValues {
             x: frame.x as f32,
             y: frame.y as f32,
@@ -1155,9 +1234,15 @@ impl Store {
     }
 
     /// Pick an aspect preset and fit the current frame to it (`crop-aspect.ts`).
-    pub fn set_crop_aspect(&mut self, preset: CropAspectRatioPreset, cx: &mut Context<Self>) {
+    pub fn set_crop_aspect(
+        &mut self,
+        preset: CropAspectRatioPreset,
+        cx: &mut Context<Self>,
+    ) {
         self.canvas.crop_aspect = preset;
-        if let (Some(ratio), Some(frame)) = (self.crop_aspect_ratio(), self.committed_frame()) {
+        if let (Some(ratio), Some(frame)) =
+            (self.crop_aspect_ratio(), self.committed_frame())
+        {
             self.set_frame(fit_frame_to_aspect_ratio(frame, ratio), cx);
         }
         cx.notify();
@@ -1165,13 +1250,19 @@ impl Store {
 
     pub fn crop_aspect_ratio(&self) -> Option<f64> {
         let artboard = self.selected_artboard()?;
-        resolve_crop_aspect_ratio(self.canvas.crop_aspect, artboard.width, artboard.height)
+        resolve_crop_aspect_ratio(
+            self.canvas.crop_aspect,
+            artboard.width,
+            artboard.height,
+        )
     }
 
     /// Artboard region the crop tool shows (dimmed outside `frame`): the
     /// frame, the source and the whole (possibly turned) edited image layer.
     pub fn crop_view_bounds(&self, frame: Rect) -> Rect {
-        let artboard = self.selected_artboard().expect("crop view without an artboard");
+        let artboard = self
+            .selected_artboard()
+            .expect("crop view without an artboard");
         let (width, height) = (artboard.width, artboard.height);
         let bounds = rect_union(frame, full_canvas_frame(width, height));
         match self.transform_target() {
@@ -1182,16 +1273,32 @@ impl Store {
 
     /// `t` turned by `angle` radians about the committed frame's center.
     pub fn turn_about_frame(&self, t: ImageTransform, angle: f64) -> ImageTransform {
-        let artboard = self.selected_artboard().expect("turning without an artboard");
+        let artboard = self
+            .selected_artboard()
+            .expect("turning without an artboard");
         let frame = self.committed_frame().expect("turning without a frame");
-        rotate_about(t, artboard.width, artboard.height, rect_center(frame), angle)
+        rotate_about(
+            t,
+            artboard.width,
+            artboard.height,
+            rect_center(frame),
+            angle,
+        )
     }
 
     /// Turn the image and the frame a quarter turn (crop tool orientation).
     pub fn rotate_crop_quarter(&mut self, clockwise: bool, cx: &mut Context<Self>) {
-        let Some((idx, t)) = self.transform_target() else { return };
-        let frame = self.committed_frame().expect("a transform target implies a frame");
-        let angle = if clockwise { std::f64::consts::FRAC_PI_2 } else { -std::f64::consts::FRAC_PI_2 };
+        let Some((idx, t)) = self.transform_target() else {
+            return;
+        };
+        let frame = self
+            .committed_frame()
+            .expect("a transform target implies a frame");
+        let angle = if clockwise {
+            std::f64::consts::FRAC_PI_2
+        } else {
+            -std::f64::consts::FRAC_PI_2
+        };
         let turned = self.turn_about_frame(t, angle);
         self.canvas.crop_aspect = self.canvas.crop_aspect.rotated();
         // One undo step for both edits.
@@ -1204,10 +1311,22 @@ impl Store {
     /// Mirror the image across the frame's vertical (`horizontal`) or
     /// horizontal center line.
     pub fn flip_crop(&mut self, horizontal: bool, cx: &mut Context<Self>) {
-        let Some((idx, t)) = self.transform_target() else { return };
-        let artboard = self.selected_artboard().expect("a transform target implies an artboard");
-        let frame = self.committed_frame().expect("a transform target implies a frame");
-        let flipped = mirror_about(t, artboard.width, artboard.height, rect_center(frame), horizontal);
+        let Some((idx, t)) = self.transform_target() else {
+            return;
+        };
+        let artboard = self
+            .selected_artboard()
+            .expect("a transform target implies an artboard");
+        let frame = self
+            .committed_frame()
+            .expect("a transform target implies a frame");
+        let flipped = mirror_about(
+            t,
+            artboard.width,
+            artboard.height,
+            rect_center(frame),
+            horizontal,
+        );
         self.set_image_transform(idx, flipped, cx);
     }
 
@@ -1218,7 +1337,9 @@ impl Store {
 
     /// Set the straighten angle (radians), turning about the frame center.
     pub fn set_crop_straighten(&mut self, angle: f64, cx: &mut Context<Self>) {
-        let (idx, t) = self.transform_target().expect("straightening without an image layer");
+        let (idx, t) = self
+            .transform_target()
+            .expect("straightening without an image layer");
         let angle = angle.clamp(-STRAIGHTEN_MAX, STRAIGHTEN_MAX);
         let turned = self.turn_about_frame(t, angle - straighten_angle(t.rotation));
         self.defer_final_preview(cx);
@@ -1256,8 +1377,16 @@ impl Store {
     }
 
     /// Set an image layer transform; optimistic like `set_adjustment`.
-    pub fn set_image_transform(&mut self, layer_idx: usize, transform: ImageTransform, cx: &mut Context<Self>) {
-        let stack = self.stack.as_mut().expect("a transform edit needs a layer stack");
+    pub fn set_image_transform(
+        &mut self,
+        layer_idx: usize,
+        transform: ImageTransform,
+        cx: &mut Context<Self>,
+    ) {
+        let stack = self
+            .stack
+            .as_mut()
+            .expect("a transform edit needs a layer stack");
         stack.layers[layer_idx].transform = Some(ImageTransformValues {
             tx: transform.tx as f32,
             ty: transform.ty as f32,
@@ -1274,7 +1403,12 @@ impl Store {
 /// Output pixels of a `crop` (artboard-local) render at `target` size
 /// covering `dirty` (artboard-local), when `shown` is a frame of exactly that
 /// viewport (else the whole frame must render).
-pub fn dirty_pixels(crop: Rect, target: (u32, u32), dirty: Rect, shown: &Preview) -> Option<PreviewPixelRect> {
+pub fn dirty_pixels(
+    crop: Rect,
+    target: (u32, u32),
+    dirty: Rect,
+    shown: &Preview,
+) -> Option<PreviewPixelRect> {
     let size = shown.image.size(0);
     if shown.region != crop || (size.width.0 as u32, size.height.0 as u32) != target {
         return None;
@@ -1293,7 +1427,10 @@ pub fn dirty_pixels(crop: Rect, target: (u32, u32), dirty: Rect, shown: &Preview
     })
 }
 
-pub fn image_transform_params(layer_idx: usize, t: ImageTransform) -> SetImageTransformParams {
+pub fn image_transform_params(
+    layer_idx: usize,
+    t: ImageTransform,
+) -> SetImageTransformParams {
     SetImageTransformParams {
         layer_idx,
         tx: t.tx as f32,

@@ -100,7 +100,12 @@ impl Store {
     }
 
     /// Rename a user preset; blank or unchanged names are ignored.
-    pub fn rename_preset(&mut self, old_name: String, new_name: String, cx: &mut Context<Self>) {
+    pub fn rename_preset(
+        &mut self,
+        old_name: String,
+        new_name: String,
+        cx: &mut Context<Self>,
+    ) {
         let new_name = new_name.trim().to_string();
         if new_name.is_empty() || new_name == old_name {
             return;

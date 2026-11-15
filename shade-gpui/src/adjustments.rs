@@ -3,7 +3,9 @@
 //! `apply_edit`. Mirrors the sliders of shade-web's `Inspector.tsx`.
 
 use gpui::SharedString;
-use shade_app::editor::{AdjustmentValues, ColorValues, CurvesValues, EditParams, LsCurveValues};
+use shade_app::editor::{
+    AdjustmentValues, ColorValues, CurvesValues, EditParams, LsCurveValues,
+};
 use shade_canvas::curve::{normalize_points, ControlPoint, CurveRange};
 use shade_lib::{ColorWheel, CurveControlPoint};
 
@@ -15,7 +17,8 @@ pub enum HslChannel {
 }
 
 impl HslChannel {
-    pub const ALL: [HslChannel; 3] = [HslChannel::Red, HslChannel::Green, HslChannel::Blue];
+    pub const ALL: [HslChannel; 3] =
+        [HslChannel::Red, HslChannel::Green, HslChannel::Blue];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -61,7 +64,12 @@ impl ColorZone {
     /// The fields of this zone's wheel.
     pub fn fields(self) -> [AdjustmentField; 4] {
         use AdjustmentField::*;
-        [WheelX(self), WheelY(self), WheelExposure(self), WheelSaturation(self)]
+        [
+            WheelX(self),
+            WheelY(self),
+            WheelExposure(self),
+            WheelSaturation(self),
+        ]
     }
 
     pub fn wheel(self, color: &ColorValues) -> ColorWheel {
@@ -203,8 +211,8 @@ impl AdjustmentField {
     pub fn format(self, value: f32) -> SharedString {
         use AdjustmentField::*;
         match self {
-            Exposure | Gamma | Contrast | Blacks | Whites | WheelExposure(_) | WheelSaturation(_)
-            | HslHue(_) | HslSat(_) | HslLum(_) => {
+            Exposure | Gamma | Contrast | Blacks | Whites | WheelExposure(_)
+            | WheelSaturation(_) | HslHue(_) | HslSat(_) | HslLum(_) => {
                 format!("{value:.2}").into()
             }
             GrainSize => format!("{value:.1}").into(),
@@ -216,8 +224,12 @@ impl AdjustmentField {
         use AdjustmentField::*;
         let tone = values.tone.unwrap_or_default();
         let color = values.color.unwrap_or_default();
-        let hsl = |f: fn(&shade_app::editor::HslValues) -> [f32; 3], channel: HslChannel| {
-            values.hsl.as_ref().map_or(0.0, |hsl| f(hsl)[channel.index()])
+        let hsl = |f: fn(&shade_app::editor::HslValues) -> [f32; 3],
+                   channel: HslChannel| {
+            values
+                .hsl
+                .as_ref()
+                .map_or(0.0, |hsl| f(hsl)[channel.index()])
         };
         match self {
             Exposure => tone.exposure,
@@ -281,15 +293,23 @@ impl AdjustmentField {
                 } = value;
             }
             Glow => values.glow.get_or_insert_with(Default::default).amount = value,
-            Vignette => values.vignette.get_or_insert_with(Default::default).amount = value,
+            Vignette => {
+                values.vignette.get_or_insert_with(Default::default).amount = value
+            }
             Sharpen => values.sharpen.get_or_insert_with(Default::default).amount = value,
             Grain => values.grain.get_or_insert_with(Default::default).amount = value,
             GrainSize => values.grain.get_or_insert_with(Default::default).size = value,
             DenoiseLuma => {
-                values.denoise.get_or_insert_with(Default::default).luma_strength = value
+                values
+                    .denoise
+                    .get_or_insert_with(Default::default)
+                    .luma_strength = value
             }
             DenoiseChroma => {
-                values.denoise.get_or_insert_with(Default::default).chroma_strength = value
+                values
+                    .denoise
+                    .get_or_insert_with(Default::default)
+                    .chroma_strength = value
             }
             HslHue(c) | HslSat(c) | HslLum(c) => {
                 let h = values.hsl.get_or_insert_with(Default::default);
@@ -309,14 +329,23 @@ impl AdjustmentField {
 
     /// Set the field in `values` and return the edit that applies the whole
     /// resulting op to layer `layer_idx`.
-    pub fn apply(self, values: &mut AdjustmentValues, value: f32, layer_idx: usize) -> EditParams {
+    pub fn apply(
+        self,
+        values: &mut AdjustmentValues,
+        value: f32,
+        layer_idx: usize,
+    ) -> EditParams {
         self.set(values, value);
         op_params(values, self.op(), layer_idx)
     }
 }
 
 /// The `apply_edit` params that write `op` of `values` as a whole.
-pub fn op_params(values: &AdjustmentValues, op: AdjustmentOp, layer_idx: usize) -> EditParams {
+pub fn op_params(
+    values: &AdjustmentValues,
+    op: AdjustmentOp,
+    layer_idx: usize,
+) -> EditParams {
     let base = EditParams {
         layer_idx,
         ..Default::default()
@@ -425,8 +454,14 @@ impl CurveKind {
     /// sample indices when the layer has none (`defaultCurvePoints`).
     pub fn points(self, values: &AdjustmentValues) -> Vec<ControlPoint> {
         let stored = match self {
-            CurveKind::Tone => values.curves.as_ref().and_then(|c| c.control_points.as_ref()),
-            CurveKind::Ls => values.ls_curve.as_ref().and_then(|c| c.control_points.as_ref()),
+            CurveKind::Tone => values
+                .curves
+                .as_ref()
+                .and_then(|c| c.control_points.as_ref()),
+            CurveKind::Ls => values
+                .ls_curve
+                .as_ref()
+                .and_then(|c| c.control_points.as_ref()),
         };
         let points: Vec<ControlPoint> = match stored {
             Some(points) if !points.is_empty() => points

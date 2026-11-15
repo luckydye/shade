@@ -10,7 +10,13 @@ use crate::store::Store;
 pub struct WhiteBalancePickerOverlay;
 
 impl Overlay for WhiteBalancePickerOverlay {
-    fn pointer_down(&self, store: &mut Store, _: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        store: &mut Store,
+        _: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) -> bool {
         if store.white_balance_picker.is_none() {
             return false;
         }

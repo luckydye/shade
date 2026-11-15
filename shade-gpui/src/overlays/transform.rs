@@ -11,7 +11,8 @@ use shade_canvas::layer_transform::{
     ImageTransform, HANDLE_HIT_RADIUS,
 };
 use shade_canvas::snap::{
-    compute_snap_guides, snap_rect_to_guides, SnapGuideQuery, SnapTarget, DEFAULT_SNAP_RADIUS_PX,
+    compute_snap_guides, snap_rect_to_guides, SnapGuideQuery, SnapTarget,
+    DEFAULT_SNAP_RADIUS_PX,
 };
 use shade_canvas::types::Point;
 
@@ -26,7 +27,10 @@ pub const ACCENT: u32 = 0x60a5fa;
 pub struct ImageTransformOverlay;
 
 /// Screen geometry of the edited layer: `(layer_idx, transform, corners, center)`.
-pub fn layer_box(store: &Store, view: &OverlayView) -> Option<(usize, ImageTransform, [Point; 4], Point)> {
+pub fn layer_box(
+    store: &Store,
+    view: &OverlayView,
+) -> Option<(usize, ImageTransform, [Point; 4], Point)> {
     if store.canvas.tool != Tool::Select || store.selected_image_layer().is_none() {
         return None;
     }
@@ -43,7 +47,11 @@ pub fn layer_box(store: &Store, view: &OverlayView) -> Option<(usize, ImageTrans
     Some((idx, transform, corners, center))
 }
 
-pub fn hit(store: &Store, view: &OverlayView, position: Point) -> Option<(usize, ImageTransform, ImageDragKind)> {
+pub fn hit(
+    store: &Store,
+    view: &OverlayView,
+    position: Point,
+) -> Option<(usize, ImageTransform, ImageDragKind)> {
     let (idx, transform, corners, center) = layer_box(store, view)?;
     if let Some(corner) = CornerHandle::ALL
         .into_iter()
@@ -54,14 +62,30 @@ pub fn hit(store: &Store, view: &OverlayView, position: Point) -> Option<(usize,
     let (_, rotate) = rotate_handle(&corners, center);
     if distance(rotate, position) <= HANDLE_HIT_RADIUS {
         let start_angle = (position.y - center.y).atan2(position.x - center.x);
-        return Some((idx, transform, ImageDragKind::Rotate { center, start_angle }));
+        return Some((
+            idx,
+            transform,
+            ImageDragKind::Rotate {
+                center,
+                start_angle,
+            },
+        ));
     }
-    point_in_convex_quad(position, &corners)
-        .then_some((idx, transform, ImageDragKind::Move { start: position }))
+    point_in_convex_quad(position, &corners).then_some((
+        idx,
+        transform,
+        ImageDragKind::Move { start: position },
+    ))
 }
 
 impl Overlay for ImageTransformOverlay {
-    fn pointer_down(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, _: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        _: &mut Context<Store>,
+    ) -> bool {
         let Some((layer_idx, origin, kind)) = hit(store, view, pointer.position) else {
             return false;
         };
@@ -75,10 +99,22 @@ impl Overlay for ImageTransformOverlay {
         true
     }
 
-    fn pointer_move(&self, store: &mut Store, view: &OverlayView, pointer: &Pointer, cx: &mut Context<Store>) {
-        let artboard = store.selected_artboard().expect("transform gesture without an artboard");
+    fn pointer_move(
+        &self,
+        store: &mut Store,
+        view: &OverlayView,
+        pointer: &Pointer,
+        cx: &mut Context<Store>,
+    ) {
+        let artboard = store
+            .selected_artboard()
+            .expect("transform gesture without an artboard");
         let (width, height) = (artboard.width, artboard.height);
-        let drag = store.canvas.image_drag.as_ref().expect("transform gesture without a drag");
+        let drag = store
+            .canvas
+            .image_drag
+            .as_ref()
+            .expect("transform gesture without a drag");
         let (layer_idx, origin) = (drag.layer_idx, drag.origin);
         let modifiers = pointer.modifiers;
         let transform = match drag.kind {
@@ -102,8 +138,12 @@ impl Overlay for ImageTransformOverlay {
                 view.to_artboard(pointer.position),
                 modifiers.shift,
             ),
-            ImageDragKind::Rotate { center, start_angle } => {
-                let angle = (pointer.position.y - center.y).atan2(pointer.position.x - center.x);
+            ImageDragKind::Rotate {
+                center,
+                start_angle,
+            } => {
+                let angle =
+                    (pointer.position.y - center.y).atan2(pointer.position.x - center.x);
                 rotate_by(origin, start_angle, angle, modifiers.shift)
             }
         };
@@ -117,12 +157,27 @@ impl Overlay for ImageTransformOverlay {
         store.set_image_transform(layer_idx, transform, cx);
     }
 
-    fn pointer_up(&self, store: &mut Store, _: &OverlayView, _: &Pointer, _: &mut Context<Store>) {
-        store.canvas.image_drag.take().expect("transform gesture without a drag");
+    fn pointer_up(
+        &self,
+        store: &mut Store,
+        _: &OverlayView,
+        _: &Pointer,
+        _: &mut Context<Store>,
+    ) {
+        store
+            .canvas
+            .image_drag
+            .take()
+            .expect("transform gesture without a drag");
         store.end_live_edits();
     }
 
-    fn cursor(&self, store: &Store, view: &OverlayView, position: Point) -> Option<CursorStyle> {
+    fn cursor(
+        &self,
+        store: &Store,
+        view: &OverlayView,
+        position: Point,
+    ) -> Option<CursorStyle> {
         Some(match hit(store, view, position)?.2 {
             ImageDragKind::Resize(CornerHandle::TopLeft | CornerHandle::BottomRight) => {
                 CursorStyle::ResizeUpLeftDownRight
@@ -138,28 +193,53 @@ impl Overlay for ImageTransformOverlay {
             return;
         };
         let accent = gpui::rgb(ACCENT);
-        stroke(view, &corners, true, 1.5, None, gpui::rgba(0x60a5faf2).into(), window);
+        stroke(
+            view,
+            &corners,
+            true,
+            1.5,
+            None,
+            gpui::rgba(0x60a5faf2).into(),
+            window,
+        );
         for corner in corners {
             handle(view, corner, 6.0, accent.into(), window);
         }
         let (anchor, rotate) = rotate_handle(&corners, center);
-        stroke(view, &[anchor, rotate], false, 1.0, None, gpui::rgba(0x60a5fa99).into(), window);
+        stroke(
+            view,
+            &[anchor, rotate],
+            false,
+            1.0,
+            None,
+            gpui::rgba(0x60a5fa99).into(),
+            window,
+        );
         let mut circle = gpui::PathBuilder::fill();
         let r = 5.0;
-        circle.move_to(view.window(Point { x: rotate.x + r, y: rotate.y }));
+        circle.move_to(view.window(Point {
+            x: rotate.x + r,
+            y: rotate.y,
+        }));
         circle.arc_to(
             gpui::point(gpui::px(r as f32), gpui::px(r as f32)),
             gpui::px(0.),
             false,
             true,
-            view.window(Point { x: rotate.x - r, y: rotate.y }),
+            view.window(Point {
+                x: rotate.x - r,
+                y: rotate.y,
+            }),
         );
         circle.arc_to(
             gpui::point(gpui::px(r as f32), gpui::px(r as f32)),
             gpui::px(0.),
             false,
             true,
-            view.window(Point { x: rotate.x + r, y: rotate.y }),
+            view.window(Point {
+                x: rotate.x + r,
+                y: rotate.y,
+            }),
         );
         window.paint_path(circle.build().expect("circle path is valid"), accent);
     }
@@ -167,28 +247,43 @@ impl Overlay for ImageTransformOverlay {
 
 /// Snap a moved layer's bounds to artboard and other layers' edges / centers;
 /// records the active guides for `SnapGuideOverlay`.
-pub fn snap_move(store: &mut Store, view: &OverlayView, layer_idx: usize, moved: ImageTransform) -> ImageTransform {
-    let artboard = store.selected_artboard().expect("snapping without an artboard");
+pub fn snap_move(
+    store: &mut Store,
+    view: &OverlayView,
+    layer_idx: usize,
+    moved: ImageTransform,
+) -> ImageTransform {
+    let artboard = store
+        .selected_artboard()
+        .expect("snapping without an artboard");
     let (width, height, origin) = (artboard.width, artboard.height, artboard.world);
     let to_world = |rect: shade_canvas::types::Rect| shade_canvas::types::Rect {
         x: rect.x + origin.x,
         y: rect.y + origin.y,
         ..rect
     };
-    let stack = store.stack.as_ref().expect("snapping without a layer stack");
+    let stack = store
+        .stack
+        .as_ref()
+        .expect("snapping without a layer stack");
     let targets: Vec<SnapTarget> = stack
         .layers
         .iter()
         .enumerate()
-        .filter(|(idx, layer)| *idx != layer_idx && layer.visible && layer.kind == "image")
+        .filter(|(idx, layer)| {
+            *idx != layer_idx && layer.visible && layer.kind == "image"
+        })
         .map(|(idx, layer)| {
-            let t = layer.transform.as_ref().map_or(ImageTransform::IDENTITY, |t| ImageTransform {
-                tx: f64::from(t.tx),
-                ty: f64::from(t.ty),
-                scale_x: f64::from(t.scale_x),
-                scale_y: f64::from(t.scale_y),
-                rotation: f64::from(t.rotation),
-            });
+            let t = layer
+                .transform
+                .as_ref()
+                .map_or(ImageTransform::IDENTITY, |t| ImageTransform {
+                    tx: f64::from(t.tx),
+                    ty: f64::from(t.ty),
+                    scale_x: f64::from(t.scale_x),
+                    scale_y: f64::from(t.scale_y),
+                    rotation: f64::from(t.rotation),
+                });
             SnapTarget {
                 id: format!("layer:{idx}"),
                 bounds: to_world(t.bounds(width, height)),

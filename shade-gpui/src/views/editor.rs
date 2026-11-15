@@ -6,9 +6,9 @@
 //! pill, overlay elements) are children laid over it.
 
 use gpui::{
-    canvas, div, img, prelude::*, px, App, BorderStyle, Bounds, CursorStyle, DispatchPhase, Entity,
-    Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
-    ObjectFit, ScrollEvent, Window,
+    canvas, div, img, prelude::*, px, App, BorderStyle, Bounds, CursorStyle,
+    DispatchPhase, Entity, Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, PinchEvent, Pixels, ScrollEvent, Window,
 };
 use gpui_component::rating::Rating;
 use gpui_component::tooltip::Tooltip;
@@ -23,9 +23,9 @@ use crate::overlays::{rgba, OverlayView, OVERLAYS};
 use crate::store::{Preview, Store};
 use crate::theme::{self, radius, spacing, Style};
 use crate::views::inspector::Inspector;
+use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
 use crate::views::layer_controls::LayerControls;
 use crate::views::library::AMBER;
-use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 
 pub const ICON_SELECT: &[u8] = include_bytes!("../../assets/icons/tool-select.svg");
@@ -40,12 +40,32 @@ pub type ToolEntry = (Tool, &'static str, &'static [u8], &'static str);
 pub const TOOL_GROUPS: [&[ToolEntry]; 3] = [
     &[
         (Tool::Select, "tool-select", ICON_SELECT, "Select"),
-        (Tool::Crop, "tool-crop", ICON_CROP, "Crop: drag the frame handles, drag just outside the frame to rotate"),
+        (
+            Tool::Crop,
+            "tool-crop",
+            ICON_CROP,
+            "Crop: drag the frame handles, drag just outside the frame to rotate",
+        ),
     ],
-    &[(Tool::Text, "tool-text", ICON_TEXT, "Text: click to add, click existing text to edit")],
+    &[(
+        Tool::Text,
+        "tool-text",
+        ICON_TEXT,
+        "Text: click to add, click existing text to edit",
+    )],
     &[
-        (Tool::Brush, "tool-brush", ICON_BRUSH, "Mask brush: paint a mask on the selected layer, Alt to erase"),
-        (Tool::Gradient, "tool-gradient", ICON_GRADIENT, "Gradient mask: add a linear or radial mask to the selected layer"),
+        (
+            Tool::Brush,
+            "tool-brush",
+            ICON_BRUSH,
+            "Mask brush: paint a mask on the selected layer, Alt to erase",
+        ),
+        (
+            Tool::Gradient,
+            "tool-gradient",
+            ICON_GRADIENT,
+            "Gradient mask: add a linear or radial mask to the selected layer",
+        ),
     ],
 ];
 
@@ -97,11 +117,16 @@ pub fn render(
         // Pictures dragged in from the photo browser open beside the others.
         .border_2()
         .border_color(gpui::transparent_black())
-        .drag_over::<DraggedMedia>(|stage, _, _, _| stage.border_color(theme::c(ACCENT).opacity(0.7)))
+        .drag_over::<DraggedMedia>(|stage, _, _, _| {
+            stage.border_color(theme::c(ACCENT).opacity(0.7))
+        })
         .on_drag_move::<DraggedMedia>({
             let store = entity.clone();
             move |event, _, cx| {
-                let inside = event.bounds.contains(&event.event.position).then_some(event.event.position);
+                let inside = event
+                    .bounds
+                    .contains(&event.event.position)
+                    .then_some(event.event.position);
                 let key = event.drag(cx).keys[0].clone();
                 store.update(cx, |s, cx| s.drag_media_over(&key, inside, cx));
             }
@@ -141,8 +166,22 @@ pub fn render(
     // The canvas spans the window; the panels float over its sides.
     stage
         .child(area)
-        .child(div().absolute().top_0().bottom_0().left_0().child(media_strip))
-        .child(div().absolute().top_0().bottom_0().right_0().child(inspector))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .child(media_strip),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .child(inspector),
+        )
 }
 
 /// Left and right insets of the viewport area (fit, camera and pointer
@@ -155,7 +194,8 @@ pub fn viewport_area(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     Bounds::new(
         gpui::point(bounds.origin.x + px(VIEWPORT_LEFT_INSET), bounds.origin.y),
         gpui::size(
-            (bounds.size.width - px(VIEWPORT_LEFT_INSET + VIEWPORT_RIGHT_INSET)).max(px(1.)),
+            (bounds.size.width - px(VIEWPORT_LEFT_INSET + VIEWPORT_RIGHT_INSET))
+                .max(px(1.)),
             bounds.size.height,
         ),
     )
@@ -190,7 +230,11 @@ pub fn opening_overlay(state: &Store, style: &Style) -> impl IntoElement {
 
 /// Tool bar at the bottom center choosing the viewport tool: one block of
 /// flush tiles per tool group, the active tile highlighted like the view switch.
-pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+pub fn tool_bar(
+    entity: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> impl IntoElement {
     let tool = state.canvas.tool;
     let inner_radius = radius::MD - px(1.);
     div()
@@ -213,35 +257,52 @@ pub fn tool_bar(entity: &Entity<Store>, state: &Store, style: &Style) -> impl In
                         .border_color(style.panel_border)
                         .bg(style.panel)
                         .shadow_lg()
-                        .children(group.iter().enumerate().map(|(i, &(kind, id, icon, tooltip))| {
-                            let target = entity.clone();
-                            div()
-                                .id(id)
-                                .size(TOOL_TILE)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .when(i == 0, |tile| tile.rounded_l(inner_radius))
-                                .when(i == last, |tile| tile.rounded_r(inner_radius))
-                                .when(i > 0, |tile| tile.border_l_1().border_color(style.panel_border))
-                                .map(|tile| match tool == kind {
-                                    true => tile.bg(style.surface_active.opacity(1.4)).text_color(style.text),
-                                    false => tile
-                                        .text_color(style.text_muted)
-                                        .hover(|tile| tile.bg(style.surface_hover).text_color(style.text)),
-                                })
-                                .child(Icon::default().data(icon).size_4())
-                                .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
-                                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.set_tool(kind, cx)))
-                        }))
+                        .children(group.iter().enumerate().map(
+                            |(i, &(kind, id, icon, tooltip))| {
+                                let target = entity.clone();
+                                div()
+                                    .id(id)
+                                    .size(TOOL_TILE)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(i == 0, |tile| tile.rounded_l(inner_radius))
+                                    .when(i == last, |tile| tile.rounded_r(inner_radius))
+                                    .when(i > 0, |tile| {
+                                        tile.border_l_1().border_color(style.panel_border)
+                                    })
+                                    .map(|tile| match tool == kind {
+                                        true => tile
+                                            .bg(style.surface_active.opacity(1.4))
+                                            .text_color(style.text),
+                                        false => tile.text_color(style.text_muted).hover(
+                                            |tile| {
+                                                tile.bg(style.surface_hover)
+                                                    .text_color(style.text)
+                                            },
+                                        ),
+                                    })
+                                    .child(Icon::default().data(icon).size_4())
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(tooltip).build(window, cx)
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        target.update(cx, |s, cx| s.set_tool(kind, cx))
+                                    })
+                            },
+                        ))
                 })),
         )
 }
 
 /// "Zoom N%" label at the bottom left while not at fit; click to fit.
 /// Aligned with the tool bar.
-pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option<impl IntoElement> {
+pub fn zoom_pill(
+    entity: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> Option<impl IntoElement> {
     let zoom = state.viewport.camera.zoom;
     if state.overlay_view().is_none() || (zoom - 1.0).abs() < 0.001 {
         return None;
@@ -266,14 +327,23 @@ pub fn zoom_pill(entity: &Entity<Store>, state: &Store, style: &Style) -> Option
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(style.text_muted)
             .child("ZOOM")
-            .child(div().text_color(style.text_faint).child(format!("{percent}%")))
+            .child(
+                div()
+                    .text_color(style.text_faint)
+                    .child(format!("{percent}%")),
+            )
             .tooltip(|window, cx| Tooltip::new("Fit to view").build(window, cx))
             .on_click(move |_, _, cx| target.update(cx, |s, cx| s.fit_view(cx))),
     )
 }
 
 /// Title chip (drag to move, click to select) and close button above every artboard.
-pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView, style: &Style) -> Vec<gpui::AnyElement> {
+pub fn artboard_chrome(
+    entity: &Entity<Store>,
+    state: &Store,
+    view: &OverlayView,
+    style: &Style,
+) -> Vec<gpui::AnyElement> {
     let mut chrome = Vec::new();
     for artboard in &state.canvas.artboards {
         let selected = state.canvas.selected_artboard == Some(artboard.id);
@@ -288,7 +358,9 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
             ..frame
         };
         let title_width = ARTBOARD_TITLE_MAX_WIDTH.min(
-            frame.width * view.transform.scale - f64::from(ARTBOARD_CHIP_HEIGHT) - ARTBOARD_CHROME_GAP,
+            frame.width * view.transform.scale
+                - f64::from(ARTBOARD_CHIP_HEIGHT)
+                - ARTBOARD_CHROME_GAP,
         );
         let id = artboard.id;
         let offset = Point { x: 0.0, y: -6.0 };
@@ -317,7 +389,9 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
                 .child(div().min_w_0().truncate().child(artboard.title.clone()))
                 .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
                     cx.stop_propagation();
-                    target.update(cx, |s, _| s.begin_artboard_drag(id, point(event.position)));
+                    target.update(cx, |s, _| {
+                        s.begin_artboard_drag(id, point(event.position))
+                    });
                 });
             chrome.push(anchor(view, local, Placement::TOP_LEFT, offset, title));
         }
@@ -338,7 +412,9 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
             .cursor_pointer()
             .text_size(px(11.))
             .child("x")
-            .on_click(move |_, _, cx| target.update(cx, |s, cx| s.close_artboard(id, cx)));
+            .on_click(move |_, _, cx| {
+                target.update(cx, |s, cx| s.close_artboard(id, cx))
+            });
         chrome.push(anchor(view, local, Placement::TOP_RIGHT, offset, close));
         if selected {
             if let Some((rating, _)) = state.open_image_rating() {
@@ -361,9 +437,13 @@ pub fn artboard_chrome(entity: &Entity<Store>, state: &Store, view: &OverlayView
                             .small()
                             .color(theme::c(AMBER))
                             .on_click(move |value, _, cx| {
-                                let rating = u8::try_from(*value).expect("rating fits in u8");
+                                let rating =
+                                    u8::try_from(*value).expect("rating fits in u8");
                                 target.update(cx, |s, cx| {
-                                    s.set_open_image_rating((rating > 0).then_some(rating), cx)
+                                    s.set_open_image_rating(
+                                        (rating > 0).then_some(rating),
+                                        cx,
+                                    )
                                 });
                             }),
                     );
@@ -380,7 +460,9 @@ pub fn stage_canvas(store: Entity<Store>) -> gpui::Canvas<Hitbox> {
     canvas(
         move |bounds, window, cx| {
             let scale = window.scale_factor();
-            sink.update(cx, |s, cx| s.set_viewport_bounds(viewport_area(bounds), scale, cx));
+            sink.update(cx, |s, cx| {
+                s.set_viewport_bounds(viewport_area(bounds), scale, cx)
+            });
             window.insert_hitbox(bounds, HitboxBehavior::Normal)
         },
         move |bounds, hitbox, window, cx| {
@@ -396,7 +478,8 @@ pub fn stage_canvas(store: Entity<Store>) -> gpui::Canvas<Hitbox> {
 
 pub fn cursor(state: &Store) -> Option<CursorStyle> {
     match &state.canvas.gesture {
-        Some(Gesture::Pan { moved: true, .. }) | Some(Gesture::MoveArtboard { moved: true, .. }) => {
+        Some(Gesture::Pan { moved: true, .. })
+        | Some(Gesture::MoveArtboard { moved: true, .. }) => {
             return Some(CursorStyle::ClosedHand)
         }
         Some(_) => return None,
@@ -409,7 +492,12 @@ pub fn cursor(state: &Store) -> Option<CursorStyle> {
         .find_map(|overlay| overlay.cursor(state, &view, hover))
 }
 
-pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+pub fn paint_stage(
+    store: &Entity<Store>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let state = store.read(cx);
     let Some(view) = state.overlay_view() else {
         return;
@@ -421,7 +509,11 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
         f64::from(f32::from(bounds.origin.x)) - view.origin.x,
         f64::from(f32::from(bounds.origin.y)) - view.origin.y,
     );
-    let stage = WorldTransform { dx: view.transform.dx - left, dy: view.transform.dy - top, ..view.transform };
+    let stage = WorldTransform {
+        dx: view.transform.dx - left,
+        dy: view.transform.dy - top,
+        ..view.transform
+    };
     let stage_size = shade_canvas::types::Size {
         width: f64::from(f32::from(bounds.size.width)),
         height: f64::from(f32::from(bounds.size.height)),
@@ -430,12 +522,20 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
         let color = rgba(level.color);
         let width = px(level.line_width as f32);
         for x in level.xs {
-            let origin = gpui::point(bounds.origin.x + px((x - 0.5) as f32), bounds.origin.y);
-            window.paint_quad(gpui::fill(Bounds::new(origin, gpui::size(width, bounds.size.height)), color));
+            let origin =
+                gpui::point(bounds.origin.x + px((x - 0.5) as f32), bounds.origin.y);
+            window.paint_quad(gpui::fill(
+                Bounds::new(origin, gpui::size(width, bounds.size.height)),
+                color,
+            ));
         }
         for y in level.ys {
-            let origin = gpui::point(bounds.origin.x, bounds.origin.y + px((y - 0.5) as f32));
-            window.paint_quad(gpui::fill(Bounds::new(origin, gpui::size(bounds.size.width, width)), color));
+            let origin =
+                gpui::point(bounds.origin.x, bounds.origin.y + px((y - 0.5) as f32));
+            window.paint_quad(gpui::fill(
+                Bounds::new(origin, gpui::size(bounds.size.width, width)),
+                color,
+            ));
         }
     }
     for artboard in &state.canvas.artboards {
@@ -464,17 +564,35 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
         ));
     }
     // A picture dragged in: its thumbnail at the size and place it will open with.
-    if let Some(preview) = state.canvas.drop_preview.as_ref().filter(|_| cx.has_active_drag()) {
-        if let (Some(image), Some((width, height))) =
-            (state.thumbnail_of(&preview.path), state.drop_preview_size(&preview.path))
-        {
-            let top_left = view.transform.world_to_screen(Point { x: preview.at.x - width / 2., y: preview.at.y - height / 2. });
+    if let Some(preview) = state
+        .canvas
+        .drop_preview
+        .as_ref()
+        .filter(|_| cx.has_active_drag())
+    {
+        if let (Some(image), Some((width, height))) = (
+            state.thumbnail_of(&preview.path),
+            state.drop_preview_size(&preview.path),
+        ) {
+            let top_left = view.transform.world_to_screen(Point {
+                x: preview.at.x - width / 2.,
+                y: preview.at.y - height / 2.,
+            });
             let scale = view.transform.scale;
-            let bounds = view.window_bounds(Rect { x: top_left.x, y: top_left.y, width: width * scale, height: height * scale });
+            let bounds = view.window_bounds(Rect {
+                x: top_left.x,
+                y: top_left.y,
+                width: width * scale,
+                height: height * scale,
+            });
             window
                 .paint_image(bounds, bounds, (0.).into(), image, 0, false)
                 .expect("failed to paint the drop preview");
-            window.paint_quad(gpui::outline(bounds, theme::c(ACCENT), BorderStyle::Solid));
+            window.paint_quad(gpui::outline(
+                bounds,
+                theme::c(ACCENT),
+                BorderStyle::Solid,
+            ));
         }
     }
     for overlay in OVERLAYS {
@@ -482,7 +600,13 @@ pub fn paint_stage(store: &Entity<Store>, bounds: Bounds<Pixels>, window: &mut W
     }
 }
 
-pub fn paint_tile(window: &mut Window, view: &OverlayView, artboard: &Artboard, tile: &Preview, clip: Bounds<Pixels>) {
+pub fn paint_tile(
+    window: &mut Window,
+    view: &OverlayView,
+    artboard: &Artboard,
+    tile: &Preview,
+    clip: Bounds<Pixels>,
+) {
     let placed = view.window_bounds(screen_rect(view.transform, artboard, tile.region));
     window
         .paint_image(clip, placed, (0.).into(), tile.image.clone(), 0, false)
@@ -510,7 +634,13 @@ pub fn listen(store: &Entity<Store>, hitbox: &Hitbox, window: &mut Window) {
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && area.is_hovered(window) {
             target.update(cx, |s, cx| {
-                let p = pointer(s, event.position, event.button, event.modifiers, event.click_count);
+                let p = pointer(
+                    s,
+                    event.position,
+                    event.button,
+                    event.modifiers,
+                    event.click_count,
+                );
                 s.pointer_down(p, cx)
             });
         }
@@ -535,7 +665,13 @@ pub fn listen(store: &Entity<Store>, hitbox: &Hitbox, window: &mut Window) {
     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
         if phase == DispatchPhase::Bubble {
             target.update(cx, |s, cx| {
-                let p = pointer(s, event.position, event.button, event.modifiers, event.click_count);
+                let p = pointer(
+                    s,
+                    event.position,
+                    event.button,
+                    event.modifiers,
+                    event.click_count,
+                );
                 s.pointer_up(p, cx)
             });
         }
@@ -548,12 +684,16 @@ pub fn listen(store: &Entity<Store>, hitbox: &Hitbox, window: &mut Window) {
         let delta = event.delta.pixel_delta(window.line_height());
         let zoom = event.modifiers.platform || event.modifiers.control;
         let precise = event.delta.precise();
-        target.update(cx, |s, cx| s.scroll(point(event.position), point(delta), precise, zoom, cx));
+        target.update(cx, |s, cx| {
+            s.scroll(point(event.position), point(delta), precise, zoom, cx)
+        });
     });
     let (target, area) = (store.clone(), hitbox.clone());
     window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && area.is_hovered(window) {
-            target.update(cx, |s, cx| s.pinch(point(event.position), f64::from(event.delta), cx));
+            target.update(cx, |s, cx| {
+                s.pinch(point(event.position), f64::from(event.delta), cx)
+            });
         }
     });
 }

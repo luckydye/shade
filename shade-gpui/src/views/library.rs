@@ -3,22 +3,25 @@
 //! its selection bar and upload overlay, and the S3 library form.
 
 use gpui::{
-    div, prelude::*, px, App, ClickEvent, Focusable, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ScrollStrategy, SharedString, Subscription, Window,
+    div, prelude::*, px, App, ClickEvent, Context, Entity, FocusHandle, Focusable, Hsla,
+    IntoElement, ScrollStrategy, SharedString, Subscription, Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, VirtualListScrollHandle};
+use gpui_component::{
+    h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
+    VirtualListScrollHandle,
+};
 use shade_io::AddS3LibraryParams;
 
 use crate::media::ZOOM_LEVELS;
-use shade_app::media_libraries::MediaLibrary;
 use crate::store::Store;
 use crate::theme::{radius, spacing, Style, FONT_SIZE_XS};
 use crate::views::frame_panel::{field_box, group_label};
 use crate::views::media_panels::{COLLECTION_SIDEBAR_WIDTH, LIBRARY_HEADER_HEIGHT};
 use crate::views::{media_grid, media_panels};
+use shade_app::media_libraries::MediaLibrary;
 
 pub const SKY: u32 = 0x38bdf8;
 pub const AMBER: u32 = 0xfbbf24;
@@ -52,8 +55,13 @@ pub struct LibraryView {
 }
 
 impl LibraryView {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search names or tags"));
+    pub fn new(
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search names or tags"));
         let subscriptions = vec![
             cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -80,7 +88,11 @@ impl LibraryView {
     /// focused tile in view.
     pub fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx);
-        let draft = state.media.s3_draft.as_ref().map(|draft| draft.params.clone());
+        let draft = state
+            .media
+            .s3_draft
+            .as_ref()
+            .map(|draft| draft.params.clone());
         let focused = state.media.selection.focused.clone();
         let focused_row = focused.as_deref().and_then(|key| state.row_of(key));
         match (draft, self.s3.is_some()) {
@@ -100,7 +112,11 @@ impl LibraryView {
                     endpoint: field(&params.endpoint, "https://s3.example.com", false),
                     bucket: field(&params.bucket, "", false),
                     region: field(&params.region, "", false),
-                    prefix: field(params.prefix.as_deref().unwrap_or(""), "optional/path", false),
+                    prefix: field(
+                        params.prefix.as_deref().unwrap_or(""),
+                        "optional/path",
+                        false,
+                    ),
                     access_key_id: field(&params.access_key_id, "", false),
                     secret_access_key: field(&params.secret_access_key, "", true),
                 });
@@ -135,19 +151,27 @@ impl LibraryView {
         self.store.update(cx, |s, cx| s.submit_s3_form(params, cx));
     }
 
-    pub fn start_rename(&mut self, id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn start_rename(
+        &mut self,
+        id: String,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
         input.read(cx).focus_handle(cx).focus(window, cx);
         let target = id.clone();
-        let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let name = input.read(cx).value().to_string();
-                let id = target.clone();
-                this.rename = None;
-                this.store.update(cx, |s, cx| s.rename_collection(id, name, cx));
-                cx.notify();
-            }
-        });
+        let subscription =
+            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    let name = input.read(cx).value().to_string();
+                    let id = target.clone();
+                    this.rename = None;
+                    this.store
+                        .update(cx, |s, cx| s.rename_collection(id, name, cx));
+                    cx.notify();
+                }
+            });
         self.rename = Some((id, input, subscription));
         cx.notify();
     }
@@ -170,7 +194,9 @@ impl Render for LibraryView {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .when(state.active_library.is_some(), |area| area.child(library_bar(self, state, &style)))
+                        .when(state.active_library.is_some(), |area| {
+                            area.child(library_bar(self, state, &style))
+                        })
                         .child(media_grid::grid_area(self, state, &style, cx)),
                 )
                 .into_any_element()
@@ -182,9 +208,21 @@ impl Render for LibraryView {
             .track_focus(&self.focus)
             .child(body)
             .when_some(self.s3.as_ref(), |view, inputs| {
-                view.child(s3_form(&store, inputs, state.media.s3_draft.as_ref().is_some_and(|d| d.library_id.is_some()), &style, cx))
+                view.child(s3_form(
+                    &store,
+                    inputs,
+                    state
+                        .media
+                        .s3_draft
+                        .as_ref()
+                        .is_some_and(|d| d.library_id.is_some()),
+                    &style,
+                    cx,
+                ))
             })
-            .when(state.media.device_dialog, |view| view.child(device_dialog(&store, state, &style)))
+            .when(state.media.device_dialog, |view| {
+                view.child(device_dialog(&store, state, &style))
+            })
     }
 }
 
@@ -218,10 +256,15 @@ pub fn library_indicator(library: &MediaLibrary) -> Option<Hsla> {
 pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl IntoElement {
     let store = &view.store;
     let zoom = state.tile_size_index;
-    let progress = [&state.media.upload, &state.media.batch, &state.media.sync, &state.media.scan]
-        .into_iter()
-        .find_map(|progress| progress.as_ref())
-        .map(|p| format!("{} ({}/{})", p.label, p.completed, p.total));
+    let progress = [
+        &state.media.upload,
+        &state.media.batch,
+        &state.media.sync,
+        &state.media.scan,
+    ]
+    .into_iter()
+    .find_map(|progress| progress.as_ref())
+    .map(|p| format!("{} ({}/{})", p.label, p.completed, p.total));
     h_flex()
         .w_full()
         .h(LIBRARY_HEADER_HEIGHT)
@@ -238,7 +281,14 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
                     .prefix(Icon::new(IconName::Search).text_color(style.text_faint)),
             ),
         )
-        .child(div().flex_1().min_w_0().truncate().text_color(style.text_faint).children(progress))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(style.text_faint)
+                .children(progress),
+        )
         .child(
             h_flex()
                 .gap(px(2.))
@@ -274,7 +324,12 @@ pub fn library_icon(library: &MediaLibrary) -> IconName {
 }
 
 /// Library row of the select menu: kind icon, name and status dot.
-pub fn library_item(name: String, icon: IconName, indicator: Option<Hsla>, style: Style) -> PopupMenuItem {
+pub fn library_item(
+    name: String,
+    icon: IconName,
+    indicator: Option<Hsla>,
+    style: Style,
+) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         h_flex()
             .w_full()
@@ -286,7 +341,11 @@ pub fn library_item(name: String, icon: IconName, indicator: Option<Hsla>, style
 }
 
 /// Select box of the libraries; also holds adding libraries.
-pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+pub fn library_select(
+    store: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> impl IntoElement {
     let style = *style;
     let store = store.clone();
     let busy = state.media.busy;
@@ -294,9 +353,18 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
     let libraries: Vec<(String, String, IconName, Option<Hsla>)> = state
         .libraries
         .iter()
-        .map(|l| (l.id.clone(), l.name.clone(), library_icon(l), library_indicator(l)))
+        .map(|l| {
+            (
+                l.id.clone(),
+                l.name.clone(),
+                library_icon(l),
+                library_indicator(l),
+            )
+        })
         .collect();
-    let label: SharedString = active.as_ref().map_or("Select Library".into(), |l| l.name.clone().into());
+    let label: SharedString = active
+        .as_ref()
+        .map_or("Select Library".into(), |l| l.name.clone().into());
     let button = Button::new("library-select")
         .ghost()
         .w_full()
@@ -318,14 +386,21 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
                         .rounded(radius::SM)
                         .bg(style.surface_active)
                         .text_color(style.text)
-                        .child(Icon::new(active.as_ref().map_or(IconName::Folder, library_icon))),
+                        .child(Icon::new(
+                            active.as_ref().map_or(IconName::Folder, library_icon),
+                        )),
                 )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .items_start()
-                        .child(div().text_size(FONT_SIZE_XS).text_color(style.text_faint).child("Library"))
+                        .child(
+                            div()
+                                .text_size(FONT_SIZE_XS)
+                                .text_color(style.text_faint)
+                                .child("Library"),
+                        )
                         .child(
                             h_flex()
                                 .w_full()
@@ -334,7 +409,9 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
                                 .text_color(style.text)
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(div().min_w_0().truncate().child(label))
-                                .children(active.as_ref().and_then(library_indicator).map(dot)),
+                                .children(
+                                    active.as_ref().and_then(library_indicator).map(dot),
+                                ),
                         ),
                 )
                 .child(Icon::new(IconName::ChevronsUpDown).text_color(style.text_faint)),
@@ -350,7 +427,9 @@ pub fn library_select(store: &Entity<Store>, state: &Store, style: &Style) -> im
                 menu = menu.item(
                     library_item(name.clone(), icon.clone(), *indicator, style)
                         .checked(selected)
-                        .on_click(act(&store, move |s, cx| s.select_library(id.clone(), cx))),
+                        .on_click(act(&store, move |s, cx| {
+                            s.select_library(id.clone(), cx)
+                        })),
                 );
             }
             menu.separator()
@@ -393,7 +472,9 @@ pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement
     let sync_targets: Vec<(String, String)> = state
         .libraries
         .iter()
-        .filter(|l| Some(&l.id) != state.active_library.as_ref() && (l.is_s3() || l.is_peer()))
+        .filter(|l| {
+            Some(&l.id) != state.active_library.as_ref() && (l.is_s3() || l.is_peer())
+        })
         .map(|l| (l.id.clone(), l.name.clone()))
         .collect();
     Button::new("library-actions")
@@ -402,7 +483,9 @@ pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement
         .tooltip("Library actions")
         .disabled(busy || active.is_none())
         .dropdown_menu(move |mut menu, window, cx| {
-            let library = active.as_ref().expect("actions are disabled without an active library");
+            let library = active
+                .as_ref()
+                .expect("actions are disabled without an active library");
             menu = menu.item(
                 PopupMenuItem::new("Refresh")
                     .disabled(!library.can_refresh())
@@ -410,31 +493,38 @@ pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement
             );
             if library.mode == "sync" {
                 menu = menu.item(
-                    PopupMenuItem::new("Disable Sync")
-                        .on_click(act(&store, |s, cx| s.set_library_mode("browse", None, cx))),
+                    PopupMenuItem::new("Disable Sync").on_click(act(&store, |s, cx| {
+                        s.set_library_mode("browse", None, cx)
+                    })),
                 );
             } else if library.is_s3() || library.is_peer() {
                 menu = menu.item(
-                    PopupMenuItem::new("Enable Sync")
-                        .on_click(act(&store, |s, cx| s.set_library_mode("sync", None, cx))),
+                    PopupMenuItem::new("Enable Sync").on_click(act(&store, |s, cx| {
+                        s.set_library_mode("sync", None, cx)
+                    })),
                 );
             } else if library.kind == "directory" && !sync_targets.is_empty() {
                 let (store, targets) = (store.clone(), sync_targets.clone());
-                menu = menu.submenu("Sync to", window, cx, move |mut menu, _, _| {
-                    for (id, name) in &targets {
-                        let id = id.clone();
-                        menu = menu.item(PopupMenuItem::new(name.clone()).on_click(act(&store, move |s, cx| {
-                            s.set_library_mode("sync", Some(id.clone()), cx)
-                        })));
-                    }
-                    menu
-                });
+                menu =
+                    menu.submenu("Sync to", window, cx, move |mut menu, _, _| {
+                        for (id, name) in &targets {
+                            let id = id.clone();
+                            menu = menu.item(PopupMenuItem::new(name.clone()).on_click(
+                                act(&store, move |s, cx| {
+                                    s.set_library_mode("sync", Some(id.clone()), cx)
+                                }),
+                            ));
+                        }
+                        menu
+                    });
             }
             if library.is_s3() {
                 let id = library.id.clone();
                 menu = menu.item(
                     PopupMenuItem::new("Edit S3 Library")
-                        .on_click(act(&store, move |s, cx| s.open_s3_form(Some(id.clone()), cx))),
+                        .on_click(act(&store, move |s, cx| {
+                            s.open_s3_form(Some(id.clone()), cx)
+                        })),
                 );
             }
             menu.separator().item(
@@ -463,82 +553,122 @@ pub fn s3_form(
     };
     let pair = |a, b| h_flex().gap(spacing::XS4).child(a).child(b);
     let cancel = store.clone();
-    let title = if editing { "Edit S3 Library" } else { "Add S3 Library" };
-    dialog("s3-dialog", title, store, Store::close_s3_form, style, |panel| {
-        panel
-            .child(field("Name", &inputs.name))
-            .child(field("Endpoint", &inputs.endpoint))
-            .child(pair(field("Bucket", &inputs.bucket), field("Region", &inputs.region)))
-            .child(field("Prefix", &inputs.prefix))
-            .child(pair(field("Access Key ID", &inputs.access_key_id), field("Secret Access Key", &inputs.secret_access_key)))
-            .child(
-                h_flex()
-                    .pt(spacing::XS4)
-                    .justify_end()
-                    .gap(spacing::XS4)
-                    .child(
-                        Button::new("s3-cancel")
-                            .ghost()
-                            .label("Cancel")
-                            .on_click(move |_, _, cx| cancel.update(cx, |s, cx| s.close_s3_form(cx))),
-                    )
-                    .child(
-                        Button::new("s3-submit")
-                            .primary()
-                            .label(if editing { "Save" } else { "Add Library" })
-                            .disabled(store.read(cx).media.busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.submit_s3(cx))),
-                    ),
-            )
-    })
+    let title = if editing {
+        "Edit S3 Library"
+    } else {
+        "Add S3 Library"
+    };
+    dialog(
+        "s3-dialog",
+        title,
+        store,
+        Store::close_s3_form,
+        style,
+        |panel| {
+            panel
+                .child(field("Name", &inputs.name))
+                .child(field("Endpoint", &inputs.endpoint))
+                .child(pair(
+                    field("Bucket", &inputs.bucket),
+                    field("Region", &inputs.region),
+                ))
+                .child(field("Prefix", &inputs.prefix))
+                .child(pair(
+                    field("Access Key ID", &inputs.access_key_id),
+                    field("Secret Access Key", &inputs.secret_access_key),
+                ))
+                .child(
+                    h_flex()
+                        .pt(spacing::XS4)
+                        .justify_end()
+                        .gap(spacing::XS4)
+                        .child(Button::new("s3-cancel").ghost().label("Cancel").on_click(
+                            move |_, _, cx| {
+                                cancel.update(cx, |s, cx| s.close_s3_form(cx))
+                            },
+                        ))
+                        .child(
+                            Button::new("s3-submit")
+                                .primary()
+                                .label(if editing { "Save" } else { "Add Library" })
+                                .disabled(store.read(cx).media.busy)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.submit_s3(cx)),
+                                ),
+                        ),
+                )
+        },
+    )
 }
 
 /// Peers discovered on the local network that are not libraries yet; "Pair"
 /// starts the pairing flow.
-pub fn device_dialog(store: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+pub fn device_dialog(
+    store: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> impl IntoElement {
     let peers = state.suggested_peers();
     let busy = state.media.busy;
     let close = store.clone();
-    dialog("device-dialog", "Add Device", store, Store::close_device_dialog, style, |panel| {
-        panel
-            .children(peers.is_empty().then(|| {
-                div().py(spacing::XS3).text_color(style.text_faint).child("Searching for devices on your network…")
-            }))
-            .children(peers.into_iter().map(|peer| {
-                let id = peer.endpoint_id.clone();
-                h_flex()
-                    .gap(spacing::XS3)
-                    .child(Icon::new(IconName::HardDrive).text_color(style.text_muted))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().text_color(style.text).child(peer.name.clone()))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(FONT_SIZE_XS)
-                                    .text_color(style.text_faint)
-                                    .child(peer.endpoint_id.clone()),
-                            ),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("pair-{id}")))
-                            .small()
-                            .label("Pair")
-                            .disabled(busy)
-                            .on_click(act(store, move |s, cx| s.pair_peer(id.clone(), cx))),
-                    )
-            }))
-            .child(
-                h_flex().pt(spacing::XS4).justify_end().child(
-                    Button::new("device-close")
-                        .ghost()
-                        .label("Close")
-                        .on_click(move |_, _, cx| close.update(cx, |s, cx| s.close_device_dialog(cx))),
-                ),
-            )
-    })
+    dialog(
+        "device-dialog",
+        "Add Device",
+        store,
+        Store::close_device_dialog,
+        style,
+        |panel| {
+            panel
+                .children(peers.is_empty().then(|| {
+                    div()
+                        .py(spacing::XS3)
+                        .text_color(style.text_faint)
+                        .child("Searching for devices on your network…")
+                }))
+                .children(peers.into_iter().map(|peer| {
+                    let id = peer.endpoint_id.clone();
+                    h_flex()
+                        .gap(spacing::XS3)
+                        .child(
+                            Icon::new(IconName::HardDrive).text_color(style.text_muted),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_color(style.text)
+                                        .child(peer.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(FONT_SIZE_XS)
+                                        .text_color(style.text_faint)
+                                        .child(peer.endpoint_id.clone()),
+                                ),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("pair-{id}")))
+                                .small()
+                                .label("Pair")
+                                .disabled(busy)
+                                .on_click(act(store, move |s, cx| {
+                                    s.pair_peer(id.clone(), cx)
+                                })),
+                        )
+                }))
+                .child(h_flex().pt(spacing::XS4).justify_end().child(
+                    Button::new("device-close").ghost().label("Close").on_click(
+                        move |_, _, cx| {
+                            close.update(cx, |s, cx| s.close_device_dialog(cx))
+                        },
+                    ),
+                ))
+        },
+    )
 }
 
 /// Modal over the library view: `content` fills the panel below `title`.
@@ -571,7 +701,12 @@ pub fn dialog(
                 escape.update(cx, close);
             }
         })
-        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.text).child(title));
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(style.text)
+                .child(title),
+        );
     div()
         .id("dialog-backdrop")
         .absolute()

@@ -24,18 +24,22 @@ pub struct PresetsPanel {
 }
 
 impl PresetsPanel {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let store_subscription = cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
-            let listed = this
-                .rename_when_listed
-                .as_ref()
-                .is_some_and(|name| store.read(cx).presets.iter().any(|p| &p.name == name));
-            if listed {
-                let name = this.rename_when_listed.take().expect("checked above");
-                this.start_rename(name, window, cx);
-            }
-            cx.notify();
-        });
+    pub fn new(
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let store_subscription =
+            cx.observe_in(&store, window, |this: &mut Self, store, window, cx| {
+                let listed = this.rename_when_listed.as_ref().is_some_and(|name| {
+                    store.read(cx).presets.iter().any(|p| &p.name == name)
+                });
+                if listed {
+                    let name = this.rename_when_listed.take().expect("checked above");
+                    this.start_rename(name, window, cx);
+                }
+                cx.notify();
+            });
         Self {
             store,
             renaming: None,
@@ -51,7 +55,12 @@ impl PresetsPanel {
         self.store.update(cx, |s, cx| s.save_preset(name, cx));
     }
 
-    pub fn start_rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn start_rename(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name.clone()));
         input.update(cx, |input, cx| {
             input.focus(window, cx);
@@ -100,11 +109,13 @@ impl Render for PresetsPanel {
                 .map(|(_, input)| input.clone());
             let name_cell = match editing {
                 Some(input) => div()
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "escape" {
-                            this.cancel_rename(cx);
-                        }
-                    }))
+                    .on_key_down(cx.listener(
+                        |this, event: &gpui::KeyDownEvent, _, cx| {
+                            if event.keystroke.key == "escape" {
+                                this.cancel_rename(cx);
+                            }
+                        },
+                    ))
                     .child(Input::new(&input).small())
                     .into_any_element(),
                 None => {
@@ -116,11 +127,13 @@ impl Render for PresetsPanel {
                         .text_color(style.text_strong)
                         .opacity(0.8)
                         .child(preset.name.clone())
-                        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            if event.click_count() == 2 && !read_only {
-                                this.start_rename(name.clone(), window, cx);
-                            }
-                        }))
+                        .on_click(cx.listener(
+                            move |this, event: &gpui::ClickEvent, window, cx| {
+                                if event.click_count() == 2 && !read_only {
+                                    this.start_rename(name.clone(), window, cx);
+                                }
+                            },
+                        ))
                         .into_any_element()
                 }
             };
@@ -218,7 +231,11 @@ impl Render for PresetsPanel {
                 h_flex()
                     .justify_between()
                     .gap(spacing::XS3)
-                    .child(section_title("Image Snapshots", state.snapshots.len(), &style))
+                    .child(section_title(
+                        "Image Snapshots",
+                        state.snapshots.len(),
+                        &style,
+                    ))
                     .child(
                         Button::new("snapshot-save")
                             .xsmall()
@@ -248,12 +265,20 @@ pub fn item_row() -> gpui::Div {
         .py(px(6.))
 }
 
-pub fn section_title(title: &'static str, count: usize, style: &Style) -> impl IntoElement {
+pub fn section_title(
+    title: &'static str,
+    count: usize,
+    style: &Style,
+) -> impl IntoElement {
     h_flex()
         .gap(spacing::XS4)
         .child(div().text_color(style.text).child(title))
         .when(count > 0, |row| {
-            row.child(div().text_color(style.text_muted).child(SharedString::from(count.to_string())))
+            row.child(
+                div()
+                    .text_color(style.text_muted)
+                    .child(SharedString::from(count.to_string())),
+            )
         })
 }
 

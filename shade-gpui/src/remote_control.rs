@@ -58,14 +58,23 @@ impl RemoteControlHandler for RemoteTools {
                 })
                 .await?;
             if let Some(OpenRequest { path, append }) = open {
-                ask_ui(&core, UiRequest::PlaceOpen { path: path.clone(), append }).await?;
+                ask_ui(
+                    &core,
+                    UiRequest::PlaceOpen {
+                        path: path.clone(),
+                        append,
+                    },
+                )
+                .await?;
                 let opened = path.clone();
                 core.run_ordered(move |app| async move { app.open_image(&opened).await })
                     .await?;
                 return Ok(json!({ "opened": path }));
             }
-            core.run_ordered(move |app| async move { app.call_document_tool(&name, arguments).await })
-                .await
+            core.run_ordered(move |app| async move {
+                app.call_document_tool(&name, arguments).await
+            })
+            .await
         })
     }
 }
@@ -96,7 +105,11 @@ impl Store {
                 library_id,
                 show_media,
             } => {
-                if !self.libraries.iter().any(|library| library.id == library_id) {
+                if !self
+                    .libraries
+                    .iter()
+                    .any(|library| library.id == library_id)
+                {
                     return Err(format!("unknown media library: {library_id}"));
                 }
                 if self.active_library.as_ref() != Some(&library_id) {
@@ -153,7 +166,11 @@ impl Store {
                 self.request_preview();
             }
             UiRequest::PlaceOpen { path, append } => {
-                let mode = if append { OpenMode::Append } else { OpenMode::Replace };
+                let mode = if append {
+                    OpenMode::Append
+                } else {
+                    OpenMode::Replace
+                };
                 self.canvas.open_modes.insert(path, mode);
             }
         }

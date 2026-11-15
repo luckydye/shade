@@ -9,12 +9,13 @@ use gpui::{Context, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
 use shade_canvas::curve::{
-    build_luminance_histogram, ControlPoint, LuminanceHistogram, DEFAULT_HISTOGRAM_BIN_COUNT,
+    build_luminance_histogram, ControlPoint, LuminanceHistogram,
+    DEFAULT_HISTOGRAM_BIN_COUNT,
 };
 use shade_canvas::scope::{
-    build_vectorscope, hsl_to_wheel_point, hue_to_rgb,
-    white_balance_correction, wheel_point_to_hsl, WheelGeometry, WheelPoint,
-    DEFAULT_SCOPE_SAMPLE_BUDGET, DEFAULT_SCOPE_SIZE, HSL_WHEEL_BASE_ANGLES,
+    build_vectorscope, hsl_to_wheel_point, hue_to_rgb, wheel_point_to_hsl,
+    white_balance_correction, WheelGeometry, WheelPoint, DEFAULT_SCOPE_SAMPLE_BUDGET,
+    DEFAULT_SCOPE_SIZE, HSL_WHEEL_BASE_ANGLES,
 };
 use shade_canvas::types::Point;
 
@@ -46,7 +47,10 @@ impl Store {
         let Some(stack) = self.stack.as_ref() else {
             return;
         };
-        if self.selected_layer.is_some_and(|idx| idx < stack.layers.len()) {
+        if self
+            .selected_layer
+            .is_some_and(|idx| idx < stack.layers.len())
+        {
             return;
         }
         self.selected_layer = stack
@@ -66,8 +70,11 @@ impl Store {
         let Some((layer_idx, _)) = self.adjustment_layer() else {
             return;
         };
-        let values = self.stack.as_mut().expect("adjustment layer implies a stack").layers
-            [layer_idx]
+        let values = self
+            .stack
+            .as_mut()
+            .expect("adjustment layer implies a stack")
+            .layers[layer_idx]
             .adjustments
             .as_mut()
             .expect("adjustment layer has values");
@@ -76,7 +83,12 @@ impl Store {
         cx.notify();
     }
 
-    pub fn set_curve(&mut self, kind: CurveKind, points: Vec<ControlPoint>, cx: &mut Context<Self>) {
+    pub fn set_curve(
+        &mut self,
+        kind: CurveKind,
+        points: Vec<ControlPoint>,
+        cx: &mut Context<Self>,
+    ) {
         self.edit_adjustment(cx, |values, idx| kind.apply(values, &points, idx));
     }
 
@@ -87,7 +99,8 @@ impl Store {
         point: WheelPoint,
         cx: &mut Context<Self>,
     ) {
-        let (hue, sat) = wheel_point_to_hsl(HSL_WHEEL_BASE_ANGLES[channel.index()], point);
+        let (hue, sat) =
+            wheel_point_to_hsl(HSL_WHEEL_BASE_ANGLES[channel.index()], point);
         self.edit_adjustment(cx, |values, idx| {
             AdjustmentField::HslHue(channel).set(values, hue as f32);
             AdjustmentField::HslSat(channel).set(values, sat as f32);
@@ -97,7 +110,13 @@ impl Store {
 
     /// Move the puck of `zone`'s color wheel to vectorscope `(x, y)`, kept
     /// inside the unit disk.
-    pub fn set_wheel_puck(&mut self, zone: ColorZone, x: f32, y: f32, cx: &mut Context<Self>) {
+    pub fn set_wheel_puck(
+        &mut self,
+        zone: ColorZone,
+        x: f32,
+        y: f32,
+        cx: &mut Context<Self>,
+    ) {
         let scale = 1.0 / x.hypot(y).max(1.0);
         self.edit_adjustment(cx, |values, idx| {
             AdjustmentField::WheelX(zone).set(values, x * scale);
@@ -120,14 +139,18 @@ impl Store {
         let Some((idx, _)) = self.adjustment_layer() else {
             return;
         };
-        self.white_balance_picker = (self.white_balance_picker != Some(idx)).then_some(idx);
+        self.white_balance_picker =
+            (self.white_balance_picker != Some(idx)).then_some(idx);
         cx.notify();
     }
 
     /// Viewport click while the white balance picker is armed: neutralize the
     /// preview color under viewport-local `position`.
     pub fn pick_white_balance(&mut self, position: Point, cx: &mut Context<Self>) {
-        let layer_idx = self.white_balance_picker.take().expect("white balance picker is armed");
+        let layer_idx = self
+            .white_balance_picker
+            .take()
+            .expect("white balance picker is armed");
         cx.notify();
         let Some(rgb) = self.sample_preview(position) else {
             return;
@@ -180,8 +203,10 @@ impl Store {
         }
         stack.background_color = color;
         self.queue(move |app| async move {
-            app.edit(|st| st.set_artboard_background(SetArtboardBackgroundParams { color }))
-                .await
+            app.edit(|st| {
+                st.set_artboard_background(SetArtboardBackgroundParams { color })
+            })
+            .await
         });
         cx.notify();
     }
@@ -196,10 +221,18 @@ impl Store {
         let path = document.source_name.as_deref();
         [
             ("Filename", path.map(|p| display_name(p).to_string())),
-            ("Date", library_image.and_then(|i| i.modified_at).map(format_timestamp_ms)),
+            (
+                "Date",
+                library_image
+                    .and_then(|i| i.modified_at)
+                    .map(format_timestamp_ms),
+            ),
             ("Location", path.map(str::to_string)),
             ("Source", path.map(|_| "Disk".to_string())),
-            ("Dimensions", Some(format!("{} × {}", info.canvas_width, info.canvas_height))),
+            (
+                "Dimensions",
+                Some(format!("{} × {}", info.canvas_width, info.canvas_height)),
+            ),
             ("Bit Depth", Some(info.source_bit_depth.clone())),
             (
                 "Color Space",
@@ -208,11 +241,15 @@ impl Store {
             ("Fingerprint", info.fingerprint.clone()),
             (
                 "Rating",
-                library_image.and_then(|i| i.rating).map(|r| format!("{r} / 5")),
+                library_image
+                    .and_then(|i| i.rating)
+                    .map(|r| format!("{r} / 5")),
             ),
         ]
         .into_iter()
-        .filter_map(|(label, value)| Some((label, value.filter(|v| !v.is_empty())?.into())))
+        .filter_map(|(label, value)| {
+            Some((label, value.filter(|v| !v.is_empty())?.into()))
+        })
         .collect()
     }
 }
@@ -263,11 +300,22 @@ impl PreviewScopes {
         let (width, height) = (size.width.0 as usize, size.height.0 as usize);
         let bgra = image.as_bytes(0).expect("preview has one frame");
         let (sw, sh, rgba) = downsample_bgra(width, height, bgra, SCOPE_SAMPLE_BUDGET);
-        let histogram =
-            build_luminance_histogram(sw, sh, &rgba, 255.0, DEFAULT_HISTOGRAM_BIN_COUNT, sw * sh);
+        let histogram = build_luminance_histogram(
+            sw,
+            sh,
+            &rgba,
+            255.0,
+            DEFAULT_HISTOGRAM_BIN_COUNT,
+            sw * sh,
+        );
         let wheel = with_wheel.then(|| {
-            let scope =
-                build_vectorscope(sw, sh, &rgba, DEFAULT_SCOPE_SIZE, DEFAULT_SCOPE_SAMPLE_BUDGET);
+            let scope = build_vectorscope(
+                sw,
+                sh,
+                &rgba,
+                DEFAULT_SCOPE_SIZE,
+                DEFAULT_SCOPE_SAMPLE_BUDGET,
+            );
             bake_wheel(&scope, DEFAULT_SCOPE_SIZE)
         });
         Self {
@@ -340,7 +388,8 @@ pub fn bake_wheel_base(side: f64, interior_tint: f64) -> (usize, Vec<u8>) {
             }
             let dark = 5.0 / 255.0;
             let angle = dy.atan2(dx).rem_euclid(std::f64::consts::TAU);
-            let hue = slots[((angle / std::f64::consts::TAU * 1440.0) as usize).min(1439)];
+            let hue =
+                slots[((angle / std::f64::consts::TAU * 1440.0) as usize).min(1439)];
             let mix = if distance >= g.ring_inner {
                 0.75
             } else {
@@ -382,7 +431,8 @@ pub fn bake_wheel(scope: &[u8], scope_size: usize) -> Arc<RenderImage> {
             let alpha = f32::from(src[3]) / 255.0;
             let dst = &mut pixels[(y * size + x) * 4..][..4];
             for (d, s) in [(0, 2), (1, 1), (2, 0)] {
-                dst[d] = (f32::from(dst[d]) * (1.0 - alpha) + f32::from(src[s]) * alpha) as u8;
+                dst[d] =
+                    (f32::from(dst[d]) * (1.0 - alpha) + f32::from(src[s]) * alpha) as u8;
             }
         }
     }

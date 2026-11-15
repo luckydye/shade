@@ -5,14 +5,14 @@ mod app_icon;
 mod canvas;
 mod core;
 mod drag_out;
+mod inspector_state;
+mod layer_tools;
 mod media;
+mod overlays;
 mod presets;
 mod remote_control;
 mod session;
 mod status;
-mod overlays;
-mod inspector_state;
-mod layer_tools;
 mod store;
 mod theme;
 mod toasts;
@@ -51,7 +51,9 @@ fn app_paths_from_args() -> (shade_app::AppPaths, std::path::PathBuf) {
                 config_dir: dir.join("config"),
                 pictures_dir: dir.join("Pictures"),
             };
-            let info = paths.config_dir.join(shade_app::remote_control::SERVER_INFO_FILE);
+            let info = paths
+                .config_dir
+                .join(shade_app::remote_control::SERVER_INFO_FILE);
             (paths, info)
         }
         _ => panic!("usage: Shade [--data-dir <dir>]"),

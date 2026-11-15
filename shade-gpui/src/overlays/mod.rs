@@ -25,26 +25,66 @@ pub mod text;
 pub mod transform;
 pub mod white_balance;
 
-use gpui::{AnyElement, App, CursorStyle, Context, Entity, Modifiers, MouseButton, Pixels, Window};
+use gpui::{
+    AnyElement, App, Context, CursorStyle, Entity, Modifiers, MouseButton, Pixels, Window,
+};
 use shade_canvas::types::{Point, Rect, Size, WorldTransform};
 
 use crate::store::Store;
 
 pub trait Overlay: Sync {
     /// A press inside the viewport; return `true` to own the gesture.
-    fn pointer_down(&self, _store: &mut Store, _view: &OverlayView, _pointer: &Pointer, _cx: &mut Context<Store>) -> bool {
+    fn pointer_down(
+        &self,
+        _store: &mut Store,
+        _view: &OverlayView,
+        _pointer: &Pointer,
+        _cx: &mut Context<Store>,
+    ) -> bool {
         false
     }
     /// A move during this overlay's gesture.
-    fn pointer_move(&self, _store: &mut Store, _view: &OverlayView, _pointer: &Pointer, _cx: &mut Context<Store>) {}
+    fn pointer_move(
+        &self,
+        _store: &mut Store,
+        _view: &OverlayView,
+        _pointer: &Pointer,
+        _cx: &mut Context<Store>,
+    ) {
+    }
     /// The release ending this overlay's gesture.
-    fn pointer_up(&self, _store: &mut Store, _view: &OverlayView, _pointer: &Pointer, _cx: &mut Context<Store>) {}
+    fn pointer_up(
+        &self,
+        _store: &mut Store,
+        _view: &OverlayView,
+        _pointer: &Pointer,
+        _cx: &mut Context<Store>,
+    ) {
+    }
     /// Cursor while hovering `position` (viewport-local) with no gesture running.
-    fn cursor(&self, _store: &Store, _view: &OverlayView, _position: Point) -> Option<CursorStyle> {
+    fn cursor(
+        &self,
+        _store: &Store,
+        _view: &OverlayView,
+        _position: Point,
+    ) -> Option<CursorStyle> {
         None
     }
-    fn paint(&self, _store: &Store, _view: &OverlayView, _window: &mut Window, _cx: &App) {}
-    fn elements(&self, _store: &Store, _view: &OverlayView, _entity: &Entity<Store>, _cx: &App) -> Vec<AnyElement> {
+    fn paint(
+        &self,
+        _store: &Store,
+        _view: &OverlayView,
+        _window: &mut Window,
+        _cx: &App,
+    ) {
+    }
+    fn elements(
+        &self,
+        _store: &Store,
+        _view: &OverlayView,
+        _entity: &Entity<Store>,
+        _cx: &App,
+    ) -> Vec<AnyElement> {
         Vec::new()
     }
 }
@@ -111,7 +151,10 @@ impl OverlayView {
 
     /// Artboard-local rect -> viewport-local rect.
     pub fn rect_to_screen(&self, rect: Rect) -> Rect {
-        let top_left = self.to_screen(Point { x: rect.x, y: rect.y });
+        let top_left = self.to_screen(Point {
+            x: rect.x,
+            y: rect.y,
+        });
         Rect {
             x: top_left.x,
             y: top_left.y,
@@ -131,14 +174,25 @@ impl OverlayView {
     /// Viewport-local rect -> window bounds, for painting.
     pub fn window_bounds(&self, rect: Rect) -> gpui::Bounds<Pixels> {
         gpui::Bounds::new(
-            self.window(Point { x: rect.x, y: rect.y }),
+            self.window(Point {
+                x: rect.x,
+                y: rect.y,
+            }),
             gpui::size(gpui::px(rect.width as f32), gpui::px(rect.height as f32)),
         )
     }
 }
 
 /// Stroke the polyline `points` (viewport-local), closing it when `closed`.
-pub fn stroke(view: &OverlayView, points: &[Point], closed: bool, width: f32, dash: Option<f32>, color: gpui::Hsla, window: &mut Window) {
+pub fn stroke(
+    view: &OverlayView,
+    points: &[Point],
+    closed: bool,
+    width: f32,
+    dash: Option<f32>,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
     let mut builder = gpui::PathBuilder::stroke(gpui::px(width));
     if let Some(dash) = dash {
         builder = builder.dash_array(&[gpui::px(dash), gpui::px(dash)]);
@@ -150,7 +204,13 @@ pub fn stroke(view: &OverlayView, points: &[Point], closed: bool, width: f32, da
 }
 
 /// A `size`-pixel square handle centered on `point` (viewport-local).
-pub fn handle(view: &OverlayView, point: Point, size: f64, color: gpui::Hsla, window: &mut Window) {
+pub fn handle(
+    view: &OverlayView,
+    point: Point,
+    size: f64,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
     window.paint_quad(gpui::fill(
         view.window_bounds(Rect {
             x: point.x - size * 0.5,
@@ -163,10 +223,23 @@ pub fn handle(view: &OverlayView, point: Point, size: f64, color: gpui::Hsla, wi
 }
 
 /// Circle outline of `radius` around `center` (viewport-local).
-pub fn ring(view: &OverlayView, center: Point, radius: f64, width: f64, color: gpui::Hsla, border: gpui::BorderStyle, window: &mut Window) {
+pub fn ring(
+    view: &OverlayView,
+    center: Point,
+    radius: f64,
+    width: f64,
+    color: gpui::Hsla,
+    border: gpui::BorderStyle,
+    window: &mut Window,
+) {
     let r = radius + width / 2.0;
     window.paint_quad(gpui::quad(
-        view.window_bounds(Rect { x: center.x - r, y: center.y - r, width: r * 2.0, height: r * 2.0 }),
+        view.window_bounds(Rect {
+            x: center.x - r,
+            y: center.y - r,
+            width: r * 2.0,
+            height: r * 2.0,
+        }),
         gpui::px(r as f32),
         gpui::transparent_black(),
         gpui::px(width as f32),
@@ -176,10 +249,21 @@ pub fn ring(view: &OverlayView, center: Point, radius: f64, width: f64, color: g
 }
 
 /// Filled circle of `radius` around `center` (viewport-local).
-pub fn disc(view: &OverlayView, center: Point, radius: f64, color: gpui::Hsla, window: &mut Window) {
+pub fn disc(
+    view: &OverlayView,
+    center: Point,
+    radius: f64,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
     window.paint_quad(
         gpui::fill(
-            view.window_bounds(Rect { x: center.x - radius, y: center.y - radius, width: radius * 2.0, height: radius * 2.0 }),
+            view.window_bounds(Rect {
+                x: center.x - radius,
+                y: center.y - radius,
+                width: radius * 2.0,
+                height: radius * 2.0,
+            }),
             color,
         )
         .corner_radii(gpui::px(radius as f32)),

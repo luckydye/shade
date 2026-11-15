@@ -5,9 +5,9 @@
 //! (and is ignored while the user drags).
 
 use gpui::{
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, App, Bounds, Context, DispatchPhase,
-    ElementId, Entity, EventEmitter, Hsla, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Rgba,
-    Subscription, Window,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, App, Bounds,
+    Context, DispatchPhase, ElementId, Entity, EventEmitter, Hsla, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Pixels, Rgba, Subscription, Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -22,7 +22,9 @@ pub const PANEL_WIDTH: f32 = 232.;
 pub const SQUARE_HEIGHT: f32 = 150.;
 pub const HUE_HEIGHT: f32 = 12.;
 pub const HANDLE: f32 = 14.;
-pub const PRESETS: [u32; 8] = [0xffffff, 0x000000, 0xef4444, 0xf97316, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7];
+pub const PRESETS: [u32; 8] = [
+    0xffffff, 0x000000, 0xef4444, 0xf97316, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7,
+];
 
 pub enum ColorPickerEvent {
     Change(Option<Hsla>),
@@ -49,20 +51,30 @@ impl EventEmitter<ColorPickerEvent> for ColorPickerState {}
 impl ColorPickerState {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hex = cx.new(|cx| InputState::new(window, cx).placeholder("FFFFFF"));
-        let subscriptions = vec![cx.subscribe_in(&hex, window, |this, input, event: &InputEvent, window, cx| {
-            if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                return;
-            }
-            let text = input.read(cx).value();
-            let Some(rgb) = parse_hex(&text) else {
-                // Not a color: show the current one again.
-                this.sync_hex(window, cx);
-                return;
-            };
-            this.hsv = keep_hue(rgb_to_hsv(rgb), this.hsv.0);
-            this.changed(window, cx);
-        })];
-        Self { hsv: (0., 0., 1.), alpha: 1., hex, drag: None, _subscriptions: subscriptions }
+        let subscriptions = vec![cx.subscribe_in(
+            &hex,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    return;
+                }
+                let text = input.read(cx).value();
+                let Some(rgb) = parse_hex(&text) else {
+                    // Not a color: show the current one again.
+                    this.sync_hex(window, cx);
+                    return;
+                };
+                this.hsv = keep_hue(rgb_to_hsv(rgb), this.hsv.0);
+                this.changed(window, cx);
+            },
+        )];
+        Self {
+            hsv: (0., 0., 1.),
+            alpha: 1.,
+            hex,
+            drag: None,
+            _subscriptions: subscriptions,
+        }
     }
 
     pub fn value(&self) -> Option<Hsla> {
@@ -71,13 +83,24 @@ impl ColorPickerState {
 
     pub fn color(&self) -> Hsla {
         let (r, g, b) = hsv_to_rgb(self.hsv);
-        Rgba { r, g, b, a: self.alpha }.into()
+        Rgba {
+            r,
+            g,
+            b,
+            a: self.alpha,
+        }
+        .into()
     }
 
     /// Show `color` without emitting a change. Ignored during a drag: the
     /// owner echoes back colors that lag the pointer, which would pull the
     /// handles back; it syncs again once the drag ends.
-    pub fn set_value(&mut self, color: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_value(
+        &mut self,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.drag.is_some() {
             return;
         }
@@ -90,7 +113,8 @@ impl ColorPickerState {
 
     pub fn sync_hex(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = to_hex(hsv_to_rgb(self.hsv));
-        self.hex.update(cx, |input, cx| input.set_value(text, window, cx));
+        self.hex
+            .update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
     /// A user change: refresh the hex field and tell subscribers.
@@ -101,7 +125,12 @@ impl ColorPickerState {
     }
 
     /// Apply the pointer at window position `at` to the dragged control.
-    pub fn drag_to(&mut self, at: gpui::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn drag_to(
+        &mut self,
+        at: gpui::Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(drag) = self.drag else {
             return;
         };
@@ -121,7 +150,13 @@ impl ColorPickerState {
         self.changed(window, cx);
     }
 
-    pub fn press(&mut self, drag: PickDrag, at: gpui::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn press(
+        &mut self,
+        drag: PickDrag,
+        at: gpui::Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.drag = Some(drag);
         self.drag_to(at, window, cx);
     }
@@ -139,9 +174,16 @@ impl Render for ColorPickerState {
         let color = self.color();
         let press = |kind: fn(Bounds<Pixels>) -> PickDrag| {
             let entity = entity.clone();
-            Box::new(move |event: &gpui::MouseDownEvent, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-                entity.update(cx, |this, cx| this.press(kind(bounds), event.position, window, cx));
-            }) as crate::views::inspector_widgets::OnDown
+            Box::new(
+                move |event: &gpui::MouseDownEvent,
+                      bounds: Bounds<Pixels>,
+                      window: &mut Window,
+                      cx: &mut App| {
+                    entity.update(cx, |this, cx| {
+                        this.press(kind(bounds), event.position, window, cx)
+                    });
+                },
+            ) as crate::views::inspector_widgets::OnDown
         };
         let handle = |color: Hsla| {
             div()
@@ -153,28 +195,43 @@ impl Render for ColorPickerState {
                 .bg(color)
                 .shadow_md()
         };
-        let square = div()
-            .relative()
-            .w_full()
-            .h(px(SQUARE_HEIGHT))
-            .rounded(radius::MD)
-            .bg(pure_hue)
-            .child(
-                div()
+        let square =
+            div()
+                .relative()
+                .w_full()
+                .h(px(SQUARE_HEIGHT))
+                .rounded(radius::MD)
+                .bg(pure_hue)
+                .child(div().absolute().inset_0().rounded(radius::MD).bg(
+                    linear_gradient(
+                        90.,
+                        linear_color_stop(gpui::white(), 0.),
+                        linear_color_stop(gpui::white().opacity(0.), 1.),
+                    ),
+                ))
+                .child(div().absolute().inset_0().rounded(radius::MD).bg(
+                    linear_gradient(
+                        180.,
+                        linear_color_stop(gpui::black().opacity(0.), 0.),
+                        linear_color_stop(gpui::black(), 1.),
+                    ),
+                ))
+                .child(
+                    interactive_canvas(
+                        gpui::CursorStyle::Crosshair,
+                        |_, _, _| {},
+                        press(PickDrag::Square),
+                    )
                     .absolute()
-                    .inset_0()
-                    .rounded(radius::MD)
-                    .bg(linear_gradient(90., linear_color_stop(gpui::white(), 0.), linear_color_stop(gpui::white().opacity(0.), 1.))),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(radius::MD)
-                    .bg(linear_gradient(180., linear_color_stop(gpui::black().opacity(0.), 0.), linear_color_stop(gpui::black(), 1.))),
-            )
-            .child(interactive_canvas(gpui::CursorStyle::Crosshair, |_, _, _| {}, press(PickDrag::Square)).absolute().size_full())
-            .child(handle(color.opacity(1.)).left(gpui::relative(s)).top(gpui::relative(1. - v)).ml(px(-HANDLE / 2.)).mt(px(-HANDLE / 2.)));
+                    .size_full(),
+                )
+                .child(
+                    handle(color.opacity(1.))
+                        .left(gpui::relative(s))
+                        .top(gpui::relative(1. - v))
+                        .ml(px(-HANDLE / 2.))
+                        .mt(px(-HANDLE / 2.)),
+                );
         let hue_stop = |i: usize| -> Hsla {
             let (r, g, b) = hsv_to_rgb((i as f32 / 6., 1., 1.));
             Rgba { r, g, b, a: 1. }.into()
@@ -183,18 +240,33 @@ impl Render for ColorPickerState {
             .relative()
             .w_full()
             .h(px(HUE_HEIGHT))
+            .child(h_flex().size_full().children((0..6).map(|i| {
+                div()
+                    .flex_1()
+                    .h_full()
+                    .when(i == 0, |d| d.rounded_l_full())
+                    .when(i == 5, |d| d.rounded_r_full())
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(hue_stop(i), 0.),
+                        linear_color_stop(hue_stop(i + 1), 1.),
+                    ))
+            })))
             .child(
-                h_flex().size_full().children((0..6).map(|i| {
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .when(i == 0, |d| d.rounded_l_full())
-                        .when(i == 5, |d| d.rounded_r_full())
-                        .bg(linear_gradient(90., linear_color_stop(hue_stop(i), 0.), linear_color_stop(hue_stop(i + 1), 1.)))
-                })),
+                interactive_canvas(
+                    gpui::CursorStyle::PointingHand,
+                    |_, _, _| {},
+                    press(PickDrag::Hue),
+                )
+                .absolute()
+                .size_full(),
             )
-            .child(interactive_canvas(gpui::CursorStyle::PointingHand, |_, _, _| {}, press(PickDrag::Hue)).absolute().size_full())
-            .child(handle(pure_hue).left(gpui::relative(h)).top(px((HUE_HEIGHT - HANDLE) / 2.)).ml(px(-HANDLE / 2.)));
+            .child(
+                handle(pure_hue)
+                    .left(gpui::relative(h))
+                    .top(px((HUE_HEIGHT - HANDLE) / 2.))
+                    .ml(px(-HANDLE / 2.)),
+            );
         let presets = h_flex().gap(px(6.)).children(PRESETS.map(|hex| {
             let entity = entity.clone();
             let preset = crate::theme::c(hex);
@@ -210,7 +282,8 @@ impl Render for ColorPickerState {
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |this, cx| {
                         let rgba = preset.to_rgb();
-                        this.hsv = keep_hue(rgb_to_hsv((rgba.r, rgba.g, rgba.b)), this.hsv.0);
+                        this.hsv =
+                            keep_hue(rgb_to_hsv((rgba.r, rgba.g, rgba.b)), this.hsv.0);
                         this.changed(window, cx);
                     })
                 })
@@ -221,14 +294,20 @@ impl Render for ColorPickerState {
                 |_, _, _| {},
                 move |_, _, window, _| {
                     let moved = entity.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble {
-                            moved.update(cx, |this, cx| this.drag_to(event.position, window, cx));
-                        }
-                    });
+                    window.on_mouse_event(
+                        move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                moved.update(cx, |this, cx| {
+                                    this.drag_to(event.position, window, cx)
+                                });
+                            }
+                        },
+                    );
                     let ended = entity.clone();
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                        if phase == DispatchPhase::Bubble
+                            && event.button == MouseButton::Left
+                        {
                             ended.update(cx, |this, cx| {
                                 this.drag = None;
                                 cx.notify();
@@ -256,13 +335,23 @@ impl Render for ColorPickerState {
             .child(
                 h_flex()
                     .gap(px(6.))
-                    .child(div().size(px(28.)).flex_shrink_0().rounded(radius::SM).border_1().border_color(style.border_active).bg(color))
+                    .child(
+                        div()
+                            .size(px(28.))
+                            .flex_shrink_0()
+                            .rounded(radius::SM)
+                            .border_1()
+                            .border_color(style.border_active)
+                            .bg(color),
+                    )
                     .child(
                         field_box(&style).flex_1().min_w_0().child(
-                            Input::new(&self.hex)
-                                .appearance(false)
-                                .small()
-                                .prefix(div().text_size(FONT_SIZE_SM).text_color(style.text_faint).child("#")),
+                            Input::new(&self.hex).appearance(false).small().prefix(
+                                div()
+                                    .text_size(FONT_SIZE_SM)
+                                    .text_color(style.text_faint)
+                                    .child("#"),
+                            ),
                         ),
                     ),
             )
@@ -277,21 +366,29 @@ pub struct ColorPicker {
 
 impl ColorPicker {
     pub fn new(state: &Entity<ColorPickerState>) -> Self {
-        Self { state: state.clone() }
+        Self {
+            state: state.clone(),
+        }
     }
 }
 
 impl RenderOnce for ColorPicker {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = cx.global::<Style>();
-        let id = ElementId::from(("color-picker", self.state.entity_id().as_u64() as usize));
+        let id =
+            ElementId::from(("color-picker", self.state.entity_id().as_u64() as usize));
         let color = self.state.read(cx).color();
         let state = self.state.clone();
         Popover::new(id.clone())
             .appearance(false)
             .trigger(
                 Button::new(id).ghost().xsmall().child(
-                    div().size(px(16.)).rounded_full().border_1().border_color(style.border_active).bg(color),
+                    div()
+                        .size(px(16.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(style.border_active)
+                        .bg(color),
                 ),
             )
             .content(move |_, _, _| state.clone())
@@ -333,7 +430,11 @@ pub fn rgb_to_hsv((r, g, b): (f32, f32, f32)) -> (f32, f32, f32) {
 
 /// A grey has no hue of its own; keep the previous one.
 pub fn keep_hue((h, s, v): (f32, f32, f32), previous: f32) -> (f32, f32, f32) {
-    if s == 0. || v == 0. { (previous, s, v) } else { (h, s, v) }
+    if s == 0. || v == 0. {
+        (previous, s, v)
+    } else {
+        (h, s, v)
+    }
 }
 
 pub fn to_hex((r, g, b): (f32, f32, f32)) -> String {
