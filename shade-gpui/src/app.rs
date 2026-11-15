@@ -284,7 +284,7 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))
             .on_action(on(s, |s, _: &PasteEdits, cx| s.paste_edits(cx)))
             .on_action(on(s, |s, _: &DeleteLayer, cx| s.delete_layer(cx)))
-            .child(toolbar::render(state, cx))
+            .child(toolbar::render(state, &self.store, cx))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
             .children(crate::views::status_panel::render(state, cx))
     }

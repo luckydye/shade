@@ -3,6 +3,7 @@
 //! `prefers-color-scheme: light` overrides.
 
 use gpui::{px, rgb, rgba, App, Global, Hsla, Pixels, Window, WindowAppearance};
+use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{Theme, ThemeMode};
 
 #[allow(dead_code)]
@@ -270,6 +271,8 @@ pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut
         theme.radius = radius::SM;
         theme.radius_lg = radius::MD;
         theme.shadow = false;
+        // macOS overlay scrollbars: drawn over the content, shown while scrolling, faded out when idle.
+        theme.scrollbar_mode = ScrollbarMode::Scrolling;
 
         let t = &mut theme.colors;
         t.background = style.surface_background;

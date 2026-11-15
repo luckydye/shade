@@ -9,6 +9,7 @@ use gpui::{
     canvas, div, img, prelude::*, px, size, Context, ExternalPaths, ObjectFit, SharedString,
 };
 use gpui_component::rating::Rating;
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{v_flex, v_virtual_list, Sizable};
 use shade_app::media::MediaGridRow;
 
@@ -54,6 +55,7 @@ pub fn grid_area(
             .size_full(),
         )
         .child(grid_body(view, state, style, cx))
+        .when(!state.media.displayed.is_empty(), |area| area.vertical_scrollbar(&view.scroll))
         .on_drag_move(move |event: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
             let inside = event.bounds.contains(&event.event.position);
             let count = inside.then(|| event.drag(cx).paths().len());

@@ -9,6 +9,7 @@ use gpui::{
     div, img, prelude::*, px, uniform_list, Context, Entity, IntoElement, ObjectFit, RenderImage,
     ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
 };
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::v_flex;
 
 use crate::media::{DraggedMedia, Thumbnail};
@@ -165,7 +166,9 @@ impl Render for MediaStrip {
                     .bg(style.surface_background)
                     .shadow_lg()
                     .overflow_hidden()
-                    .child(body),
+                    .relative()
+                    .child(body)
+                    .when(count > 0, |panel| panel.vertical_scrollbar(&self.scroll)),
             )
     }
 }

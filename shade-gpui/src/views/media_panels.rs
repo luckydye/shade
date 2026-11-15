@@ -6,6 +6,7 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_component::rating::Rating;
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 
 use crate::media::{DraggedCollection, DraggedMedia};
@@ -132,7 +133,7 @@ pub fn collection_sidebar(
                     .id("collections")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .px(spacing::XS3)
                     .py(spacing::XS4)
                     .gap(px(2.))

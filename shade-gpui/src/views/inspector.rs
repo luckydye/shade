@@ -18,6 +18,7 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPoint};
@@ -559,22 +560,23 @@ impl Render for Inspector {
                     // Layers stay put above the scrolling sections (scrolling on their own
                     // when there are many).
                     .child(
-                        div()
-                            .id("inspector-layers")
-                            .flex_none()
-                            .max_h(px(280.))
-                            .overflow_y_scroll()
-                            .p(spacing::XS4)
-                            .border_b_1()
-                            .border_color(style.panel_border)
-                            .child(self.layers_panel.clone().into_any_element()),
+                        // The border stays on the outside: inside the scroll area it
+                        // would scroll away with the layers.
+                        div().flex_none().border_b_1().border_color(style.panel_border).child(
+                            div()
+                                .id("inspector-layers")
+                                .max_h(px(280.))
+                                .overflow_y_scrollbar()
+                                .p(spacing::XS4)
+                                .child(self.layers_panel.clone().into_any_element()),
+                        ),
                     )
                     .child(
                         div()
                             .id("inspector-scroll")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .child(
                                 v_flex()
                                     .children(opacity)
