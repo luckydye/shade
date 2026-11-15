@@ -9,14 +9,14 @@
 
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     canvas, div, ease_out_quint, img, linear_color_stop, linear_gradient, point,
     prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
     ClickEvent, Context, DispatchPhase, Edges, Entity, HitboxBehavior, Hsla,
-    LongPressEvent, ObjectFit, PinchEvent, Pixels, SharedString, Size, Task, TouchPhase,
-    Window,
+    LongPressEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, ScrollEvent,
+    SharedString, Size, Task, TouchDragEvent, TouchPhase, Window,
 };
 use gpui_component::rating::Rating;
 use gpui_component::Sizable;
@@ -28,6 +28,7 @@ use shade_gpui::media::{
 use shade_gpui::store::{Document, Store};
 
 use shade_gpui::theme::{self, palette, Style};
+use shade_gpui::transition::{ease_in_out_cubic, ease_out_cubic};
 
 /// Shown for an empty library.
 #[cfg(not(target_os = "android"))]
@@ -72,8 +73,23 @@ pub const MENU_ROW_HEIGHT: f32 = 52.;
 pub const MENU_WIDTH: f32 = 290.;
 /// Offset of the menu panel below the status bar (just under the count).
 pub const MENU_TOP: f32 = 84.;
-/// Space between a long-pressed finger and the photo's menu.
-pub const MENU_GAP: f32 = 16.;
+/// Stars in a photo's menu: their tap targets and the stars drawn in them.
+pub const STAR_TARGET: f32 = 44.;
+pub const STAR_SIZE: f32 = 22.;
+/// Space between a lifted photo and its menu.
+pub const MENU_GAP: f32 = 12.;
+/// GPUI's long press delay (`GestureTuning::long_press_duration`): a pressed
+/// photo grows over it.
+pub const LONG_PRESS: Duration = Duration::from_millis(500);
+/// How much a pressed photo grows until the long press is recognized.
+pub const PRESS_GROWTH: f32 = 0.04;
+/// Darkening of a pressed photo.
+pub const PRESSED_DIM: f32 = 0.2;
+/// Scale of a photo lifted with its menu, how long lifting takes and the
+/// rounding of its corners once lifted.
+pub const LIFT_SCALE: f32 = 1.08;
+pub const LIFT_DURATION: Duration = Duration::from_millis(220);
+pub const LIFT_RADIUS: f32 = 10.;
 /// How far a menu slides down while it appears.
 pub const MENU_SLIDE: f32 = 12.;
 pub const MENU_OPEN_DURATION: Duration = Duration::from_millis(240);
@@ -105,17 +121,80 @@ pub struct LibraryScreen {
     /// Photo (displayed position) to keep in place across a zoom step, with
     /// the screen y its row's top had; applied once the grid has re-flowed.
     pub anchor: Option<(usize, f32)>,
+    /// The photo under a finger, or lifted with its menu.
+    pub press: Option<Press>,
+    /// Left edge of the grid on screen (the left inset), as last rendered.
+    pub grid_left: f32,
+}
+
+/// A photo being pressed: pressed (growing slowly), lifted while its menu is
+/// open, dropping back as the menu closes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Press {
+    pub position: usize,
+    /// The photo's tile on screen.
+    pub tile: Bounds<Pixels>,
+    pub stage: PressStage,
+    /// When `stage` began.
+    pub since: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PressStage {
+    Pressing,
+    Lifted,
+    Dropping,
+}
+
+impl Press {
+    pub fn new(position: usize, tile: Bounds<Pixels>) -> Self {
+        Self {
+            position,
+            tile,
+            stage: PressStage::Pressing,
+            since: Instant::now(),
+        }
+    }
+
+    pub fn advance(&mut self, stage: PressStage) {
+        self.stage = stage;
+        self.since = Instant::now();
+    }
+
+    /// The photo's scale, how far it is lifted (0..=1: corners, shadow) and
+    /// whether the current stage has played out.
+    pub fn frame(&self) -> (f32, f32, bool) {
+        let elapsed = self.since.elapsed().as_secs_f32();
+        let pressed = 1. + PRESS_GROWTH;
+        match self.stage {
+            PressStage::Pressing => {
+                let t = (elapsed / LONG_PRESS.as_secs_f32()).min(1.);
+                (1. + PRESS_GROWTH * t, 0., t >= 1.)
+            }
+            PressStage::Lifted => {
+                let t = (elapsed / LIFT_DURATION.as_secs_f32()).min(1.);
+                let e = ease_out_cubic(t);
+                (pressed + (LIFT_SCALE - pressed) * e, e, t >= 1.)
+            }
+            PressStage::Dropping => {
+                let t = (elapsed / MENU_CLOSE_DURATION.as_secs_f32()).min(1.);
+                let e = ease_in_out_cubic(t);
+                (LIFT_SCALE + (1. - LIFT_SCALE) * e, 1. - e, t >= 1.)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum HeaderMenu {
     Libraries,
     Actions,
-    /// A photo's menu (displayed position), opened by a long press at
-    /// screen height `at`.
+    /// A photo's menu (displayed position), next to the lifted photo that
+    /// spans `top` to `bottom` on screen.
     Photo {
         position: usize,
-        at: f32,
+        top: f32,
+        bottom: f32,
     },
 }
 
@@ -131,6 +210,8 @@ impl LibraryScreen {
             tile: DEFAULT_GRID_TILE,
             pinch_scale: 1.,
             anchor: None,
+            press: None,
+            grid_left: 0.,
         }
     }
 
@@ -154,13 +235,45 @@ impl LibraryScreen {
         self.pinch_scale = 1.;
         let state = self.store.read(cx);
         let offset = f32::from(self.scroll.base_handle().offset().y);
-        self.anchor = grid_item_at(state, event.position, header_bottom, offset);
+        self.anchor =
+            grid_item_at(state, event.position, self.grid_left, header_bottom, offset)
+                .map(|(position, tile)| (position, f32::from(tile.top())));
         self.tile = self.tile.saturating_add_signed(step);
         cx.notify();
     }
 
-    /// A long press at `at`: the menu of the photo there. Returns whether a
-    /// photo was hit (and so the press is the screen's to claim).
+    /// A finger came down at `at`: the photo there shows as pressed and
+    /// slowly grows until the press becomes a long press, a tap or a pan.
+    pub fn touch_down(
+        &mut self,
+        at: gpui::Point<Pixels>,
+        header_bottom: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu.is_some() {
+            return;
+        }
+        let state = self.store.read(cx);
+        let offset = f32::from(self.scroll.base_handle().offset().y);
+        self.press = grid_item_at(state, at, self.grid_left, header_bottom, offset)
+            .map(|(position, tile)| Press::new(position, tile));
+        cx.notify();
+    }
+
+    /// The touch became a tap or a pan: the pressed photo lets go.
+    pub fn touch_released(&mut self, cx: &mut Context<Self>) {
+        if self
+            .press
+            .is_some_and(|press| press.stage == PressStage::Pressing)
+        {
+            self.press = None;
+            cx.notify();
+        }
+    }
+
+    /// A long press at `at`: the photo there lifts and its menu opens next to
+    /// it. Returns whether a photo was hit (and so the press is the screen's
+    /// to claim).
     pub fn long_press(
         &mut self,
         at: gpui::Point<Pixels>,
@@ -169,11 +282,24 @@ impl LibraryScreen {
     ) -> bool {
         let state = self.store.read(cx);
         let offset = f32::from(self.scroll.base_handle().offset().y);
-        let Some((position, _)) = grid_item_at(state, at, header_bottom, offset) else {
+        let Some((position, tile)) =
+            grid_item_at(state, at, self.grid_left, header_bottom, offset)
+        else {
             return false;
         };
-        let at = f32::from(at.y);
-        self.set_menu(Some(HeaderMenu::Photo { position, at }), cx);
+        let mut press = Press::new(position, tile);
+        press.advance(PressStage::Lifted);
+        self.press = Some(press);
+        let lifted = f32::from(tile.size.height) * LIFT_SCALE / 2.;
+        let center = f32::from(tile.center().y);
+        self.set_menu(
+            Some(HeaderMenu::Photo {
+                position,
+                top: center - lifted,
+                bottom: center + lifted,
+            }),
+            cx,
+        );
         true
     }
 
@@ -209,6 +335,9 @@ impl LibraryScreen {
             }
             None => {
                 assert!(self.menu.is_some(), "closing a menu that is not open");
+                if let Some(press) = &mut self.press {
+                    press.advance(PressStage::Dropping);
+                }
                 self.menu_closing = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(MENU_CLOSE_DURATION).await;
                     // The screen may be gone; nothing to remove then.
@@ -253,14 +382,22 @@ pub fn heading_opacity(top: f32, header_bottom: f32) -> f32 {
     ((top - (header_bottom - MONTH_FADE)) / MONTH_FADE).clamp(0., 1.)
 }
 
-/// The photo (displayed position) under window point `at`, with the screen y
-/// of its row's top; for a month heading, the first photo below it.
+/// The photo (displayed position) under window point `at`, with its tile's
+/// bounds on screen; for a month heading, the first photo below it. The grid
+/// starts at `left` and below `header_bottom`, scrolled by `offset`.
 pub fn grid_item_at(
     state: &Store,
     at: gpui::Point<Pixels>,
+    left: f32,
     header_bottom: f32,
     offset: f32,
-) -> Option<(usize, f32)> {
+) -> Option<(usize, Bounds<Pixels>)> {
+    let side = state.tile_width();
+    let tile = |items: &std::ops::Range<usize>, position: usize, top: f32| {
+        let column = (position - items.start) as f32;
+        let origin = point(px(left + column * (side + GRID_GAP)), px(top));
+        (position, Bounds::new(origin, size(px(side), px(side))))
+    };
     let y = f32::from(at.y);
     let mut top = header_bottom + offset;
     let mut rows = state.media.rows.iter().enumerate().peekable();
@@ -269,12 +406,13 @@ pub fn grid_item_at(
         let hit = y < bottom || rows.peek().is_none();
         match kind {
             MediaGridRow::Items(items) if hit => {
-                let column = (f32::from(at.x) / (state.tile_width() + GRID_GAP)) as usize;
-                return Some(((items.start + column).min(items.end - 1), top));
+                let column =
+                    ((f32::from(at.x) - left) / (side + GRID_GAP)).max(0.) as usize;
+                return Some(tile(items, (items.start + column).min(items.end - 1), top));
             }
             MediaGridRow::Month(_) if hit => {
                 if let Some((_, MediaGridRow::Items(items))) = rows.peek() {
-                    return Some((items.start, bottom));
+                    return Some(tile(items, items.start, bottom));
                 }
             }
             _ => {}
@@ -300,6 +438,15 @@ impl Render for LibraryScreen {
     ) -> impl IntoElement {
         let insets = window.insets().effective();
         let header_bottom = f32::from(header_height(insets.top));
+        self.grid_left = f32::from(insets.left);
+        let press = self.press.map(|press| (press, press.frame()));
+        match press {
+            Some((press, (_, _, true))) if press.stage == PressStage::Dropping => {
+                self.press = None
+            }
+            Some((_, (_, _, false))) => window.request_animation_frame(),
+            _ => {}
+        }
         let store = self.store.clone();
         self.apply_anchor(store.read(cx), header_bottom);
         let state = store.read(cx);
@@ -339,6 +486,37 @@ impl Render for LibraryScreen {
                         window.insert_hitbox(bounds, HitboxBehavior::Normal)
                     },
                     move |_, hitbox, window, _| {
+                        // Every touch is offered as a drag when it starts; left
+                        // unclaimed, it still becomes a tap, pan or long press.
+                        let (down, area) = (screen.clone(), hitbox.clone());
+                        window.on_mouse_event(
+                            move |event: &TouchDragEvent, phase, window, cx| {
+                                if phase == DispatchPhase::Bubble
+                                    && event.phase == TouchPhase::Started
+                                    && area.is_hovered(window)
+                                {
+                                    down.update(cx, |this, cx| {
+                                        this.touch_down(
+                                            event.start_position,
+                                            header_bottom,
+                                            cx,
+                                        )
+                                    });
+                                }
+                            },
+                        );
+                        let release = screen.clone();
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                release.update(cx, |this, cx| this.touch_released(cx));
+                            }
+                        });
+                        let release = screen.clone();
+                        window.on_mouse_event(move |_: &ScrollEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                release.update(cx, |this, cx| this.touch_released(cx));
+                            }
+                        });
                         let screen = screen.clone();
                         window.on_mouse_event(
                             move |event: &LongPressEvent, phase, window, cx| {
@@ -367,6 +545,13 @@ impl Render for LibraryScreen {
                 .size_full(),
             )
             .child(grid(self, state, &style, insets.top, grid_bottom, cx))
+            // Pressed, the photo grows in place under the header; lifted, it
+            // sits over the menu's backdrop.
+            .children(
+                press
+                    .filter(|_| !matches!(self.menu, Some(HeaderMenu::Photo { .. })))
+                    .map(|(press, frame)| lifted_photo(state, &press, frame, &style)),
+            )
             .child(header(&cx.entity(), state, insets.top))
             .children(state.document.as_ref().map(|document| {
                 let bounds = minimized_bounds(window.viewport_size(), insets);
@@ -380,7 +565,19 @@ impl Render for LibraryScreen {
                 };
                 let open = self.menu_closing.is_none();
                 let size = window.viewport_size();
-                menu_overlay(&cx.entity(), menu, open, rows, insets.top, size, &style)
+                let lifted = press
+                    .filter(|_| matches!(menu, HeaderMenu::Photo { .. }))
+                    .map(|(press, frame)| lifted_photo(state, &press, frame, &style));
+                menu_overlay(
+                    &cx.entity(),
+                    menu,
+                    open,
+                    rows,
+                    lifted,
+                    insets.top,
+                    size,
+                    &style,
+                )
             }))
             .when(state.media.device_dialog, |screen| {
                 screen.child(device_sheet(&self.store, state, insets.bottom, &style))
@@ -480,15 +677,42 @@ pub fn grid(
     .into_any_element()
 }
 
-pub fn photo(
-    store: &Entity<Store>,
+/// A pressed or lifted photo: its tile scaled about its center by `frame`'s
+/// scale; pressed it darkens a little, lifted it rounds its corners and casts
+/// a shadow.
+pub fn lifted_photo(
     state: &Store,
-    position: usize,
-    side: f32,
+    press: &Press,
+    (scale, lift, _): (f32, f32, bool),
     style: &Style,
-) -> impl IntoElement {
+) -> AnyElement {
+    let side = press.tile.size.width * scale;
+    let center = press.tile.center();
+    div()
+        .absolute()
+        .left(center.x - side / 2.)
+        .top(center.y - side / 2.)
+        .size(side)
+        .rounded(px(LIFT_RADIUS * lift))
+        .overflow_hidden()
+        .bg(gpui::black())
+        .when(lift > 0., |photo| photo.shadow_lg())
+        .child(thumbnail_picture(state, press.position, style))
+        .when(press.stage == PressStage::Pressing, |photo| {
+            photo.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui::black().opacity(PRESSED_DIM)),
+            )
+        })
+        .into_any_element()
+}
+
+/// A photo's thumbnail filling a square, whole (object-contain).
+pub fn thumbnail_picture(state: &Store, position: usize, style: &Style) -> AnyElement {
     let item = &state.images[state.media.displayed[position]];
-    let picture = match state.thumbnails.entries.get(&item.thumbnail_id()) {
+    match state.thumbnails.entries.get(&item.thumbnail_id()) {
         Some(Thumbnail::Ready { image, .. }) => img(image.clone())
             .size_full()
             // Without an aspect ratio `img` lays out at the image's own, which
@@ -505,7 +729,18 @@ pub fn photo(
             .child(Icon::new(IconName::TriangleAlert))
             .into_any_element(),
         None => div().into_any_element(),
-    };
+    }
+}
+
+pub fn photo(
+    store: &Entity<Store>,
+    state: &Store,
+    position: usize,
+    side: f32,
+    style: &Style,
+) -> impl IntoElement {
+    let item = &state.images[state.media.displayed[position]];
+    let picture = thumbnail_picture(state, position, style);
     let key = item.key.clone();
     let store = store.clone();
     div()
@@ -828,7 +1063,7 @@ pub fn device_sheet(
 pub enum MenuRow {
     Label(SharedString),
     Separator,
-    /// Stars to rate with; tapping the current rating clears it.
+    /// Five stars to rate with; tapping the current rating clears it.
     Rating {
         value: Option<u8>,
         set: Rc<dyn Fn(Option<u8>, &mut Store, &mut Context<Store>)>,
@@ -978,24 +1213,25 @@ pub fn menu_overlay(
     menu: HeaderMenu,
     open: bool,
     rows: Vec<MenuRow>,
+    lifted: Option<AnyElement>,
     top_inset: Pixels,
     screen_size: Size<Pixels>,
     style: &Style,
 ) -> impl IntoElement {
     let close = screen.clone();
     // Header menus hang below the header; a photo's menu opens below the
-    // finger, or above it in the lower half of the screen.
+    // lifted photo, or above it in the lower half of the screen.
     let (left, edge) = match menu {
         HeaderMenu::Libraries => (px(12.), MenuEdge::Top(top_inset + px(MENU_TOP))),
         HeaderMenu::Actions => (
             screen_size.width - px(12. + MENU_WIDTH),
             MenuEdge::Top(top_inset + px(MENU_TOP)),
         ),
-        HeaderMenu::Photo { at, .. } => (
+        HeaderMenu::Photo { top, bottom, .. } => (
             (screen_size.width - px(MENU_WIDTH)) / 2.,
-            match px(at) < screen_size.height / 2. {
-                true => MenuEdge::Top(px(at + MENU_GAP)),
-                false => MenuEdge::Bottom(screen_size.height - px(at - MENU_GAP)),
+            match px(top + bottom) < screen_size.height {
+                true => MenuEdge::Top(px(bottom + MENU_GAP)),
+                false => MenuEdge::Bottom(screen_size.height - px(top - MENU_GAP)),
             },
         ),
     };
@@ -1062,6 +1298,7 @@ pub fn menu_overlay(
                     backdrop.bg(gpui::black().opacity(0.35 * shown(delta)))
                 }),
         )
+        .children(lifted)
         .child(panel)
 }
 
@@ -1089,24 +1326,41 @@ pub fn menu_row(
             .child(label)
             .into_any_element(),
         MenuRow::Rating { value, set } => {
-            let screen = screen.clone();
             div()
-                .h(px(MENU_ROW_HEIGHT))
-                .px_4()
+                .px_2()
                 .flex()
-                .items_center()
-                .child(
-                    Rating::new(("menu-rating", index))
-                        .value(value.map_or(0, usize::from))
-                        .large()
-                        .color(theme::c(palette::AMBER))
-                        .disabled(!open)
-                        .on_click(move |stars, _, cx| {
-                            let rating = (*stars > 0).then(|| *stars as u8);
-                            let store = screen.read(cx).store.clone();
-                            store.update(cx, |s, cx| set(rating, s, cx));
-                        }),
-                )
+                .justify_between()
+                .children((1..=5u8).map(|stars| {
+                    let (screen, set) = (screen.clone(), set.clone());
+                    let filled = value.is_some_and(|value| stars <= value);
+                    div()
+                        .id(("menu-star", stars as usize))
+                        .size(px(STAR_TARGET))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(match filled {
+                                true => IconName::StarFill,
+                                false => IconName::Star,
+                            })
+                            .size(px(STAR_SIZE))
+                            .text_color(match filled {
+                                true => theme::c(palette::AMBER),
+                                false => style.text_muted,
+                            }),
+                        )
+                        .when(open, |star| {
+                            star.active(|star| star.bg(gpui::white().opacity(0.1)))
+                                .on_click(move |_, _, cx| {
+                                    // The current rating again clears it.
+                                    let rating = (value != Some(stars)).then_some(stars);
+                                    let store = screen.read(cx).store.clone();
+                                    store.update(cx, |s, cx| set(rating, s, cx));
+                                })
+                        })
+                }))
                 .into_any_element()
         }
         MenuRow::Separator => div()
