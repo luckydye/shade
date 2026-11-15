@@ -10,6 +10,8 @@ pub mod library;
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(target_os = "ios")]
+pub mod ios;
 
 /// Start the core for `paths` and run the touch UI on `application`.
 pub fn run(paths: shade_app::AppPaths, application: gpui::Application) {

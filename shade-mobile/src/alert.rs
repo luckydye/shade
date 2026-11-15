@@ -1,7 +1,7 @@
-//! Questions to the user as native alerts. GPUI's iOS platform has no native
-//! prompt (it would draw its own), so on iOS this presents a
-//! `UIAlertController`; elsewhere (the touch UI on a desktop while developing)
-//! GPUI's prompt is native already.
+//! Questions to the user as native alerts. GPUI's mobile platforms have no
+//! native prompt (GPUI would draw its own), so on iOS this presents a
+//! `UIAlertController` and on Android an `AlertDialog`; elsewhere (the touch
+//! UI on a desktop while developing) GPUI's prompt is native already.
 
 use futures::channel::oneshot;
 use gpui::{App, Window};
@@ -73,7 +73,18 @@ pub fn ask(
 }
 
 /// Ask `message` with buttons `answers`; resolves to the chosen index.
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+pub fn ask(
+    _: &Window,
+    message: &str,
+    answers: &[&str],
+    _: &mut App,
+) -> oneshot::Receiver<usize> {
+    crate::android::ask(message, answers)
+}
+
+/// Ask `message` with buttons `answers`; resolves to the chosen index.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn ask(
     window: &mut Window,
     message: &str,

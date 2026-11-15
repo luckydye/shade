@@ -14,8 +14,8 @@ use std::time::Duration;
 use gpui::{
     canvas, div, ease_out_quint, img, linear_color_stop, linear_gradient, point,
     prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
-    ClickEvent, Context, Edges, Entity, Hsla, ObjectFit, Pixels, SharedString, Size,
-    Task, Window,
+    ClickEvent, Context, Edges, Entity, Hsla, ObjectFit, PinchEvent, Pixels,
+    SharedString, Size, Task, TouchPhase, Window,
 };
 use gpui_component::rating::Rating;
 use gpui_component::Sizable;
@@ -33,8 +33,14 @@ use shade_gpui::theme::{self, palette, Style};
 pub const EMPTY_LIBRARY: &str = "No photos yet. Add some in the Files app.";
 #[cfg(target_os = "android")]
 pub const EMPTY_LIBRARY: &str = "No photos yet.";
-/// Smallest photo side; more columns are added as the screen gets wider.
-pub const MIN_TILE: f32 = 120.;
+/// Smallest photo side at each zoom step, from the most photos per row to one
+/// per row on a phone; more columns are added as the screen gets wider.
+/// Pinching steps through them.
+pub const GRID_TILES: [f32; 6] = [44., 64., 90., 120., 190., 400.];
+/// The step the library opens at (three columns on a phone).
+pub const DEFAULT_GRID_TILE: usize = 3;
+/// How far fingers must pinch (as a scale) to step the zoom once.
+pub const PINCH_STEP: f32 = 1.25;
 /// Height of a month header row.
 pub const MONTH_HEIGHT: f32 = 64.;
 /// Space below a month heading's text.
@@ -89,6 +95,13 @@ pub struct LibraryScreen {
     /// The editor is being brought back from the minimized bar (it grows out
     /// of the bar rather than zooming in); cleared once that switch ends.
     pub restoring: bool,
+    /// Index into [`GRID_TILES`].
+    pub tile: usize,
+    /// Scale pinched since the last zoom step.
+    pub pinch_scale: f32,
+    /// Photo (displayed position) to keep in place across a zoom step, with
+    /// the screen y its row's top had; applied once the grid has re-flowed.
+    pub anchor: Option<(usize, f32)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -106,7 +119,57 @@ impl LibraryScreen {
             menu: None,
             menu_closing: None,
             restoring: false,
+            tile: DEFAULT_GRID_TILE,
+            pinch_scale: 1.,
+            anchor: None,
         }
+    }
+
+    /// A pinch over the grid: spreading fingers enlarge the photos one step
+    /// per [`PINCH_STEP`], pinching them together fits more per row.
+    pub fn pinch(
+        &mut self,
+        event: &PinchEvent,
+        header_bottom: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if event.phase == TouchPhase::Started {
+            self.pinch_scale = 1.;
+        }
+        self.pinch_scale *= 1. + event.delta;
+        let step = match self.pinch_scale {
+            scale if scale > PINCH_STEP && self.tile + 1 < GRID_TILES.len() => 1,
+            scale if scale < 1. / PINCH_STEP && self.tile > 0 => -1,
+            _ => return,
+        };
+        self.pinch_scale = 1.;
+        let state = self.store.read(cx);
+        let offset = f32::from(self.scroll.base_handle().offset().y);
+        self.anchor = grid_item_at(state, event.position, header_bottom, offset);
+        self.tile = self.tile.saturating_add_signed(step);
+        cx.notify();
+    }
+
+    /// Scroll so the [`Self::anchor`] photo's row is back where it was, once
+    /// the grid has re-flowed for the current tile size.
+    pub fn apply_anchor(&mut self, state: &Store, header_bottom: f32) {
+        if state.media.min_tile != GRID_TILES[self.tile] {
+            return;
+        }
+        let Some((position, screen_top)) = self.anchor.take() else {
+            return;
+        };
+        let mut content_top = 0.;
+        for (row, kind) in state.media.rows.iter().enumerate() {
+            if matches!(kind, MediaGridRow::Items(items) if items.contains(&position)) {
+                break;
+            }
+            content_top += row_height(state, row);
+        }
+        let offset = (screen_top - header_bottom - content_top).min(0.);
+        self.scroll
+            .base_handle()
+            .set_offset(gpui::point(px(0.), px(offset)));
     }
 
     /// Opens `menu`, or with `None` plays the close animation and then
@@ -163,6 +226,37 @@ pub fn heading_opacity(top: f32, header_bottom: f32) -> f32 {
     ((top - (header_bottom - MONTH_FADE)) / MONTH_FADE).clamp(0., 1.)
 }
 
+/// The photo (displayed position) under window point `at`, with the screen y
+/// of its row's top; for a month heading, the first photo below it.
+pub fn grid_item_at(
+    state: &Store,
+    at: gpui::Point<Pixels>,
+    header_bottom: f32,
+    offset: f32,
+) -> Option<(usize, f32)> {
+    let y = f32::from(at.y);
+    let mut top = header_bottom + offset;
+    let mut rows = state.media.rows.iter().enumerate().peekable();
+    while let Some((row, kind)) = rows.next() {
+        let bottom = top + row_height(state, row);
+        let hit = y < bottom || rows.peek().is_none();
+        match kind {
+            MediaGridRow::Items(items) if hit => {
+                let column = (f32::from(at.x) / (state.tile_width() + GRID_GAP)) as usize;
+                return Some(((items.start + column).min(items.end - 1), top));
+            }
+            MediaGridRow::Month(_) if hit => {
+                if let Some((_, MediaGridRow::Items(items))) = rows.peek() {
+                    return Some((items.start, bottom));
+                }
+            }
+            _ => {}
+        }
+        top = bottom;
+    }
+    None
+}
+
 /// Height of grid row `row`, including the gap below photo rows.
 pub fn row_height(state: &Store, row: usize) -> f32 {
     match state.media.rows[row] {
@@ -178,9 +272,13 @@ impl Render for LibraryScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let insets = window.insets().effective();
-        let state = self.store.read(cx);
+        let header_bottom = f32::from(header_height(insets.top));
+        let store = self.store.clone();
+        self.apply_anchor(store.read(cx), header_bottom);
+        let state = store.read(cx);
         let style = *cx.global::<Style>();
         let width_sink = self.store.clone();
+        let tile = GRID_TILES[self.tile];
         // Room for the last row above the minimized editor.
         let grid_bottom = match state.document {
             Some(_) => {
@@ -196,6 +294,9 @@ impl Render for LibraryScreen {
             .bg(gpui::black())
             .pl(insets.left)
             .pr(insets.right)
+            .on_pinch(cx.listener(move |this, event: &PinchEvent, _, cx| {
+                this.pinch(event, header_bottom, cx)
+            }))
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -204,7 +305,7 @@ impl Render for LibraryScreen {
                         let width = f32::from(bounds.size.width);
                         let sink = width_sink.clone();
                         cx.defer(move |cx| {
-                            sink.update(cx, |s, cx| s.set_grid_size(width, MIN_TILE, cx))
+                            sink.update(cx, |s, cx| s.set_grid_size(width, tile, cx))
                         });
                     },
                     |_, _, _, _| {},

@@ -1739,6 +1739,7 @@ impl PlatformWindow for AndroidPlatformWindow {
             };
             let mut active_touches = HashMap::new();
             let mut fling_guard = crate::fling_guard::FlingGuard::new();
+            let mut pinch = super::pinch::PinchTracker::default();
             self.window.on_touch(move |touch| {
                 let phase = match touch.action {
                     0 => gpui::TouchPhase::Started,
@@ -1762,17 +1763,42 @@ impl PlatformWindow for AndroidPlatformWindow {
                     return;
                 };
                 let scale = window.scale_factor();
+                let position = gpui::point(gpui::px(touch.x / scale), gpui::px(touch.y / scale));
                 let event = gpui::TouchEvent {
                     id,
                     phase,
-                    position: gpui::point(gpui::px(touch.x / scale), gpui::px(touch.y / scale)),
+                    position,
                     predicted_position: None,
                     force: None,
                 };
                 let mut cb = cb.lock();
-                fling_guard.relay(event, &mut next_touch_id, |event| {
-                    cb(gpui::PlatformInput::Touch(event));
-                });
+                match pinch.route(touch.id, phase, position) {
+                    super::pinch::Route::Touch => {
+                        fling_guard.relay(event, &mut next_touch_id, |event| {
+                            cb(gpui::PlatformInput::Touch(event));
+                        });
+                    }
+                    super::pinch::Route::StartPinch(pinch) => {
+                        // The first finger's touch ends here for GPUI.
+                        for (&pointer, &id) in &active_touches {
+                            if pointer != touch.id {
+                                let cancel = gpui::TouchEvent {
+                                    id,
+                                    phase: gpui::TouchPhase::Cancelled,
+                                    ..event.clone()
+                                };
+                                fling_guard.relay(cancel, &mut next_touch_id, |event| {
+                                    cb(gpui::PlatformInput::Touch(event));
+                                });
+                            }
+                        }
+                        cb(pinch);
+                    }
+                    super::pinch::Route::Pinch(pinch) => {
+                        cb(pinch);
+                    }
+                    super::pinch::Route::Swallow => {}
+                }
                 if matches!(phase, gpui::TouchPhase::Ended | gpui::TouchPhase::Cancelled) {
                     active_touches.remove(&touch.id);
                 }

@@ -2,7 +2,11 @@
 //! `android_main` on its native thread, which runs the app until the
 //! activity is destroyed.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
+
+use futures::channel::oneshot;
 
 use gpui::{Context, Entity, Subscription, Window};
 use gpui_android::android::jni as platform;
@@ -35,6 +39,7 @@ fn android_main(app: AndroidApp) {
         .expect("Android provides an internal data path");
     platform::init_platform(&app);
     acquire_multicast_lock();
+    register_alert_answers();
     let shared = platform::shared_platform().expect("the platform was just initialised");
     // `run` blocks in the platform's event loop until the activity ends.
     crate::run(
@@ -270,4 +275,94 @@ pub fn watch_photos_access(
             store.update(cx, |s, cx| s.refresh_library("pictures".into(), cx));
         }
     })
+}
+
+/// The class showing native alerts (`shade-mobile/android/.../Alert.java`).
+const ALERT_CLASS: &str = "com.tihav.shade.Alert";
+
+/// Alerts waiting for an answer, by token.
+static ALERTS: Mutex<Option<HashMap<i64, oneshot::Sender<usize>>>> = Mutex::new(None);
+static NEXT_ALERT: AtomicI64 = AtomicI64::new(0);
+
+/// Ask `message` with buttons `answers` in a native `AlertDialog`; resolves to
+/// the chosen index.
+pub fn ask(message: &str, answers: &[&str]) -> oneshot::Receiver<usize> {
+    assert!(answers.len() <= 3, "an Android alert has at most three buttons");
+    let (sender, receiver) = oneshot::channel();
+    let token = NEXT_ALERT.fetch_add(1, Ordering::Relaxed);
+    ALERTS
+        .lock()
+        .expect("alerts lock poisoned")
+        .get_or_insert_with(HashMap::new)
+        .insert(token, sender);
+    platform::with_env(|env| {
+        let activity = platform::activity(env)?;
+        let class = platform::find_app_class(env, ALERT_CLASS)?;
+        let message = env.new_string(message).map_err(|e| e.to_string())?;
+        let buttons = env
+            .new_object_array(
+                answers.len() as i32,
+                jni_str!("java/lang/String"),
+                jni::objects::JObject::null(),
+            )
+            .map_err(|e| e.to_string())?;
+        for (index, answer) in answers.iter().enumerate() {
+            let answer = env.new_string(answer).map_err(|e| e.to_string())?;
+            buttons
+                .set_element(env, index, &answer)
+                .map_err(|e| e.to_string())?;
+        }
+        env.call_static_method(
+            &class,
+            jni_str!("show"),
+            jni_sig!("(Landroid/app/Activity;Ljava/lang/String;[Ljava/lang/String;J)V"),
+            &[
+                JValue::Object(&activity),
+                JValue::Object(&message),
+                JValue::Object(&buttons),
+                JValue::Long(token),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .expect("failed to show an alert");
+    receiver
+}
+
+/// `Alert.answered(long token, int index)`, called on Android's UI thread.
+extern "system" fn alert_answered(
+    _: *mut jni::sys::JNIEnv,
+    _: jni::sys::jclass,
+    token: jni::sys::jlong,
+    index: jni::sys::jint,
+) {
+    let sender = ALERTS
+        .lock()
+        .expect("alerts lock poisoned")
+        .as_mut()
+        .and_then(|alerts| alerts.remove(&token))
+        .expect("an answered alert is waiting");
+    // The asker may be gone (window closed); nothing waits then.
+    let _ = sender.send(index as usize);
+}
+
+/// Bind `Alert.answered` to [`alert_answered`]: the activity loads this
+/// library itself, so Java cannot find it by name.
+fn register_alert_answers() {
+    platform::with_env(|env| {
+        let class = platform::find_app_class(env, ALERT_CLASS)?;
+        let signature = jni_sig!("(JI)V");
+        // SAFETY: `alert_answered` has the JNI signature `(JI)V` declares.
+        let answered = unsafe {
+            jni::NativeMethod::from_raw_parts(
+                jni_str!("answered"),
+                signature.sig(),
+                alert_answered as *mut std::ffi::c_void,
+            )
+        };
+        // SAFETY: as above.
+        unsafe { env.register_native_methods(&class, &[answered]) }.map_err(|e| e.to_string())
+    })
+    .expect("failed to register the alert callback");
 }

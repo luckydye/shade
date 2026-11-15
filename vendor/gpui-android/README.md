@@ -15,3 +15,5 @@ Local changes to upstream files:
   `WindowInsets` (system bars and cutout) instead of the content rect, which covers
   the whole screen in edge-to-edge windows (target SDK 35+).
 - `android/platform.rs`: `Platform::hide` moves the task to the background.
+- `android/pinch.rs` (new), `android/window.rs`: two-finger pinches become `PinchEvent`s;
+  the touch GPUI was tracking is cancelled when the second finger lands.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build shade-mobile for Android (arm64) and assemble a signed APK at
 # target/aarch64-linux-android/<profile>/bundle/Shade.apk, without Gradle:
-# the app is a NativeActivity with no Java code, so the SDK build tools
-# package the manifest, resources and native libraries directly.
+# the app is a NativeActivity plus a few Java helpers (shade-mobile/android),
+# so the SDK build tools compile and package everything directly.
 # Usage: bundle-android.sh [--release] [extra cargo build args]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,6 +22,10 @@ TARGET="aarch64-linux-android"
 ABI="arm64-v8a"
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-mobile/Cargo.toml | head -1)"
 [[ -n "$VERSION" ]] || { echo "no version in shade-mobile/Cargo.toml" >&2; exit 1; }
+
+# javac, d8 and apksigner run on Java: the JDK bundled with Android Studio
+# unless JAVA_HOME is set.
+export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 
 PROFILE="debug"
 [[ "${1:-}" == "--release" ]] && PROFILE="release"
@@ -77,7 +81,6 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
   <application
       android:label="Shade"
       android:icon="@mipmap/ic_launcher"
-      android:hasCode="false"
       android:extractNativeLibs="true"
       android:theme="@style/Shade"
       android:enableOnBackInvokedCallback="false">
@@ -102,11 +105,15 @@ EOF
 "$BUILD_TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$WORK/AndroidManifest.xml" \
   -o "$WORK/unsigned.apk" "$WORK/res.zip"
-(cd "$WORK/apk" && zip -qr ../unsigned.apk lib)
+# Java helpers (native dialogs) → classes.dex.
+mkdir -p "$WORK/classes"
+"$JAVA_HOME/bin/javac" --release 11 -classpath "$ANDROID_JAR" -d "$WORK/classes" \
+  $(find shade-mobile/android -name '*.java')
+"$BUILD_TOOLS/d8" --min-api "$MIN_SDK" --lib "$ANDROID_JAR" --output "$WORK/apk" \
+  $(find "$WORK/classes" -name '*.class')
+(cd "$WORK/apk" && zip -qr ../unsigned.apk lib classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 # Signed with the SDK's debug key (created by Android Studio / the SDK tools).
-# apksigner runs on Java: the JDK bundled with Android Studio unless JAVA_HOME is set.
-export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
   --ks-key-alias androiddebugkey --key-pass pass:android --v4-signing-enabled false \
   --out "$OUT/Shade.apk" "$WORK/aligned.apk"

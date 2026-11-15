@@ -35,7 +35,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-ui-kit = { version = "0.3", default-features = false, features = [
   "std",
   "block2",
+  "objc2-core-foundation",
   "UIAlertController",
+  "UIGestureRecognizer",
+  "UIPinchGestureRecognizer",
   "UIResponder",
   "UIView",
   "UIViewController",

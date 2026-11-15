@@ -38,6 +38,8 @@ pub struct MobileApp {
     /// Focused so key events (Android's Back arrives as escape) reach the app.
     pub focus: FocusHandle,
     pub _pump: Task<()>,
+    /// Platform glue living as long as the window (pinches on iOS).
+    pub _platform_tasks: Vec<Task<()>>,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +78,10 @@ impl MobileApp {
         ];
         #[cfg(target_os = "android")]
         subscriptions.push(crate::android::watch_photos_access(&store, window, cx));
+        #[allow(unused_mut)]
+        let mut platform_tasks = Vec::new();
+        #[cfg(target_os = "ios")]
+        platform_tasks.push(crate::ios::forward_pinches(window, cx));
         Self {
             store,
             library,
@@ -83,6 +89,7 @@ impl MobileApp {
             transitions: ViewTransitions::new(),
             focus,
             _pump: pump,
+            _platform_tasks: platform_tasks,
             _subscriptions: subscriptions,
         }
     }
