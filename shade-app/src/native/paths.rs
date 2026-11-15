@@ -47,12 +47,13 @@ impl AppPaths {
         })
     }
     /// The Android app layout: settings in the app's private storage
-    /// (`internal`), pictures in its external files directory (`external`),
-    /// which `adb push` and file managers can reach without permissions.
-    pub fn android(internal: &Path, external: &Path) -> Self {
+    /// (`internal`); the pictures library is `DCIM/` in shared storage, where
+    /// the camera saves. Not all of shared storage: the library is watched
+    /// recursively, and `Android/data` below it refuses watches.
+    pub fn android(internal: &Path, shared_storage: &Path) -> Self {
         Self {
             config_dir: internal.join("shade"),
-            pictures_dir: external.join("Pictures"),
+            pictures_dir: shared_storage.join("DCIM"),
         }
     }
     pub fn presets_dir(&self) -> PathBuf {

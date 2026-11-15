@@ -67,12 +67,15 @@ impl MobileApp {
                 }
             }
         });
-        let subscriptions = vec![
+        #[allow(unused_mut)]
+        let mut subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe_in(&store, window, |_, store, window, cx| {
                 shade_gpui::toasts::flush(&store, window, cx)
             }),
         ];
+        #[cfg(target_os = "android")]
+        subscriptions.push(crate::android::watch_photos_access(&store, window, cx));
         Self {
             store,
             library,

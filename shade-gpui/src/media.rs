@@ -611,6 +611,11 @@ impl Store {
 
     pub fn refresh_active_library(&mut self, cx: &mut Context<Self>) {
         let id = self.active_library.clone().expect("no active library");
+        self.refresh_library(id, cx);
+    }
+
+    /// Rescan library `id` from disk, then reload the shown images.
+    pub fn refresh_library(&mut self, id: String, cx: &mut Context<Self>) {
         self.media_job(
             true,
             move |app| async move { app.refresh_library_index(&id).await },

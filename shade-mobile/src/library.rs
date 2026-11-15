@@ -28,6 +28,11 @@ use shade_gpui::store::{Document, Store};
 
 use shade_gpui::theme::{self, palette, Style};
 
+/// Shown for an empty library.
+#[cfg(not(target_os = "android"))]
+pub const EMPTY_LIBRARY: &str = "No photos yet. Add some in the Files app.";
+#[cfg(target_os = "android")]
+pub const EMPTY_LIBRARY: &str = "No photos yet.";
 /// Smallest photo side; more columns are added as the screen gets wider.
 pub const MIN_TILE: f32 = 120.;
 /// Height of a month header row.
@@ -39,6 +44,20 @@ pub const MONTH_PADDING_BOTTOM: f32 = 12.;
 pub const MONTH_FADE: f32 = 28.;
 /// Height of the title block below the status bar.
 pub const TITLE_HEIGHT: f32 = 88.;
+/// Where the header's content starts and ends, from the screen edges: on
+/// Android in line with the status bar's content (Pixel), elsewhere close to
+/// the edge like iOS Photos.
+#[cfg(target_os = "android")]
+pub const HEADER_START: f32 = 36.;
+#[cfg(target_os = "android")]
+pub const HEADER_END: f32 = 31.;
+#[cfg(not(target_os = "android"))]
+pub const HEADER_START: f32 = 20.;
+#[cfg(not(target_os = "android"))]
+pub const HEADER_END: f32 = 16.;
+/// Padding inside the title button, which keeps its text clear of the edge of
+/// its pressed state; the button sits that far before `HEADER_START`.
+pub const TITLE_PADDING: f32 = 12.;
 /// Side of the round buttons in the header.
 pub const ROUND_BUTTON_SIZE: f32 = 40.;
 /// Menu rows are sized for a finger.
@@ -228,7 +247,7 @@ pub fn grid(
             .items_center()
             .justify_center()
             .text_color(style.text_muted)
-            .child("No photos yet. Add some in the Files app.")
+            .child(EMPTY_LIBRARY)
             .into_any_element();
     }
     let sizes: Rc<Vec<_>> = Rc::new(
@@ -391,7 +410,7 @@ pub fn header(
     };
     let switcher = div()
         .id("library-switch")
-        .px_3()
+        .px(px(TITLE_PADDING))
         .py_1()
         .flex()
         .items_center()
@@ -411,7 +430,8 @@ pub fn header(
         .right_0()
         .h(header_height(top_inset))
         .pt(top_inset)
-        .px_2()
+        .pl(px(HEADER_START - TITLE_PADDING))
+        .pr(px(HEADER_END))
         .flex()
         .items_start()
         .justify_between()
@@ -425,7 +445,7 @@ pub fn header(
         .child(
             div().flex().flex_col().items_start().child(switcher).child(
                 div()
-                    .px_3()
+                    .px(px(TITLE_PADDING))
                     .text_sm()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(gpui::white().opacity(0.85))
@@ -437,7 +457,6 @@ pub fn header(
                 div()
                     .id("library-actions")
                     .mt_2()
-                    .mr_2()
                     .size(px(ROUND_BUTTON_SIZE))
                     .flex_none()
                     .rounded_full()

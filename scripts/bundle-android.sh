@@ -68,6 +68,9 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+  <!-- Reading the phone's photos (the pictures library is DCIM/ in shared storage). -->
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
   <!-- Back reaches the app as a key event (GPUI's escape) rather than
        predictive back, which would finish the activity. -->
@@ -79,7 +82,7 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
       android:theme="@style/Shade"
       android:enableOnBackInvokedCallback="false">
     <!-- Every configuration change the app can take without being recreated:
-         a recreated activity ends the process (see shade-mobile/src/android.rs). -->
+         a recreated activity restarts the app process (see shade-mobile/src/android.rs). -->
     <activity
         android:name="android.app.NativeActivity"
         android:exported="true"
