@@ -15,14 +15,14 @@ use gpui_component::{v_flex, v_virtual_list, Sizable};
 use shade_app::media::MediaGridRow;
 
 use crate::drag_out;
-use crate::media::{
-    plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT,
-    TILE_LABEL_HEIGHT,
-};
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::library::{theme_hex, DragBadge, LibraryView, AMBER, BLUE};
 use crate::views::media_panels::selection_bar;
+use shade_gpui::media::{
+    plural, DraggedMedia, Thumbnail, GRID_GAP, GRID_PADDING, MONTH_ROW_HEIGHT,
+    TILE_LABEL_HEIGHT, ZOOM_LEVELS,
+};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style, FONT_SIZE_SM};
 
 /// Grid plus the overlays drawn over it (selection bar, upload drop target).
 pub fn grid_area(
@@ -33,6 +33,7 @@ pub fn grid_area(
 ) -> impl IntoElement {
     let store = view.store.clone();
     let width_sink = store.clone();
+    let min_tile_index = state.tile_size_index;
     let hover_store = store.clone();
     let drop_store = store.clone();
     let uploading = state.media.upload_drag.filter(|_| cx.has_active_drag());
@@ -48,9 +49,11 @@ pub fn grid_area(
                     // Deferred: re-flowing the rows mid-frame would desync them from the
                     // virtual list's row sizes, which were computed in this frame's render.
                     let width = f32::from(bounds.size.width) - GRID_PADDING * 2.;
+                    let min_tile = ZOOM_LEVELS[min_tile_index];
                     let width_sink = width_sink.clone();
                     cx.defer(move |cx| {
-                        width_sink.update(cx, |s, cx| s.set_grid_width(width, cx))
+                        width_sink
+                            .update(cx, |s, cx| s.set_grid_size(width, min_tile, cx))
                     });
                 },
                 |_, _, _, _| {},

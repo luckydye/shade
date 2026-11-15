@@ -38,6 +38,13 @@ pub mod radius {
 pub mod palette {
     pub const WHITE: u32 = 0xffffff;
     pub const BLACK: u32 = 0x000000;
+    /// Ratings.
+    pub const AMBER: u32 = 0xfbbf24;
+    /// Library status: remote, refreshing.
+    pub const EMERALD: u32 = 0x34d399;
+    pub const SKY: u32 = 0x38bdf8;
+    /// Edited pictures.
+    pub const BLUE: u32 = 0x60a5fa;
     pub const GRAY_50: u32 = 0xf5f5f4;
     pub const GRAY_100: u32 = 0xcccccc;
     pub const GRAY_200: u32 = 0xa3a3a3;
@@ -123,6 +130,9 @@ pub struct Style {
 }
 
 impl Global for Style {}
+
+/// Selected viewport tool, drop targets.
+pub const ACCENT: u32 = 0x3b82f6;
 
 pub fn c(hex: u32) -> Hsla {
     rgb(hex).into()

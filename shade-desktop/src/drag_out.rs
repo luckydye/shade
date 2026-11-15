@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use gpui::{App, Entity, ExternalDragPayload, FileDragPaths, Window};
 use shade_app::media::MediaItem;
 
-use crate::store::Store;
+use shade_gpui::store::Store;
 
 /// `external_drag_payload` resolver for the dragged tiles `keys`; called by
 /// gpui when the drag leaves the window.
@@ -67,8 +67,8 @@ mod promise {
     };
     use shade_app::media::MediaItem;
 
-    use crate::core::Core;
-    use crate::store::Store;
+    use shade_gpui::core::Core;
+    use shade_gpui::store::Store;
 
     pub struct PromiseIvars {
         pub item: MediaItem,

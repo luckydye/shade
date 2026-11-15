@@ -16,9 +16,9 @@ use gpui_component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_component::{h_flex, v_flex, IconName, Sizable};
 use shade_app::editor::{TextLayerValues, UpdateTextStyleParams};
 
-use crate::store::Store;
-use crate::theme::{spacing, Style, FONT_SIZE_SM};
 use crate::views::frame_panel::{field_box, group_label, select_box};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{spacing, Style, FONT_SIZE_SM};
 
 pub const WEIGHTS: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 pub const ALIGNS: [&str; 4] = ["left", "center", "right", "justify"];

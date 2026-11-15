@@ -1,0 +1,42 @@
+[package]
+name = "shade-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.11" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit"] }
+gpui-component = "0.9.0"
+# Icon SVGs drawn inside gpui-component controls (already a gpui-component dependency).
+gpui-kit-assets = "0.9.0"
+shade-gpui = { path = "../shade-gpui" }
+shade-app = { path = "../shade-app" }
+shade-canvas = { path = "../shade-canvas" }
+shade-io = { path = "../shade-io" }
+futures = "0.3"
+serde_json = { workspace = true }
+env_logger = "0.11"
+
+# Native file-promise drag-out of remote library items (`drag_out.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSError", "NSArray", "NSOperation", "NSGeometry", "NSData"] }
+objc2-app-kit = { version = "0.3", features = [
+  "block2",
+  "NSApplication",
+  "NSResponder",
+  "NSView",
+  "NSWindow",
+  "NSEvent",
+  "NSDragging",
+  "NSDraggingItem",
+  "NSDraggingSession",
+  "NSFilePromiseProvider",
+  "NSPasteboard",
+  "NSImage",
+] }
+
+[[bin]]
+name = "Shade"
+path = "src/main.rs"

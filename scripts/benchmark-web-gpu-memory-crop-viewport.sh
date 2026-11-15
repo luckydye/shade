@@ -164,7 +164,7 @@ function wait_for_server_info() {
     ms_sleep 250
   done
   echo "remote control server info not found: $SERVER_INFO" >&2
-  echo "start the Shade desktop app (shade-gpui) first" >&2
+  echo "start the Shade desktop app (shade-desktop) first" >&2
   exit 1
 }
 

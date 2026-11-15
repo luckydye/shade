@@ -14,9 +14,9 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::popover::Popover;
 use gpui_component::{h_flex, v_flex, Sizable};
 
-use crate::theme::{radius, Style, FONT_SIZE_SM};
 use crate::views::frame_panel::field_box;
 use crate::views::inspector_widgets::interactive_canvas;
+use shade_gpui::theme::{radius, Style, FONT_SIZE_SM};
 
 pub const PANEL_WIDTH: f32 = 232.;
 pub const SQUARE_HEIGHT: f32 = 150.;
@@ -269,7 +269,7 @@ impl Render for ColorPickerState {
             );
         let presets = h_flex().gap(px(6.)).children(PRESETS.map(|hex| {
             let entity = entity.clone();
-            let preset = crate::theme::c(hex);
+            let preset = shade_gpui::theme::c(hex);
             div()
                 .id(("preset", hex as usize))
                 .size(px(20.))

@@ -31,12 +31,18 @@ tasks:
       - mv ../shade-web/dist/shade dist/app
 
   dev:
-    desc: Run the desktop app (shade-gpui)
-    cmd: cargo run -p shade-gpui
+    desc: Run the desktop app (shade-desktop)
+    cmd: cargo run -p shade-desktop
 
   build:
     desc: Build the macOS desktop bundle (target/release/bundle/Shade.app)
     cmd: bash scripts/bundle-macos.sh
+
+  mobile:dev:
+    desc: Run the touch UI (shade-mobile) in a phone-sized desktop window; DATA_DIR holds its library
+    vars:
+      DATA_DIR: '{{.DATA_DIR | default "target/mobile-data"}}'
+    cmd: cargo run -p shade-mobile -- --data-dir {{.DATA_DIR}}
 
   ios:build:
     desc: Build the iOS simulator bundle (target/aarch64-apple-ios-sim/debug/bundle/Shade.app)

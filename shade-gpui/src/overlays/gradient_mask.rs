@@ -1,18 +1,13 @@
-//! Gradient mask handles (shade-web Viewport.tsx `drawMaskOverlay`) and the
-//! linear / radial switch, while the selected layer's gradient mask is
-//! selected.
+//! Gradient mask handles (shade-web Viewport.tsx `drawMaskOverlay`), while
+//! the selected layer's gradient mask is selected.
 
-use gpui::{
-    hsla, prelude::*, AnyElement, App, BorderStyle, Context, CursorStyle, Entity, Window,
-};
+use gpui::{hsla, App, BorderStyle, Context, CursorStyle, Window};
 use shade_canvas::types::Point;
 
 use super::{disc, ring, stroke, Overlay, OverlayView, Pointer};
 use crate::canvas::Tool;
 use crate::layer_tools::{GradientDrag, GradientShape};
 use crate::store::Store;
-use crate::theme::Style;
-use crate::views::layer_controls::{pill, segment, segments, settings_row};
 
 pub struct GradientMaskOverlay;
 
@@ -166,35 +161,5 @@ impl Overlay for GradientMaskOverlay {
                 grip(view, view.to_screen(edge), false, window);
             }
         }
-    }
-
-    /// "Linear | Radial" pill above the tool bar.
-    fn elements(
-        &self,
-        store: &Store,
-        _: &OverlayView,
-        entity: &Entity<Store>,
-        cx: &App,
-    ) -> Vec<AnyElement> {
-        let Some((_, shape)) = shown(store) else {
-            return Vec::new();
-        };
-        let radial = matches!(shape, GradientShape::Radial { .. });
-        let style = *cx.global::<Style>();
-        let button = |id: &'static str, label: &'static str, is_radial: bool| {
-            let store = entity.clone();
-            segment(id, label, radial == is_radial, &style).on_click(move |_, _, cx| {
-                store.update(cx, |s, cx| s.set_gradient_kind(is_radial, cx))
-            })
-        };
-        vec![settings_row()
-            .child(
-                pill(cx).child(
-                    segments(&style)
-                        .child(button("gradient-linear", "Linear", false))
-                        .child(button("gradient-radial", "Radial", true)),
-                ),
-            )
-            .into_any_element()]
     }
 }

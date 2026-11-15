@@ -9,11 +9,13 @@ use gpui_component::rating::Rating;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 
-use crate::media::{DraggedCollection, DraggedMedia};
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS};
 use crate::views::library::{
     act, library_select, theme_hex, DragBadge, LibraryView, AMBER,
+};
+use shade_gpui::media::{DraggedCollection, DraggedMedia};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{
+    radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS,
 };
 
 pub const COLLECTION_SIDEBAR_WIDTH: f32 = 240.;

@@ -13,12 +13,10 @@ use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{h_flex, v_flex, Disableable, Icon, IconName, Sizable};
 use shade_app::editor::LayerEntryInfo;
 
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
+use shade_gpui::icons::{ICON_IMAGE, ICON_TRASH};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style};
 
-pub const ICON_TRASH: &[u8] = include_bytes!("../../assets/icons/trash.svg");
-/// Lucide `image` (ISC license).
-pub const ICON_IMAGE: &[u8] = include_bytes!("../../assets/icons/image.svg");
 pub const ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const MASK_ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const ICON_SIZE: gpui::Pixels = px(14.);
@@ -460,7 +458,7 @@ impl Render for LayersPanel {
                             .item(PopupMenuItem::new("Text Layer").on_click(
                                 move |_, _, cx| {
                                     text.update(cx, |s, cx| {
-                                        s.set_tool(crate::canvas::Tool::Text, cx)
+                                        s.set_tool(shade_gpui::canvas::Tool::Text, cx)
                                     })
                                 },
                             ));

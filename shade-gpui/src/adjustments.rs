@@ -130,10 +130,6 @@ pub enum AdjustmentField {
     HslLum(HslChannel),
 }
 
-pub const ICON_PICKER: &[u8] = include_bytes!("../assets/icons/picker.svg");
-pub const ICON_RESET: &[u8] = include_bytes!("../assets/icons/reset.svg");
-pub const ICON_VECTORSCOPE: &[u8] = include_bytes!("../assets/icons/vectorscope.svg");
-
 impl AdjustmentField {
     pub fn label(self) -> &'static str {
         use AdjustmentField::*;
@@ -256,6 +252,13 @@ impl AdjustmentField {
             HslSat(c) => hsl(|h| [h.red_sat, h.green_sat, h.blue_sat], c),
             HslLum(c) => hsl(|h| [h.red_lum, h.green_lum, h.blue_lum], c),
         }
+    }
+
+    /// `value` rounded to the field's step grid.
+    pub fn stepped(self, value: f32) -> f32 {
+        let (min, _) = self.range();
+        let step = self.step();
+        self.clamp(((value - min) / step).round() * step + min)
     }
 
     pub fn clamp(self, value: f32) -> f32 {

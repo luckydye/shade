@@ -21,8 +21,8 @@ use shade_canvas::scope::{
     WheelPoint, SCOPE_TARGETS, SKIN_TONE_HUE,
 };
 
-use crate::adjustments::CurveKind;
-use crate::theme::{c, Style, FONT_SIZE_SM};
+use shade_gpui::adjustments::CurveKind;
+use shade_gpui::theme::{c, Style, FONT_SIZE_SM};
 
 pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut App)>;
 

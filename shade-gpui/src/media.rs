@@ -86,6 +86,64 @@ pub struct DraggedCollection {
     pub name: SharedString,
 }
 
+/// An entry of the active library's actions menu (see `Store::library_actions`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LibraryAction {
+    Refresh,
+    EnableSync,
+    DisableSync,
+    /// Sync this directory library to one of these libraries.
+    SyncTo(Vec<SyncTarget>),
+    /// Edit the S3 library with this id.
+    EditS3(String),
+    Remove,
+}
+
+impl LibraryAction {
+    pub fn label(&self) -> &'static str {
+        match self {
+            LibraryAction::Refresh => "Refresh",
+            LibraryAction::EnableSync => "Enable Sync",
+            LibraryAction::DisableSync => "Disable Sync",
+            LibraryAction::SyncTo(_) => "Sync to",
+            LibraryAction::EditS3(_) => "Edit S3 Library",
+            LibraryAction::Remove => "Remove Library",
+        }
+    }
+}
+
+/// Icon of the kind of storage behind `library`.
+pub fn library_icon(library: &MediaLibrary) -> gpui_component::IconName {
+    use gpui_component::IconName;
+    if library.is_s3() {
+        IconName::Globe
+    } else if library.is_peer() || library.is_camera() {
+        IconName::HardDrive
+    } else {
+        IconName::Folder
+    }
+}
+
+/// Library state as a status dot color: refreshing, offline or remote.
+pub fn library_indicator(library: &MediaLibrary) -> Option<gpui::Hsla> {
+    use crate::theme::{c, palette};
+    if library.is_refreshing() {
+        Some(c(palette::SKY))
+    } else if library.is_offline() {
+        Some(c(palette::AMBER))
+    } else if library.is_peer() || library.is_camera() || library.is_s3() {
+        Some(c(palette::EMERALD))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SyncTarget {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Default)]
 pub struct MediaState {
     pub listing_complete: bool,
@@ -100,6 +158,8 @@ pub struct MediaState {
     pub row_labels: HashMap<usize, SharedString>,
     pub columns: usize,
     pub grid_width: f32,
+    /// Smallest tile side; the grid fits as many columns as allow it.
+    pub min_tile: f32,
     pub utc_offset: i64,
     pub selection: MediaSelection,
     pub collections: Vec<Collection>,
@@ -306,6 +366,58 @@ impl Store {
             },
             cx,
         );
+    }
+
+    /// What the active library's actions menu offers, each with whether it is
+    /// available now; empty while busy or without an active library.
+    pub fn library_actions(&self) -> Vec<(LibraryAction, bool)> {
+        let Some(library) = self.active_library_entry().filter(|_| !self.media.busy)
+        else {
+            return Vec::new();
+        };
+        let mut actions = vec![(LibraryAction::Refresh, library.can_refresh())];
+        let targets: Vec<SyncTarget> = self
+            .libraries
+            .iter()
+            .filter(|l| l.id != library.id && (l.is_s3() || l.is_peer()))
+            .map(|l| SyncTarget {
+                id: l.id.clone(),
+                name: l.name.clone(),
+            })
+            .collect();
+        if library.mode == "sync" {
+            actions.push((LibraryAction::DisableSync, true));
+        } else if library.is_s3() || library.is_peer() {
+            actions.push((LibraryAction::EnableSync, true));
+        } else if library.kind == "directory" && !targets.is_empty() {
+            actions.push((LibraryAction::SyncTo(targets), true));
+        }
+        if library.is_s3() {
+            actions.push((LibraryAction::EditS3(library.id.clone()), true));
+        }
+        actions.push((LibraryAction::Remove, library.removable));
+        actions
+    }
+
+    /// Run `action` (for [`LibraryAction::SyncTo`], `sync_target` is the chosen
+    /// target's id).
+    pub fn run_library_action(
+        &mut self,
+        action: &LibraryAction,
+        sync_target: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            LibraryAction::Refresh => self.refresh_active_library(cx),
+            LibraryAction::EnableSync => self.set_library_mode("sync", None, cx),
+            LibraryAction::DisableSync => self.set_library_mode("browse", None, cx),
+            LibraryAction::SyncTo(_) => {
+                let target = sync_target.expect("syncing needs a chosen target");
+                self.set_library_mode("sync", Some(target), cx)
+            }
+            LibraryAction::EditS3(id) => self.open_s3_form(Some(id.clone()), cx),
+            LibraryAction::Remove => self.remove_active_library(cx),
+        }
     }
 
     pub fn active_library_entry(&self) -> Option<&MediaLibrary> {
@@ -588,7 +700,7 @@ impl Store {
         self.media
             .selection
             .retain_available(&self.media.displayed_keys);
-        let min_tile = ZOOM_LEVELS[self.tile_size_index];
+        let min_tile = self.media.min_tile;
         self.media.columns =
             (((self.media.grid_width + GRID_GAP) / (min_tile + GRID_GAP)).floor()
                 as usize)
@@ -616,7 +728,7 @@ impl Store {
     pub fn tile_width(&self) -> f32 {
         let columns = self.media.columns as f32;
         if self.media.grid_width <= 0. {
-            return ZOOM_LEVELS[self.tile_size_index];
+            return self.media.min_tile;
         }
         (self.media.grid_width - GRID_GAP * (columns - 1.)) / columns
     }
@@ -628,12 +740,15 @@ impl Store {
         }
     }
 
-    /// Record the grid's content width (called during prepaint).
-    pub fn set_grid_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        if (self.media.grid_width - width).abs() < 0.5 {
+    /// Record the grid's content width and smallest tile side (called after
+    /// layout); re-flows the rows when either changed.
+    pub fn set_grid_size(&mut self, width: f32, min_tile: f32, cx: &mut Context<Self>) {
+        if (self.media.grid_width - width).abs() < 0.5 && self.media.min_tile == min_tile
+        {
             return;
         }
         self.media.grid_width = width;
+        self.media.min_tile = min_tile;
         self.refresh_display();
         cx.notify();
     }
@@ -659,7 +774,7 @@ impl Store {
                 self.set_status(error, cx);
             }
         }
-        self.refresh_display();
+        // The grid re-flows when the view reports the new tile size.
         cx.notify();
     }
 
@@ -780,7 +895,7 @@ impl Store {
         let mode = match self.overlay_view() {
             Some(view) => OpenMode::Drop(
                 view.transform
-                    .screen_to_world(self.local(crate::views::editor::point(at))),
+                    .screen_to_world(self.local(crate::canvas::point(at))),
             ),
             None => OpenMode::Append,
         };

@@ -13,11 +13,11 @@ use gpui::{
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::v_flex;
 
-use crate::media::{DraggedMedia, Thumbnail};
-use crate::store::Store;
-use crate::theme::{radius, Style, FONT_SIZE_SM};
 use crate::views::inspector::PANEL_INSET;
 use crate::views::media_grid::{edited_dot, rating_overlay, thumbnail_picture};
+use shade_gpui::media::{DraggedMedia, Thumbnail};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, Style, FONT_SIZE_SM};
 
 pub const STRIP_WIDTH: f32 = 112.;
 pub const STRIP_PADDING: f32 = 8.;

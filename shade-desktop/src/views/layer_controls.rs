@@ -1,8 +1,9 @@
 //! Floating viewport controls of the layer tools that own input state: the
 //! on-canvas text field and text quick controls (anchored to the text layer
 //! with `overlays::anchor`), and the tool settings pills above the tool bar
-//! (brush size / softness / erase; crop aspect, orientation, straighten).
-//! Pointer handling and painting are the overlays in `crate::overlays`.
+//! (brush size / softness / erase; gradient kind; crop aspect, orientation,
+//! straighten).
+//! Pointer handling and painting are the overlays in `shade_gpui::overlays`.
 
 use gpui::{
     canvas, div, hsla, prelude::*, px, Anchor, App, Context, DispatchPhase, Div, Entity,
@@ -18,25 +19,22 @@ use shade_app::editor::TextBoundsValues;
 use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
 use shade_canvas::types::{Point, Rect};
 
-use crate::canvas::{Tool, STRAIGHTEN_MAX};
-use crate::layer_tools::{BrushSettings, BRUSH_RADIUS_RANGE};
-use crate::overlays::anchor::{anchor, Placement};
-use crate::overlays::OverlayView;
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::editor::{TOOL_BAR_BOTTOM, TOOL_BAR_HEIGHT};
 use crate::views::inspector_widgets::{slider_bar, SliderBar};
 use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
+use shade_gpui::canvas::{Tool, STRAIGHTEN_MAX};
+use shade_gpui::icons::{
+    ICON_FLIP_HORIZONTAL, ICON_FLIP_VERTICAL, ICON_ROTATE_CCW, ICON_ROTATE_CW,
+};
+use shade_gpui::layer_tools::{BrushSettings, GradientShape, BRUSH_RADIUS_RANGE};
+use shade_gpui::overlays::anchor::{anchor, Placement};
+use shade_gpui::overlays::gradient_mask;
+use shade_gpui::overlays::OverlayView;
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style, FONT_SIZE_SM};
 
 /// Gap between the text bounds and the quick controls.
 pub const QUICK_CONTROLS_GAP: f64 = 12.0;
-
-pub const ICON_ROTATE_CCW: &[u8] = include_bytes!("../../assets/icons/rotate-ccw.svg");
-pub const ICON_ROTATE_CW: &[u8] = include_bytes!("../../assets/icons/rotate-cw.svg");
-pub const ICON_FLIP_HORIZONTAL: &[u8] =
-    include_bytes!("../../assets/icons/flip-horizontal.svg");
-pub const ICON_FLIP_VERTICAL: &[u8] =
-    include_bytes!("../../assets/icons/flip-vertical.svg");
 
 /// Tool setting driven by a bar slider in a tool settings pill.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -339,6 +337,28 @@ impl LayerControls {
             offset,
             controls,
         ))
+    }
+
+    /// "Linear | Radial" pill while a gradient mask is edited.
+    pub fn gradient_controls(&self, state: &Store, cx: &App) -> Option<impl IntoElement> {
+        let (_, shape) = gradient_mask::shown(state)?;
+        let radial = matches!(shape, GradientShape::Radial { .. });
+        let style = *cx.global::<Style>();
+        let button = |id: &'static str, label: &'static str, is_radial: bool| {
+            let store = self.store.clone();
+            segment(id, label, radial == is_radial, &style).on_click(move |_, _, cx| {
+                store.update(cx, |s, cx| s.set_gradient_kind(is_radial, cx))
+            })
+        };
+        Some(
+            settings_row().child(
+                pill(cx).child(
+                    segments(&style)
+                        .child(button("gradient-linear", "Linear", false))
+                        .child(button("gradient-radial", "Radial", true)),
+                ),
+            ),
+        )
     }
 
     pub fn brush_controls(
@@ -697,6 +717,7 @@ impl Render for LayerControls {
         root.children(drag_listener)
             .children(self.text_field(state, &view, cx))
             .children(self.quick_controls(state, &view))
+            .children(self.gradient_controls(state, cx))
             .children(self.brush_controls(state, &entity, cx))
             .children(self.crop_controls(state, &entity, cx))
     }

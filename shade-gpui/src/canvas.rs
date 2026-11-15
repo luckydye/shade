@@ -361,9 +361,7 @@ impl Store {
                     .path
                     .clone();
                 self.read_media_size(&path, cx);
-                let at = view
-                    .transform
-                    .screen_to_world(self.local(crate::views::editor::point(at)));
+                let at = view.transform.screen_to_world(self.local(point(at)));
                 Some(DropPreview { path, at })
             }
             _ => None,
@@ -983,6 +981,18 @@ impl Store {
         self.set_camera(next, cx);
     }
 
+    /// Double tap: zoom in by `steps` from the fitted view, else back to fit.
+    pub fn toggle_zoom(&mut self, steps: i32, cx: &mut Context<Self>) {
+        let Some(fit) = self.fit() else {
+            return;
+        };
+        if self.viewport.camera == reset_viewport_camera(fit) {
+            self.zoom_view(steps, cx);
+        } else {
+            self.fit_view(cx);
+        }
+    }
+
     /// Fit the selected artboard's frame to the viewport.
     pub fn fit_view(&mut self, cx: &mut Context<Self>) {
         let Some(fit) = self.fit() else {
@@ -1468,9 +1478,17 @@ pub fn pointer(
     click_count: usize,
 ) -> Pointer {
     Pointer {
-        position: store.local(crate::views::editor::point(position)),
+        position: store.local(point(position)),
         button,
         modifiers,
         click_count,
+    }
+}
+
+/// A gpui window position as a canvas point.
+pub fn point(position: gpui::Point<gpui::Pixels>) -> Point {
+    Point {
+        x: f64::from(f32::from(position.x)),
+        y: f64::from(f32::from(position.y)),
     }
 }

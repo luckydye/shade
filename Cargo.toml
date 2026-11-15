@@ -1,5 +1,5 @@
 [workspace]
-members = ["shade-lib", "shade-canvas", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-gpui"]
+members = ["shade-lib", "shade-canvas", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-gpui", "shade-desktop", "shade-mobile"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -35,7 +35,8 @@ codegen-units = 1
 opt-level = 3
 
 # The image pipeline (decode, color conversion, rendering) is per-pixel work:
-# optimize it in dev too. shade-gpui stays unoptimized for fast UI rebuilds.
+# optimize it in dev too. shade-gpui and the apps stay unoptimized for fast
+# UI rebuilds.
 [profile.dev.package.shade-lib]
 opt-level = 3
 debug-assertions = false

@@ -1,0 +1,757 @@
+//! Library screen (after iOS Photos): on black, an edge-to-edge grid of
+//! square tiles (each showing its whole photo) grouped by month, newest first
+//! like the desktop grid. It runs under the status bar, with the library name
+//! as a large title over a fading scrim. Tapping the title switches libraries;
+//! tapping a photo opens it in the editor. The grid scrolls with touch pans
+//! (GPUI turns them into scroll events). The open photo stays open when going
+//! back from the editor: it sits minimized in a bar at the bottom, and
+//! tapping the bar brings the editor back.
+
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{
+    canvas, div, ease_out_quint, img, quadratic, Animation, AnimationExt, linear_color_stop, linear_gradient, prelude::*, px, size,
+    point, AnyElement, App, Bounds, Edges, Size, ClickEvent, Context, Entity, Hsla, ObjectFit, Pixels, SharedString,
+    Task, Window,
+};
+use gpui_component::rating::Rating;
+use gpui_component::Sizable;
+use gpui_component::{v_virtual_list, Icon, IconName, VirtualListScrollHandle};
+use shade_app::media::MediaGridRow;
+use shade_gpui::media::{
+    library_icon, library_indicator, LibraryAction, Thumbnail, GRID_GAP,
+};
+use shade_gpui::store::{Document, Store};
+
+use shade_gpui::theme::{self, palette, Style};
+
+/// Smallest photo side; more columns are added as the screen gets wider.
+pub const MIN_TILE: f32 = 120.;
+/// Height of a month header row.
+pub const MONTH_HEIGHT: f32 = 64.;
+/// Space below a month heading's text.
+pub const MONTH_PADDING_BOTTOM: f32 = 12.;
+/// Distance from a month row's top to its text, over which a heading fades
+/// out as it scrolls under the title, so it is gone before it overlaps it.
+pub const MONTH_FADE: f32 = 28.;
+/// Height of the title block below the status bar.
+pub const TITLE_HEIGHT: f32 = 88.;
+/// Side of the round buttons in the header.
+pub const ROUND_BUTTON_SIZE: f32 = 40.;
+/// Menu rows are sized for a finger.
+pub const MENU_ROW_HEIGHT: f32 = 52.;
+pub const MENU_WIDTH: f32 = 290.;
+/// Offset of the menu panel below the status bar (just under the count).
+pub const MENU_TOP: f32 = 84.;
+/// How far a menu slides down while it appears.
+pub const MENU_SLIDE: f32 = 12.;
+pub const MENU_OPEN_DURATION: Duration = Duration::from_millis(240);
+/// The minimized editor: a bar floating above the bottom edge.
+pub const MINIMIZED_HEIGHT: f32 = 64.;
+pub const MINIMIZED_MARGIN: f32 = 12.;
+pub const MINIMIZED_RADIUS: f32 = 16.;
+/// Side of the photo in the bar (centered vertically).
+pub const MINIMIZED_THUMB: f32 = 48.;
+pub const MENU_CLOSE_DURATION: Duration = Duration::from_millis(160);
+
+pub struct LibraryScreen {
+    pub store: Entity<Store>,
+    pub scroll: VirtualListScrollHandle,
+    /// Thumbnails of the rows the grid rendered last; committed to the store
+    /// after the frame (see `grid`).
+    pub rendered_thumbnails: Vec<String>,
+    /// The header menu that is open (or closing).
+    pub menu: Option<HeaderMenu>,
+    /// Removes the menu once its close animation has played.
+    pub menu_closing: Option<Task<()>>,
+    /// The editor is being brought back from the minimized bar (it grows out
+    /// of the bar rather than zooming in); cleared once that switch ends.
+    pub restoring: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum HeaderMenu {
+    Libraries,
+    Actions,
+}
+
+impl LibraryScreen {
+    pub fn new(store: Entity<Store>) -> Self {
+        Self {
+            store,
+            scroll: VirtualListScrollHandle::new(),
+            rendered_thumbnails: Vec::new(),
+            menu: None,
+            menu_closing: None,
+            restoring: false,
+        }
+    }
+
+    /// Opens `menu`, or with `None` plays the close animation and then
+    /// removes the menu. Opening again while closing cancels the removal.
+    pub fn set_menu(&mut self, menu: Option<HeaderMenu>, cx: &mut Context<Self>) {
+        match menu {
+            Some(_) => {
+                self.menu = menu;
+                self.menu_closing = None;
+            }
+            None => {
+                assert!(self.menu.is_some(), "closing a menu that is not open");
+                self.menu_closing = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(MENU_CLOSE_DURATION).await;
+                    // The screen may be gone; nothing to remove then.
+                    let _ = this.update(cx, |this, cx| {
+                        this.menu = None;
+                        this.menu_closing = None;
+                        cx.notify();
+                    });
+                }));
+            }
+        }
+        cx.notify();
+    }
+}
+
+/// Where the minimized editor bar sits in a window of `size`.
+pub fn minimized_bounds(size: Size<Pixels>, insets: Edges<Pixels>) -> Bounds<Pixels> {
+    let margin = px(MINIMIZED_MARGIN);
+    let bottom = insets.bottom.max(margin);
+    Bounds::new(
+        point(insets.left + margin, size.height - bottom - px(MINIMIZED_HEIGHT)),
+        gpui::size(
+            size.width - insets.left - insets.right - margin * 2.,
+            px(MINIMIZED_HEIGHT),
+        ),
+    )
+}
+
+/// Height of the header (status bar plus title); the grid starts below it and
+/// scrolls under it.
+pub fn header_height(top_inset: Pixels) -> Pixels {
+    top_inset + px(TITLE_HEIGHT)
+}
+
+/// Opacity of a month heading whose row top is at screen y `top`: it fades
+/// out over [`MONTH_FADE`] as it scrolls under the header ending at
+/// `header_bottom`.
+pub fn heading_opacity(top: f32, header_bottom: f32) -> f32 {
+    ((top - (header_bottom - MONTH_FADE)) / MONTH_FADE).clamp(0., 1.)
+}
+
+/// Height of grid row `row`, including the gap below photo rows.
+pub fn row_height(state: &Store, row: usize) -> f32 {
+    match state.media.rows[row] {
+        MediaGridRow::Month(_) => MONTH_HEIGHT,
+        MediaGridRow::Items(_) => state.tile_width() + GRID_GAP,
+    }
+}
+
+impl Render for LibraryScreen {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let insets = window.insets().effective();
+        let state = self.store.read(cx);
+        let style = *cx.global::<Style>();
+        let width_sink = self.store.clone();
+        // Room for the last row above the minimized editor.
+        let grid_bottom = match state.document {
+            Some(_) => {
+                window.viewport_size().height
+                    - minimized_bounds(window.viewport_size(), insets).top()
+                    + px(MINIMIZED_MARGIN)
+            }
+            None => insets.bottom,
+        };
+        div()
+            .relative()
+            .size_full()
+            .bg(gpui::black())
+            .pl(insets.left)
+            .pr(insets.right)
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        // Deferred: re-flowing the rows mid-frame would desync them
+                        // from the list's row sizes computed in this frame's render.
+                        let width = f32::from(bounds.size.width);
+                        let sink = width_sink.clone();
+                        cx.defer(move |cx| {
+                            sink.update(cx, |s, cx| s.set_grid_size(width, MIN_TILE, cx))
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(grid(self, state, &style, insets.top, grid_bottom, cx))
+            .child(header(&cx.entity(), state, insets.top))
+            .children(state.document.as_ref().map(|document| {
+                let bounds = minimized_bounds(window.viewport_size(), insets);
+                minimized_bar(&cx.entity(), document, state, bounds, &style)
+            }))
+            .children(self.menu.map(|menu| {
+                let rows = match menu {
+                    HeaderMenu::Libraries => library_rows(state),
+                    HeaderMenu::Actions => action_rows(state),
+                };
+                let open = self.menu_closing.is_none();
+                menu_overlay(&cx.entity(), menu, open, rows, insets.top, &style)
+            }))
+    }
+}
+
+pub fn grid(
+    screen: &LibraryScreen,
+    state: &Store,
+    style: &Style,
+    top_inset: Pixels,
+    bottom_inset: Pixels,
+    cx: &Context<LibraryScreen>,
+) -> AnyElement {
+    if state.media.displayed.is_empty() {
+        return div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(style.text_muted)
+            .child("No photos yet. Add some in the Files app.")
+            .into_any_element();
+    }
+    let sizes: Rc<Vec<_>> = Rc::new(
+        (0..state.media.rows.len())
+            .map(|row| size(px(0.), px(row_height(state, row))))
+            .collect(),
+    );
+    v_virtual_list(
+        cx.entity(),
+        "media-grid",
+        sizes,
+        move |this, range, _, cx| {
+            let store = this.store.clone();
+            let state = store.read(cx);
+            let style = *cx.global::<Style>();
+            let tile = state.tile_width();
+            let mut visible = Vec::new();
+            // Screen y of each row's top: the list starts below the header and
+            // is scrolled by `offset` (negative).
+            let header_bottom = f32::from(header_height(top_inset));
+            let offset = f32::from(this.scroll.base_handle().offset().y);
+            let mut top = header_bottom
+                + offset
+                + (0..range.start)
+                    .map(|row| row_height(state, row))
+                    .sum::<f32>();
+            let rows: Vec<_> = range
+                .map(|row| {
+                    let row_top = top;
+                    top += row_height(state, row);
+                    (row, row_top)
+                })
+                .map(|(row, row_top)| match &state.media.rows[row] {
+                    MediaGridRow::Month(_) => div()
+                        .h(px(MONTH_HEIGHT))
+                        .px_3()
+                        .flex()
+                        .items_end()
+                        .pb(px(MONTH_PADDING_BOTTOM))
+                        .opacity(heading_opacity(row_top, header_bottom))
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(gpui::white())
+                        .child(state.media.row_labels[&row].clone())
+                        .into_any_element(),
+                    MediaGridRow::Items(positions) => div()
+                        .flex()
+                        .gap(px(GRID_GAP))
+                        .pb(px(GRID_GAP))
+                        .children(positions.clone().map(|position| {
+                            let item = &state.images[state.media.displayed[position]];
+                            visible.push(item.thumbnail_id());
+                            photo(&store, state, position, tile, &style)
+                        }))
+                        .into_any_element(),
+                })
+                .collect();
+            // The list also renders a single row to measure it; only the last
+            // render of a frame (the visible range) may reach the store, else
+            // loads of the other rows would be aborted and restarted every frame.
+            this.rendered_thumbnails = visible;
+            let screen = cx.entity();
+            cx.defer(move |cx| {
+                let visible = screen.read(cx).rendered_thumbnails.clone();
+                store.update(cx, |s, cx| s.set_visible_thumbnails(visible, cx));
+            });
+            rows
+        },
+    )
+    .size_full()
+    .pt(header_height(top_inset))
+    .pb(bottom_inset)
+    .track_scroll(&screen.scroll)
+    .into_any_element()
+}
+
+pub fn photo(
+    store: &Entity<Store>,
+    state: &Store,
+    position: usize,
+    side: f32,
+    style: &Style,
+) -> impl IntoElement {
+    let item = &state.images[state.media.displayed[position]];
+    let picture = match state.thumbnails.entries.get(&item.thumbnail_id()) {
+        Some(Thumbnail::Ready { image, .. }) => img(image.clone())
+            .size_full()
+            // Without an aspect ratio `img` lays out at the image's own, which
+            // pushes portrait photos past the tile.
+            .aspect_square()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+        Some(Thumbnail::Failed(_)) => div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(style.text_faint)
+            .child(Icon::new(IconName::TriangleAlert))
+            .into_any_element(),
+        None => div().into_any_element(),
+    };
+    let key = item.key.clone();
+    let store = store.clone();
+    div()
+        .id(SharedString::from(item.key.clone()))
+        .relative()
+        .size(px(side))
+        .flex_none()
+        .overflow_hidden()
+        .bg(gpui::black())
+        .child(picture)
+        .children(item.rating.map(|rating| {
+            div()
+                .absolute()
+                .bottom(px(6.))
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    Rating::new(SharedString::from(format!("rating-{}", item.key)))
+                        .value(usize::from(rating))
+                        .xsmall()
+                        .color(theme::c(palette::AMBER))
+                        .disabled(true),
+                )
+        }))
+        .when(item.has_snapshots, |tile| {
+            tile.child(
+                div()
+                    .absolute()
+                    .top(px(6.))
+                    .right(px(6.))
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(theme::c(palette::BLUE).opacity(0.9)),
+            )
+        })
+        .on_click(move |_, _, cx| {
+            store.update(cx, |s, cx| s.click_item(&key, Default::default(), cx))
+        })
+}
+
+/// Large title over a scrim: the library name (tap to switch libraries) and
+/// its count, with the library's actions ("•••") on the right.
+pub fn header(
+    screen: &Entity<LibraryScreen>,
+    state: &Store,
+    top_inset: Pixels,
+) -> impl IntoElement {
+    let title: SharedString = state
+        .active_library_entry()
+        .map_or("Library".into(), |library| library.name.clone().into());
+    let count = state.media.displayed.len();
+    let opens = |menu| {
+        let screen = screen.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            screen.update(cx, |this, cx| this.set_menu(Some(menu), cx))
+        }
+    };
+    let switcher = div()
+        .id("library-switch")
+        .px_3()
+        .py_1()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_3xl()
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(gpui::white())
+        .active(|title| title.opacity(0.6))
+        .child(title)
+        .child(Icon::new(IconName::ChevronDown).text_color(gpui::white()))
+        .on_click(opens(HeaderMenu::Libraries));
+    let has_actions = !state.library_actions().is_empty();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(header_height(top_inset))
+        .pt(top_inset)
+        .px_2()
+        .flex()
+        .items_start()
+        .justify_between()
+        // Taps stay with the header; pans still scroll the grid under it.
+        .block_mouse_except_scroll()
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(gpui::black().opacity(0.55), 0.),
+            linear_color_stop(gpui::black().opacity(0.), 1.),
+        ))
+        .child(
+            div().flex().flex_col().items_start().child(switcher).child(
+                div()
+                    .px_3()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(gpui::white().opacity(0.85))
+                    .child(format!("{count} photos")),
+            ),
+        )
+        .when(has_actions, |header| {
+            header.child(
+                div()
+                    .id("library-actions")
+                    .mt_2()
+                    .mr_2()
+                    .size(px(ROUND_BUTTON_SIZE))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::white().opacity(0.18))
+                    .active(|button| button.bg(gpui::white().opacity(0.3)))
+                    .child(Icon::new(IconName::Ellipsis).text_color(gpui::white()))
+                    .on_click(opens(HeaderMenu::Actions)),
+            )
+        })
+}
+
+/// The open photo minimized: its current preview, name and a chevron;
+/// tapping brings the editor back.
+pub fn minimized_bar(
+    screen: &Entity<LibraryScreen>,
+    document: &Document,
+    state: &Store,
+    bounds: Bounds<Pixels>,
+    style: &Style,
+) -> impl IntoElement {
+    let screen = screen.clone();
+    let name = document
+        .source_name
+        .as_deref()
+        .and_then(|path| Path::new(path).file_name())
+        .map_or("Untitled".into(), |name| name.to_string_lossy().into_owned());
+    div()
+        .id("minimized")
+        .absolute()
+        .left(bounds.left())
+        .top(bounds.top())
+        .w(bounds.size.width)
+        .h(bounds.size.height)
+        .rounded(px(MINIMIZED_RADIUS))
+        .bg(style.panel)
+        .border_1()
+        .border_color(gpui::white().opacity(0.08))
+        .shadow_lg()
+        .occlude()
+        .flex()
+        .items_center()
+        .gap_3()
+        .pl(px((MINIMIZED_HEIGHT - MINIMIZED_THUMB) / 2.))
+        .pr_4()
+        .active(|bar| bar.opacity(0.8))
+        .child(minimized_photo(state).size(px(MINIMIZED_THUMB)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().truncate().text_color(style.text).child(name))
+                .child(div().text_sm().text_color(style.text_muted).child("Editing")),
+        )
+        .child(Icon::new(IconName::ChevronUp).text_color(style.text_muted))
+        .on_click(move |_, _, cx| {
+            screen.update(cx, |this, cx| {
+                this.restoring = true;
+                this.store.update(cx, |s, cx| s.show_editor(cx));
+            })
+        })
+}
+
+/// The open photo as last rendered in the editor (edits included), whole.
+pub fn minimized_photo(state: &Store) -> gpui::Div {
+    // Absolute: in flow `img` lays out at the image's own size.
+    div().relative().children(state.preview.as_ref().map(|preview| {
+        img(preview.image.clone())
+            .absolute()
+            .size_full()
+            .object_fit(ObjectFit::Contain)
+    }))
+}
+
+/// A row of a header menu.
+pub enum MenuRow {
+    Label(&'static str),
+    Separator,
+    Item {
+        label: String,
+        icon: Option<IconName>,
+        /// Status dot.
+        indicator: Option<Hsla>,
+        checked: bool,
+        destructive: bool,
+        enabled: bool,
+        run: Rc<dyn Fn(&mut Store, &mut Context<Store>)>,
+    },
+}
+
+impl MenuRow {
+    pub fn item(
+        label: impl Into<String>,
+        run: impl Fn(&mut Store, &mut Context<Store>) + 'static,
+    ) -> Self {
+        MenuRow::Item {
+            label: label.into(),
+            icon: None,
+            indicator: None,
+            checked: false,
+            destructive: false,
+            enabled: true,
+            run: Rc::new(run),
+        }
+    }
+}
+
+/// The libraries, like desktop's select box: kind icon, name, status dot.
+pub fn library_rows(state: &Store) -> Vec<MenuRow> {
+    let mut rows = vec![MenuRow::Label("Libraries")];
+    rows.extend(state.libraries.iter().map(|library| {
+        let id = library.id.clone();
+        let mut row = MenuRow::item(library.name.clone(), move |s, cx| {
+            s.select_library(id.clone(), cx)
+        });
+        if let MenuRow::Item {
+            icon,
+            indicator,
+            checked,
+            ..
+        } = &mut row
+        {
+            *icon = Some(library_icon(library));
+            *indicator = library_indicator(library);
+            *checked = state.active_library.as_ref() == Some(&library.id);
+        }
+        row
+    }));
+    rows
+}
+
+/// The active library's actions, like desktop's "•••" menu. Sync targets are
+/// listed inline (submenus are awkward to open by touch); editing an S3
+/// library needs its form, which the touch UI does not have yet.
+pub fn action_rows(state: &Store) -> Vec<MenuRow> {
+    let mut rows = Vec::new();
+    for (action, enabled) in state.library_actions() {
+        let run = |target: Option<String>| {
+            let action = action.clone();
+            move |s: &mut Store, cx: &mut Context<Store>| {
+                s.run_library_action(&action, target.clone(), cx)
+            }
+        };
+        match &action {
+            LibraryAction::EditS3(_) => {}
+            LibraryAction::SyncTo(targets) => {
+                for target in targets {
+                    rows.push(MenuRow::item(
+                        format!("Sync to {}", target.name),
+                        run(Some(target.id.clone())),
+                    ));
+                }
+            }
+            LibraryAction::Remove => {
+                rows.push(MenuRow::Separator);
+                let mut row = MenuRow::item(action.label(), run(None));
+                if let MenuRow::Item {
+                    destructive,
+                    enabled: row_enabled,
+                    ..
+                } = &mut row
+                {
+                    *destructive = true;
+                    *row_enabled = enabled;
+                }
+                rows.push(row);
+            }
+            _ => {
+                let mut row = MenuRow::item(action.label(), run(None));
+                if let MenuRow::Item {
+                    enabled: row_enabled,
+                    ..
+                } = &mut row
+                {
+                    *row_enabled = enabled;
+                }
+                rows.push(row);
+            }
+        }
+    }
+    rows
+}
+
+/// An open header menu: a dimmed backdrop (tap to close) and the rows in a
+/// panel under the title, or under "•••" for the actions.
+pub fn menu_overlay(
+    screen: &Entity<LibraryScreen>,
+    menu: HeaderMenu,
+    open: bool,
+    rows: Vec<MenuRow>,
+    top_inset: Pixels,
+    style: &Style,
+) -> impl IntoElement {
+    let close = screen.clone();
+    // Opening eases in quickly and settles; closing accelerates away. Distinct
+    // ids restart the animation when the menu starts closing.
+    let (id, animation) = match open {
+        true => ("menu-open", Animation::new(MENU_OPEN_DURATION).with_easing(ease_out_quint())),
+        false => ("menu-close", Animation::new(MENU_CLOSE_DURATION).with_easing(quadratic)),
+    };
+    let shown = move |delta: f32| match open {
+        true => delta,
+        false => 1. - delta,
+    };
+    let panel =
+        div()
+            .id("menu-panel")
+            .absolute()
+            .w(px(MENU_WIDTH))
+            .map(|panel| match menu {
+                HeaderMenu::Libraries => panel.left(px(12.)),
+                HeaderMenu::Actions => panel.right(px(12.)),
+            })
+            .py_2()
+            .rounded(px(18.))
+            .bg(style.panel)
+            .border_1()
+            .border_color(gpui::white().opacity(0.08))
+            .shadow_lg()
+            .occlude()
+            .children(rows.into_iter().enumerate().map(|(index, row)| {
+                menu_row(screen, index, row, open, style).into_any_element()
+            }))
+            .with_animation((id, 0usize), animation.clone(), move |panel, delta| {
+                let shown = shown(delta);
+                panel
+                    .top(top_inset + px(MENU_TOP - MENU_SLIDE * (1. - shown)))
+                    .opacity(shown)
+            });
+    // Pinned to the corner: an absolute element without insets sits where the
+    // flow would put it, after the full-height grid, off screen.
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(
+            div()
+                .id("menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .when(open, |backdrop| {
+                    backdrop.occlude().on_click(move |_, _, cx| {
+                        close.update(cx, |this, cx| this.set_menu(None, cx))
+                    })
+                })
+                .with_animation((id, 1usize), animation, move |backdrop, delta| {
+                    backdrop.bg(gpui::black().opacity(0.35 * shown(delta)))
+                }),
+        )
+        .child(panel)
+}
+
+pub fn menu_row(
+    screen: &Entity<LibraryScreen>,
+    index: usize,
+    row: MenuRow,
+    open: bool,
+    style: &Style,
+) -> impl IntoElement {
+    match row {
+        MenuRow::Label(label) => div()
+            .px_4()
+            .pt_2()
+            .pb_1()
+            .text_sm()
+            .text_color(style.text_muted)
+            .child(label)
+            .into_any_element(),
+        MenuRow::Separator => div()
+            .my_1()
+            .mx_4()
+            .h(px(1.))
+            .bg(gpui::white().opacity(0.08))
+            .into_any_element(),
+        MenuRow::Item {
+            label,
+            icon,
+            indicator,
+            checked,
+            destructive,
+            enabled,
+            run,
+        } => {
+            let screen = screen.clone();
+            div()
+                .id(("menu-row", index))
+                .mx_2()
+                .px_3()
+                .h(px(MENU_ROW_HEIGHT))
+                .rounded(px(12.))
+                .flex()
+                .items_center()
+                .gap_3()
+                .text_lg()
+                .text_color(match destructive {
+                    true => theme::c(palette::DANGER_400),
+                    false => style.text,
+                })
+                .when(!enabled, |row| row.opacity(0.4))
+                .when(enabled && open, |row| {
+                    row.active(|row| row.bg(gpui::white().opacity(0.1)))
+                        .on_click(move |_, _, cx| {
+                            let store = screen.read(cx).store.clone();
+                            store.update(cx, |s, cx| run(s, cx));
+                            screen.update(cx, |this, cx| this.set_menu(None, cx));
+                        })
+                })
+                .children(icon.map(|icon| Icon::new(icon).text_color(style.text_muted)))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(
+                    indicator.map(|color| div().size(px(8.)).rounded_full().bg(color)),
+                )
+                .when(checked, |row| row.child(Icon::new(IconName::Check)))
+                .into_any_element()
+        }
+    }
+}

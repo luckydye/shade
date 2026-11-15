@@ -13,8 +13,8 @@ use gpui_component::{h_flex, v_flex, Sizable};
 use shade_canvas::layer_transform::ImageTransform;
 use shade_canvas::types::Rect;
 
-use crate::store::Store;
-use crate::theme::{Style, FONT_SIZE_SM};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{Style, FONT_SIZE_SM};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelField {

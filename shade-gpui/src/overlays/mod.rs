@@ -25,9 +25,7 @@ pub mod text;
 pub mod transform;
 pub mod white_balance;
 
-use gpui::{
-    AnyElement, App, Context, CursorStyle, Entity, Modifiers, MouseButton, Pixels, Window,
-};
+use gpui::{App, Context, CursorStyle, Modifiers, MouseButton, Pixels, Window};
 use shade_canvas::types::{Point, Rect, Size, WorldTransform};
 
 use crate::store::Store;
@@ -77,15 +75,6 @@ pub trait Overlay: Sync {
         _window: &mut Window,
         _cx: &App,
     ) {
-    }
-    fn elements(
-        &self,
-        _store: &Store,
-        _view: &OverlayView,
-        _entity: &Entity<Store>,
-        _cx: &App,
-    ) -> Vec<AnyElement> {
-        Vec::new()
     }
 }
 

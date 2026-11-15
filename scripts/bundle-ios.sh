@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build shade-gpui for the iOS simulator and assemble
+# Build shade-mobile for the iOS simulator and assemble
 # target/aarch64-apple-ios-sim/<profile>/bundle/Shade.app.
 # Usage: bundle-ios.sh [--release] [extra cargo build args]
 set -euo pipefail
@@ -11,13 +11,13 @@ NAME="Shade"
 IDENTIFIER="com.tihav.shade"
 TARGET="aarch64-apple-ios-sim"
 MIN_IOS="16.0"
-VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-gpui/Cargo.toml | head -1)"
-[[ -n "$VERSION" ]] || { echo "no version in shade-gpui/Cargo.toml" >&2; exit 1; }
+VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-mobile/Cargo.toml | head -1)"
+[[ -n "$VERSION" ]] || { echo "no version in shade-mobile/Cargo.toml" >&2; exit 1; }
 
 PROFILE="debug"
 [[ "${1:-}" == "--release" ]] && PROFILE="release"
 
-IPHONEOS_DEPLOYMENT_TARGET="$MIN_IOS" cargo build -p shade-gpui --target "$TARGET" "$@"
+IPHONEOS_DEPLOYMENT_TARGET="$MIN_IOS" cargo build -p shade-mobile --target "$TARGET" "$@"
 
 APP="target/$TARGET/$PROFILE/bundle/$NAME.app"
 rm -rf "$APP"
@@ -48,6 +48,8 @@ cat > "$APP/Info.plist" <<EOF
   <key>MinimumOSVersion</key><string>$MIN_IOS</string>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <!-- Always dark like the UI: the launch screen (system background) is black, not white. -->
+  <key>UIUserInterfaceStyle</key><string>Dark</string>
   <key>UIRequiresFullScreen</key><true/>
   <!-- The pictures library is Documents/: expose it in the Files app. -->
   <key>UIFileSharingEnabled</key><true/>

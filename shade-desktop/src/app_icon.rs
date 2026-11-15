@@ -7,7 +7,7 @@ pub fn set_dock_icon() {
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
 
-    const ICON: &[u8] = include_bytes!("../assets/Shade.icns");
+    const ICON: &[u8] = include_bytes!("../../shade-gpui/assets/Shade.icns");
     let mtm = MainThreadMarker::new().expect("the dock icon is set on the main thread");
     let data = NSData::with_bytes(ICON);
     let image = NSImage::initWithData(NSImage::alloc(), &data)

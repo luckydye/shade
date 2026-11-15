@@ -5,8 +5,10 @@
 
 use std::sync::Arc;
 
+use futures::channel::oneshot;
 use gpui::{
-    Bounds, ClipboardItem, Context, PathPromptOptions, Pixels, RenderImage, SharedString,
+    App, Bounds, ClipboardItem, Context, Entity, PathPromptOptions, Pixels, RenderImage,
+    SharedString,
 };
 use image::{Frame, RgbaImage};
 use shade_app::editor::{LayerInfoResponse, LayerStackInfo};
@@ -425,6 +427,12 @@ impl Store {
         Some((idx, self.stack.as_ref()?.layers[idx].adjustments.as_ref()?))
     }
 
+    /// Current value of `field` on the inspected adjustment layer.
+    pub fn field_value(&self, field: AdjustmentField) -> f32 {
+        self.adjustment_layer()
+            .map_or(field.default_value(), |(_, values)| field.value(values))
+    }
+
     pub fn set_adjustment(
         &mut self,
         field: AdjustmentField,
@@ -680,6 +688,26 @@ impl Store {
             self.open_item(next, cx);
         }
     }
+}
+
+/// Asks the user `message` with button labels `answers`; resolves to the
+/// index of the chosen one. Each app shows it its own way.
+pub type Ask<'a> = &'a mut dyn FnMut(&str, &[&str], &mut App) -> oneshot::Receiver<usize>;
+
+/// Apply one core message: pairing requests are put to the user through `ask`
+/// (the core waits for the answer), everything else goes to the store.
+pub fn deliver(store: &Entity<Store>, message: HostMessage, ask: Ask, cx: &mut App) {
+    let HostMessage::ConfirmPairing { message, reply } = message else {
+        store.update(cx, |store, cx| store.handle(message, cx));
+        return;
+    };
+    let answer = ask(&message, &["Pair", "Deny"], cx);
+    cx.spawn(async move |_| {
+        let pair = answer.await == Ok(0);
+        // The core waits on this; it only goes away while quitting.
+        let _ = reply.send(pair);
+    })
+    .detach();
 }
 
 pub fn display_name(path: &str) -> &str {

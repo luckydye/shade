@@ -6,9 +6,9 @@ use gpui::{div, prelude::*, px, App};
 use gpui_component::progress::Progress;
 use gpui_component::{h_flex, v_flex};
 
-use crate::status::Progress as ProgressState;
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
+use shade_gpui::status::Progress as ProgressState;
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style};
 
 pub fn render(state: &Store, cx: &App) -> Option<impl IntoElement> {
     let panels = state.progress.panels();

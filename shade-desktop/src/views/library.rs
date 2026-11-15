@@ -15,18 +15,14 @@ use gpui_component::{
 };
 use shade_io::AddS3LibraryParams;
 
-use crate::media::ZOOM_LEVELS;
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style, FONT_SIZE_XS};
 use crate::views::frame_panel::{field_box, group_label};
 use crate::views::media_panels::{COLLECTION_SIDEBAR_WIDTH, LIBRARY_HEADER_HEIGHT};
 use crate::views::{media_grid, media_panels};
-use shade_app::media_libraries::MediaLibrary;
+use shade_gpui::media::{library_icon, library_indicator, LibraryAction, ZOOM_LEVELS};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style, FONT_SIZE_XS};
 
-pub const SKY: u32 = 0x38bdf8;
-pub const AMBER: u32 = 0xfbbf24;
-pub const EMERALD: u32 = 0x34d399;
-pub const BLUE: u32 = 0x60a5fa;
+pub use shade_gpui::theme::palette::{AMBER, BLUE};
 
 /// Inputs of the open S3 form, in `AddS3LibraryParams` field order.
 pub struct S3Inputs {
@@ -239,19 +235,6 @@ pub fn dot(color: Hsla) -> impl IntoElement {
     div().size(px(6.)).rounded_full().bg(color)
 }
 
-/// Library state as a status dot: refreshing, offline or remote.
-pub fn library_indicator(library: &MediaLibrary) -> Option<Hsla> {
-    if library.is_refreshing() {
-        Some(theme_hex(SKY))
-    } else if library.is_offline() {
-        Some(theme_hex(AMBER))
-    } else if library.is_peer() || library.is_camera() || library.is_s3() {
-        Some(theme_hex(EMERALD))
-    } else {
-        None
-    }
-}
-
 /// Search, progress of the running media job and zoom.
 pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl IntoElement {
     let store = &view.store;
@@ -310,17 +293,6 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
                 )
                 .child(library_actions(store, state)),
         )
-}
-
-/// Icon of the kind of storage behind `library`.
-pub fn library_icon(library: &MediaLibrary) -> IconName {
-    if library.is_s3() {
-        IconName::Globe
-    } else if library.is_peer() || library.is_camera() {
-        IconName::HardDrive
-    } else {
-        IconName::Folder
-    }
 }
 
 /// Library row of the select menu: kind icon, name and status dot.
@@ -467,71 +439,54 @@ pub fn library_select(
 /// The "•••" menu of the active library.
 pub fn library_actions(store: &Entity<Store>, state: &Store) -> impl IntoElement {
     let store = store.clone();
-    let busy = state.media.busy;
-    let active = state.active_library_entry().cloned();
-    let sync_targets: Vec<(String, String)> = state
-        .libraries
-        .iter()
-        .filter(|l| {
-            Some(&l.id) != state.active_library.as_ref() && (l.is_s3() || l.is_peer())
-        })
-        .map(|l| (l.id.clone(), l.name.clone()))
-        .collect();
+    let actions = state.library_actions();
     Button::new("library-actions")
         .ghost()
         .icon(IconName::Ellipsis)
         .tooltip("Library actions")
-        .disabled(busy || active.is_none())
+        .disabled(actions.is_empty())
         .dropdown_menu(move |mut menu, window, cx| {
-            let library = active
-                .as_ref()
-                .expect("actions are disabled without an active library");
-            menu = menu.item(
-                PopupMenuItem::new("Refresh")
-                    .disabled(!library.can_refresh())
-                    .on_click(act(&store, |s, cx| s.refresh_active_library(cx))),
-            );
-            if library.mode == "sync" {
+            for (action, enabled) in &actions {
+                if *action == LibraryAction::Remove {
+                    menu = menu.separator();
+                }
+                if let LibraryAction::SyncTo(targets) = action {
+                    let (store, action, targets) =
+                        (store.clone(), action.clone(), targets.clone());
+                    menu = menu.submenu(
+                        action.label(),
+                        window,
+                        cx,
+                        move |mut menu, _, _| {
+                            for target in &targets {
+                                let (id, action) = (target.id.clone(), action.clone());
+                                menu = menu.item(
+                                    PopupMenuItem::new(target.name.clone()).on_click(
+                                        act(&store, move |s, cx| {
+                                            s.run_library_action(
+                                                &action,
+                                                Some(id.clone()),
+                                                cx,
+                                            )
+                                        }),
+                                    ),
+                                );
+                            }
+                            menu
+                        },
+                    );
+                    continue;
+                }
+                let run = action.clone();
                 menu = menu.item(
-                    PopupMenuItem::new("Disable Sync").on_click(act(&store, |s, cx| {
-                        s.set_library_mode("browse", None, cx)
-                    })),
-                );
-            } else if library.is_s3() || library.is_peer() {
-                menu = menu.item(
-                    PopupMenuItem::new("Enable Sync").on_click(act(&store, |s, cx| {
-                        s.set_library_mode("sync", None, cx)
-                    })),
-                );
-            } else if library.kind == "directory" && !sync_targets.is_empty() {
-                let (store, targets) = (store.clone(), sync_targets.clone());
-                menu =
-                    menu.submenu("Sync to", window, cx, move |mut menu, _, _| {
-                        for (id, name) in &targets {
-                            let id = id.clone();
-                            menu = menu.item(PopupMenuItem::new(name.clone()).on_click(
-                                act(&store, move |s, cx| {
-                                    s.set_library_mode("sync", Some(id.clone()), cx)
-                                }),
-                            ));
-                        }
-                        menu
-                    });
-            }
-            if library.is_s3() {
-                let id = library.id.clone();
-                menu = menu.item(
-                    PopupMenuItem::new("Edit S3 Library")
+                    PopupMenuItem::new(action.label())
+                        .disabled(!enabled)
                         .on_click(act(&store, move |s, cx| {
-                            s.open_s3_form(Some(id.clone()), cx)
+                            s.run_library_action(&run, None, cx)
                         })),
                 );
             }
-            menu.separator().item(
-                PopupMenuItem::new("Remove Library")
-                    .disabled(!library.removable)
-                    .on_click(act(&store, |s, cx| s.remove_active_library(cx))),
-            )
+            menu
         })
 }
 
@@ -763,7 +718,7 @@ impl Render for DragBadge {
             .border_color(style.border_active)
             .bg(style.surface_header)
             .text_color(style.text)
-            .text_size(crate::theme::FONT_SIZE)
+            .text_size(shade_gpui::theme::FONT_SIZE)
             .children(self.count.map(|count| {
                 div()
                     .px(px(6.))
@@ -779,5 +734,5 @@ impl Render for DragBadge {
 }
 
 pub fn theme_hex(hex: u32) -> Hsla {
-    crate::theme::c(hex)
+    shade_gpui::theme::c(hex)
 }

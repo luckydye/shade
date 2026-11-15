@@ -24,16 +24,8 @@ use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
+use shade_gpui::icons::{ICON_PICKER, ICON_RESET, ICON_VECTORSCOPE};
 
-use crate::adjustments::{
-    AdjustmentField, ColorZone, CurveKind, HslChannel, ICON_PICKER, ICON_RESET,
-    ICON_VECTORSCOPE,
-};
-use crate::inspector_state::{
-    color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
-};
-use crate::store::Store;
-use crate::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::inspector_widgets::{
     color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, ColorWheelGeometry,
@@ -44,6 +36,12 @@ use crate::views::layers_panel::LayersPanel;
 use crate::views::presets_panel::PresetsPanel;
 use crate::views::text_style::{TextStyleEditor, TextStyleLayout};
 use crate::views::toolbar::{segmented, Segment};
+use shade_gpui::adjustments::{AdjustmentField, ColorZone, CurveKind, HslChannel};
+use shade_gpui::inspector_state::{
+    color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
+};
+use shade_gpui::store::Store;
+use shade_gpui::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
 pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
@@ -270,14 +268,14 @@ impl Inspector {
             } => {
                 let field = *field;
                 if *fine != event.modifiers.alt {
-                    *start_value = field_value(&store, field, cx);
+                    *start_value = store.read(cx).field_value(field);
                     *start_x = x;
                     *fine = event.modifiers.alt;
                 }
                 let (min, max) = field.range();
                 let scale = if *fine { 0.1 } else { 1.0 };
                 let value = *start_value + (x - *start_x) / *width * scale * (max - min);
-                self.set_field(field, stepped(field, value), cx);
+                self.set_field(field, field.stepped(value), cx);
             }
             Drag::Scrub {
                 field,
@@ -294,7 +292,7 @@ impl Inspector {
                 let scale =
                     if event.modifiers.shift { 0.0005 } else { 0.005 } * (max - min);
                 let value = *start_value + (x - *start_x) * scale;
-                self.set_field(field, stepped(field, value), cx);
+                self.set_field(field, field.stepped(value), cx);
             }
             Drag::Curve {
                 kind,
@@ -398,7 +396,7 @@ impl Inspector {
     }
 
     pub fn field_value(&self, field: AdjustmentField, cx: &App) -> f32 {
-        field_value(&self.store, field, cx)
+        self.store.read(cx).field_value(field)
     }
 
     pub fn set_field(&self, field: AdjustmentField, value: f32, cx: &mut App) {
@@ -594,21 +592,6 @@ impl Inspector {
         }
         cx.notify();
     }
-}
-
-/// Current value of `field` on the inspected adjustment layer.
-pub fn field_value(store: &Entity<Store>, field: AdjustmentField, cx: &App) -> f32 {
-    store
-        .read(cx)
-        .adjustment_layer()
-        .map_or(field.default_value(), |(_, values)| field.value(values))
-}
-
-/// `value` rounded to the field's step grid.
-pub fn stepped(field: AdjustmentField, value: f32) -> f32 {
-    let (min, _) = field.range();
-    let step = field.step();
-    field.clamp(((value - min) / step).round() * step + min)
 }
 
 // ── Rendering ───────────────────────────────────────────────────────────────

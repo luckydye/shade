@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build shade-gpui in release and assemble target/release/bundle/Shade.app.
+# Build shade-desktop in release and assemble target/release/bundle/Shade.app.
 # Extra arguments go to `cargo build` (e.g. `--features gpui_platform/runtime_shaders`
 # when the Metal toolchain is not installed).
 set -euo pipefail
@@ -9,10 +9,10 @@ cd "$(dirname "$0")/.."
 
 NAME="Shade"
 IDENTIFIER="com.tihav.shade"
-VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-gpui/Cargo.toml | head -1)"
-[[ -n "$VERSION" ]] || { echo "no version in shade-gpui/Cargo.toml" >&2; exit 1; }
+VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' shade-desktop/Cargo.toml | head -1)"
+[[ -n "$VERSION" ]] || { echo "no version in shade-desktop/Cargo.toml" >&2; exit 1; }
 
-cargo build --release -p shade-gpui "$@"
+cargo build --release -p shade-desktop "$@"
 
 APP="target/release/bundle/$NAME.app"
 rm -rf "$APP"

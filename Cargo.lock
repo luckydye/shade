@@ -9002,7 +9002,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "shade-gpui"
+name = "shade-desktop"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
@@ -9012,10 +9012,24 @@ dependencies = [
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
- "image",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "serde_json",
+ "shade-app",
+ "shade-canvas",
+ "shade-gpui",
+ "shade-io",
+]
+
+[[package]]
+name = "shade-gpui"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui-component",
+ "gpui-pre",
+ "image",
  "serde",
  "serde_json",
  "shade-app",
@@ -9082,6 +9096,26 @@ dependencies = [
  "tokio",
  "ttf-parser 0.25.1",
  "wgpu 23.0.1",
+]
+
+[[package]]
+name = "shade-mobile"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "env_logger",
+ "futures",
+ "gpui-component",
+ "gpui-kit-assets",
+ "gpui-pre",
+ "gpui-pre-ios",
+ "gpui-pre-platform",
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit",
+ "raw-window-handle",
+ "shade-app",
+ "shade-gpui",
 ]
 
 [[package]]

@@ -8,10 +8,9 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable, Icon, Sizable};
 
-use crate::store::Store;
-use crate::theme::{radius, spacing, Style};
-
-pub const ICON_TRASH: &[u8] = include_bytes!("../../assets/icons/trash.svg");
+use shade_gpui::icons::ICON_TRASH;
+use shade_gpui::store::Store;
+use shade_gpui::theme::{radius, spacing, Style};
 
 pub struct PresetsPanel {
     pub store: Entity<Store>,

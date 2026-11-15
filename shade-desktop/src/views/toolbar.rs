@@ -6,8 +6,9 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{h_flex, ActiveTheme, Disableable, Icon, TitleBar};
 
 use crate::actions::{Export, Open};
-use crate::store::{Store, View};
-use crate::theme::{self, radius, spacing, Style};
+use shade_gpui::icons::{ICON_EXPORT, ICON_OPEN};
+use shade_gpui::store::{Store, View};
+use shade_gpui::theme::{self, radius, spacing, Style};
 
 /// Height of `Toolbar.tsx`: 12px padding + 32px row + 12px padding. Elsewhere
 /// there are no traffic lights to make room for, so the bar stays compact.
@@ -26,9 +27,6 @@ const SEGMENT_HEIGHT: Pixels = if cfg!(target_os = "macos") {
 /// Traffic lights at x 18 on the toolbar row; gpui centers the
 /// buttons at `y + button_height / 2`, so this keeps them on the row's center.
 pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(21.));
-
-pub const ICON_OPEN: &[u8] = include_bytes!("../../assets/icons/upload.svg");
-pub const ICON_EXPORT: &[u8] = include_bytes!("../../assets/icons/save.svg");
 
 pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElement {
     let style = cx.global::<Style>();
