@@ -2,7 +2,7 @@
 //! button and the adjustments in a drawer at the bottom.
 //!
 //! On the stage a finger drags the image freely, two fingers pinch to zoom
-//! and a double tap toggles zoom.
+//! and pan, and a double tap toggles zoom.
 //! The drawer's handle follows the finger and settles at the nearest of its
 //! heights; a tap on it opens or closes it. In the drawer, GPUI's recognizer
 //! turns pans into scroll events locked to their dominant axis: a horizontal
@@ -75,6 +75,8 @@ pub struct EditorScreen {
     pub stage_drag: Option<Point<Pixels>>,
     /// When and where the last tap on the stage ended, to spot double taps.
     pub last_tap: Option<(Instant, Point<Pixels>)>,
+    /// The point between the pinching fingers at the last pinch step.
+    pub pinch_center: Option<Point<Pixels>>,
 }
 
 impl EditorScreen {
@@ -87,7 +89,31 @@ impl EditorScreen {
             scrub: Scrub::Idle,
             stage_drag: None,
             last_tap: None,
+            pinch_center: None,
         }
+    }
+
+    /// A step of a pinch on the stage: the image moves with the point between
+    /// the fingers and zooms about it (a trackpad pinch only zooms).
+    pub fn stage_pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
+        let center = event.position;
+        let last = match event.phase {
+            TouchPhase::Started => None,
+            // The end reports where the remaining finger is, not a midpoint:
+            // moving there would jump.
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.pinch_center = None;
+                return;
+            }
+            TouchPhase::Moved => self.pinch_center,
+        };
+        self.pinch_center = Some(center);
+        self.store.update(cx, |s, cx| {
+            if let Some(last) = last {
+                s.scroll(point(center), point(center - last), true, false, cx);
+            }
+            s.pinch(point(center), f64::from(event.delta), cx)
+        });
     }
 
     /// A step of a finger dragging the stage: the image follows it.
@@ -486,9 +512,9 @@ pub fn stage(screen: Entity<EditorScreen>, store: Entity<Store>) -> gpui::Canvas
         },
         move |bounds, hitbox, window, cx| {
             paint_stage(&store, bounds, window, cx);
-            let screen = screen.clone();
+            let dragged = screen.clone();
             on_touch_drag(&hitbox, window, move |event, _, cx| {
-                screen.update(cx, |this, cx| this.stage_drag(event, cx))
+                dragged.update(cx, |this, cx| this.stage_drag(event, cx))
             });
             let (target, area) = (store.clone(), hitbox.clone());
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
@@ -500,15 +526,14 @@ pub fn stage(screen: Entity<EditorScreen>, store: Entity<Store>) -> gpui::Canvas
                     s.scroll(point(event.position), point(delta), true, false, cx)
                 });
             });
-            // Two fingers (touch) or a trackpad pinch zoom about their center.
-            let (target, area) = (store.clone(), hitbox.clone());
+            // Two fingers (touch) zoom about their center and pan with it; a
+            // trackpad pinch zooms.
+            let (pinched, area) = (screen.clone(), hitbox.clone());
             window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || !area.should_handle_scroll(window) {
                     return;
                 }
-                target.update(cx, |s, cx| {
-                    s.pinch(point(event.position), f64::from(event.delta), cx)
-                });
+                pinched.update(cx, |this, cx| this.stage_pinch(event, cx));
             });
         },
     )

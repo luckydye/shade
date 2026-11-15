@@ -79,8 +79,10 @@ pub const STAR_SIZE: f32 = 22.;
 /// Space between a lifted photo and its menu.
 pub const MENU_GAP: f32 = 12.;
 /// GPUI's long press delay (`GestureTuning::long_press_duration`): a pressed
-/// photo grows over it.
+/// photo grows until then.
 pub const LONG_PRESS: Duration = Duration::from_millis(500);
+/// How long a touch rests on a photo before it shows as pressed.
+pub const PRESS_DELAY: Duration = Duration::from_millis(150);
 /// How much a pressed photo grows until the long press is recognized.
 pub const PRESS_GROWTH: f32 = 0.04;
 /// Darkening of a pressed photo.
@@ -161,6 +163,12 @@ impl Press {
         self.since = Instant::now();
     }
 
+    /// Whether the photo shows as pressed yet: only once a touch has rested
+    /// on it for [`PRESS_DELAY`], so taps, pans and pinches pass without it.
+    pub fn visible(&self) -> bool {
+        self.stage != PressStage::Pressing || self.since.elapsed() >= PRESS_DELAY
+    }
+
     /// The photo's scale, how far it is lifted (0..=1: corners, shadow) and
     /// whether the current stage has played out.
     pub fn frame(&self) -> (f32, f32, bool) {
@@ -168,7 +176,9 @@ impl Press {
         let pressed = 1. + PRESS_GROWTH;
         match self.stage {
             PressStage::Pressing => {
-                let t = (elapsed / LONG_PRESS.as_secs_f32()).min(1.);
+                let delay = PRESS_DELAY.as_secs_f32();
+                let t = ((elapsed - delay) / (LONG_PRESS.as_secs_f32() - delay))
+                    .clamp(0., 1.);
                 (1. + PRESS_GROWTH * t, 0., t >= 1.)
             }
             PressStage::Lifted => {
@@ -225,6 +235,8 @@ impl LibraryScreen {
     ) {
         if event.phase == TouchPhase::Started {
             self.pinch_scale = 1.;
+            // The first finger's touch ended in the pinch: it presses nothing.
+            self.touch_released(cx);
         }
         self.pinch_scale *= 1. + event.delta;
         let step = match self.pinch_scale {
@@ -549,6 +561,7 @@ impl Render for LibraryScreen {
             // sits over the menu's backdrop.
             .children(
                 press
+                    .filter(|(press, _)| press.visible())
                     .filter(|_| !matches!(self.menu, Some(HeaderMenu::Photo { .. })))
                     .map(|(press, frame)| lifted_photo(state, &press, frame, &style)),
             )
@@ -1128,7 +1141,7 @@ pub fn library_rows(state: &Store) -> Vec<MenuRow> {
     rows
 }
 
-/// A photo's menu: its name, its rating (when it can be rated) and export,
+/// A photo's menu: its name, its rating (when it can be rated) and Share,
 /// which saves it with its edits to [`crate::export_dir`].
 pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
     let item = &state.images[state.media.displayed[position]];
@@ -1142,7 +1155,7 @@ pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
     }
     rows.push(MenuRow::Separator);
     let key = item.key.clone();
-    let mut export = MenuRow::item("Export", move |s, cx| {
+    let mut export = MenuRow::item("Share", move |s, cx| {
         let dir = crate::export_dir(&s.core.app.paths.pictures_dir);
         s.export_items(&[key.clone()], dir.to_string_lossy().into_owned(), cx)
     });
