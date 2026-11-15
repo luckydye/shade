@@ -11,6 +11,7 @@ pub struct PeerPictureInfo {
     pub id: String,
     pub name: String,
     pub modified_at: Option<u64>,
+    pub fingerprint: Option<String>,
     pub has_snapshots: bool,
     pub latest_snapshot_id: Option<String>,
 }
@@ -114,11 +115,13 @@ impl App {
             .await
             .map_err(|error| error.to_string())?;
         let snapshot_ids = self.snapshot_ids_by_source_name().await?;
+        let fingerprints = self.fingerprints_by_source_name().await?;
         Ok(pictures
             .into_iter()
             .map(|picture| {
                 let latest_snapshot_id = snapshot_ids.get(&picture.id).cloned();
                 PeerPictureInfo {
+                    fingerprint: fingerprints.get(&picture.id).cloned(),
                     id: picture.id,
                     name: picture.name,
                     modified_at: picture.modified_at,

@@ -11,6 +11,7 @@
 use crate::editor::{ensure_non_image_layers, parse_layer_data};
 use crate::native::app::App;
 use crate::native::events::AppEvent;
+use crate::native::snapshots::LoadSnapshotParams;
 use shade_io::p2p::{EditChange, LocalPeerDiscovery, MetadataChange};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -133,11 +134,29 @@ impl App {
             cursor = change.changed_seq;
         }
         if !changed_fingerprints.is_empty() {
+            self.show_latest_edit_if_open(&changed_fingerprints).await?;
             self.emit(AppEvent::PeerEditsSynced {
                 fingerprints: changed_fingerprints.into_iter().collect(),
             });
         }
         Ok(cursor)
+    }
+    /// Load the latest edit version into the editor when the open image is
+    /// among `fingerprints`, so the editor never keeps (and later overwrites)
+    /// a version a peer replaced.
+    pub async fn show_latest_edit_if_open(
+        &self,
+        fingerprints: &BTreeSet<String>,
+    ) -> Result<(), String> {
+        let open = self.editor().current_image_hash.clone();
+        let Some(open) = open.filter(|open| fingerprints.contains(open)) else {
+            return Ok(());
+        };
+        // A pulled deletion may have removed the last version; keep the editor as is.
+        let Some(latest) = self.load_latest_edit_version(&open).await? else {
+            return Ok(());
+        };
+        self.load_snapshot(LoadSnapshotParams { id: latest.id }).await
     }
     /// Store the peer's version of `change` if it is newer than the local row
     /// and any local deletion of it. Returns whether it was stored.

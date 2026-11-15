@@ -64,6 +64,14 @@ impl MediaItem {
         Some(self.fingerprint.as_deref().unwrap_or(&self.path))
     }
 
+    /// Key of the item's rating and tags: the fingerprint, which peers share.
+    pub fn metadata_fingerprint(&self) -> Option<&str> {
+        match self.peer {
+            Some(_) => self.fingerprint.as_deref(),
+            None => self.collection_fingerprint(),
+        }
+    }
+
     /// Path of an on-disk file (not S3, camera or peer).
     pub fn local_file_path(&self) -> Option<&str> {
         let remote = self.peer.is_some()

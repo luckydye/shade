@@ -74,7 +74,7 @@ impl App {
                             id: picture.id,
                         }),
                         name: picture.name,
-                        fingerprint: None,
+                        fingerprint: picture.fingerprint,
                         modified_at: picture.modified_at,
                         has_snapshots: picture.has_snapshots,
                         latest_snapshot_id: picture.latest_snapshot_id,
@@ -107,18 +107,16 @@ impl App {
                 }
             }
         };
-        let rating_id = |item: &MediaItem| match &item.peer {
-            Some(_) => item.key.clone(),
-            None => item.collection_fingerprint().expect("local item").to_owned(),
-        };
-        let ids: Vec<String> = listing.items.iter().map(rating_id).collect();
+        let ids: Vec<String> = listing
+            .items
+            .iter()
+            .filter_map(|item| item.metadata_fingerprint().map(str::to_owned))
+            .collect();
         let ratings =
             shade_io::media_metadata::load_media_ratings_map(&*self.library_db_conn().await, &ids)
                 .await?;
-        for (item, id) in listing.items.iter_mut().zip(&ids) {
-            if let Some(rating) = ratings.get(id) {
-                item.rating = Some(*rating);
-            }
+        for item in &mut listing.items {
+            item.rating = item.metadata_fingerprint().and_then(|id| ratings.get(id)).copied();
         }
         Ok(listing)
     }

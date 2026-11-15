@@ -64,6 +64,21 @@ impl App {
         }
         Ok(snapshot_ids)
     }
+    pub async fn fingerprints_by_source_name(&self) -> Result<HashMap<String, String>, String> {
+        let conn = self.library_db_conn().await;
+        let mut rows = conn
+            .query("SELECT source_name, fingerprint FROM images WHERE source_name IS NOT NULL", ())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut fingerprints = HashMap::new();
+        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            fingerprints.insert(
+                row.get::<String>(0).map_err(|e| e.to_string())?,
+                row.get::<String>(1).map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(fingerprints)
+    }
     pub async fn load_latest_edit_version(
         &self,
         fingerprint: &str,

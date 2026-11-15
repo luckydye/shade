@@ -342,7 +342,8 @@ impl Store {
                 self.media_job(
                     false,
                     move |app| async move { app.sync_peer_thumbnails(&peer_id).await },
-                    |_, _, _| {},
+                    // The sync records the pictures' fingerprints, which key their ratings.
+                    |s, _, cx| s.load_images(cx),
                     cx,
                 );
             }

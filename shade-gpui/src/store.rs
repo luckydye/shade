@@ -653,7 +653,7 @@ impl Store {
     /// under. `None` when the document is not part of the active library.
     pub fn open_image_rating(&self) -> Option<(Option<u8>, &str)> {
         let item = &self.images[self.open_image_index()?];
-        Some((item.rating, item.collection_fingerprint()?))
+        Some((item.rating, item.metadata_fingerprint()?))
     }
 
     /// Store the open document's rating; `None` clears it.
