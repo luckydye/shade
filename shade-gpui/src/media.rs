@@ -147,8 +147,9 @@ pub struct SyncTarget {
 #[derive(Default)]
 pub struct MediaState {
     pub listing_complete: bool,
-    pub loading_items: bool,
-    /// A reload was requested while one was in flight.
+    /// The in-flight listing: its library and abort handle.
+    pub listing: Option<(String, tokio::task::AbortHandle)>,
+    /// A reload of the listing library was requested while it was in flight.
     pub reload_pending: bool,
     pub filters: Vec<String>,
     /// Indices into `Store::images` after collection + search filtering.
@@ -642,32 +643,44 @@ impl Store {
     // ── Items ────────────────────────────────────────────────────────────
 
     pub fn load_images(&mut self, cx: &mut Context<Self>) {
-        if self.media.loading_items {
-            self.media.reload_pending = true;
-            return;
-        }
         let library_id = self.active_library.clone().expect("no active library");
-        self.media.loading_items = true;
-        let listed = self.core.spawn({
+        if let Some((loading, abort)) = &self.media.listing {
+            if *loading == library_id {
+                self.media.reload_pending = true;
+                return;
+            }
+            // A listing of the previous library would block until it finishes or times out.
+            abort.abort();
+        }
+        self.media.reload_pending = false;
+        let app = self.core.app.clone();
+        let task = self.core.runtime.spawn({
             let library_id = library_id.clone();
-            move |app| async move { app.list_media_items(&library_id).await }
+            async move { app.list_media_items(&library_id).await }
         });
+        let task_id = task.id();
+        self.media.listing = Some((library_id, task.abort_handle()));
         cx.spawn(async move |this, cx| {
-            let listed = listed.await;
+            let listed = match task.await {
+                Ok(listed) => listed,
+                Err(error) if error.is_cancelled() => return,
+                Err(error) => panic!("listing task panicked: {error}"),
+            };
             this.update(cx, |s, cx| {
-                s.media.loading_items = false;
-                let current = s.active_library.as_ref() == Some(&library_id);
+                // Superseded by a listing of another library.
+                if s.media.listing.as_ref().map(|(_, abort)| abort.id()) != Some(task_id) {
+                    return;
+                }
+                s.media.listing = None;
                 match listed {
-                    Ok(listing) if current => {
+                    Ok(listing) => {
                         s.images = listing.items;
                         s.media.listing_complete = listing.is_complete;
                         s.refresh_display();
                     }
-                    Ok(_) => {}
-                    Err(error) if current => s.set_status(error, cx),
-                    Err(_) => {}
+                    Err(error) => s.set_status(error, cx),
                 }
-                if std::mem::take(&mut s.media.reload_pending) || !current {
+                if s.media.reload_pending {
                     s.load_images(cx);
                 }
                 cx.notify();
@@ -810,9 +823,20 @@ impl Store {
 
     /// Rate every rateable selected item; `None` clears the rating.
     pub fn set_selection_rating(&mut self, rating: Option<u8>, cx: &mut Context<Self>) {
-        let ids: Vec<String> = self
-            .selected_items()
-            .into_iter()
+        let keys: Vec<String> = self.media.selection.selected.iter().cloned().collect();
+        self.set_rating(&keys, rating, cx);
+    }
+
+    /// Rate the rateable items among `keys`; `None` clears the rating.
+    pub fn set_rating(
+        &mut self,
+        keys: &[String],
+        rating: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let ids: Vec<String> = keys
+            .iter()
+            .map(|key| self.item_by_key(key).expect("rated item is listed"))
             .filter_map(|item| item.collection_fingerprint().map(str::to_owned))
             .collect();
         if ids.is_empty() {
@@ -1039,7 +1063,7 @@ impl Store {
     }
 
     pub fn export_selected(&mut self, cx: &mut Context<Self>) {
-        let items: Vec<MediaItem> = self.selected_items().into_iter().cloned().collect();
+        let keys: Vec<String> = self.media.selection.selected.iter().cloned().collect();
         let target = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1047,33 +1071,44 @@ impl Store {
             prompt: Some("Export".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Some(mut dirs)) = target.await.expect("path prompt was dropped") else {
+            let Ok(Some(mut dirs)) = target.await.expect("path prompt was dropped")
+            else {
                 return;
             };
             let dir = dirs.remove(0).to_string_lossy().into_owned();
-            let batch: Vec<_> = items
-                .into_iter()
-                .map(|item| shade_app::batch::BatchExportItem {
-                    path: item.path,
-                    fingerprint: item.fingerprint,
-                    name: item.name,
-                })
-                .collect();
-            this.update(cx, |s, cx| {
-                let target = dir.clone();
-                s.media_job(
-                    true,
-                    move |app| async move { app.batch_export_images(batch, &target).await },
-                    move |s, count, cx| {
-                        s.media.batch = None;
-                        s.notify(NotificationType::Success, format!("Exported {count} image{} to {dir}", plural(count as usize)), cx)
-                    },
-                    cx,
-                )
-            })
-            .ok();
+            this.update(cx, |s, cx| s.export_items(&keys, dir, cx)).ok();
         })
         .detach();
+    }
+
+    /// Export the items `keys`, edits applied, into directory `dir`.
+    pub fn export_items(&mut self, keys: &[String], dir: String, cx: &mut Context<Self>) {
+        let batch: Vec<_> = keys
+            .iter()
+            .map(|key| self.item_by_key(key).expect("exported item is listed"))
+            .map(|item| shade_app::batch::BatchExportItem {
+                path: item.path.clone(),
+                fingerprint: item.fingerprint.clone(),
+                name: item.name.clone(),
+            })
+            .collect();
+        let target = dir.clone();
+        self.media_job(
+            true,
+            move |app| async move {
+                std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+                app.batch_export_images(batch, &target).await
+            },
+            move |s, count, cx| {
+                s.media.batch = None;
+                s.notify(
+                    NotificationType::Success,
+                    format!("Exported {count} image{} to {dir}", plural(count as usize)),
+                    cx,
+                )
+            },
+            cx,
+        )
     }
 
     pub fn delete_selected(&mut self, cx: &mut Context<Self>) {

@@ -287,7 +287,10 @@ static NEXT_ALERT: AtomicI64 = AtomicI64::new(0);
 /// Ask `message` with buttons `answers` in a native `AlertDialog`; resolves to
 /// the chosen index.
 pub fn ask(message: &str, answers: &[&str]) -> oneshot::Receiver<usize> {
-    assert!(answers.len() <= 3, "an Android alert has at most three buttons");
+    assert!(
+        answers.len() <= 3,
+        "an Android alert has at most three buttons"
+    );
     let (sender, receiver) = oneshot::channel();
     let token = NEXT_ALERT.fetch_add(1, Ordering::Relaxed);
     ALERTS
@@ -362,7 +365,8 @@ fn register_alert_answers() {
             )
         };
         // SAFETY: as above.
-        unsafe { env.register_native_methods(&class, &[answered]) }.map_err(|e| e.to_string())
+        unsafe { env.register_native_methods(&class, &[answered]) }
+            .map_err(|e| e.to_string())
     })
     .expect("failed to register the alert callback");
 }

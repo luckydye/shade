@@ -382,7 +382,7 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
             "This library is currently offline".to_owned(),
             "Reconnect it to browse the images that are already cached.".to_owned(),
         )
-    } else if state.media.loading_items || !state.media.listing_complete {
+    } else if state.media.listing.is_some() || !state.media.listing_complete {
         // A scan lists the whole bucket / tree before items arrive; its total grows meanwhile.
         let found = state
             .media
@@ -395,7 +395,7 @@ pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
             } else {
                 "Scanning library...".into()
             },
-            if state.media.loading_items {
+            if state.media.listing.is_some() {
                 "Loading your library.".into()
             } else {
                 "Indexing images in this library. This may take a while for large or remote libraries.".into()

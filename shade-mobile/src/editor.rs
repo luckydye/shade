@@ -1,7 +1,8 @@
 //! Editor screen: one photo on a black full-bleed stage, a floating back
 //! button and the adjustments in a drawer at the bottom.
 //!
-//! On the stage a finger drags the image freely; a double tap toggles zoom.
+//! On the stage a finger drags the image freely, two fingers pinch to zoom
+//! and a double tap toggles zoom.
 //! The drawer's handle follows the finger and settles at the nearest of its
 //! heights; a tap on it opens or closes it. In the drawer, GPUI's recognizer
 //! turns pans into scroll events locked to their dominant axis: a horizontal
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     canvas, div, prelude::*, px, App, Context, DispatchPhase, Entity, Hitbox,
-    HitboxBehavior, MouseButton, Pixels, Point, ScrollEvent, ScrollHandle,
+    HitboxBehavior, MouseButton, PinchEvent, Pixels, Point, ScrollEvent, ScrollHandle,
     TouchDragEvent, TouchPhase, Window,
 };
 use gpui_component::button::Button;
@@ -103,10 +104,15 @@ impl EditorScreen {
                     s.scroll(point(event.position), point(delta), true, false, cx)
                 });
             }
-            TouchPhase::Ended | TouchPhase::Cancelled => {
+            TouchPhase::Ended => {
                 if self.stage_drag.take().is_some() {
                     self.stage_touch_ended(event.start_position, event.position, cx);
                 }
+            }
+            // A second finger turned the drag into a pinch: no tap.
+            TouchPhase::Cancelled => {
+                self.stage_drag = None;
+                self.last_tap = None;
             }
         }
     }
@@ -465,10 +471,11 @@ pub fn on_touch_drag(
     });
 }
 
-/// The painted stage, filling its bounds: a finger drags the image (see
-/// `EditorScreen::stage_drag`); trackpad scrolls (iPad, or the touch UI on a
-/// desktop) pan as well. Overlay gestures (crop handles and the like) join
-/// once the touch UI has tools.
+/// The painted stage, filling its bounds, on desktop's canvas: a finger drags
+/// the image (see `EditorScreen::stage_drag`), two fingers pinch it to zoom;
+/// trackpad scrolls and pinches (iPad, or the touch UI on a desktop) work as
+/// well. Overlay gestures (crop handles and the like) join once the touch UI
+/// has tools.
 pub fn stage(screen: Entity<EditorScreen>, store: Entity<Store>) -> gpui::Canvas<Hitbox> {
     let sink = store.clone();
     canvas(
@@ -491,6 +498,16 @@ pub fn stage(screen: Entity<EditorScreen>, store: Entity<Store>) -> gpui::Canvas
                 let delta = event.delta.pixel_delta(window.line_height());
                 target.update(cx, |s, cx| {
                     s.scroll(point(event.position), point(delta), true, false, cx)
+                });
+            });
+            // Two fingers (touch) or a trackpad pinch zoom about their center.
+            let (target, area) = (store.clone(), hitbox.clone());
+            window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || !area.should_handle_scroll(window) {
+                    return;
+                }
+                target.update(cx, |s, cx| {
+                    s.pinch(point(event.position), f64::from(event.delta), cx)
                 });
             });
         },

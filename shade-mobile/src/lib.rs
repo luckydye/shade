@@ -13,6 +13,20 @@ pub mod android;
 #[cfg(target_os = "ios")]
 pub mod ios;
 
+/// Where Export saves photos (with their edits): on Android `Pictures/Shade`
+/// in shared storage, where gallery apps find it; elsewhere an `Exports`
+/// folder in the pictures library (on iOS visible in the Files app).
+pub fn export_dir(pictures_dir: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(target_os = "android")]
+    let dir = pictures_dir
+        .parent()
+        .expect("the pictures library lies in shared storage")
+        .join("Pictures/Shade");
+    #[cfg(not(target_os = "android"))]
+    let dir = pictures_dir.join("Exports");
+    dir
+}
+
 /// Start the core for `paths` and run the touch UI on `application`.
 pub fn run(paths: shade_app::AppPaths, application: gpui::Application) {
     let remote_control_info = paths
