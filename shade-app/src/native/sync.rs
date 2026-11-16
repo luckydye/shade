@@ -10,6 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const LIBRARY_SYNC_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Retry sooner after a failure, e.g. a peer that went to sleep mid-sync;
+/// already downloaded files are skipped, so the retry resumes.
+pub const LIBRARY_SYNC_RETRY_DELAY: Duration = Duration::from_secs(30);
 pub const BETWEEN_LIBRARY_SYNC_DELAY: Duration = Duration::from_secs(2);
 
 /// Libraries in sync mode that have something to sync with, in library order.
@@ -46,10 +49,15 @@ impl App {
         let wake = self.library_sync_wake.clone();
         tokio::spawn(async move {
             while let Some(app) = weak.upgrade() {
-                app.sync_configured_libraries().await;
+                let failed = app.sync_configured_libraries().await;
                 drop(app);
+                let delay = if failed {
+                    LIBRARY_SYNC_RETRY_DELAY
+                } else {
+                    LIBRARY_SYNC_INTERVAL
+                };
                 tokio::select! {
-                    _ = tokio::time::sleep(LIBRARY_SYNC_INTERVAL) => {}
+                    _ = tokio::time::sleep(delay) => {}
                     _ = wake.notified() => {}
                 }
             }
@@ -58,22 +66,27 @@ impl App {
     pub fn wake_library_sync(&self) {
         self.library_sync_wake.notify_one();
     }
-    pub async fn sync_configured_libraries(&self) {
+    /// Returns whether any library failed to sync.
+    pub async fn sync_configured_libraries(&self) -> bool {
         let library_ids = match self.load_app_config() {
             Ok(config) => configured_sync_library_ids(&config),
             Err(error) => {
                 log::error!("failed to load sync library configuration: {error}");
-                return;
+                return true;
             }
         };
+        let mut failed = false;
         for (index, library_id) in library_ids.iter().enumerate() {
             if index > 0 {
                 tokio::time::sleep(BETWEEN_LIBRARY_SYNC_DELAY).await;
             }
             if let Err(error) = self.sync_library(library_id).await {
                 log::error!("failed to sync library {library_id}: {error}");
+                self.broadcast_sync_progress(library_id, 0, 0, None);
+                failed = true;
             }
         }
+        failed
     }
     pub async fn sync_library(&self, library_id: &str) -> Result<(), String> {
         if shade_io::is_s3_library_id(library_id) {
