@@ -13,6 +13,7 @@ pub mod media;
 pub mod overlays;
 pub mod presets;
 pub mod remote_control;
+pub mod s3_inputs;
 pub mod session;
 pub mod stage;
 pub mod status;

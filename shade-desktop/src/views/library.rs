@@ -14,27 +14,16 @@ use gpui_component::{
     h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
     VirtualListScrollHandle,
 };
-use shade_io::AddS3LibraryParams;
 
 use crate::views::frame_panel::{field_box, group_label};
 use crate::views::media_panels::{COLLECTION_SIDEBAR_WIDTH, LIBRARY_HEADER_HEIGHT};
 use crate::views::{media_grid, media_panels};
+use shade_gpui::s3_inputs::S3Inputs;
 use shade_gpui::media::{library_icon, library_indicator, LibraryAction, ZOOM_LEVELS};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{radius, spacing, Style, FONT_SIZE_XS};
 
 pub use shade_gpui::theme::palette::{AMBER, BLUE};
-
-/// Inputs of the open S3 form, in `AddS3LibraryParams` field order.
-pub struct S3Inputs {
-    pub name: Entity<InputState>,
-    pub endpoint: Entity<InputState>,
-    pub bucket: Entity<InputState>,
-    pub region: Entity<InputState>,
-    pub prefix: Entity<InputState>,
-    pub access_key_id: Entity<InputState>,
-    pub secret_access_key: Entity<InputState>,
-}
 
 pub struct LibraryView {
     pub store: Entity<Store>,
@@ -94,29 +83,7 @@ impl LibraryView {
         let focused_row = focused.as_deref().and_then(|key| state.row_of(key));
         match (draft, self.s3.is_some()) {
             (Some(params), false) => {
-                let mut field = |value: &str, placeholder: &str, masked: bool| {
-                    let value = SharedString::from(value.to_owned());
-                    let placeholder = SharedString::from(placeholder.to_owned());
-                    cx.new(|cx| {
-                        InputState::new(window, cx)
-                            .placeholder(placeholder)
-                            .masked(masked)
-                            .default_value(value)
-                    })
-                };
-                self.s3 = Some(S3Inputs {
-                    name: field(params.name.as_deref().unwrap_or(""), "", false),
-                    endpoint: field(&params.endpoint, "https://s3.example.com", false),
-                    bucket: field(&params.bucket, "", false),
-                    region: field(&params.region, "", false),
-                    prefix: field(
-                        params.prefix.as_deref().unwrap_or(""),
-                        "optional/path",
-                        false,
-                    ),
-                    access_key_id: field(&params.access_key_id, "", false),
-                    secret_access_key: field(&params.secret_access_key, "", true),
-                });
+                self.s3 = Some(S3Inputs::new(&params, window, cx));
                 let name = self.s3.as_ref().expect("just opened").name.clone();
                 name.update(cx, |input, cx| input.focus(window, cx));
             }
@@ -133,18 +100,7 @@ impl LibraryView {
     }
 
     pub fn submit_s3(&mut self, cx: &mut Context<Self>) {
-        let inputs = self.s3.as_ref().expect("S3 form is open");
-        let text = |input: &Entity<InputState>| input.read(cx).value().trim().to_owned();
-        let optional = |value: String| (!value.is_empty()).then_some(value);
-        let params = AddS3LibraryParams {
-            name: optional(text(&inputs.name)),
-            endpoint: text(&inputs.endpoint),
-            bucket: text(&inputs.bucket),
-            region: text(&inputs.region),
-            prefix: optional(text(&inputs.prefix)),
-            access_key_id: text(&inputs.access_key_id),
-            secret_access_key: text(&inputs.secret_access_key),
-        };
+        let params = self.s3.as_ref().expect("S3 form is open").params(cx);
         self.store.update(cx, |s, cx| s.submit_s3_form(params, cx));
     }
 

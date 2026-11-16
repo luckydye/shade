@@ -51,7 +51,7 @@ impl MobileApp {
         cx: &mut Context<Self>,
     ) -> Self {
         let store = cx.new(|cx| Store::new(core, cx));
-        let library = cx.new(|_| LibraryScreen::new(store.clone()));
+        let library = cx.new(|cx| LibraryScreen::new(store.clone(), window, cx));
         let editor = cx.new(|_| EditorScreen::new(store.clone()));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -104,6 +104,8 @@ impl MobileApp {
         let library = self.library.read(cx);
         if self.store.read(cx).media.device_dialog {
             self.store.update(cx, |s, cx| s.close_device_dialog(cx));
+        } else if self.store.read(cx).media.s3_draft.is_some() {
+            self.store.update(cx, |s, cx| s.close_s3_form(cx));
         } else if library.menu.is_some() && library.menu_closing.is_none() {
             self.library
                 .update(cx, |library, cx| library.set_menu(None, cx));

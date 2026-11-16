@@ -18,13 +18,12 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::{Icon, IconName};
-use shade_gpui::adjustments::AdjustmentField;
-use shade_gpui::adjustments::ColorZone;
+use shade_gpui::adjustments::{AdjustmentField, ColorZone, HslChannel};
 use shade_gpui::canvas::point;
 use shade_gpui::inspector_state::color_wheel_image;
 use shade_gpui::stage::paint_stage;
 use shade_gpui::store::Store;
-use shade_gpui::theme::{radius, Style};
+use shade_gpui::theme::{self, radius, Style};
 use shade_gpui::transition::ease_out_cubic;
 use shade_gpui::widgets::{
     paint_color_wheel, slider_track, ColorWheelGeometry, ColorWheelView, SliderBar,
@@ -110,6 +109,8 @@ pub struct EditorScreen {
     pub wheel_drag: Option<WheelDrag>,
     /// When the wheel was last tapped, to spot double taps (which reset it).
     pub wheel_last_tap: Option<Instant>,
+    /// The channel the HSL sliders edit.
+    pub hsl_channel: HslChannel,
 }
 
 /// A finger on a color wheel: the puck moves by the finger's travel from
@@ -153,6 +154,7 @@ impl EditorScreen {
             wheel_zone: ColorZone::Gamma,
             wheel_drag: None,
             wheel_last_tap: None,
+            hsl_channel: HslChannel::Red,
         }
     }
 
@@ -636,10 +638,14 @@ pub fn adjustments(
                             .map(|&field| slider_row(field, screen, state, style, cx)),
                     )
                     .into_any_element();
-                // The wheels follow the color sliders, as on desktop.
-                let wheels = (*title == "Color")
-                    .then(|| color_wheels(screen, state, style, cx).into_any_element());
-                std::iter::once(section).chain(wheels)
+                // The wheels and HSL follow the color sliders, as on desktop.
+                let color = (*title == "Color").then(|| {
+                    [
+                        color_wheels(screen, state, style, cx).into_any_element(),
+                        hsl(screen, state, style, cx).into_any_element(),
+                    ]
+                });
+                std::iter::once(section).chain(color.into_iter().flatten())
             }))
             .into_any_element(),
     };
@@ -728,6 +734,53 @@ pub fn color_wheels(
         .child(slider_row(WheelSaturation(zone), screen, state, style, cx))
 }
 
+/// Desktop's HSL section: a channel to pick (red, green, blue) and its hue,
+/// saturation and luminance, filled in the channel's color.
+pub fn hsl(
+    screen: &EditorScreen,
+    state: &Store,
+    style: &Style,
+    cx: &Context<EditorScreen>,
+) -> impl IntoElement {
+    use AdjustmentField::{HslHue, HslLum, HslSat};
+    let channel = screen.hsl_channel;
+    let tabs = HslChannel::ALL.into_iter().map(|option| {
+        let entity = cx.entity();
+        let selected = option == channel;
+        let accent = theme::c(option.accent());
+        div()
+            .id(("hsl-channel", option.index()))
+            .px_4()
+            .h(px(WHEEL_ZONE_HEIGHT))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .text_sm()
+            .text_color(match selected {
+                true => accent,
+                false => style.text_muted,
+            })
+            .when(selected, |tab| tab.bg(accent.opacity(0.15)))
+            .active(|tab| tab.bg(gpui::white().opacity(0.1)))
+            .child(option.label())
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |this, cx| {
+                    this.hsl_channel = option;
+                    cx.notify();
+                })
+            })
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(section_title("HSL", style))
+        .child(div().py_1().flex().justify_center().gap_1().children(tabs))
+        .children(
+            [HslHue(channel), HslSat(channel), HslLum(channel)]
+                .map(|field| slider_row(field, screen, state, style, cx)),
+        )
+}
+
 /// Desktop's bar slider at touch height: label inside on the left, value on
 /// the right, filled up to where the value sits in its range. Pan sideways
 /// to scrub, double tap to reset.
@@ -738,17 +791,24 @@ pub fn slider_row(
     style: &Style,
     cx: &Context<EditorScreen>,
 ) -> impl IntoElement {
+    use AdjustmentField::{HslHue, HslLum, HslSat};
     let value = state.field_value(field);
     let (min, max) = field.range();
+    let accent = match field {
+        HslHue(channel) | HslSat(channel) | HslLum(channel) => {
+            Some(theme::c(channel.accent()))
+        }
+        _ => None,
+    };
     let bar = SliderBar {
         fraction: ((value - min) / (max - min)).clamp(0., 1.),
-        accent: None,
+        accent,
         dragging: matches!(screen.scrub, Scrub::Active { field: f, .. } if f == field),
     };
     let entity = cx.entity();
     let store = screen.store.clone();
     div()
-        .id(field.label())
+        .id(gpui::SharedString::from(format!("row-{field:?}")))
         .px_4()
         .py(px(SLIDER_GAP / 2.))
         .child(

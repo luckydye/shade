@@ -16,8 +16,9 @@ use gpui::{
     prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
     ClickEvent, Context, DispatchPhase, Edges, Entity, HitboxBehavior, Hsla,
     LongPressEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, ScrollEvent,
-    SharedString, Size, Task, TouchDragEvent, TouchPhase, Window,
+    SharedString, Size, Subscription, Task, TouchDragEvent, TouchPhase, Window,
 };
+use gpui_component::input::{Input, InputState};
 use gpui_component::rating::Rating;
 use gpui_component::Sizable;
 use gpui_component::{v_virtual_list, Icon, IconName, VirtualListScrollHandle};
@@ -25,6 +26,7 @@ use shade_app::media::MediaGridRow;
 use shade_gpui::media::{
     library_icon, library_indicator, LibraryAction, Thumbnail, GRID_GAP,
 };
+use shade_gpui::s3_inputs::S3Inputs;
 use shade_gpui::store::{Document, Store};
 
 use shade_gpui::theme::{self, palette, Style};
@@ -127,6 +129,9 @@ pub struct LibraryScreen {
     pub press: Option<Press>,
     /// Left edge of the grid on screen (the left inset), as last rendered.
     pub grid_left: f32,
+    /// Inputs of the S3 library sheet while the store has a draft open.
+    pub s3: Option<S3Inputs>,
+    pub _subscriptions: Vec<Subscription>,
 }
 
 /// A photo being pressed: pressed (growing slowly), lifted while its menu is
@@ -209,7 +214,9 @@ pub enum HeaderMenu {
 }
 
 impl LibraryScreen {
-    pub fn new(store: Entity<Store>) -> Self {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let subscriptions =
+            vec![cx.observe_in(&store, window, |this, _, window, cx| this.sync_s3(window, cx))];
         Self {
             store,
             scroll: VirtualListScrollHandle::new(),
@@ -222,7 +229,33 @@ impl LibraryScreen {
             anchor: None,
             press: None,
             grid_left: 0.,
+            s3: None,
+            _subscriptions: subscriptions,
         }
+    }
+
+    /// Follow the store: create the S3 sheet's inputs when a draft opens
+    /// (focusing the name, which brings up the keyboard), drop them when it closes.
+    pub fn sync_s3(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.store.read(cx).media.s3_draft.as_ref();
+        match (draft.map(|draft| draft.params.clone()), self.s3.is_some()) {
+            (Some(params), false) => {
+                let inputs = S3Inputs::new(&params, window, cx);
+                inputs.name.update(cx, |input, cx| input.focus(window, cx));
+                self.s3 = Some(inputs);
+                cx.notify();
+            }
+            (None, true) => {
+                self.s3 = None;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    pub fn submit_s3(&mut self, cx: &mut Context<Self>) {
+        let params = self.s3.as_ref().expect("S3 sheet is open").params(cx);
+        self.store.update(cx, |s, cx| s.submit_s3_form(params, cx));
     }
 
     /// A pinch over the grid: spreading fingers enlarge the photos one step
@@ -595,6 +628,24 @@ impl Render for LibraryScreen {
             .when(state.media.device_dialog, |screen| {
                 screen.child(device_sheet(&self.store, state, insets.bottom, &style))
             })
+            .children(self.s3.as_ref().map(|inputs| {
+                let editing = state
+                    .media
+                    .s3_draft
+                    .as_ref()
+                    .is_some_and(|draft| draft.library_id.is_some());
+                let max_height = window.viewport_size().height - insets.top;
+                s3_sheet(
+                    &cx.entity(),
+                    &self.store,
+                    inputs,
+                    editing,
+                    state.media.busy,
+                    insets.bottom,
+                    max_height,
+                    &style,
+                )
+            }))
     }
 }
 
@@ -1072,6 +1123,125 @@ pub fn device_sheet(
         .child(sheet)
 }
 
+/// Add or edit an S3 library (desktop's form) in a sheet from the bottom that
+/// rises with the keyboard (`bottom_inset` includes it) and scrolls its fields
+/// when they do not fit below `max_height`.
+pub fn s3_sheet(
+    screen: &Entity<LibraryScreen>,
+    store: &Entity<Store>,
+    inputs: &S3Inputs,
+    editing: bool,
+    busy: bool,
+    bottom_inset: Pixels,
+    max_height: Pixels,
+    style: &Style,
+) -> impl IntoElement {
+    let (cancel, backdrop, submit) = (store.clone(), store.clone(), screen.clone());
+    let field = |label: &'static str, input: &Entity<InputState>| {
+        div()
+            .px_4()
+            .pt_3()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().text_sm().text_color(style.text_muted).child(label))
+            .child(Input::new(input).large())
+    };
+    let header_button = |id: &'static str, label: &'static str| {
+        div()
+            .id(id)
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .text_color(theme::c(theme::ACCENT))
+            .active(|button| button.bg(gpui::white().opacity(0.1)))
+            .child(label)
+    };
+    let sheet = div()
+        .id("s3-sheet")
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .max_h(max_height)
+        .flex()
+        .flex_col()
+        .pb(bottom_inset.max(px(MINIMIZED_MARGIN)))
+        .pt_2()
+        .rounded_t(px(MINIMIZED_RADIUS))
+        .bg(style.panel)
+        .border_t_1()
+        .border_color(gpui::white().opacity(0.08))
+        .occlude()
+        .child(
+            div()
+                .flex_none()
+                .px_2()
+                .h(px(MENU_ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(header_button("s3-cancel", "Cancel").on_click(move |_, _, cx| {
+                    cancel.update(cx, |s, cx| s.close_s3_form(cx))
+                }))
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(match editing {
+                            true => "Edit S3 Library",
+                            false => "Add S3 Library",
+                        }),
+                )
+                .child(
+                    header_button("s3-submit", if editing { "Save" } else { "Add" })
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .when(busy, |button| button.opacity(0.4))
+                        .when(!busy, |button| {
+                            button.on_click(move |_, _, cx| {
+                                submit.update(cx, |this, cx| this.submit_s3(cx))
+                            })
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .id("s3-fields")
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb_2()
+                .child(field("Name", &inputs.name))
+                .child(field("Endpoint", &inputs.endpoint))
+                .child(field("Bucket", &inputs.bucket))
+                .child(field("Region", &inputs.region))
+                .child(field("Prefix", &inputs.prefix))
+                .child(field("Access Key ID", &inputs.access_key_id))
+                .child(field("Secret Access Key", &inputs.secret_access_key)),
+        )
+        .with_animation(
+            "s3-sheet-enter",
+            Animation::new(MENU_OPEN_DURATION).with_easing(ease_out_quint()),
+            |sheet, delta| sheet.mb(px(-MENU_SLIDE * 2. * (1. - delta))).opacity(delta),
+        );
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(
+            div()
+                .id("s3-sheet-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .bg(gpui::black().opacity(0.35))
+                .occlude()
+                .on_click(move |_, _, cx| backdrop.update(cx, |s, cx| s.close_s3_form(cx))),
+        )
+        .child(sheet)
+}
+
 /// A row of a header menu.
 pub enum MenuRow {
     Label(SharedString),
@@ -1132,12 +1302,18 @@ pub fn library_rows(state: &Store) -> Vec<MenuRow> {
         row
     }));
     rows.push(MenuRow::Separator);
-    let mut add = MenuRow::item("Add Device", |s, cx| s.open_device_dialog(cx));
-    if let MenuRow::Item { icon, enabled, .. } = &mut add {
-        *icon = Some(IconName::Plus);
-        *enabled = !state.media.busy;
+    let adds: [(&str, fn(&mut Store, &mut Context<Store>)); 2] = [
+        ("Add S3 Library", |s, cx| s.open_s3_form(None, cx)),
+        ("Add Device", |s, cx| s.open_device_dialog(cx)),
+    ];
+    for (label, run) in adds {
+        let mut add = MenuRow::item(label, run);
+        if let MenuRow::Item { icon, enabled, .. } = &mut add {
+            *icon = Some(IconName::Plus);
+            *enabled = !state.media.busy;
+        }
+        rows.push(add);
     }
-    rows.push(add);
     rows
 }
 
@@ -1168,8 +1344,7 @@ pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
 }
 
 /// The active library's actions, like desktop's "•••" menu. Sync targets are
-/// listed inline (submenus are awkward to open by touch); editing an S3
-/// library needs its form, which the touch UI does not have yet.
+/// listed inline (submenus are awkward to open by touch).
 pub fn action_rows(state: &Store) -> Vec<MenuRow> {
     let mut rows = Vec::new();
     for (action, enabled) in state.library_actions() {
@@ -1180,7 +1355,6 @@ pub fn action_rows(state: &Store) -> Vec<MenuRow> {
             }
         };
         match &action {
-            LibraryAction::EditS3(_) => {}
             LibraryAction::SyncTo(targets) => {
                 for target in targets {
                     rows.push(MenuRow::item(
