@@ -9172,6 +9172,7 @@ name = "shade-desktop"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "embed-resource",
  "env_logger",
  "futures",
  "gpui-component",

@@ -37,6 +37,10 @@ objc2-app-kit = { version = "0.3", features = [
   "NSImage",
 ] }
 
+[build-dependencies]
+# Embeds the app icon into the Windows executable (`build.rs`); no-op elsewhere.
+embed-resource = "3.0"
+
 [[bin]]
 name = "Shade"
 path = "src/main.rs"

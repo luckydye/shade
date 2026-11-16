@@ -1,0 +1,2 @@
+// The first icon resource is the one Windows shows for the executable.
+1 ICON "../../shade-gpui/assets/Shade.ico"
