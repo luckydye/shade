@@ -535,7 +535,24 @@ async fn run_discovery_event_loop(
     }
 }
 
-#[cfg(unix)]
+/// The device model, e.g. "Pixel 9 Pro": Android's hostname is "localhost".
+#[cfg(target_os = "android")]
+fn local_device_name() -> Result<String> {
+    let mut buffer = [0u8; libc::PROP_VALUE_MAX as usize];
+    let length = unsafe {
+        libc::__system_property_get(
+            c"ro.product.model".as_ptr(),
+            buffer.as_mut_ptr() as *mut libc::c_char,
+        )
+    };
+    let name = std::str::from_utf8(&buffer[..length as usize])?.trim();
+    if name.is_empty() {
+        return Err(anyhow::anyhow!("device name is empty"));
+    }
+    Ok(name.to_owned())
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
 fn local_device_name() -> Result<String> {
     let mut buffer = [0u8; 256];
     let result = unsafe {
