@@ -48,6 +48,7 @@ impl App {
     pub async fn start(
         host: Arc<dyn AppHost>,
         paths: AppPaths,
+        device_name: String,
     ) -> Result<Arc<App>, String> {
         let library_db =
             Arc::new(shade_io::init_library_db(&paths.library_db_path()).await?);
@@ -109,7 +110,8 @@ impl App {
             s3_library_scan,
         });
         let secret_key = app.load_p2p_secret_key()?;
-        let p2p = shade_io::p2p::LocalPeerDiscovery::bind(
+        let p2p = shade_io::p2p::LocalPeerDiscovery::bind_with_name(
+            device_name,
             secret_key,
             Arc::new(AppPeerProvider {
                 app: Arc::downgrade(&app),

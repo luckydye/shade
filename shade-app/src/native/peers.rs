@@ -320,8 +320,9 @@ impl shade_io::p2p::PeerProvider for AppPeerProvider {
     }
 
     async fn get_image_bytes(&self, picture_id: &str) -> anyhow::Result<Vec<u8>> {
-        self.app()?
-            .load_picture_bytes(picture_id)
+        let app = self.app()?;
+        app.emit(AppEvent::PeerImageServed);
+        app.load_picture_bytes(picture_id)
             .await
             .map_err(anyhow::Error::msg)
     }

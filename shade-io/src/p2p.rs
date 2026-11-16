@@ -179,13 +179,6 @@ pub struct LocalPeerDiscovery {
 }
 
 impl LocalPeerDiscovery {
-    pub async fn bind(
-        secret_key: Option<SecretKey>,
-        peer_provider: Arc<dyn PeerProvider>,
-    ) -> Result<Self> {
-        Self::bind_with_name(local_device_name()?, secret_key, peer_provider).await
-    }
-
     pub async fn bind_with_name(
         advertised_name: String,
         secret_key: Option<SecretKey>,
@@ -535,25 +528,10 @@ async fn run_discovery_event_loop(
     }
 }
 
-/// The device model, e.g. "Pixel 9 Pro": Android's hostname is "localhost".
-#[cfg(target_os = "android")]
-fn local_device_name() -> Result<String> {
-    let mut buffer = [0u8; libc::PROP_VALUE_MAX as usize];
-    let length = unsafe {
-        libc::__system_property_get(
-            c"ro.product.model".as_ptr(),
-            buffer.as_mut_ptr() as *mut libc::c_char,
-        )
-    };
-    let name = std::str::from_utf8(&buffer[..length as usize])?.trim();
-    if name.is_empty() {
-        return Err(anyhow::anyhow!("device name is empty"));
-    }
-    Ok(name.to_owned())
-}
-
+/// The hostname. Not on Android, where it is "localhost": the app reads the
+/// device name from the system settings instead.
 #[cfg(all(unix, not(target_os = "android")))]
-fn local_device_name() -> Result<String> {
+pub fn local_device_name() -> Result<String> {
     let mut buffer = [0u8; 256];
     let result = unsafe {
         libc::gethostname(buffer.as_mut_ptr() as *mut libc::c_char, buffer.len())
@@ -573,7 +551,7 @@ fn local_device_name() -> Result<String> {
 }
 
 #[cfg(windows)]
-fn local_device_name() -> Result<String> {
+pub fn local_device_name() -> Result<String> {
     let name = std::env::var("COMPUTERNAME")?;
     if name.is_empty() {
         return Err(anyhow::anyhow!("device name is empty"));
@@ -774,8 +752,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn two_local_instances_discover_each_other() -> Result<()> {
-        let a = LocalPeerDiscovery::bind(None, Arc::new(TestPeerProvider::new())).await?;
-        let b = LocalPeerDiscovery::bind(None, Arc::new(TestPeerProvider::new())).await?;
+        let a = LocalPeerDiscovery::bind_with_name("test".into(), None, Arc::new(TestPeerProvider::new())).await?;
+        let b = LocalPeerDiscovery::bind_with_name("test".into(), None, Arc::new(TestPeerProvider::new())).await?;
 
         let a_id = a.snapshot().await.local_endpoint_id;
         let b_id = b.snapshot().await.local_endpoint_id;

@@ -6,8 +6,11 @@
 //! Needs a booted simulator with the app installed: run
 //! `scripts/test-peer-sync-ios.sh`.
 
+mod common;
+
 use shade_app::{App, AppEvent, AppHost, AppPaths, PairingRequest, PreviewFrame};
-use std::path::{Path, PathBuf};
+use common::{synced_names, wait_for, write_picture};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -78,35 +81,6 @@ fn random_secret_key() -> iroh::SecretKey {
     iroh::SecretKey::from_bytes(&bytes)
 }
 
-/// A few MB of noise, so a download takes a moment.
-fn write_picture(path: &Path, seed: u32) {
-    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
-    image::RgbImage::from_fn(2400, 1600, |_, _| {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        let [r, g, b, _] = state.to_le_bytes();
-        image::Rgb([r, g, b])
-    })
-    .save(path)
-    .expect("write picture");
-}
-
-async fn wait_for(what: &str, timeout: Duration, mut done: impl AsyncFnMut() -> bool) {
-    let deadline = tokio::time::Instant::now() + timeout;
-    while !done().await {
-        assert!(tokio::time::Instant::now() < deadline, "timed out waiting for {what}");
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-}
-
-fn synced_names(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the iOS simulator: scripts/test-peer-sync-ios.sh"]
 async fn sync_resumes_after_phone_is_suspended() {
@@ -149,7 +123,7 @@ async fn sync_resumes_after_phone_is_suspended() {
         suspended: AtomicBool::new(false),
         progress: Mutex::new(Vec::new()),
     });
-    let desktop = App::start(host.clone(), paths.clone()).await.expect("start desktop");
+    let desktop = App::start(host.clone(), paths.clone(), "Desktop".into()).await.expect("start desktop");
 
     wait_for("desktop to discover the phone", Duration::from_secs(60), async || {
         let snapshot = desktop.get_local_peer_discovery_snapshot().await.unwrap();

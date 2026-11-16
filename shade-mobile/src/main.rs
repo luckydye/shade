@@ -3,7 +3,11 @@
 
 fn main() {
     env_logger::init();
-    shade_mobile::run(app_paths_from_args(), gpui_platform::application());
+    shade_mobile::run(
+        app_paths_from_args(),
+        shade_app::local_device_name().expect("failed to read the device name"),
+        gpui_platform::application(),
+    );
 }
 
 /// `Shade [--data-dir <dir>]`: on iOS the app container by default; elsewhere

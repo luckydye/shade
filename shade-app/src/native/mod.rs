@@ -22,4 +22,6 @@ pub mod thumbnail_progress;
 pub use app::{App, SUPERSEDED_IMAGE_LOAD_ERROR};
 pub use events::*;
 pub use paths::AppPaths;
+#[cfg(not(target_os = "android"))]
+pub use shade_io::p2p::local_device_name;
 pub mod remote_control;

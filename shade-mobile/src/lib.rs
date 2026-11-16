@@ -28,11 +28,15 @@ pub fn export_dir(pictures_dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Start the core for `paths` and run the touch UI on `application`.
-pub fn run(paths: shade_app::AppPaths, application: gpui::Application) {
+pub fn run(
+    paths: shade_app::AppPaths,
+    device_name: String,
+    application: gpui::Application,
+) {
     let remote_control_info = paths
         .config_dir
         .join(shade_app::remote_control::SERVER_INFO_FILE);
-    let (core, messages) = shade_gpui::core::Core::start(paths);
+    let (core, messages) = shade_gpui::core::Core::start(paths, device_name);
     shade_gpui::remote_control::start(&core, remote_control_info);
     application
         .with_assets(gpui_kit_assets::Assets)

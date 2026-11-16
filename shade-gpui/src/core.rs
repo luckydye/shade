@@ -113,9 +113,12 @@ pub struct Core {
 }
 
 impl Core {
-    /// Start the application core on `paths`. Blocks until databases and
-    /// services are up.
-    pub fn start(paths: AppPaths) -> (Arc<Core>, UnboundedReceiver<HostMessage>) {
+    /// Start the application core on `paths`, shown to peers as
+    /// `device_name`. Blocks until databases and services are up.
+    pub fn start(
+        paths: AppPaths,
+        device_name: String,
+    ) -> (Arc<Core>, UnboundedReceiver<HostMessage>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -126,7 +129,7 @@ impl Core {
             frames: Mutex::new(HashMap::new()),
         });
         let app = runtime
-            .block_on(App::start(bridge.clone(), paths))
+            .block_on(App::start(bridge.clone(), paths, device_name))
             .expect("failed to start the application core");
         let (jobs, mut job_receiver) = tokio::sync::mpsc::unbounded_channel::<Job>();
         runtime.spawn({

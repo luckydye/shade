@@ -30,7 +30,7 @@ fn app_paths(label: &str) -> AppPaths {
 }
 
 async fn start(paths: AppPaths) -> Arc<App> {
-    App::start(Arc::new(AutoConfirm), paths).await.expect("start app")
+    App::start(Arc::new(AutoConfirm), paths, "test".into()).await.expect("start app")
 }
 
 async fn wait_for<T, F: std::future::Future<Output = Option<T>>>(what: &str, mut check: impl FnMut() -> F) -> T {

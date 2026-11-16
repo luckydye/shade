@@ -2,13 +2,15 @@
 //! `android_main` on its native thread, which runs the app until the
 //! activity is destroyed.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 
 use futures::channel::oneshot;
 
-use gpui::{Context, Entity, Subscription, Window};
+use gpui::{App, Context, Entity, Subscription, Window};
 use gpui_android::android::jni as platform;
 use gpui_android::android_activity::AndroidApp;
 use jni::{jni_sig, jni_str, objects::JValue};
@@ -44,6 +46,7 @@ fn android_main(app: AndroidApp) {
     // `run` blocks in the platform's event loop until the activity ends.
     crate::run(
         shade_app::AppPaths::android(&internal, &shared_storage_dir()),
+        device_name(),
         gpui::Application::with_platform(shared.into_rc()),
     );
     // The activity is gone. Unless the app was closed, it is being recreated:
@@ -228,6 +231,37 @@ pub fn request_photos_access() {
 
 /// Shared storage (`/storage/emulated/0` on most devices), where the camera
 /// saves photos (in `DCIM/`).
+/// The name the user gave the phone (Settings > About phone > Device name).
+fn device_name() -> String {
+    platform::with_env(|env| {
+        let activity = platform::activity(env)?;
+        let resolver = env
+            .call_method(
+                &activity,
+                jni_str!("getContentResolver"),
+                jni_sig!("()Landroid/content/ContentResolver;"),
+                &[],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        let key = env.new_string("device_name").map_err(|e| e.to_string())?;
+        let name = env
+            .call_static_method(
+                jni_str!("android/provider/Settings$Global"),
+                jni_str!("getString"),
+                jni_sig!("(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&resolver), JValue::Object(&key)],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        if name.is_null() {
+            return Err("the system has no device name".to_string());
+        }
+        Ok(platform::get_string(env, &name))
+    })
+    .expect("failed to read the device name")
+}
+
 fn shared_storage_dir() -> std::path::PathBuf {
     platform::with_env(|env| {
         let dir = env
@@ -275,6 +309,56 @@ pub fn watch_photos_access(
             store.update(cx, |s, cx| s.refresh_library("pictures".into(), cx));
         }
     })
+}
+
+/// Run `PeerSyncService.java` while a paired device syncs from this phone, so
+/// the sync goes on when the phone locks. Android only lets the app start it
+/// in the foreground: when serving begins in the background, it starts once
+/// the app is back.
+pub fn keep_serving_peers(
+    store: &Entity<Store>,
+    window: &mut Window,
+    cx: &mut Context<crate::app::MobileApp>,
+) -> [Subscription; 2] {
+    let running = Rc::new(Cell::new(false));
+    let update = {
+        let store = store.clone();
+        move |window: &Window, cx: &App| {
+            let serving = store.read(cx).media.serving_peer;
+            if serving && !running.get() && window.is_window_active() {
+                call_peer_sync_service("start");
+                running.set(true);
+            } else if !serving && running.get() {
+                call_peer_sync_service("stop");
+                running.set(false);
+            }
+        }
+    };
+    let on_activation = update.clone();
+    [
+        cx.observe_in(store, window, move |_, _, window, cx| update(window, cx)),
+        cx.observe_window_activation(window, move |_, window, cx| {
+            on_activation(window, cx)
+        }),
+    ]
+}
+
+/// Call `PeerSyncService.start` or `.stop`.
+fn call_peer_sync_service(method: &'static str) {
+    platform::with_env(|env| {
+        let activity = platform::activity(env)?;
+        let class = platform::find_app_class(env, "com.tihav.shade.PeerSyncService")?;
+        let method = jni::strings::JNIString::new(method);
+        env.call_static_method(
+            &class,
+            &method,
+            jni_sig!("(Landroid/content/Context;)V"),
+            &[JValue::Object(&activity)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .expect("failed to call the peer sync service");
 }
 
 /// The class showing native alerts (`shade-mobile/android/.../Alert.java`).

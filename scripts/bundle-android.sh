@@ -89,6 +89,10 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
   <!-- Reading the phone's photos (the pictures library is DCIM/ in shared storage). -->
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+  <!-- Syncing to paired devices while the phone is locked (PeerSyncService). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
   <!-- Back reaches the app as a key event (GPUI's escape) rather than
        predictive back, which would finish the activity. -->
@@ -112,6 +116,10 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <service
+        android:name="com.tihav.shade.PeerSyncService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
   </application>
 </manifest>
 EOF
@@ -119,7 +127,7 @@ EOF
 "$BUILD_TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$WORK/AndroidManifest.xml" \
   -o "$WORK/unsigned.apk" "$WORK/res.zip"
-# Java helpers (native dialogs) → classes.dex.
+# Java helpers (native dialogs, the peer sync service) → classes.dex.
 mkdir -p "$WORK/classes"
 "$JAVA_HOME/bin/javac" --release 11 -classpath "$ANDROID_JAR" -d "$WORK/classes" \
   $(find shade-mobile/android -name '*.java')

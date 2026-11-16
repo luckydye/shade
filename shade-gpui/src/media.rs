@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gpui::{
     ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage,
-    SharedString,
+    SharedString, Task,
 };
 use image::{Frame, RgbaImage};
 use shade_app::media::{
@@ -178,7 +178,15 @@ pub struct MediaState {
     pub s3_draft: Option<S3Draft>,
     /// The "Add Device" dialog listing discovered peers is open.
     pub device_dialog: bool,
+    /// A paired device downloaded a picture less than [`SERVING_PEER_IDLE`]
+    /// ago, e.g. while syncing this device's library.
+    pub serving_peer: bool,
+    /// Clears `serving_peer` once idle; replaced on every download.
+    pub serving_peer_idle: Option<Task<()>>,
 }
+
+/// How long after a peer's last download it counts as no longer syncing.
+pub const SERVING_PEER_IDLE: Duration = Duration::from_secs(60);
 
 impl Store {
     pub fn start_media(&mut self, cx: &mut Context<Self>) {
@@ -228,6 +236,18 @@ impl Store {
                     completed,
                     total,
                 });
+            }
+            AppEvent::PeerImageServed => {
+                self.media.serving_peer = true;
+                self.media.serving_peer_idle = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(SERVING_PEER_IDLE).await;
+                    // The store is gone with the app; nothing to clear then.
+                    let _ = this.update(cx, |this, cx| {
+                        this.media.serving_peer = false;
+                        cx.notify();
+                    });
+                }));
+                cx.notify();
             }
             AppEvent::BatchExportProgress {
                 current,

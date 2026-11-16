@@ -13,6 +13,8 @@ pub enum AppEvent {
     LibraryScanComplete {
         library_id: String,
     },
+    /// A paired device is downloading one of this device's pictures.
+    PeerImageServed,
     LibrarySyncProgress {
         library_id: String,
         total: u64,

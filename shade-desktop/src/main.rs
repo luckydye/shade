@@ -10,7 +10,10 @@ mod views;
 fn main() {
     env_logger::init();
     let (paths, remote_control_info) = app_paths_from_args();
-    let (core, messages) = shade_gpui::core::Core::start(paths);
+    let (core, messages) = shade_gpui::core::Core::start(
+        paths,
+        shade_app::local_device_name().expect("failed to read the device name"),
+    );
     shade_gpui::remote_control::start(&core, remote_control_info);
     gpui_platform::application()
         .with_assets(gpui_kit_assets::Assets)
