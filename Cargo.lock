@@ -9288,6 +9288,7 @@ dependencies = [
  "objc2-ui-kit",
  "raw-window-handle",
  "shade-app",
+ "shade-canvas",
  "shade-gpui",
 ]
 

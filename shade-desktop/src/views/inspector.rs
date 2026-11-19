@@ -22,15 +22,15 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
-use shade_canvas::curve::{is_endpoint_point, normalize_interior_point, ControlPoint};
+use shade_canvas::curve::{is_endpoint_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 use shade_gpui::icons::{ICON_PICKER, ICON_RESET, ICON_VECTORSCOPE};
 
 use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::inspector_widgets::{
-    color_wheel, curve_editor, curve_position, hsl_wheel, slider_bar, ColorWheelGeometry,
-    ColorWheelView, CurveView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS,
-    TONE_CURVE_SIZE, WHEEL_HIT_RADIUS,
+    color_wheel, curve_editor, hsl_wheel, slider_bar, ColorWheelGeometry, ColorWheelView,
+    CurveView, SliderBar, WheelView, CURVE_HEIGHT, CURVE_HIT_RADIUS, TONE_CURVE_SIZE,
+    WHEEL_HIT_RADIUS,
 };
 use crate::views::layers_panel::LayersPanel;
 use crate::views::presets_panel::PresetsPanel;
@@ -42,6 +42,7 @@ use shade_gpui::inspector_state::{
 };
 use shade_gpui::store::Store;
 use shade_gpui::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
+use shade_gpui::widgets::{curve_point_at, dragged_curve_point, new_curve_point};
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
 pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
@@ -303,21 +304,8 @@ impl Inspector {
                 size,
             } => {
                 let kind = *kind;
-                let max_y = kind.range().max_y();
-                let dx = f64::from(f32::from(event.position.x - pointer.x));
-                let dy = f64::from(f32::from(event.position.y - pointer.y));
-                let moved = ControlPoint {
-                    x: start.x + dx * 255. / f64::from(f32::from(size.width)),
-                    y: start.y - dy * max_y / f64::from(f32::from(size.height)),
-                };
-                *current = if is_endpoint_point(*start) {
-                    ControlPoint {
-                        x: start.x,
-                        y: moved.y.clamp(0., max_y),
-                    }
-                } else {
-                    normalize_interior_point(moved, kind.range())
-                };
+                *current =
+                    dragged_curve_point(kind, *start, event.position - *pointer, *size);
                 let mut points = others.clone();
                 points.push(*current);
                 self.store.update(cx, |s, cx| s.set_curve(kind, points, cx));
@@ -438,11 +426,7 @@ impl Inspector {
             return;
         };
         let mut points = kind.points(values);
-        let hit = points.iter().position(|p| {
-            let pos = curve_position(kind, *p, bounds);
-            let d = pos - event.position;
-            f32::from(d.x).hypot(f32::from(d.y)) <= CURVE_HIT_RADIUS
-        });
+        let hit = curve_point_at(kind, &points, event.position, bounds, CURVE_HIT_RADIUS);
         let start = match hit {
             Some(index) if event.click_count >= 2 => {
                 if is_endpoint_point(points[index]) {
@@ -456,15 +440,7 @@ impl Inspector {
             Some(index) => points.remove(index),
             None => {
                 self.store.update(cx, |s, _| s.begin_live_edits());
-                let local = event.position - bounds.origin;
-                let max_y = kind.range().max_y();
-                let new = normalize_interior_point(
-                    ControlPoint {
-                        x: f64::from(local.x / bounds.size.width) * 255.,
-                        y: max_y * (1. - f64::from(local.y / bounds.size.height)),
-                    },
-                    kind.range(),
-                );
+                let new = new_curve_point(kind, event.position, bounds);
                 let mut with_new = points.clone();
                 with_new.push(new);
                 self.store

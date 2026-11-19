@@ -1,8 +1,9 @@
 //! Crop tool: the selected artboard's output frame with eight resize handles
 //! (`drawFrameOverlay` / `frameHandleAtPoint` in `Viewport.tsx`). The area
 //! outside the frame is dimmed; the drag edits a draft that is committed on
-//! release. Dragging in the band just outside the frame turns the image
-//! about the frame center (shift snaps to 5°), showing a thirds grid.
+//! release. Dragging inside the frame moves it; dragging in the band just
+//! outside it turns the image about the frame center (shift snaps to 5°),
+//! showing a thirds grid.
 
 use gpui::{App, Context, CursorStyle, Window};
 use shade_canvas::crop::{drag_frame_handle, FrameResizeHandle};
@@ -13,8 +14,9 @@ use super::{handle, Overlay, OverlayView, Pointer};
 use crate::canvas::{contains, rect_center, FrameDrag, ImageDrag, ImageDragKind, Tool};
 use crate::store::Store;
 
-/// Screen-pixel hit slop around a frame handle.
+/// Screen-pixel hit slop around a frame handle, for a mouse and a finger.
 pub const HANDLE_SLOP: f64 = 8.0;
+pub const TOUCH_HANDLE_SLOP: f64 = 24.0;
 pub const HANDLE_SIZE: f64 = 6.0;
 /// Width (screen pixels) of the band outside the frame that rotates.
 pub const ROTATE_BAND: f64 = 40.0;
@@ -37,12 +39,22 @@ pub fn in_rotate_band(store: &Store, view: &OverlayView, position: Point) -> boo
     contains(band, position) && !contains(rect, position)
 }
 
+/// Whether `position` lies inside the frame (with the crop tool).
+pub fn in_frame(store: &Store, view: &OverlayView, position: Point) -> bool {
+    store.canvas.tool == Tool::Crop
+        && store
+            .committed_frame()
+            .is_some_and(|frame| contains(view.rect_to_screen(frame), position))
+}
+
 pub struct FrameOverlay;
 
+/// The handle within `slop` screen pixels of `position`.
 pub fn handle_at(
     store: &Store,
     view: &OverlayView,
     position: Point,
+    slop: f64,
 ) -> Option<FrameResizeHandle> {
     if store.canvas.tool != Tool::Crop {
         return None;
@@ -50,7 +62,7 @@ pub fn handle_at(
     let frame = store.draft_frame()?;
     FrameResizeHandle::ALL.into_iter().find(|handle| {
         let p = view.to_screen(handle.point(frame));
-        (position.x - p.x).abs() <= HANDLE_SLOP && (position.y - p.y).abs() <= HANDLE_SLOP
+        (position.x - p.x).abs() <= slop && (position.y - p.y).abs() <= slop
     })
 }
 
@@ -62,7 +74,12 @@ impl Overlay for FrameOverlay {
         pointer: &Pointer,
         _: &mut Context<Store>,
     ) -> bool {
-        let Some(handle) = handle_at(store, view, pointer.position) else {
+        let slop = match pointer.touch {
+            true => TOUCH_HANDLE_SLOP,
+            false => HANDLE_SLOP,
+        };
+        let handle = handle_at(store, view, pointer.position, slop);
+        if handle.is_none() && !in_frame(store, view, pointer.position) {
             if !in_rotate_band(store, view, pointer.position) {
                 return false;
             }
@@ -86,8 +103,10 @@ impl Overlay for FrameOverlay {
             });
             store.begin_live_edits();
             return true;
-        };
-        let frame = store.committed_frame().expect("a handle implies a frame");
+        }
+        let frame = store
+            .committed_frame()
+            .expect("a handle or the frame was hit");
         store.canvas.frame_drag = Some(FrameDrag {
             handle,
             start: pointer.position,
@@ -142,13 +161,18 @@ impl Overlay for FrameOverlay {
             .as_mut()
             .expect("frame gesture without a drag");
         let scale = view.transform.scale;
-        drag.frame = drag_frame_handle(
-            drag.start_frame,
-            drag.handle,
+        let (dx, dy) = (
             (pointer.position.x - drag.start.x) / scale,
             (pointer.position.y - drag.start.y) / scale,
-            ratio,
         );
+        drag.frame = match drag.handle {
+            Some(handle) => drag_frame_handle(drag.start_frame, handle, dx, dy, ratio),
+            None => Rect {
+                x: drag.start_frame.x + dx,
+                y: drag.start_frame.y + dy,
+                ..drag.start_frame
+            },
+        };
     }
 
     fn pointer_up(
@@ -177,11 +201,14 @@ impl Overlay for FrameOverlay {
         position: Point,
     ) -> Option<CursorStyle> {
         if in_rotate_band(store, view, position)
-            && handle_at(store, view, position).is_none()
+            && handle_at(store, view, position, HANDLE_SLOP).is_none()
         {
             return Some(CursorStyle::PointingHand);
         }
-        Some(match handle_at(store, view, position)? {
+        let Some(handle) = handle_at(store, view, position, HANDLE_SLOP) else {
+            return in_frame(store, view, position).then_some(CursorStyle::OpenHand);
+        };
+        Some(match handle {
             FrameResizeHandle::TopLeft | FrameResizeHandle::BottomRight => {
                 CursorStyle::ResizeUpLeftDownRight
             }

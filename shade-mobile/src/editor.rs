@@ -8,25 +8,38 @@
 //! turns pans into scroll events locked to their dominant axis: a horizontal
 //! pan on a row scrubs its value, a vertical one scrolls the list. GPUI does
 //! not recognize pinches yet.
+//!
+//! The crop button switches the stage to the crop tool: a finger on a frame
+//! handle resizes the frame, in the band around it turns the image; the
+//! drawer holds the aspect presets, quarter turns, flips and straighten.
 
 use std::time::{Duration, Instant};
 
+use crate::press::round_press_highlight;
 use gpui::{
-    canvas, div, prelude::*, px, App, Context, DispatchPhase, Entity, Hitbox,
-    HitboxBehavior, MouseButton, PinchEvent, Pixels, Point, ScrollEvent, ScrollHandle,
+    canvas, div, prelude::*, px, App, Bounds, Context, DispatchPhase, ElementId, Entity,
+    Hitbox, HitboxBehavior, Hsla, Modifiers, MouseButton, PinchEvent, Pixels, Point,
+    ScrollEvent, ScrollHandle, ScrollSource, SharedString, SpringConfig, SpringState,
     TouchDragEvent, TouchPhase, Window,
 };
 use gpui_component::button::Button;
 use gpui_component::{Icon, IconName};
-use shade_gpui::adjustments::{AdjustmentField, ColorZone, HslChannel};
-use shade_gpui::canvas::point;
+use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
+use shade_canvas::curve::{is_endpoint_point, ControlPoint};
+use shade_gpui::adjustments::{AdjustmentField, ColorZone, CurveKind, HslChannel};
+use shade_gpui::canvas::{point, pointer, Tool, STRAIGHTEN_MAX};
+use shade_gpui::icons::{
+    ICON_CROP, ICON_FLIP_HORIZONTAL, ICON_FLIP_VERTICAL, ICON_RESET, ICON_ROTATE_CCW,
+    ICON_ROTATE_CW,
+};
 use shade_gpui::inspector_state::color_wheel_image;
+use shade_gpui::overlays::Pointer;
 use shade_gpui::stage::paint_stage;
 use shade_gpui::store::Store;
 use shade_gpui::theme::{self, radius, Style};
-use shade_gpui::transition::ease_out_cubic;
 use shade_gpui::widgets::{
-    paint_color_wheel, slider_track, ColorWheelGeometry, ColorWheelView, SliderBar,
+    curve_point_at, dragged_curve_point, new_curve_point, paint_color_wheel, paint_curve,
+    slider_track, ColorWheelGeometry, ColorWheelView, CurveView, SliderBar,
 };
 
 /// Zoom steps of a double tap on the stage.
@@ -42,9 +55,23 @@ pub const DRAWER_HANDLE_HEIGHT: f32 = 36.;
 /// Side of the color wheel in the drawer, and height of its zone buttons.
 pub const MOBILE_WHEEL_SIZE: f64 = 232.;
 pub const WHEEL_ZONE_HEIGHT: f32 = 36.;
+/// Height of the tone curve in the drawer (it spans the drawer's width), and
+/// how far from a point a finger still picks it up.
+pub const MOBILE_CURVE_HEIGHT: f32 = 240.;
+pub const CURVE_TOUCH_RADIUS: f32 = 24.;
+/// Side of the crop button and of the crop action buttons.
+pub const CROP_BUTTON_SIZE: f32 = 40.;
 pub const DRAWER_DETENTS: [f32; 3] = [0., 0.4, 0.75];
-/// How long the drawer takes to ease to its height after a release or tap.
-pub const DRAWER_SETTLE: Duration = Duration::from_millis(280);
+/// The spring the drawer settles on after a release or tap: a little
+/// bouncy, so a flick overshoots and swings back. The spring is at rest when
+/// within half a pixel of its height.
+pub const DRAWER_SPRING: SpringConfig = SpringConfig::new(380., 30., 1.);
+pub const DRAWER_SPRING_EPSILON: f32 = 0.5;
+/// A released drawer starts at most this fast, in pixels per second.
+pub const DRAWER_MAX_VELOCITY: f32 = 4000.;
+/// Resistance of a drawer pulled past its range (UIKit's rubber band
+/// coefficient): lower is stiffer.
+pub const DRAWER_RUBBER_BAND: f32 = 0.55;
 /// How far ahead a released drawer coasts at its last speed before it
 /// settles at the nearest detent.
 pub const DRAWER_FLICK: Duration = Duration::from_millis(150);
@@ -73,6 +100,77 @@ pub const SECTIONS: &[(&str, &[AdjustmentField])] = {
     ]
 };
 
+/// What a drawer slider edits.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SliderField {
+    Adjustment(AdjustmentField),
+    /// The crop tool's straighten angle, in degrees.
+    Straighten,
+}
+
+impl SliderField {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Adjustment(field) => field.label(),
+            Self::Straighten => "Straighten",
+        }
+    }
+
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Self::Adjustment(field) => field.range(),
+            Self::Straighten => {
+                let max = STRAIGHTEN_MAX.to_degrees() as f32;
+                (-max, max)
+            }
+        }
+    }
+
+    pub fn default_value(self) -> f32 {
+        match self {
+            Self::Adjustment(field) => field.default_value(),
+            Self::Straighten => 0.,
+        }
+    }
+
+    pub fn value(self, store: &Store) -> f32 {
+        match self {
+            Self::Adjustment(field) => store.field_value(field),
+            Self::Straighten => store
+                .crop_straighten()
+                .expect("the straighten slider needs an image layer")
+                .to_degrees() as f32,
+        }
+    }
+
+    pub fn format(self, value: f32) -> SharedString {
+        match self {
+            Self::Adjustment(field) => field.format(value),
+            Self::Straighten => format!("{value:.1}°").into(),
+        }
+    }
+
+    /// `raw` clamped to the range and rounded to the field's step.
+    pub fn stepped(self, raw: f32) -> f32 {
+        match self {
+            Self::Adjustment(field) => field.stepped(raw),
+            Self::Straighten => {
+                let (min, max) = self.range();
+                ((raw * 10.).round() / 10.).clamp(min, max)
+            }
+        }
+    }
+
+    pub fn set(self, store: &mut Store, value: f32, cx: &mut Context<Store>) {
+        match self {
+            Self::Adjustment(field) => store.set_adjustment(field, value, cx),
+            Self::Straighten => {
+                store.set_crop_straighten(f64::from(value).to_radians(), cx)
+            }
+        }
+    }
+}
+
 /// A pan over a drawer row, from its start until the finger lifts.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Scrub {
@@ -83,7 +181,7 @@ pub enum Scrub {
     /// Vertical: scrolls the drawer.
     Scrolling,
     /// Horizontal: scrubs `field`, unrounded value `raw`.
-    Active { field: AdjustmentField, raw: f32 },
+    Active { field: SliderField, raw: f32 },
 }
 
 pub struct EditorScreen {
@@ -92,9 +190,10 @@ pub struct EditorScreen {
     pub drawer_height: f32,
     /// The finger on the drawer's handle.
     pub drawer_drag: Option<DrawerDrag>,
-    /// The drawer easing from one height to another (from, to, since) after a
-    /// release or tap.
-    pub drawer_settle: Option<(f32, f32, Instant)>,
+    /// The drawer springing to a height after a release or tap.
+    pub drawer_settle: Option<DrawerSpring>,
+    /// A pan in the content pulling the drawer.
+    pub drawer_pull: Option<DrawerPull>,
     pub drawer_scroll: ScrollHandle,
     pub scrub: Scrub,
     /// Last position of the finger dragging the stage.
@@ -111,6 +210,26 @@ pub struct EditorScreen {
     pub wheel_last_tap: Option<Instant>,
     /// The channel the HSL sliders edit.
     pub hsl_channel: HslChannel,
+    /// A finger moving a tone curve point.
+    pub curve_drag: Option<CurveDrag>,
+    /// When a curve point was last tapped, to spot double taps (which remove
+    /// it, or reset an endpoint).
+    pub curve_last_tap: Option<Instant>,
+}
+
+/// A finger on the tone curve: the point it came down on, or a new one
+/// where it came down, moves by the finger's travel.
+#[derive(Clone, Debug)]
+pub struct CurveDrag {
+    /// The curve's points without the dragged one.
+    pub others: Vec<ControlPoint>,
+    /// The dragged point where the finger came down.
+    pub start: ControlPoint,
+    pub current: ControlPoint,
+    /// Whether the finger came down on an existing point (else it added one).
+    pub hit: bool,
+    /// Whether it moved past the tap slop (else it is a tap).
+    pub moved: bool,
 }
 
 /// A finger on a color wheel: the puck moves by the finger's travel from
@@ -124,6 +243,24 @@ pub struct WheelDrag {
     pub scale: f32,
     /// Whether it moved past the tap slop (else it is a tap).
     pub moved: bool,
+}
+
+/// A pan in the drawer's content that pulls the drawer rather than scrolling.
+#[derive(Clone, Copy, Debug)]
+pub enum DrawerPull {
+    /// The finger is down; `y` is where it is.
+    Pulling { y: f32 },
+    /// Released: the pan's momentum is still arriving, and is dropped.
+    Coasting,
+}
+
+/// The drawer springing to `target`: its speed (upward, pixels per second)
+/// and when it last stepped.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawerSpring {
+    pub target: f32,
+    pub velocity: f32,
+    pub last: Instant,
 }
 
 /// A finger dragging the drawer's handle.
@@ -146,6 +283,7 @@ impl EditorScreen {
             drawer_height: 0.,
             drawer_drag: None,
             drawer_settle: None,
+            drawer_pull: None,
             drawer_scroll: ScrollHandle::new(),
             scrub: Scrub::Idle,
             stage_drag: None,
@@ -155,6 +293,8 @@ impl EditorScreen {
             wheel_drag: None,
             wheel_last_tap: None,
             hsl_channel: HslChannel::Red,
+            curve_drag: None,
+            curve_last_tap: None,
         }
     }
 
@@ -182,9 +322,29 @@ impl EditorScreen {
     }
 
     /// A step of a finger dragging the stage: the image follows it.
+    /// With the crop tool, a drag the frame overlay claims resizes the frame
+    /// or turns the image instead.
     pub fn stage_drag(&mut self, event: &TouchDragEvent, cx: &mut Context<Self>) {
+        if self.store.read(cx).canvas.gesture.is_some() {
+            self.store.update(cx, |s, cx| {
+                let p = touch_pointer(s, event.position);
+                match event.phase {
+                    TouchPhase::Started | TouchPhase::Moved => s.pointer_move(p, cx),
+                    TouchPhase::Ended | TouchPhase::Cancelled => s.pointer_up(p, cx),
+                }
+            });
+            return;
+        }
         match event.phase {
-            TouchPhase::Started => self.stage_drag = Some(event.position),
+            TouchPhase::Started => {
+                let claimed = self.store.update(cx, |s, cx| {
+                    let p = touch_pointer(s, event.position);
+                    s.canvas.tool == Tool::Crop && s.overlay_pointer_down(p, cx)
+                });
+                if !claimed {
+                    self.stage_drag = Some(event.position);
+                }
+            }
             TouchPhase::Moved => {
                 // Steps of drags claimed elsewhere (the drawer) arrive too.
                 let Some(last) = self.stage_drag.as_mut() else {
@@ -237,17 +397,18 @@ impl EditorScreen {
     /// detents): the drawer follows it once it moved past the tap slop and,
     /// released, settles at the detent nearest to where it would coast (so a
     /// flick reaches the next one); a tap opens a closed drawer halfway and
-    /// closes an open one.
+    /// closes an open one. It never grows taller than its content.
     pub fn drag_drawer(
         &mut self,
-        event: &TouchDragEvent,
+        phase: TouchPhase,
+        y: f32,
         screen_height: f32,
         cx: &mut Context<Self>,
     ) {
-        let detents = DRAWER_DETENTS.map(|share| share * screen_height);
-        let y = f32::from(event.position.y);
+        let content = self.drawer_content_height().unwrap_or(f32::INFINITY);
+        let detents = DRAWER_DETENTS.map(|share| (share * screen_height).min(content));
         let now = Instant::now();
-        match event.phase {
+        match phase {
             TouchPhase::Started => {
                 // Caught mid-way: it stays where it is and follows the finger.
                 self.drawer_settle = None;
@@ -274,26 +435,26 @@ impl EditorScreen {
                 }
                 drag.last = (y, now);
                 if drag.moved {
-                    self.drawer_height =
-                        (drag.start_height + drag.start_y - y).clamp(0., detents[2]);
+                    let raw = drag.start_height + drag.start_y - y;
+                    self.drawer_height = rubber_band(raw, detents[2], screen_height);
                 }
             }
             TouchPhase::Ended => {
                 let Some(drag) = self.drawer_drag.take() else {
                     return;
                 };
+                // A finger that rested before lifting does not flick.
+                let velocity = match drag.moved && now - drag.last.1 < DRAWER_FLICK {
+                    true => drag.velocity,
+                    false => 0.,
+                };
                 let target = match drag.moved {
                     // A tap opens a closed drawer halfway and closes an open one.
-                    false if drag.start_height == 0. => detents[1],
+                    false if drag.start_height <= 0. => detents[1],
                     false => 0.,
                     // Where the drawer would coast to, so a flick reaches the
                     // next height in its direction.
                     true => {
-                        // A finger that rested before lifting does not flick.
-                        let velocity = match now - drag.last.1 < DRAWER_FLICK {
-                            true => drag.velocity,
-                            false => 0.,
-                        };
                         let coasted =
                             self.drawer_height + velocity * DRAWER_FLICK.as_secs_f32();
                         detents
@@ -304,7 +465,10 @@ impl EditorScreen {
                             .expect("there are detents")
                     }
                 };
-                self.settle_drawer(target);
+                self.settle_drawer(
+                    target,
+                    velocity.clamp(-DRAWER_MAX_VELOCITY, DRAWER_MAX_VELOCITY),
+                );
             }
             // Taken from the handle (a second finger, the system): back to
             // where it was.
@@ -312,10 +476,56 @@ impl EditorScreen {
                 let Some(drag) = self.drawer_drag.take() else {
                     return;
                 };
-                self.settle_drawer(drag.start_height);
+                self.settle_drawer(drag.start_height, 0.);
             }
         }
         cx.notify();
+    }
+
+    /// A pan step over the drawer (`inside` it when it started); returns
+    /// whether it pulled the drawer (and so must not scroll its content). A
+    /// downward pan starting with the content scrolled to its top pulls the
+    /// drawer, as a sheet does; the pan's momentum after the release is
+    /// dropped.
+    pub fn drawer_pan(
+        &mut self,
+        event: &ScrollEvent,
+        inside: bool,
+        delta: Point<Pixels>,
+        screen_height: f32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let dy = f32::from(delta.y);
+        match (event.touch_phase, self.drawer_pull) {
+            (TouchPhase::Started, _) => {
+                self.drawer_pull = None;
+                let at_top = self.drawer_scroll.offset().y >= px(0.);
+                if event.source != ScrollSource::Touch || !inside || !at_top || dy <= 0. {
+                    return false;
+                }
+                let y = f32::from(event.position.y);
+                self.drag_drawer(TouchPhase::Started, y, screen_height, cx);
+                self.drag_drawer(TouchPhase::Moved, y + dy, screen_height, cx);
+                self.drawer_pull = Some(DrawerPull::Pulling { y: y + dy });
+                true
+            }
+            (_, None) => false,
+            (phase, Some(DrawerPull::Pulling { y })) => {
+                let y = y + dy;
+                self.drag_drawer(phase, y, screen_height, cx);
+                self.drawer_pull = Some(match phase {
+                    TouchPhase::Moved => DrawerPull::Pulling { y },
+                    _ => DrawerPull::Coasting,
+                });
+                true
+            }
+            (phase, Some(DrawerPull::Coasting)) => {
+                if phase != TouchPhase::Moved {
+                    self.drawer_pull = None;
+                }
+                true
+            }
+        }
     }
 
     /// A step of a finger on the color wheel in `bounds`: the puck follows
@@ -395,22 +605,176 @@ impl EditorScreen {
         cx.notify();
     }
 
-    /// Ease the drawer from its current height to `target`.
-    pub fn settle_drawer(&mut self, target: f32) {
-        self.drawer_settle = Some((self.drawer_height, target, Instant::now()));
+    /// A step of a finger on the tone curve in `bounds`: it picks up the point
+    /// it came down on, or adds one there, and moves it by its travel; a
+    /// double tap on a point removes it (an endpoint goes back to its corner).
+    pub fn drag_curve(
+        &mut self,
+        event: &TouchDragEvent,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = CurveKind::Tone;
+        match event.phase {
+            TouchPhase::Started => {
+                let (_, values) = self
+                    .store
+                    .read(cx)
+                    .adjustment_layer()
+                    .expect("the tone curve needs an adjustment layer");
+                let mut others = kind.points(values);
+                let hit = curve_point_at(
+                    kind,
+                    &others,
+                    event.position,
+                    bounds,
+                    CURVE_TOUCH_RADIUS,
+                );
+                let start = match hit {
+                    Some(index) => others.remove(index),
+                    None => new_curve_point(kind, event.position, bounds),
+                };
+                self.store.update(cx, |s, cx| {
+                    s.begin_live_edits();
+                    if hit.is_none() {
+                        s.set_curve(kind, [others.as_slice(), &[start]].concat(), cx);
+                    }
+                });
+                self.curve_drag = Some(CurveDrag {
+                    others,
+                    start,
+                    current: start,
+                    hit: hit.is_some(),
+                    moved: false,
+                });
+            }
+            TouchPhase::Moved => {
+                let Some(drag) = &mut self.curve_drag else {
+                    return;
+                };
+                drag.moved |= distance(event.start_position, event.position) >= TAP_SLOP;
+                if !drag.moved {
+                    return;
+                }
+                drag.current = dragged_curve_point(
+                    kind,
+                    drag.start,
+                    event.position - event.start_position,
+                    bounds.size,
+                );
+                let points = [drag.others.as_slice(), &[drag.current]].concat();
+                self.store.update(cx, |s, cx| {
+                    s.set_curve(kind, points, cx);
+                    s.defer_final_preview(cx);
+                });
+            }
+            TouchPhase::Ended => {
+                let Some(drag) = self.curve_drag.take() else {
+                    return;
+                };
+                let now = Instant::now();
+                let double = !drag.moved
+                    && drag.hit
+                    && self
+                        .curve_last_tap
+                        .take()
+                        .is_some_and(|at| now - at <= DOUBLE_TAP_INTERVAL);
+                self.curve_last_tap = (!drag.moved && drag.hit && !double).then_some(now);
+                self.store.update(cx, |s, cx| {
+                    if double {
+                        let mut points = drag.others;
+                        if is_endpoint_point(drag.start) {
+                            points.push(ControlPoint {
+                                y: kind.endpoint_reset_y(drag.start),
+                                ..drag.start
+                            });
+                        }
+                        s.set_curve(kind, points, cx);
+                    }
+                    s.end_live_edits();
+                });
+            }
+            // Taken away (a second finger, the system): the curve goes back.
+            TouchPhase::Cancelled => {
+                let Some(drag) = self.curve_drag.take() else {
+                    return;
+                };
+                let mut points = drag.others;
+                if drag.hit {
+                    points.push(drag.start);
+                }
+                self.store.update(cx, |s, cx| {
+                    s.set_curve(kind, points, cx);
+                    s.end_live_edits();
+                });
+            }
+        }
+        cx.notify();
     }
 
-    /// Advance the drawer's easing to now; returns whether it still moves.
+    /// Height of the drawer's content as last laid out; unknown until the
+    /// drawer has been open.
+    pub fn drawer_content_height(&self) -> Option<f32> {
+        self.drawer_scroll
+            .bounds_for_item(0)
+            .map(|bounds| f32::from(bounds.size.height))
+    }
+
+    /// The content height when the drawer rests or eases past it (outside
+    /// a drag).
+    pub fn drawer_overflow(&self) -> Option<f32> {
+        if self.drawer_drag.is_some() {
+            return None;
+        }
+        let content = self.drawer_content_height()?;
+        let target = match self.drawer_settle {
+            Some(spring) => spring.target,
+            None => self.drawer_height,
+        };
+        (target > content).then_some(content)
+    }
+
+    /// Keep the drawer no taller than its content (which changes with the
+    /// tool and sections): a drawer resting or easing past it eases down to it.
+    pub fn fit_drawer_to_content(&mut self) {
+        if let Some(content) = self.drawer_overflow() {
+            let velocity = self.drawer_settle.map_or(0., |spring| spring.velocity);
+            self.settle_drawer(content, velocity);
+        }
+    }
+
+    /// Ease the drawer from its current height to `target`.
+    pub fn settle_drawer(&mut self, target: f32, velocity: f32) {
+        self.drawer_settle = Some(DrawerSpring {
+            target,
+            velocity,
+            last: Instant::now(),
+        });
+    }
+
+    /// Advance the drawer's spring to now; returns whether it still moves.
     pub fn step_drawer(&mut self) -> bool {
-        let Some((from, to, since)) = self.drawer_settle else {
+        let Some(spring) = &mut self.drawer_settle else {
             return false;
         };
-        let t = (since.elapsed().as_secs_f32() / DRAWER_SETTLE.as_secs_f32()).min(1.);
-        self.drawer_height = from + (to - from) * ease_out_cubic(t);
-        if t >= 1. {
+        let now = Instant::now();
+        let state = DRAWER_SPRING.step(
+            SpringState {
+                position: self.drawer_height,
+                velocity: spring.velocity,
+            },
+            spring.target,
+            (now - spring.last).as_secs_f32(),
+        );
+        spring.velocity = state.velocity;
+        spring.last = now;
+        self.drawer_height = state.position;
+        if DRAWER_SPRING.is_settled(state, spring.target, DRAWER_SPRING_EPSILON) {
+            self.drawer_height = spring.target;
             self.drawer_settle = None;
+            return false;
         }
-        t < 1.
+        true
     }
 
     /// Whether the drawer is dragged or easing: the stage resizes with every
@@ -423,7 +787,7 @@ impl EditorScreen {
     /// not scroll the drawer).
     pub fn scrub_step(
         &mut self,
-        field: AdjustmentField,
+        field: SliderField,
         phase: TouchPhase,
         delta: Point<Pixels>,
         cx: &mut Context<Self>,
@@ -438,7 +802,7 @@ impl EditorScreen {
                     self.store.update(cx, |s, _| s.begin_live_edits());
                     Scrub::Active {
                         field,
-                        raw: self.store.read(cx).field_value(field),
+                        raw: field.value(self.store.read(cx)),
                     }
                 }
                 false => Scrub::Scrolling,
@@ -447,10 +811,10 @@ impl EditorScreen {
         let scrubbing = matches!(self.scrub, Scrub::Active { .. });
         if let Scrub::Active { field, raw } = &mut self.scrub {
             let (min, max) = field.range();
-            *raw = field.clamp(*raw + dx / SCRUB_TRAVEL * (max - min));
+            *raw = (*raw + dx / SCRUB_TRAVEL * (max - min)).clamp(min, max);
             let (field, value) = (*field, field.stepped(*raw));
             self.store.update(cx, |s, cx| {
-                s.set_adjustment(field, value, cx);
+                field.set(s, value, cx);
                 s.defer_final_preview(cx);
             });
         }
@@ -473,6 +837,12 @@ impl Render for EditorScreen {
         let insets = window.insets().effective();
         let style = *cx.global::<Style>();
         let store = self.store.clone();
+        // Wide screens (iPad) put the adjustments in a panel on the right, as
+        // on desktop; narrower ones in the drawer.
+        let wide = window.viewport_size().width >= px(SIDE_PANEL_MIN_WIDTH);
+        if !wide {
+            self.fit_drawer_to_content();
+        }
         if self.drawer_settle.is_some() {
             match self.step_drawer() {
                 true => window.request_animation_frame(),
@@ -481,9 +851,6 @@ impl Render for EditorScreen {
                 false => cx.notify(),
             }
         }
-        // Wide screens (iPad) put the adjustments in a panel on the right, as
-        // on desktop; narrower ones in the drawer.
-        let wide = window.viewport_size().width >= px(SIDE_PANEL_MIN_WIDTH);
         let stage_area = div()
             .relative()
             .flex_1()
@@ -492,7 +859,11 @@ impl Render for EditorScreen {
             .mt(insets.top)
             .when(wide, |area| area.mb(insets.bottom).ml(insets.left))
             .overflow_hidden()
-            .child(stage(cx.entity(), store.clone()).absolute().size_full());
+            .child(stage(cx.entity(), store.clone()).absolute().size_full())
+            .child(crop_button(
+                &store,
+                store.read(cx).canvas.tool == Tool::Crop,
+            ));
         div()
             .relative()
             .size_full()
@@ -527,7 +898,40 @@ pub fn back_button(store: &Entity<Store>, top: Pixels, left: Pixels) -> impl Int
         // Its touches must not reach the stage below, which claims them as drags.
         .occlude()
         .child(Icon::new(IconName::ChevronLeft).text_color(gpui::white()))
+        .child(round_press_highlight("back"))
         .on_click(move |_, _, cx| store.update(cx, |s, cx| s.show_library(cx)))
+}
+
+/// Floating at the stage's top right: switches the crop tool on and off.
+pub fn crop_button(store: &Entity<Store>, active: bool) -> impl IntoElement {
+    let store = store.clone();
+    div()
+        .id("crop")
+        .absolute()
+        .top(px(8.))
+        .right(px(12.))
+        .size(px(CROP_BUTTON_SIZE))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(match active {
+            true => theme::c(theme::ACCENT),
+            false => gpui::white().opacity(0.18),
+        })
+        // Its touches must not reach the stage below, which claims them as drags.
+        .occlude()
+        .child(Icon::default().data(ICON_CROP).text_color(gpui::white()))
+        .child(round_press_highlight("crop"))
+        .on_click(move |_, _, cx| {
+            store.update(cx, |s, cx| {
+                let tool = match active {
+                    true => Tool::Select,
+                    false => Tool::Crop,
+                };
+                s.set_tool(tool, cx)
+            })
+        })
 }
 
 pub fn drawer(
@@ -536,7 +940,7 @@ pub fn drawer(
     bottom_inset: Pixels,
     cx: &Context<EditorScreen>,
 ) -> impl IntoElement {
-    let entity = cx.entity();
+    let (entity, pan_target) = (cx.entity(), cx.entity());
     let handle = div()
         .relative()
         .h(px(DRAWER_HANDLE_HEIGHT))
@@ -553,7 +957,10 @@ pub fn drawer(
         .child(
             touch_drag_area(move |event, window, cx| {
                 let screen_height = f32::from(window.viewport_size().height);
-                entity.update(cx, |this, cx| this.drag_drawer(event, screen_height, cx));
+                let y = f32::from(event.position.y);
+                entity.update(cx, |this, cx| {
+                    this.drag_drawer(event.phase, y, screen_height, cx)
+                });
             })
             .absolute()
             .size_full(),
@@ -561,12 +968,45 @@ pub fn drawer(
     div()
         .flex_none()
         .pb(bottom_inset)
+        // Pulled (or springing) below closed, it slides down off the screen.
+        .mb(px(screen.drawer_height.min(0.)))
         .rounded_t(px(16.))
         .bg(style.panel)
         .child(handle)
         .when(screen.drawer_height > 0., |drawer| {
             drawer.child(adjustments(screen, style, cx).h(px(screen.drawer_height)))
         })
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    // The content is measured in layout, after render: once
+                    // it is shorter than the drawer, render again to fit it.
+                    if pan_target.read(cx).drawer_overflow().is_some() {
+                        pan_target.update(cx, |_, cx| cx.notify());
+                    }
+                    // Before the content scrolls, a pan may pull the drawer.
+                    window.on_mouse_event(
+                        move |event: &ScrollEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let inside = bounds.contains(&event.position);
+                            let delta = event.delta.pixel_delta(window.line_height());
+                            let screen_height = f32::from(window.viewport_size().height);
+                            let pulled = pan_target.update(cx, |this, cx| {
+                                this.drawer_pan(event, inside, delta, screen_height, cx)
+                            });
+                            if pulled {
+                                cx.stop_propagation();
+                            }
+                        },
+                    );
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
 }
 
 /// The adjustments in a floating panel on the right, like desktop's
@@ -609,6 +1049,9 @@ pub fn adjustments(
 ) -> gpui::Stateful<gpui::Div> {
     let state = screen.store.read(cx);
     let body = match state.adjustment_layer() {
+        _ if state.canvas.tool == Tool::Crop => {
+            crop_controls(screen, state, style, cx).into_any_element()
+        }
         None => {
             let store = screen.store.clone();
             div()
@@ -632,20 +1075,29 @@ pub fn adjustments(
                     .flex()
                     .flex_col()
                     .child(section_title(title, style))
-                    .children(
-                        fields
-                            .iter()
-                            .map(|&field| slider_row(field, screen, state, style, cx)),
-                    )
+                    .children(fields.iter().map(|&field| {
+                        slider_row(
+                            SliderField::Adjustment(field),
+                            screen,
+                            state,
+                            style,
+                            cx,
+                        )
+                    }))
                     .into_any_element();
-                // The wheels and HSL follow the color sliders, as on desktop.
-                let color = (*title == "Color").then(|| {
-                    [
+                // The tone curve follows the light sliders, the wheels and
+                // HSL the color sliders, as on desktop.
+                let extra = match *title {
+                    "Light" => {
+                        vec![tone_curve(screen, state, style, cx).into_any_element()]
+                    }
+                    "Color" => vec![
                         color_wheels(screen, state, style, cx).into_any_element(),
                         hsl(screen, state, style, cx).into_any_element(),
-                    ]
-                });
-                std::iter::once(section).chain(color.into_iter().flatten())
+                    ],
+                    _ => Vec::new(),
+                };
+                std::iter::once(section).chain(extra)
             }))
             .into_any_element(),
     };
@@ -701,28 +1153,19 @@ pub fn color_wheels(
         .enumerate()
         .map(|(index, option)| {
             let entity = cx.entity();
-            let selected = option == zone;
-            div()
-                .id(("wheel-zone", index))
-                .px_4()
-                .h(px(WHEEL_ZONE_HEIGHT))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .text_sm()
-                .text_color(match selected {
-                    true => style.text,
-                    false => style.text_muted,
-                })
-                .when(selected, |zone| zone.bg(gpui::white().opacity(0.15)))
-                .active(|zone| zone.bg(gpui::white().opacity(0.1)))
-                .child(option.label())
-                .on_click(move |_, _, cx| {
+            chip(
+                ("wheel-zone", index),
+                option.label(),
+                option == zone,
+                style.text,
+                style,
+                move |cx| {
                     entity.update(cx, |this, cx| {
                         this.wheel_zone = option;
                         cx.notify();
                     })
-                })
+                },
+            )
         });
     div()
         .flex()
@@ -730,8 +1173,9 @@ pub fn color_wheels(
         .child(section_title("Color Wheels", style))
         .child(div().py_1().flex().justify_center().gap_1().children(zones))
         .child(div().py_2().flex().justify_center().child(wheel))
-        .child(slider_row(WheelExposure(zone), screen, state, style, cx))
-        .child(slider_row(WheelSaturation(zone), screen, state, style, cx))
+        .children([WheelExposure(zone), WheelSaturation(zone)].map(|field| {
+            slider_row(SliderField::Adjustment(field), screen, state, style, cx)
+        }))
 }
 
 /// Desktop's HSL section: a channel to pick (red, green, blue) and its hue,
@@ -746,29 +1190,19 @@ pub fn hsl(
     let channel = screen.hsl_channel;
     let tabs = HslChannel::ALL.into_iter().map(|option| {
         let entity = cx.entity();
-        let selected = option == channel;
-        let accent = theme::c(option.accent());
-        div()
-            .id(("hsl-channel", option.index()))
-            .px_4()
-            .h(px(WHEEL_ZONE_HEIGHT))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .text_sm()
-            .text_color(match selected {
-                true => accent,
-                false => style.text_muted,
-            })
-            .when(selected, |tab| tab.bg(accent.opacity(0.15)))
-            .active(|tab| tab.bg(gpui::white().opacity(0.1)))
-            .child(option.label())
-            .on_click(move |_, _, cx| {
+        chip(
+            ("hsl-channel", option.index()),
+            option.label(),
+            option == channel,
+            theme::c(option.accent()),
+            style,
+            move |cx| {
                 entity.update(cx, |this, cx| {
                     this.hsl_channel = option;
                     cx.notify();
                 })
-            })
+            },
+        )
     });
     div()
         .flex()
@@ -776,8 +1210,9 @@ pub fn hsl(
         .child(section_title("HSL", style))
         .child(div().py_1().flex().justify_center().gap_1().children(tabs))
         .children(
-            [HslHue(channel), HslSat(channel), HslLum(channel)]
-                .map(|field| slider_row(field, screen, state, style, cx)),
+            [HslHue(channel), HslSat(channel), HslLum(channel)].map(|field| {
+                slider_row(SliderField::Adjustment(field), screen, state, style, cx)
+            }),
         )
 }
 
@@ -785,17 +1220,17 @@ pub fn hsl(
 /// the right, filled up to where the value sits in its range. Pan sideways
 /// to scrub, double tap to reset.
 pub fn slider_row(
-    field: AdjustmentField,
+    field: SliderField,
     screen: &EditorScreen,
     state: &Store,
     style: &Style,
     cx: &Context<EditorScreen>,
 ) -> impl IntoElement {
     use AdjustmentField::{HslHue, HslLum, HslSat};
-    let value = state.field_value(field);
+    let value = field.value(state);
     let (min, max) = field.range();
     let accent = match field {
-        HslHue(channel) | HslSat(channel) | HslLum(channel) => {
+        SliderField::Adjustment(HslHue(channel) | HslSat(channel) | HslLum(channel)) => {
             Some(theme::c(channel.accent()))
         }
         _ => None,
@@ -833,11 +1268,182 @@ pub fn slider_row(
         })
         .on_mouse_down(MouseButton::Left, move |event, _, cx| {
             if event.click_count == 2 {
-                store.update(cx, |s, cx| {
-                    s.set_adjustment(field, field.default_value(), cx)
-                });
+                store.update(cx, |s, cx| field.set(s, field.default_value(), cx));
             }
         })
+}
+
+/// A pill to pick one of a few options; the selected one shows in `color`.
+pub fn chip(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    selected: bool,
+    color: Hsla,
+    style: &Style,
+    on_click: impl Fn(&mut App) + 'static,
+) -> impl IntoElement {
+    let id = id.into();
+    div()
+        .id(id.clone())
+        .px_4()
+        .h(px(WHEEL_ZONE_HEIGHT))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .text_sm()
+        .text_color(match selected {
+            true => color,
+            false => style.text_muted,
+        })
+        .when(selected, |chip| chip.bg(color.opacity(0.15)))
+        .active(|chip| chip.bg(gpui::white().opacity(0.1)))
+        .child(label)
+        .child(round_press_highlight(id))
+        .on_click(move |_, _, cx| on_click(cx))
+}
+
+/// Desktop's tone curve across the drawer: drag a point, or anywhere else to
+/// add one; double tap a point to remove it.
+pub fn tone_curve(
+    screen: &EditorScreen,
+    state: &Store,
+    style: &Style,
+    cx: &Context<EditorScreen>,
+) -> impl IntoElement {
+    let kind = CurveKind::Tone;
+    let (_, values) = state
+        .adjustment_layer()
+        .expect("the tone curve needs an adjustment layer");
+    let view = CurveView {
+        kind,
+        points: kind.points(values),
+        histogram: None,
+        tone_sample: None,
+        dragging: screen.curve_drag.as_ref().map(|drag| drag.current),
+    };
+    let (entity, style_copy) = (cx.entity(), *style);
+    let curve = canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, _| {
+            paint_curve(bounds, &view, style_copy, window);
+            on_touch_drag(&hitbox, window, move |event, _, cx| {
+                entity.update(cx, |this, cx| this.drag_curve(event, bounds, cx))
+            });
+        },
+    )
+    .w_full()
+    .h(px(MOBILE_CURVE_HEIGHT));
+    div()
+        .flex()
+        .flex_col()
+        .child(section_title(kind.label(), style))
+        .child(
+            div()
+                .px_4()
+                .py_2()
+                .child(div().rounded(radius::SM).overflow_hidden().child(curve)),
+        )
+}
+
+/// The crop tool's settings: aspect presets, quarter turns, flips, a reset
+/// and the straighten slider.
+pub fn crop_controls(
+    screen: &EditorScreen,
+    state: &Store,
+    style: &Style,
+    cx: &Context<EditorScreen>,
+) -> impl IntoElement {
+    let current = state.canvas.crop_aspect;
+    let aspects = CROP_ASPECT_RATIO_OPTIONS.into_iter().enumerate().map(
+        |(index, (preset, label))| {
+            let store = screen.store.clone();
+            chip(
+                ("crop-aspect", index),
+                label,
+                preset == current,
+                style.text,
+                style,
+                move |cx| store.update(cx, |s, cx| s.set_crop_aspect(preset, cx)),
+            )
+        },
+    );
+    let action = |id: &'static str,
+                  icon: &'static [u8],
+                  apply: fn(&mut Store, &mut Context<Store>)| {
+        let store = screen.store.clone();
+        div()
+            .id(id)
+            .size(px(CROP_BUTTON_SIZE))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .active(|button| button.bg(gpui::white().opacity(0.1)))
+            .child(Icon::default().data(icon).text_color(style.text))
+            .child(round_press_highlight(id))
+            .on_click(move |_, _, cx| store.update(cx, apply))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(section_title("Aspect Ratio", style))
+        .child(
+            div()
+                .px_4()
+                .py_1()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .children(aspects),
+        )
+        .child(section_title("Orientation", style))
+        .child(
+            div()
+                .px_4()
+                .py_1()
+                .flex()
+                .justify_between()
+                .child(action("crop-rotate-ccw", ICON_ROTATE_CCW, |s, cx| {
+                    s.rotate_crop_quarter(false, cx)
+                }))
+                .child(action("crop-rotate-cw", ICON_ROTATE_CW, |s, cx| {
+                    s.rotate_crop_quarter(true, cx)
+                }))
+                .child(action("crop-flip-h", ICON_FLIP_HORIZONTAL, |s, cx| {
+                    s.flip_crop(true, cx)
+                }))
+                .child(action("crop-flip-v", ICON_FLIP_VERTICAL, |s, cx| {
+                    s.flip_crop(false, cx)
+                }))
+                .child(action("crop-reset", ICON_RESET, |s, cx| s.reset_frame(cx))),
+        )
+        .child(slider_row(
+            SliderField::Straighten,
+            screen,
+            state,
+            style,
+            cx,
+        ))
+}
+
+/// A finger at `position` (window pixels) as an overlay pointer.
+pub fn touch_pointer(store: &Store, position: Point<Pixels>) -> Pointer {
+    Pointer {
+        touch: true,
+        ..pointer(store, position, MouseButton::Left, Modifiers::default(), 1)
+    }
+}
+
+/// `raw` with the part past `0..=max` resisting more the further it goes
+/// (UIKit's rubber band, relative to `dimension`).
+pub fn rubber_band(raw: f32, max: f32, dimension: f32) -> f32 {
+    let damped =
+        |over: f32| (1. - 1. / (over * DRAWER_RUBBER_BAND / dimension + 1.)) * dimension;
+    match raw {
+        raw if raw < 0. => -damped(-raw),
+        raw if raw > max => max + damped(raw - max),
+        raw => raw,
+    }
 }
 
 pub fn distance(a: Point<Pixels>, b: Point<Pixels>) -> f32 {
@@ -881,8 +1487,7 @@ pub fn on_touch_drag(
 /// The painted stage, filling its bounds, on desktop's canvas: a finger drags
 /// the image (see `EditorScreen::stage_drag`), two fingers pinch it to zoom;
 /// trackpad scrolls and pinches (iPad, or the touch UI on a desktop) work as
-/// well. Overlay gestures (crop handles and the like) join once the touch UI
-/// has tools.
+/// well; with the crop tool a finger on the frame drives it.
 pub fn stage(screen: Entity<EditorScreen>, store: Entity<Store>) -> gpui::Canvas<Hitbox> {
     let sink = store.clone();
     canvas(

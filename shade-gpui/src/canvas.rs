@@ -140,7 +140,8 @@ pub enum Gesture {
 
 /// In-progress crop frame drag (see `overlays::frame`).
 pub struct FrameDrag {
-    pub handle: shade_canvas::crop::FrameResizeHandle,
+    /// The handle resizing the frame; `None` moves the whole frame.
+    pub handle: Option<shade_canvas::crop::FrameResizeHandle>,
     pub start: Point,
     pub start_frame: Rect,
     pub frame: Rect,
@@ -1053,12 +1054,8 @@ impl Store {
             return;
         };
         if pointer.button == MouseButton::Left {
-            for (index, overlay) in OVERLAYS.iter().enumerate() {
-                if overlay.pointer_down(self, &view, &pointer, cx) {
-                    self.canvas.gesture = Some(Gesture::Overlay(index));
-                    cx.notify();
-                    return;
-                }
+            if self.overlay_pointer_down(pointer, cx) {
+                return;
             }
             if pointer.click_count == 2 {
                 self.fit_view(cx);
@@ -1074,6 +1071,27 @@ impl Store {
             moved: false,
             tap,
         });
+    }
+
+    /// Offer a press to the overlays; returns whether one owns the gesture
+    /// now (its moves and release then go to `pointer_move` / `pointer_up`).
+    pub fn overlay_pointer_down(
+        &mut self,
+        pointer: Pointer,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(view) = self.overlay_view() else {
+            return false;
+        };
+        let Some(index) = OVERLAYS
+            .iter()
+            .position(|overlay| overlay.pointer_down(self, &view, &pointer, cx))
+        else {
+            return false;
+        };
+        self.canvas.gesture = Some(Gesture::Overlay(index));
+        cx.notify();
+        true
     }
 
     pub fn begin_artboard_drag(&mut self, id: u64, position: Point) {
@@ -1482,6 +1500,7 @@ pub fn pointer(
         button,
         modifiers,
         click_count,
+        touch: false,
     }
 }
 

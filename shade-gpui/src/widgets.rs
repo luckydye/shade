@@ -1,5 +1,5 @@
 //! Controls shared by the apps: the bar slider's look, the color balance
-//! wheel and the drawing helpers it uses. Each app sizes them and drives
+//! wheel, the curve chart and the drawing helpers they use. Each app sizes them and drives
 //! them with its own input (mouse on desktop, touch on mobile).
 
 use std::sync::Arc;
@@ -9,8 +9,13 @@ use gpui::{
     Div, Hsla, PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
 };
 use gpui_component::h_flex;
+use shade_canvas::curve::{
+    build_lut, is_endpoint_point, normalize_interior_point, sample_curve_value,
+    ControlPoint, LuminanceHistogram,
+};
 use shade_canvas::scope::WheelGeometry;
 
+use crate::adjustments::CurveKind;
 use crate::theme::Style;
 
 pub fn circle(
@@ -214,4 +219,203 @@ pub fn slider_track(
                 .child(label)
                 .child(value),
         )
+}
+
+/// Fraction of the chart height the tallest histogram bin reaches.
+pub const HISTOGRAM_HEIGHT: f32 = 0.85;
+
+pub struct CurveView {
+    pub kind: CurveKind,
+    pub points: Vec<ControlPoint>,
+    pub histogram: Option<LuminanceHistogram>,
+    /// Viewport tone sample (tone curve only), 0..=1.
+    pub tone_sample: Option<f64>,
+    pub dragging: Option<ControlPoint>,
+}
+
+/// Local chart position of a curve point.
+pub fn curve_position(
+    kind: CurveKind,
+    point_: ControlPoint,
+    bounds: Bounds<Pixels>,
+) -> gpui::Point<Pixels> {
+    let max_y = kind.range().max_y();
+    point(
+        bounds.left() + bounds.size.width * (point_.x / 255.) as f32,
+        bounds.top() + bounds.size.height * ((max_y - point_.y) / max_y) as f32,
+    )
+}
+
+/// Paint a curve chart into `bounds`: guides, the histogram, the identity
+/// line, the curve and its points.
+pub fn paint_curve(
+    bounds: Bounds<Pixels>,
+    view: &CurveView,
+    style: Style,
+    window: &mut Window,
+) {
+    let (w, h) = (bounds.size.width, bounds.size.height);
+    let (left, top) = (bounds.left(), bounds.top());
+    window.paint_quad(gpui::fill(bounds, style.curve_bg));
+    for (_, _, value) in shade_canvas::curve::TONE_THRESHOLD_BOUNDARIES {
+        let x = left + w * value as f32;
+        stroke(
+            window,
+            &[point(x, top), point(x, top + h)],
+            1.,
+            style.curve_guide,
+            None,
+        );
+        if view.kind == CurveKind::Tone {
+            let y = top + h * (1. - value as f32);
+            stroke(
+                window,
+                &[point(left, y), point(left + w, y)],
+                1.,
+                style.curve_guide,
+                None,
+            );
+        }
+    }
+    if let Some(histogram) = &view.histogram {
+        let last = (histogram.bins.len().max(2) - 1) as f32;
+        let outline: Vec<_> = histogram
+            .bins
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                point(
+                    left + w * (i as f32 / last),
+                    top + h * (1. - *v as f32 * HISTOGRAM_HEIGHT),
+                )
+            })
+            .collect();
+        let mut polygon = vec![point(left, top + h)];
+        polygon.extend(outline.iter().copied());
+        polygon.push(point(left + w, top + h));
+        fill_polygon(window, &polygon, style.curve_stroke.opacity(0.07));
+        stroke(window, &outline, 1., style.curve_stroke.opacity(0.18), None);
+        let white = style.curve_stroke.opacity(0.3);
+        if histogram.shadows_clipping {
+            stroke(
+                window,
+                &[point(left + px(0.5), top), point(left + px(0.5), top + h)],
+                1.,
+                white,
+                None,
+            );
+        }
+        if histogram.highlights_clipping {
+            let x = left + w - px(0.5);
+            stroke(window, &[point(x, top), point(x, top + h)], 1., white, None);
+        }
+    }
+    let mid_line = match view.kind {
+        CurveKind::Tone => [point(left, top + h), point(left + w, top)],
+        CurveKind::Ls => [point(left, top + h * 0.5), point(left + w, top + h * 0.5)],
+    };
+    stroke(window, &mid_line, 1., style.curve_mid_line, None);
+    let lut = build_lut(&view.points, view.kind.range());
+    let path: Vec<_> = lut
+        .iter()
+        .enumerate()
+        .map(|(x, y)| {
+            curve_position(view.kind, ControlPoint { x: x as f64, y: *y }, bounds)
+        })
+        .collect();
+    if let (CurveKind::Tone, Some(sample)) = (view.kind, view.tone_sample) {
+        let x = sample * 255.;
+        let guide = curve_position(
+            view.kind,
+            ControlPoint {
+                x,
+                y: sample_curve_value(&lut, x),
+            },
+            bounds,
+        );
+        circle(
+            window,
+            guide,
+            4.,
+            style.curve_guide_mid.opacity(0.6),
+            0.,
+            style.curve_guide_mid,
+        );
+    }
+    stroke(window, &path, 1.5, style.curve_stroke, None);
+    for p in &view.points {
+        let center = curve_position(view.kind, *p, bounds);
+        let fill = if view.dragging == Some(*p) {
+            style.curve_stroke
+        } else {
+            style.curve_bg
+        };
+        circle(window, center, 4.5, fill, 1.5, style.curve_stroke);
+    }
+}
+
+pub fn fill_polygon(window: &mut Window, points: &[gpui::Point<Pixels>], color: Hsla) {
+    let mut builder = PathBuilder::fill();
+    for (index, p) in points.iter().enumerate() {
+        if index == 0 {
+            builder.move_to(*p);
+        } else {
+            builder.line_to(*p);
+        }
+    }
+    builder.close();
+    window.paint_path(builder.build().expect("valid fill path"), color);
+}
+
+/// Index of the curve point within `radius` of `position` in a chart at
+/// `bounds`.
+pub fn curve_point_at(
+    kind: CurveKind,
+    points: &[ControlPoint],
+    position: gpui::Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    radius: f32,
+) -> Option<usize> {
+    points.iter().position(|p| {
+        let d = curve_position(kind, *p, bounds) - position;
+        f32::from(d.x).hypot(f32::from(d.y)) <= radius
+    })
+}
+
+/// A new interior curve point at `position` in a chart at `bounds`.
+pub fn new_curve_point(
+    kind: CurveKind,
+    position: gpui::Point<Pixels>,
+    bounds: Bounds<Pixels>,
+) -> ControlPoint {
+    let local = position - bounds.origin;
+    normalize_interior_point(
+        ControlPoint {
+            x: f64::from(local.x / bounds.size.width) * 255.,
+            y: kind.range().max_y() * (1. - f64::from(local.y / bounds.size.height)),
+        },
+        kind.range(),
+    )
+}
+
+/// `start` dragged by `travel` in a chart of `size`; endpoints only move
+/// vertically.
+pub fn dragged_curve_point(
+    kind: CurveKind,
+    start: ControlPoint,
+    travel: gpui::Point<Pixels>,
+    size: gpui::Size<Pixels>,
+) -> ControlPoint {
+    let max_y = kind.range().max_y();
+    let moved = ControlPoint {
+        x: start.x + f64::from(travel.x / size.width) * 255.,
+        y: start.y - f64::from(travel.y / size.height) * max_y,
+    };
+    match is_endpoint_point(start) {
+        true => ControlPoint {
+            x: start.x,
+            y: moved.y.clamp(0., max_y),
+        },
+        false => normalize_interior_point(moved, kind.range()),
+    }
 }

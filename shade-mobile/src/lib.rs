@@ -7,6 +7,7 @@ pub mod alert;
 pub mod app;
 pub mod editor;
 pub mod library;
+pub mod press;
 
 #[cfg(target_os = "android")]
 pub mod android;

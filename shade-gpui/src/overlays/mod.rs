@@ -96,6 +96,8 @@ pub struct Pointer {
     pub button: MouseButton,
     pub modifiers: Modifiers,
     pub click_count: usize,
+    /// A finger rather than a mouse: handles are hit from farther away.
+    pub touch: bool,
 }
 
 /// How the selected artboard maps onto the viewport this frame.

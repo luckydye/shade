@@ -11,6 +11,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::press::{press_highlight, round_press_highlight};
 use gpui::{
     canvas, div, ease_out_quint, img, linear_color_stop, linear_gradient, point,
     prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
@@ -214,9 +215,14 @@ pub enum HeaderMenu {
 }
 
 impl LibraryScreen {
-    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let subscriptions =
-            vec![cx.observe_in(&store, window, |this, _, window, cx| this.sync_s3(window, cx))];
+    pub fn new(
+        store: Entity<Store>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let subscriptions = vec![cx.observe_in(&store, window, |this, _, window, cx| {
+            this.sync_s3(window, cx)
+        })];
         Self {
             store,
             scroll: VirtualListScrollHandle::new(),
@@ -841,6 +847,10 @@ pub fn photo(
                     .bg(theme::c(palette::BLUE).opacity(0.9)),
             )
         })
+        .child(press_highlight(
+            SharedString::from(item.key.clone()),
+            px(0.),
+        ))
         .on_click(move |_, _, cx| {
             store.update(cx, |s, cx| s.click_item(&key, Default::default(), cx))
         })
@@ -876,6 +886,7 @@ pub fn header(
         .active(|title| title.opacity(0.6))
         .child(title)
         .child(Icon::new(IconName::ChevronDown).text_color(gpui::white()))
+        .child(press_highlight("library-switch", px(8.)))
         .on_click(opens(HeaderMenu::Libraries));
     let has_actions = !state.library_actions().is_empty();
     div()
@@ -921,6 +932,7 @@ pub fn header(
                     .bg(gpui::white().opacity(0.18))
                     .active(|button| button.bg(gpui::white().opacity(0.3)))
                     .child(Icon::new(IconName::Ellipsis).text_color(gpui::white()))
+                    .child(round_press_highlight("library-actions"))
                     .on_click(opens(HeaderMenu::Actions)),
             )
         })
@@ -978,6 +990,7 @@ pub fn minimized_bar(
                 ),
         )
         .child(Icon::new(IconName::ChevronUp).text_color(style.text_muted))
+        .child(press_highlight("minimized", px(MINIMIZED_RADIUS)))
         .on_click(move |_, _, cx| {
             screen.update(cx, |this, cx| {
                 this.restoring = true;
@@ -1046,6 +1059,7 @@ pub fn device_sheet(
                         .text_color(theme::c(theme::ACCENT))
                         .active(|button| button.bg(gpui::white().opacity(0.1)))
                         .child("Done")
+                        .child(round_press_highlight("device-sheet-done"))
                         .on_click(move |_, _, cx| {
                             done.update(cx, |s, cx| s.close_device_dialog(cx))
                         }),
@@ -1075,6 +1089,7 @@ pub fn device_sheet(
                 .when(busy, |row| row.opacity(0.4))
                 .when(!busy, |row| {
                     row.active(|row| row.bg(gpui::white().opacity(0.1)))
+                        .child(press_highlight(format!("pair-{id}"), px(12.)))
                         .on_click(move |_, _, cx| {
                             pair.update(cx, |s, cx| s.pair_peer(id.clone(), cx))
                         })
@@ -1156,6 +1171,7 @@ pub fn s3_sheet(
             .text_color(theme::c(theme::ACCENT))
             .active(|button| button.bg(gpui::white().opacity(0.1)))
             .child(label)
+            .child(round_press_highlight(id))
     };
     let sheet = div()
         .id("s3-sheet")
@@ -1181,9 +1197,11 @@ pub fn s3_sheet(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(header_button("s3-cancel", "Cancel").on_click(move |_, _, cx| {
-                    cancel.update(cx, |s, cx| s.close_s3_form(cx))
-                }))
+                .child(
+                    header_button("s3-cancel", "Cancel").on_click(move |_, _, cx| {
+                        cancel.update(cx, |s, cx| s.close_s3_form(cx))
+                    }),
+                )
                 .child(
                     div()
                         .text_lg()
@@ -1237,7 +1255,9 @@ pub fn s3_sheet(
                 .size_full()
                 .bg(gpui::black().opacity(0.35))
                 .occlude()
-                .on_click(move |_, _, cx| backdrop.update(cx, |s, cx| s.close_s3_form(cx))),
+                .on_click(move |_, _, cx| {
+                    backdrop.update(cx, |s, cx| s.close_s3_form(cx))
+                }),
         )
         .child(sheet)
 }
@@ -1540,6 +1560,10 @@ pub fn menu_row(
                         )
                         .when(open, |star| {
                             star.active(|star| star.bg(gpui::white().opacity(0.1)))
+                                .child(round_press_highlight((
+                                    "menu-star",
+                                    stars as usize,
+                                )))
                                 .on_click(move |_, _, cx| {
                                     // The current rating again clears it.
                                     let rating = (value != Some(stars)).then_some(stars);
@@ -1583,6 +1607,7 @@ pub fn menu_row(
                 .when(!enabled, |row| row.opacity(0.4))
                 .when(enabled && open, |row| {
                     row.active(|row| row.bg(gpui::white().opacity(0.1)))
+                        .child(press_highlight(("menu-row", index), px(12.)))
                         .on_click(move |_, _, cx| {
                             let store = screen.read(cx).store.clone();
                             store.update(cx, |s, cx| run(s, cx));
