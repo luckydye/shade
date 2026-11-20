@@ -183,6 +183,7 @@ impl Store {
         let viewport = self.viewport;
         let camera = viewport.camera;
         let fit = self.fit();
+        let local_fit = self.local_fit();
         let document = self.document.as_ref();
         json!({
             "currentView": match self.view {
@@ -205,7 +206,7 @@ impl Store {
                 "centerY": camera.center_y,
                 "screenWidth": viewport.screen.width,
                 "screenHeight": viewport.screen.height,
-                "zoomPercent": fit.and_then(|fit| viewport_zoom_percent(viewport.screen, fit, camera.zoom)),
+                "zoomPercent": local_fit.and_then(|fit| viewport_zoom_percent(viewport.screen, fit, camera.zoom)),
                 "fitX": fit.map(|fit| fit.x),
                 "fitY": fit.map(|fit| fit.y),
                 "fitWidth": fit.map(|fit| fit.width),

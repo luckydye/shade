@@ -137,7 +137,7 @@ impl Overlay for GradientMaskOverlay {
                     x: f64::from(cx),
                     y: f64::from(cy),
                 });
-                let r = f64::from(radius) * view.transform.scale;
+                let r = f64::from(radius) * view.scale();
                 ring(
                     view,
                     center,

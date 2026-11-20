@@ -160,7 +160,7 @@ impl Overlay for FrameOverlay {
             .frame_drag
             .as_mut()
             .expect("frame gesture without a drag");
-        let scale = view.transform.scale;
+        let scale = view.scale();
         let (dx, dy) = (
             (pointer.position.x - drag.start.x) / scale,
             (pointer.position.y - drag.start.y) / scale,

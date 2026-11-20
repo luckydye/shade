@@ -5,7 +5,8 @@
 //! transform document edits. Nothing in here renders.
 //!
 //! Coordinates: the camera lives in world space; every artboard sits at
-//! `Artboard::world`; frames, layer transforms and preview regions are
+//! `Artboard::world` and is shown at the same area (`Artboard::scale`, world
+//! units per image pixel); frames, layer transforms and preview regions are
 //! artboard-local (source-image pixels); pointers are viewport-local pixels.
 
 use std::collections::HashMap;
@@ -18,7 +19,9 @@ use shade_app::editor::{
 use shade_app::media::media_source_name;
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
-use shade_canvas::controls::{pan_camera_by_screen_delta, zoom_camera_at_point};
+use shade_canvas::controls::{
+    pan_camera_by_screen_delta, zoom_camera_at_point, ZoomLimits,
+};
 use shade_canvas::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
     resolve_crop_aspect_ratio, rotate_frame_quarter, CropAspectRatioPreset,
@@ -30,9 +33,10 @@ use shade_canvas::snap::SnapGuide;
 use shade_canvas::transform::{build_transform, compute_fit_scale};
 use shade_canvas::types::{Point, Rect, WorldTransform};
 use shade_canvas::view::{
-    backdrop_spec, next_artboard_world_x, preview_spec_in, rect_union,
-    reset_viewport_camera, viewport_zoom_limits, viewport_zoom_percent,
-    zoom_for_absolute_scale, zoom_viewport, PreviewQuality as ViewQuality, ViewportSpec,
+    artboard_zoom_limits, backdrop_spec, fit_in_local_units, next_artboard_world_x,
+    preview_spec_in, rect_union, reset_viewport_camera, viewport_zoom_percent,
+    zoom_for_absolute_scale, zoom_viewport, PreviewQuality as ViewQuality,
+    ViewportSpec,
 };
 
 use crate::overlays::{OverlayView, Pointer, OVERLAYS};
@@ -64,7 +68,7 @@ pub enum Tool {
 pub enum OpenMode {
     /// Replace the selected artboard (or create the first one); fit the view.
     Replace,
-    /// Add a new artboard right of the others; fit the view.
+    /// Add a new artboard right of the others; the view stays as it is.
     Append,
     /// Switch to an existing artboard, keeping the on-screen scale.
     Select,
@@ -72,8 +76,12 @@ pub enum OpenMode {
     /// point; the view stays as it is.
     Drop(Point),
     /// Replaces the selected artboard: centered where it was (`center`),
-    /// keeping the on-screen scale it had (`fit`, its fit rect).
-    Swap { center: Point, fit: Rect },
+    /// keeping its on-screen scale (`pixels_per_unit`, screen pixels per
+    /// image pixel).
+    Swap {
+        center: Point,
+        pixels_per_unit: f64,
+    },
 }
 
 pub struct Artboard {
@@ -91,11 +99,24 @@ pub struct Artboard {
 }
 
 impl Artboard {
+    /// World units per artboard-local (image) unit; every artboard is shown
+    /// at the same area, whatever its pixel size.
+    pub fn scale(&self) -> f64 {
+        self.shape().world_scale()
+    }
+
+    pub fn world_size(&self) -> (f64, f64) {
+        (self.width * self.scale(), self.height * self.scale())
+    }
+
+    /// Artboard-local rect -> world rect.
     pub fn to_world(&self, rect: Rect) -> Rect {
+        let scale = self.scale();
         Rect {
-            x: rect.x + self.world.x,
-            y: rect.y + self.world.y,
-            ..rect
+            x: self.world.x + rect.x * scale,
+            y: self.world.y + rect.y * scale,
+            width: rect.width * scale,
+            height: rect.height * scale,
         }
     }
 
@@ -178,6 +199,9 @@ pub struct CanvasState {
     pub snap_guides: Vec<SnapGuide>,
     /// Fit reference the camera zoom currently refers to.
     pub fit: Option<Rect>,
+    /// The fit reference before the pending open(s): appends and drops keep
+    /// its on-screen scale, so opening an image does not move the view.
+    pub open_fit_before: Option<Rect>,
     /// Pending final-quality render; replacing it cancels the previous one.
     pub final_preview: Option<Task<()>>,
     /// Stack generation and spec of the last final backdrop request.
@@ -211,6 +235,7 @@ impl CanvasState {
             image_drag: None,
             snap_guides: Vec::new(),
             fit: None,
+            open_fit_before: None,
             final_preview: None,
             backdrop_key: None,
             drop_preview: None,
@@ -270,37 +295,38 @@ impl Store {
         mut opens: Vec<(String, OpenMode)>,
         cx: &mut Context<Self>,
     ) {
-        // Switching artboards keeps the canvas; fresh opens show the thumbnail.
-        // A drop keeps the canvas too, its artboard starts out as the thumbnail.
-        self.open_placeholder = match &opens[0] {
-            (_, OpenMode::Select) => None,
-            (path, OpenMode::Drop(_)) => {
-                self.thumbnail_of(path).map(|image| (path.clone(), image))
-            }
-            (path, mode) => {
-                // A lone artboard is just replaced and fitted.
-                let shared = self.canvas.artboards.len() > 1;
-                let swap = match (*mode, self.selected_artboard(), self.canvas.fit) {
-                    (OpenMode::Replace, Some(artboard), Some(fit)) if shared => {
-                        Some(OpenMode::Swap {
-                            center: Point {
-                                x: artboard.world.x + artboard.width / 2.,
-                                y: artboard.world.y + artboard.height / 2.,
-                            },
-                            fit,
-                        })
-                    }
-                    _ => None,
-                };
-                self.release_selected_artboard(*mode);
-                let placeholder =
-                    self.thumbnail_of(path).map(|image| (path.clone(), image));
-                if let Some(swap) = swap {
-                    opens[0].1 = swap;
-                }
-                placeholder
-            }
+        // Appends and drops keep the current view; the release below forgets
+        // the fit, so remember it for `artboard_opened`.
+        self.canvas.open_fit_before = self.canvas.fit;
+        // Switching artboards keeps the canvas, as does appending or dropping.
+        let mode = opens[0].1;
+        self.opening_thumbnail = match mode {
+            OpenMode::Select => None,
+            _ => self.thumbnail_of(&opens[0].0),
         };
+        if mode != OpenMode::Select {
+            // A lone artboard is just replaced and fitted.
+            let shared = self.canvas.artboards.len() > 1;
+            let swap = match (mode, self.selected_artboard(), self.canvas.fit) {
+                (OpenMode::Replace, Some(artboard), Some(fit)) if shared => {
+                    let (width, height) = artboard.world_size();
+                    Some(OpenMode::Swap {
+                        center: Point {
+                            x: artboard.world.x + width / 2.,
+                            y: artboard.world.y + height / 2.,
+                        },
+                        pixels_per_unit: compute_fit_scale(self.viewport.screen, fit)
+                            * self.viewport.camera.zoom
+                            / artboard.scale(),
+                    })
+                }
+                _ => None,
+            };
+            self.release_selected_artboard(mode);
+            if let Some(swap) = swap {
+                opens[0].1 = swap;
+            }
+        }
         self.canvas.open_modes.extend(opens.iter().cloned());
         let mut paths: Vec<String> = opens.into_iter().map(|(path, _)| path).collect();
         self.opening = true;
@@ -326,7 +352,7 @@ impl Store {
                             s.canvas.open_modes.remove(path);
                         }
                         s.opening = false;
-                        s.open_placeholder = None;
+                        s.opening_thumbnail = None;
                         // A failed restore drops the rest; the canvas as it is now is saved.
                         s.restoring = 0;
                         if s.document.is_none() {
@@ -412,7 +438,7 @@ impl Store {
     pub fn drop_preview_size(&self, path: &str) -> Option<(f64, f64)> {
         let thumbnail = self.thumbnail_of(path)?.size(0);
         let aspect = f64::from(thumbnail.width.0) / f64::from(thumbnail.height.0);
-        Some(match self.canvas.media_sizes.get(path) {
+        let (width, height) = match self.canvas.media_sizes.get(path) {
             Some(Some((width, height))) if (width > height) == (aspect > 1.) => {
                 (*width, *height)
             }
@@ -423,7 +449,15 @@ impl Store {
                     .map_or(1000., |artboard| artboard.height);
                 (height * aspect, height)
             }
-        })
+        };
+        let scale = shade_canvas::types::Artboard {
+            world_x: 0.0,
+            world_y: 0.0,
+            width,
+            height,
+        }
+        .world_scale();
+        Some((width * scale, height * scale))
     }
 
     /// Switch the editor to artboard `id` by reopening its source.
@@ -542,7 +576,7 @@ impl Store {
             .remove(&path)
             .unwrap_or(OpenMode::Replace);
         let title: SharedString = crate::store::display_name(&path).to_string().into();
-        let previous_fit = self.canvas.fit;
+        let previous_fit = self.canvas.open_fit_before;
         let existing = self.canvas.artboards.iter().position(|a| a.path == path);
         let index = match (existing, mode) {
             (Some(index), _) => index,
@@ -557,52 +591,47 @@ impl Store {
                     self.canvas.artboards.iter().map(Artboard::shape).collect();
                 let id = self.canvas.next_artboard_id;
                 self.canvas.next_artboard_id += 1;
-                self.canvas.artboards.push(Artboard {
+                let artboard = Artboard {
                     id,
                     title: title.clone(),
                     path: path.clone(),
-                    world: match mode {
-                        OpenMode::Drop(at) | OpenMode::Swap { center: at, .. } => Point {
-                            x: at.x - width / 2.,
-                            y: at.y - height / 2.,
-                        },
-                        _ => Point {
-                            x: next_artboard_world_x(&shapes),
-                            y: 0.0,
-                        },
-                    },
+                    world: Point { x: 0.0, y: 0.0 },
                     width,
                     height,
                     frame: full_canvas_frame(width, height),
                     backdrop: None,
-                });
+                };
+                let (world_width, world_height) = artboard.world_size();
+                let world = match mode {
+                    OpenMode::Drop(at) | OpenMode::Swap { center: at, .. } => Point {
+                        x: at.x - world_width / 2.,
+                        y: at.y - world_height / 2.,
+                    },
+                    _ => Point {
+                        x: next_artboard_world_x(&shapes),
+                        y: 0.0,
+                    },
+                };
+                self.canvas.artboards.push(Artboard { world, ..artboard });
                 self.canvas.artboards.len() - 1
             }
         };
+        let (old_world_width, old_world_height) =
+            self.canvas.artboards[index].world_size();
         let artboard = &mut self.canvas.artboards[index];
         artboard.title = title;
         artboard.path = path;
         artboard.width = width;
         artboard.height = height;
         artboard.frame = full_canvas_frame(width, height);
-        // The library thumbnail stands in until the first backdrop render.
-        let placeholder = match self.open_placeholder.take() {
-            Some((locator, image)) if locator == artboard.path => Some(Preview {
-                image,
-                region: artboard.frame,
-                generation: 0,
-            }),
-            _ => None,
-        };
-        // Without a thumbnail (e.g. switching to an artboard already on the
-        // canvas) keep its last backdrop, a render of the same image, so it
-        // never shows empty while the new renders arrive.
-        if let Some(placeholder) = placeholder {
-            if let Some(old) = artboard.backdrop.replace(placeholder) {
-                self.pending_drops.push(old.image);
-            }
-        }
-        self.canvas.selected_artboard = Some(artboard.id);
+        // A reopened file may report another media size; keep its center.
+        let (world_width, world_height) = artboard.world_size();
+        artboard.world.x -= (world_width - old_world_width) / 2.;
+        artboard.world.y -= (world_height - old_world_height) / 2.;
+        let fit = artboard.to_world(artboard.frame);
+        let local = fit_in_local_units(fit, artboard.shape());
+        let id = artboard.id;
+        self.canvas.selected_artboard = Some(id);
         self.canvas.frame_drag = None;
         if self.canvas.image_drag.take().is_some() {
             // The cancelled drag never sees its pointer up.
@@ -610,15 +639,25 @@ impl Store {
         }
         self.canvas.gesture = None;
         self.canvas.backdrop_key = None;
-        let fit = artboard.to_world(artboard.frame);
         self.canvas.fit = Some(fit);
         match (mode, previous_fit) {
-            (OpenMode::Swap { fit: previous, .. }, _) => self.refit(previous, fit),
-            (OpenMode::Select | OpenMode::Drop(_), Some(previous)) => {
-                self.refit(previous, fit)
+            (OpenMode::Swap { pixels_per_unit, .. }, _) => {
+                self.viewport.camera.zoom = zoom_for_absolute_scale(
+                    self.viewport.screen,
+                    local,
+                    pixels_per_unit,
+                );
             }
+            // Keep the world scale (and so the view: `previous` is the old
+            // world fit, `local` the new one in image pixels).
+            (
+                OpenMode::Append | OpenMode::Select | OpenMode::Drop(_),
+                Some(previous),
+            ) => self.refit(previous, local),
             _ => self.viewport.camera = reset_viewport_camera(fit),
         }
+        // Later opens of the same batch keep this artboard's view.
+        self.canvas.open_fit_before = Some(fit);
     }
 
     /// Bring artboard and camera in line with the current document state
@@ -633,25 +672,27 @@ impl Store {
             .expect("committed frame implies an artboard");
         artboard.frame = frame;
         let fit = artboard.to_world(frame);
+        let local = fit_in_local_units(fit, artboard.shape());
         let previous = self
             .canvas
             .fit
             .replace(fit)
             .expect("an artboard always has a fit");
         if previous != fit {
-            self.refit(previous, fit);
+            self.refit(previous, local);
             self.request_preview();
         }
     }
 
-    /// Keep the absolute on-screen scale when the fit reference changes.
-    pub fn refit(&mut self, previous: Rect, fit: Rect) {
+    /// Keep the absolute on-screen scale when the fit reference changes from
+    /// the world rect `previous` to `local` (the new fit in local units).
+    pub fn refit(&mut self, previous: Rect, local: Rect) {
         let screen = self.viewport.screen;
         if screen.width <= 0.0 || screen.height <= 0.0 {
             return;
         }
         let scale = compute_fit_scale(screen, previous) * self.viewport.camera.zoom;
-        self.viewport.camera.zoom = zoom_for_absolute_scale(screen, fit, scale);
+        self.viewport.camera.zoom = zoom_for_absolute_scale(screen, local, scale);
     }
 
     /// Committed output frame of the open document (artboard-local).
@@ -695,18 +736,32 @@ impl Store {
     }
 
     pub fn overlay_view(&self) -> Option<OverlayView> {
+        let artboard = self.selected_artboard()?;
         Some(OverlayView {
             transform: self.world_transform()?,
             screen: self.viewport.screen,
             origin: self.viewport.origin,
-            artboard: self.selected_artboard()?.world,
+            artboard: artboard.world,
+            artboard_scale: artboard.scale(),
         })
+    }
+
+    /// `fit` in artboard-local units: its scale is screen pixels per image pixel.
+    pub fn local_fit(&self) -> Option<Rect> {
+        let artboard = self.selected_artboard()?;
+        Some(fit_in_local_units(self.fit()?, artboard.shape()))
+    }
+
+    /// Zoom limits of the selected artboard.
+    pub fn zoom_limits(&self) -> Option<ZoomLimits> {
+        let artboard = self.selected_artboard()?;
+        Some(artboard_zoom_limits(self.viewport.screen, self.fit()?, artboard.shape()))
     }
 
     pub fn zoom_percent(&self) -> Option<f64> {
         viewport_zoom_percent(
             self.viewport.screen,
-            self.fit()?,
+            self.local_fit()?,
             self.viewport.camera.zoom,
         )
     }
@@ -774,11 +829,13 @@ impl Store {
         };
         let viewport = self.viewport;
         let shown = self.preview.as_ref();
+        let scale = artboard.world_scale();
         let local = |spec: ViewportSpec, id: &str, priority: u32, dirty: Option<Rect>| {
             let crop = Rect {
-                x: spec.crop.x - artboard.world_x,
-                y: spec.crop.y - artboard.world_y,
-                ..spec.crop
+                x: (spec.crop.x - artboard.world_x) / scale,
+                y: (spec.crop.y - artboard.world_y) / scale,
+                width: spec.crop.width / scale,
+                height: spec.crop.height / scale,
             };
             let target = (spec.target_width, spec.target_height);
             ArtboardViewport {
@@ -811,8 +868,8 @@ impl Store {
             to_world(bounds),
             viewport.screen,
             shade_canvas::types::Size {
-                width: artboard.width,
-                height: artboard.height,
+                width: artboard.width * scale,
+                height: artboard.height * scale,
             },
             viewport.scale_factor,
             view_quality,
@@ -935,7 +992,8 @@ impl Store {
             ))
         } else {
             // `zoomViewport` takes DOM deltas (positive = zoom out).
-            zoom_viewport(camera, screen, fit, -delta.y, false, self.local(position))
+            let local = self.local_fit().expect("a fit implies a selected artboard");
+            zoom_viewport(camera, screen, local, -delta.y, false, self.local(position))
         };
         if let Some(next) = next {
             self.set_camera(next, cx);
@@ -955,7 +1013,8 @@ impl Store {
             fit,
             self.local(position),
             camera.zoom * (1.0 + delta),
-            viewport_zoom_limits(screen, fit),
+            self.zoom_limits()
+                .expect("a fit implies a selected artboard"),
         );
         self.set_camera(next, cx);
     }
@@ -977,7 +1036,8 @@ impl Store {
             fit,
             center,
             camera.zoom * ZOOM_STEP.powi(steps),
-            viewport_zoom_limits(screen, fit),
+            self.zoom_limits()
+                .expect("a fit implies a selected artboard"),
         );
         self.set_camera(next, cx);
     }

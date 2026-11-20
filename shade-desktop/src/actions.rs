@@ -114,7 +114,7 @@ pub fn init(cx: &mut App) {
             MenuItem::action("Redo", Redo),
             MenuItem::separator(),
             MenuItem::action("Copy Edits", CopyEdits),
-            MenuItem::action("Paste Edits", PasteEdits),
+            MenuItem::action("Paste", PasteEdits),
             MenuItem::action("Delete Layer", DeleteLayer),
             MenuItem::separator(),
             MenuItem::action("Select All", SelectAll),

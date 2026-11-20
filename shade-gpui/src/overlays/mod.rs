@@ -110,14 +110,21 @@ pub struct OverlayView {
     pub origin: Point,
     /// World position of the selected artboard's origin.
     pub artboard: Point,
+    /// World units per artboard-local unit of the selected artboard.
+    pub artboard_scale: f64,
 }
 
 impl OverlayView {
+    /// Artboard-local units -> viewport-local pixels.
+    pub fn scale(&self) -> f64 {
+        self.transform.scale * self.artboard_scale
+    }
+
     /// Artboard-local point -> viewport-local pixels.
     pub fn to_screen(&self, point: Point) -> Point {
         self.transform.world_to_screen(Point {
-            x: point.x + self.artboard.x,
-            y: point.y + self.artboard.y,
+            x: self.artboard.x + point.x * self.artboard_scale,
+            y: self.artboard.y + point.y * self.artboard_scale,
         })
     }
 
@@ -125,18 +132,19 @@ impl OverlayView {
     pub fn to_artboard(&self, point: Point) -> Point {
         let world = self.transform.screen_to_world(point);
         Point {
-            x: world.x - self.artboard.x,
-            y: world.y - self.artboard.y,
+            x: (world.x - self.artboard.x) / self.artboard_scale,
+            y: (world.y - self.artboard.y) / self.artboard_scale,
         }
     }
 
     /// Artboard-local -> viewport-local pixels as a `WorldTransform`.
     pub fn artboard_transform(&self) -> WorldTransform {
         let t = self.transform;
+        let scale = self.scale();
         WorldTransform {
+            scale,
             dx: t.dx + self.artboard.x * t.scale,
             dy: t.dy + self.artboard.y * t.scale,
-            ..t
         }
     }
 
@@ -149,8 +157,8 @@ impl OverlayView {
         Rect {
             x: top_left.x,
             y: top_left.y,
-            width: rect.width * self.transform.scale,
-            height: rect.height * self.transform.scale,
+            width: rect.width * self.scale(),
+            height: rect.height * self.scale(),
         }
     }
 

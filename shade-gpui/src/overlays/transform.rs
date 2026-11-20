@@ -120,8 +120,8 @@ impl Overlay for ImageTransformOverlay {
         let transform = match drag.kind {
             ImageDragKind::Move { start } => {
                 let moved = ImageTransform {
-                    tx: origin.tx + (pointer.position.x - start.x) / view.transform.scale,
-                    ty: origin.ty + (pointer.position.y - start.y) / view.transform.scale,
+                    tx: origin.tx + (pointer.position.x - start.x) / view.scale(),
+                    ty: origin.ty + (pointer.position.y - start.y) / view.scale(),
                     ..origin
                 };
                 if modifiers.platform {
@@ -256,12 +256,8 @@ pub fn snap_move(
     let artboard = store
         .selected_artboard()
         .expect("snapping without an artboard");
-    let (width, height, origin) = (artboard.width, artboard.height, artboard.world);
-    let to_world = |rect: shade_canvas::types::Rect| shade_canvas::types::Rect {
-        x: rect.x + origin.x,
-        y: rect.y + origin.y,
-        ..rect
-    };
+    let (width, height, scale) = (artboard.width, artboard.height, artboard.scale());
+    let to_world = |rect: shade_canvas::types::Rect| artboard.to_world(rect);
     let stack = store
         .stack
         .as_ref()
@@ -307,9 +303,10 @@ pub fn snap_move(
         SNAP_THRESHOLD_PX / view.transform.scale,
     );
     store.canvas.snap_guides = snapped.guides;
+    // Guides and deltas are world units; the transform is artboard-local.
     ImageTransform {
-        tx: moved.tx + snapped.dx,
-        ty: moved.ty + snapped.dy,
+        tx: moved.tx + snapped.dx / scale,
+        ty: moved.ty + snapped.dy / scale,
         ..moved
     }
 }

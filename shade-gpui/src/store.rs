@@ -108,7 +108,7 @@ pub struct Store {
     pub opening: bool,
     /// Library thumbnail of the locator being opened, shown until the
     /// original has rendered.
-    pub open_placeholder: Option<(String, Arc<RenderImage>)>,
+    pub opening_thumbnail: Option<Arc<RenderImage>>,
     pub status: Option<SharedString>,
     /// Toasts waiting for the root view to show them (`toasts::flush`).
     pub pending_toasts: Vec<crate::toasts::Toast>,
@@ -168,7 +168,7 @@ impl Store {
             min_preview_generation: 0,
             pending_drops: Vec::new(),
             opening: false,
-            open_placeholder: None,
+            opening_thumbnail: None,
             status: None,
             pending_toasts: Vec::new(),
             progress: Default::default(),
@@ -201,12 +201,15 @@ impl Store {
                 .canvas
                 .artboards
                 .iter()
-                .map(|artboard| crate::session::SessionArtboard {
-                    path: artboard.path.clone(),
-                    center: (
-                        artboard.world.x + artboard.width / 2.,
-                        artboard.world.y + artboard.height / 2.,
-                    ),
+                .map(|artboard| {
+                    let (width, height) = artboard.world_size();
+                    crate::session::SessionArtboard {
+                        path: artboard.path.clone(),
+                        center: (
+                            artboard.world.x + width / 2.,
+                            artboard.world.y + height / 2.,
+                        ),
+                    }
                 })
                 .collect(),
             selected,
@@ -299,7 +302,9 @@ impl Store {
                 self.set_preview(None);
                 self.min_preview_generation = self.preview_generation + 1;
                 self.artboard_opened();
+                self.pump_thumbnails(cx);
                 self.opening = false;
+                self.opening_thumbnail = None;
                 match self.restoring {
                     0 => self.view = View::Editor,
                     _ => self.restoring -= 1,
@@ -485,8 +490,10 @@ impl Store {
         }
     }
 
+    /// Paste in the editor: clipboard media is uploaded to the active library
+    /// and added to the canvas, anything else is applied as copied edits.
     pub fn paste_edits(&mut self, cx: &mut Context<Self>) {
-        if self.document.is_none() {
+        if self.paste_media(true, cx) || self.document.is_none() {
             return;
         }
         let Some(json) = cx.read_from_clipboard().and_then(|item| item.text()) else {

@@ -184,7 +184,7 @@ impl LayerControls {
         let layer = state.text_layer(idx)?;
         let layout = layer.layout.as_ref()?;
         let rect = view.rect_to_screen(state.text_bounds(idx)?);
-        let font_size = (f64::from(layer.style.size_px) * view.transform.scale).max(1.0);
+        let font_size = (f64::from(layer.style.size_px) * view.scale()).max(1.0);
         let line_height = font_size * f64::from(layer.style.line_height);
         let input = self.text.read(cx);
         let selected = input.selected_range();

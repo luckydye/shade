@@ -181,7 +181,9 @@ impl Render for ShadeApp {
             .on_action(on(s, |s, _: &FocusUp, cx| s.move_focus(-1, true, cx)))
             .on_action(on(s, |s, _: &FocusDown, cx| s.move_focus(1, true, cx)))
             .on_action(on(s, |s, _: &OpenFocused, cx| s.open_focused(cx)))
-            .on_action(on(s, |s, _: &PasteMedia, cx| s.paste_media(cx)))
+            .on_action(on(s, |s, _: &PasteMedia, cx| {
+                s.paste_media(false, cx);
+            }))
             .on_action(on(s, |s, _: &ViewZoomIn, cx| s.zoom_view(1, cx)))
             .on_action(on(s, |s, _: &ViewZoomOut, cx| s.zoom_view(-1, cx)))
             .on_action(on(s, |s, _: &FitView, cx| s.fit_view(cx)))

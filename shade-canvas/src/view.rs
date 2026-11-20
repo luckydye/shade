@@ -5,7 +5,9 @@
 use crate::controls::{zoom_camera_at_point, ZoomLimits};
 use crate::js_round;
 use crate::transform::compute_fit_scale;
-use crate::types::{Artboard, FitReference, FrameRect, Point, Rect, Size, ViewportCamera};
+use crate::types::{
+    Artboard, FitReference, FrameRect, Point, Rect, Size, ViewportCamera,
+};
 use serde::{Deserialize, Serialize};
 
 pub const INTERACTIVE_SCALE: f64 = 0.33;
@@ -65,6 +67,23 @@ pub fn zoom_for_absolute_scale(
 
 pub fn viewport_zoom_percent(screen: Size, fit: FitReference, zoom: f64) -> Option<f64> {
     has_area(screen, fit).then(|| js_round(compute_fit_scale(screen, fit) * zoom * 100.0))
+}
+
+/// `fit` with artboard-local units instead of world units: the view scale
+/// this yields is screen pixels per image pixel.
+pub fn fit_in_local_units(fit: FitReference, artboard: Artboard) -> FitReference {
+    let scale = artboard.world_scale();
+    Rect {
+        width: fit.width / scale,
+        height: fit.height / scale,
+        ..fit
+    }
+}
+
+/// Zoom limits of an artboard shown at `fit`: the maximum keeps at most
+/// [`MAX_IMAGE_SCALE`] screen pixels per image pixel.
+pub fn artboard_zoom_limits(screen: Size, fit: FitReference, artboard: Artboard) -> ZoomLimits {
+    viewport_zoom_limits(screen, fit_in_local_units(fit, artboard))
 }
 
 pub fn reset_viewport_camera(fit: FitReference) -> ViewportCamera {
@@ -244,7 +263,7 @@ pub const ARTBOARD_GAP: f64 = 96.0;
 pub fn next_artboard_world_x(artboards: &[Artboard]) -> f64 {
     artboards
         .iter()
-        .map(|artboard| artboard.world_x + artboard.width + ARTBOARD_GAP)
+        .map(|artboard| artboard.world_x + artboard.world_width() + ARTBOARD_GAP)
         .fold(0.0, f64::max)
 }
 

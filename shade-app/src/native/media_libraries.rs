@@ -762,7 +762,7 @@ impl App {
         Ok(self.emit_library_upserted(library_for_s3(&updated)))
     }
     /// Write `bytes` into a local library (exclusive create, then reindex) or
-    /// upload them to an S3 library.
+    /// upload them to an S3 library. Returns the media path of the new item.
     pub async fn write_library_file(
         &self,
         library_id: &str,
@@ -770,16 +770,13 @@ impl App {
         bytes: &[u8],
         modified_at: Option<u64>,
         append_timestamp_on_conflict: bool,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         if shade_io::is_s3_library_id(library_id) {
             let config = self.resolve_s3_library_config(library_id)?;
-            return shade_io::put_s3_object_bytes_with_atime(
-                &config,
-                &s3_upload_object_key(&config, file_name),
-                bytes,
-                modified_at,
-            )
-            .await;
+            let key = s3_upload_object_key(&config, file_name);
+            shade_io::put_s3_object_bytes_with_atime(&config, &key, bytes, modified_at)
+                .await?;
+            return Ok(shade_io::media_path_for_s3_object(&config.id, &key));
         }
         let library_root =
             require_local_library_path(self.resolve_desktop_library_path(library_id)?)?;
@@ -799,7 +796,8 @@ impl App {
         }
         self.library_scan
             .refresh_library(library_id, library_root)
-            .await
+            .await?;
+        Ok(target_path.to_string_lossy().into_owned())
     }
     pub async fn upload_media_library_file(
         &self,
@@ -808,7 +806,7 @@ impl App {
         bytes: Vec<u8>,
         modified_at: Option<u64>,
         append_timestamp_on_conflict: bool,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         if bytes.is_empty() {
             return Err(format!("upload file is empty: {file_name}"));
         }
@@ -816,23 +814,24 @@ impl App {
         if !shade_io::is_supported_library_image(Path::new(&file_name)) {
             return Err(format!("unsupported image upload: {file_name}"));
         }
-        self.write_library_file(
-            library_id,
-            &file_name,
-            &bytes,
-            modified_at,
-            append_timestamp_on_conflict,
-        )
-        .await?;
+        let path = self
+            .write_library_file(
+                library_id,
+                &file_name,
+                &bytes,
+                modified_at,
+                append_timestamp_on_conflict,
+            )
+            .await?;
         self.emit(AppEvent::MediaLibrariesChanged);
-        Ok(())
+        Ok(path)
     }
     pub async fn upload_media_library_url(
         &self,
         library_id: &str,
         url: &str,
         file_name: &str,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         let (bytes, _content_type) = shade_io::fetch_url_bytes(url).await?;
         if bytes.is_empty() {
             return Err(format!("fetched image is empty: {url}"));
@@ -841,26 +840,17 @@ impl App {
         if !shade_io::is_supported_library_image(Path::new(&file_name)) {
             return Err(format!("unsupported image upload: {file_name}"));
         }
-        if shade_io::is_s3_library_id(library_id) {
-            let config = self.resolve_s3_library_config(library_id)?;
-            shade_io::put_s3_object_bytes(
-                &config,
-                &s3_upload_object_key(&config, &file_name),
-                &bytes,
-            )
+        let path = self
+            .write_library_file(library_id, &file_name, &bytes, None, true)
             .await?;
-        } else {
-            self.write_library_file(library_id, &file_name, &bytes, None, true)
-                .await?;
-        }
         self.emit(AppEvent::MediaLibrariesChanged);
-        Ok(())
+        Ok(path)
     }
     pub async fn upload_media_library_path(
         &self,
         library_id: &str,
         path: &str,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         let file_path = PathBuf::from(path);
         if !file_path.is_file() {
             return Err(format!("upload path is not a file: {path}"));
@@ -876,7 +866,7 @@ impl App {
         if bytes.is_empty() {
             return Err(format!("upload file is empty: {path}"));
         }
-        if shade_io::is_s3_library_id(library_id) {
+        let uploaded = if shade_io::is_s3_library_id(library_id) {
             let config = self.resolve_s3_library_config(library_id)?;
             let modified_at = file_path
                 .metadata()
@@ -884,13 +874,10 @@ impl App {
                 .ok()
                 .map(system_time_millis)
                 .transpose()?;
-            shade_io::put_s3_object_bytes_with_atime(
-                &config,
-                &s3_upload_object_key(&config, &normalize_upload_file_name(file_name)?),
-                &bytes,
-                modified_at,
-            )
-            .await?;
+            let key = s3_upload_object_key(&config, &normalize_upload_file_name(file_name)?);
+            shade_io::put_s3_object_bytes_with_atime(&config, &key, &bytes, modified_at)
+                .await?;
+            shade_io::media_path_for_s3_object(&config.id, &key)
         } else {
             let library_root = require_local_library_path(
                 self.resolve_desktop_library_path(library_id)?,
@@ -900,9 +887,10 @@ impl App {
             self.library_scan
                 .refresh_library(library_id, library_root)
                 .await?;
-        }
+            target_path.to_string_lossy().into_owned()
+        };
         self.emit(AppEvent::MediaLibrariesChanged);
-        Ok(())
+        Ok(uploaded)
     }
     /// Copy a media item into another library by reading its original bytes
     /// (S3 download or local read) and re-uploading them to the target. Works
@@ -912,7 +900,7 @@ impl App {
         target_library_id: &str,
         source_path: &str,
         file_name: &str,
-    ) -> Result<(), String> {
+    ) -> Result<String, String> {
         let bytes = if source_path.starts_with("s3://") {
             self.load_s3_image(source_path).await?
         } else if source_path.starts_with("ccapi://") {

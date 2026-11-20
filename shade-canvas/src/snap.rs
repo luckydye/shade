@@ -188,8 +188,8 @@ pub fn compute_snap_guides(query: &SnapGuideQuery) -> Vec<SnapGuide> {
             Rect {
                 x: artboard.world_x,
                 y: artboard.world_y,
-                width: artboard.width,
-                height: artboard.height,
+                width: artboard.world_width(),
+                height: artboard.world_height(),
             },
             SnapGuideSource::Artboard,
             &format!("artboard:{},{}", artboard.world_x, artboard.world_y),

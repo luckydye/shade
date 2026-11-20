@@ -78,7 +78,7 @@ impl Overlay for TextOverlay {
         if !drag.moved {
             return;
         }
-        let scale = view.transform.scale;
+        let scale = view.scale();
         let (idx, (x, y)) = (drag.idx, drag.origin);
         let tx = x + ((pointer.position.x - drag.start.x) / scale) as f32;
         let ty = y + ((pointer.position.y - drag.start.y) / scale) as f32;

@@ -94,7 +94,7 @@ impl Overlay for BrushOverlay {
             paint_stroke(view, stroke, erase, window);
         }
         if let Some(hover) = store.canvas.hover {
-            let r = (f64::from(tools.brush.radius) * view.transform.scale).max(2.0);
+            let r = (f64::from(tools.brush.radius) * view.scale()).max(2.0);
             ring(
                 view,
                 hover,

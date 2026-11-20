@@ -154,14 +154,15 @@ pub fn paint_tile(
 
 /// Artboard-local rect -> viewport-local rect.
 pub fn screen_rect(transform: WorldTransform, artboard: &Artboard, rect: Rect) -> Rect {
+    let world = artboard.to_world(rect);
     let top_left = transform.world_to_screen(Point {
-        x: rect.x + artboard.world.x,
-        y: rect.y + artboard.world.y,
+        x: world.x,
+        y: world.y,
     });
     Rect {
         x: top_left.x,
         y: top_left.y,
-        width: rect.width * transform.scale,
-        height: rect.height * transform.scale,
+        width: world.width * transform.scale,
+        height: world.height * transform.scale,
     }
 }

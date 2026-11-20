@@ -30,14 +30,38 @@ pub type FitReference = Rect;
 /// beyond the source image.
 pub type FrameRect = Rect;
 
+/// World area every artboard is shown at, so images of different sizes read
+/// the same on the canvas (`width * height * world_scale²`).
+pub const ARTBOARD_AREA: f64 = 1600.0 * 1000.0;
+
 /// A canvas positioned in world space.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Artboard {
     pub world_x: f64,
     pub world_y: f64,
+    /// Image width of the artboard-local space.
     pub width: f64,
     pub height: f64,
+}
+
+impl Artboard {
+    /// World units per artboard-local (image) unit: the media size scaled to
+    /// [`ARTBOARD_AREA`], so every artboard reads the same size on the canvas.
+    pub fn world_scale(&self) -> f64 {
+        if !(self.width > 0.0 && self.height > 0.0) {
+            return 1.0;
+        }
+        (ARTBOARD_AREA / (self.width * self.height)).sqrt()
+    }
+
+    pub fn world_width(&self) -> f64 {
+        self.width * self.world_scale()
+    }
+
+    pub fn world_height(&self) -> f64 {
+        self.height * self.world_scale()
+    }
 }
 
 /// A rect placed on an artboard with an optional affine matrix `[a, b, c, d, e, f]`

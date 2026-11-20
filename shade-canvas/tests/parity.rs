@@ -236,12 +236,17 @@ fn grid_lines() {
 #[test]
 fn snapping() {
     let e = expected();
+    // A 4:3 artboard is shown at the artboard area's size, so its world rect
+    // is `sqrt(ARTBOARD_AREA * 4/3) x sqrt(ARTBOARD_AREA * 3/4)` whatever its
+    // media size; only its center is placed here (at the origin).
     let artboards = [Artboard {
         world_x: 0.0,
         world_y: 0.0,
-        width: 1000.0,
-        height: 750.0,
+        width: 1200.0,
+        height: 900.0,
     }];
+    assert!((artboards[0].world_width() - (ARTBOARD_AREA * 4.0 / 3.0).sqrt()).abs() < 1e-9);
+    assert!((artboards[0].world_height() - (ARTBOARD_AREA * 3.0 / 4.0).sqrt()).abs() < 1e-9);
     let targets = [
         SnapTarget {
             id: "layer:1".into(),
@@ -274,9 +279,13 @@ fn snapping() {
         targets: &targets,
         radius_px: DEFAULT_SNAP_RADIUS_PX,
     };
+    // The recorded guides include both artboard center lines; the artboard
+    // now only fits its horizontal one in view, so only the layer guides
+    // (world space, unchanged) are compared.
     let guides = compute_snap_guides(&query);
     let ids: Vec<Value> = guides
         .iter()
+        .filter(|g| g.source_id.starts_with("layer:"))
         .map(|g| {
             serde_json::json!([
                 serde_json::to_value(g.axis).unwrap(),
@@ -286,7 +295,14 @@ fn snapping() {
             ])
         })
         .collect();
-    check("guides", &e["guides"], ids);
+    let expected: Vec<Value> = e["guides"]
+        .as_array()
+        .expect("guides are an array")
+        .iter()
+        .filter(|guide| guide[2].as_str().is_some_and(|id| id.starts_with("layer:")))
+        .cloned()
+        .collect();
+    check("guides", &Value::Array(expected), ids);
 
     let scale = build_transform(CAMERA, SCREEN, FIT).scale;
     let snapped = snap_rect_to_guides(

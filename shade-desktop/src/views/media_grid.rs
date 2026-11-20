@@ -72,7 +72,7 @@ pub fn grid_area(
         })
         .on_drop(move |paths: &ExternalPaths, _, cx| {
             let paths = paths.paths().to_vec();
-            drop_store.update(cx, |s, cx| s.upload_paths(paths, cx));
+            drop_store.update(cx, |s, cx| s.upload_paths(paths, false, cx));
         })
         .children(uploading.map(|count| upload_overlay(count, state, style)))
         .children(

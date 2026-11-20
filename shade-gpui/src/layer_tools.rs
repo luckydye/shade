@@ -713,7 +713,7 @@ impl Store {
             .gradient_drag
             .as_ref()
             .expect("no gradient drag in progress");
-        let scale = view.transform.scale;
+        let scale = view.scale();
         let dx = ((local.x - drag.start.x) / scale) as f32;
         let dy = ((local.y - drag.start.y) / scale) as f32;
         self.layer_tools.gradient_draft = Some(drag.origin.dragged(drag.handle, dx, dy));
@@ -783,7 +783,7 @@ impl Store {
         }
         let at = view.to_artboard(local);
         let mut builder = FreehandStrokeBuilder::new(FreehandStrokeOptions {
-            min_distance: 1.0 / view.transform.scale,
+            min_distance: 1.0 / view.scale(),
             style: FreehandStrokeStyle {
                 color: [1.0, 1.0, 1.0, 1.0],
                 width: f64::from(self.layer_tools.brush.radius) * 2.0,

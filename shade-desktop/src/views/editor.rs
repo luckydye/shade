@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::rating::Rating;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, Icon, Sizable};
-use shade_canvas::types::{Point, Rect};
+use shade_canvas::types::Point;
 
 use crate::views::inspector::Inspector;
 use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
@@ -23,9 +23,9 @@ use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 use shade_gpui::canvas::{point, pointer, Gesture, Tool};
 use shade_gpui::icons::{ICON_BRUSH, ICON_CROP, ICON_GRADIENT, ICON_SELECT, ICON_TEXT};
 use shade_gpui::media::DraggedMedia;
-use shade_gpui::overlays::anchor::{anchor, Placement};
+use shade_gpui::overlays::anchor::{anchor_at, Placement};
 use shade_gpui::overlays::{OverlayView, OVERLAYS};
-use shade_gpui::stage::paint_stage;
+use shade_gpui::stage::{paint_stage, screen_rect};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{self, radius, spacing, Style, ACCENT};
 
@@ -182,10 +182,10 @@ pub fn opening_overlay(state: &Store, style: &Style) -> impl IntoElement {
         .justify_center()
         .bg(style.canvas_bg)
         .text_color(style.text_faint)
-        .map(|overlay| match &state.open_placeholder {
+        .map(|overlay| match &state.opening_thumbnail {
             // `img` lays itself out at the image's aspect ratio unless one is set, which
             // makes portrait images overflow the viewport.
-            Some((_, image)) => {
+            Some(image) => {
                 let screen = state.viewport.screen;
                 overlay.child(
                     img(image.clone())
@@ -321,16 +321,10 @@ pub fn artboard_chrome(
             true => state.draft_frame().expect("selected artboard has a frame"),
             false => artboard.frame,
         };
-        // Anchor in the selected artboard's local space.
-        let local = Rect {
-            x: frame.x + artboard.world.x - view.artboard.x,
-            y: frame.y + artboard.world.y - view.artboard.y,
-            ..frame
-        };
+        // Anchor on the artboard's frame as it is on screen.
+        let screen = screen_rect(view.transform, artboard, frame);
         let title_width = ARTBOARD_TITLE_MAX_WIDTH.min(
-            frame.width * view.transform.scale
-                - f64::from(ARTBOARD_CHIP_HEIGHT)
-                - ARTBOARD_CHROME_GAP,
+            screen.width - f64::from(ARTBOARD_CHIP_HEIGHT) - ARTBOARD_CHROME_GAP,
         );
         let id = artboard.id;
         let offset = Point { x: 0.0, y: -6.0 };
@@ -363,7 +357,17 @@ pub fn artboard_chrome(
                         s.begin_artboard_drag(id, point(event.position))
                     });
                 });
-            chrome.push(anchor(view, local, Placement::TOP_LEFT, offset, title));
+            chrome.push(
+                anchor_at(
+                    Point {
+                        x: screen.x + offset.x,
+                        y: screen.y + offset.y,
+                    },
+                    Placement::TOP_LEFT.origin,
+                    title,
+                )
+                .into_any_element(),
+            );
         }
         let target = entity.clone();
         let close = div()
@@ -385,7 +389,17 @@ pub fn artboard_chrome(
             .on_click(move |_, _, cx| {
                 target.update(cx, |s, cx| s.close_artboard(id, cx))
             });
-        chrome.push(anchor(view, local, Placement::TOP_RIGHT, offset, close));
+        chrome.push(
+            anchor_at(
+                Point {
+                    x: screen.x + screen.width + offset.x,
+                    y: screen.y + offset.y,
+                },
+                Placement::TOP_RIGHT.origin,
+                close,
+            )
+            .into_any_element(),
+        );
         if selected {
             if let Some((rating, _)) = state.open_image_rating() {
                 let target = entity.clone();
@@ -417,7 +431,17 @@ pub fn artboard_chrome(
                                 });
                             }),
                     );
-                chrome.push(anchor(view, local, Placement::TOP, offset, stars));
+                chrome.push(
+                    anchor_at(
+                        Point {
+                            x: screen.x + screen.width * 0.5 + offset.x,
+                            y: screen.y + offset.y,
+                        },
+                        Placement::TOP.origin,
+                        stars,
+                    )
+                    .into_any_element(),
+                );
             }
         }
     }

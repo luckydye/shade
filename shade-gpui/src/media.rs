@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    ClipboardEntry, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage,
+    ClipboardEntry, ClipboardItem, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage,
     SharedString, Task,
 };
 use image::{Frame, RgbaImage};
@@ -27,7 +27,7 @@ use shade_io::p2p::LocalPeer;
 use shade_io::{AddS3LibraryParams, Collection};
 
 use crate::canvas::OpenMode;
-use crate::store::Store;
+use crate::store::{Preview, Store};
 
 /// Minimum tile widths per zoom step (`PICTURE_GRID_ZOOM_LEVELS`).
 pub const ZOOM_LEVELS: [f32; 7] = [80., 100., 120., 160., 200., 260., 320.];
@@ -702,6 +702,8 @@ impl Store {
                         s.images = listing.items;
                         s.media.listing_complete = listing.is_complete;
                         s.refresh_display();
+                        // Thumbnail ids (snapshot suffixes) are known now.
+                        s.pump_thumbnails(cx);
                     }
                     Err(error) => s.set_status(error, cx),
                 }
@@ -927,11 +929,66 @@ impl Store {
 
     /// Decoded library thumbnail of media locator `path`, if loaded.
     pub fn thumbnail_of(&self, path: &str) -> Option<Arc<RenderImage>> {
-        let item = self.images.iter().find(|item| item.path == path)?;
-        match self.thumbnails.entries.get(&item.thumbnail_id())? {
+        match self.thumbnails.entries.get(&self.thumbnail_id_of(path))? {
             Thumbnail::Ready { image, .. } => Some(image.clone()),
             Thumbnail::Failed(_) => None,
         }
+    }
+
+    /// Thumbnail cache id of media locator `path`: the listed item's id, else
+    /// the locator itself (the loader takes any media path).
+    pub fn thumbnail_id_of(&self, path: &str) -> String {
+        self.images
+            .iter()
+            .find(|item| item.path == path)
+            .map_or_else(|| path.to_owned(), MediaItem::thumbnail_id)
+    }
+
+    /// Show the library thumbnail on every artboard without a backdrop: an
+    /// artboard renders its backdrop only while it is selected, so the others
+    /// would stay blank until first selected.
+    pub fn fill_artboard_backdrops(&mut self) {
+        let missing: Vec<(u64, String)> = self
+            .canvas
+            .artboards
+            .iter()
+            .filter(|artboard| artboard.backdrop.is_none())
+            .map(|artboard| (artboard.id, artboard.path.clone()))
+            .collect();
+        for (id, path) in missing {
+            let Some(image) = self.thumbnail_of(&path) else {
+                continue;
+            };
+            let artboard = self
+                .canvas
+                .artboards
+                .iter_mut()
+                .find(|artboard| artboard.id == id)
+                .expect("artboard listed above");
+            // The whole image: the artboard clips it to its (maybe cropped) frame.
+            artboard.backdrop = Some(Preview {
+                image,
+                region: shade_canvas::crop::full_canvas_frame(
+                    artboard.width,
+                    artboard.height,
+                ),
+                generation: 0,
+            });
+        }
+    }
+
+    /// Ids the thumbnail cache should hold: the visible grid / strip items and
+    /// the artboards still showing their thumbnail.
+    pub fn wanted_thumbnail_ids(&self) -> Vec<String> {
+        let mut ids = self.thumbnails.visible.clone();
+        ids.extend(
+            self.canvas
+                .artboards
+                .iter()
+                .filter(|artboard| artboard.backdrop.is_none())
+                .map(|artboard| self.thumbnail_id_of(&artboard.path)),
+        );
+        ids
     }
 
     pub fn open_item(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -1382,8 +1439,9 @@ impl Store {
 
     // ── Uploads ──────────────────────────────────────────────────────────
 
-    /// Upload dropped files and folders (folders contribute their images).
-    pub fn upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    /// Upload dropped files and folders (folders contribute their images);
+    /// with `open` the uploads are then added to the canvas.
+    pub fn upload_paths(&mut self, paths: Vec<PathBuf>, open: bool, cx: &mut Context<Self>) {
         self.media.upload_drag = None;
         if !self.can_write_active_library() {
             self.notify(
@@ -1417,106 +1475,105 @@ impl Store {
                         files.push(path.to_string_lossy().into_owned());
                     }
                 }
+                let mut uploaded = Vec::new();
                 for file in &files {
-                    app.upload_media_library_path(&library_id, file).await?;
+                    uploaded.push(app.upload_media_library_path(&library_id, file).await?);
                 }
                 if refresh {
                     app.refresh_library_index(&library_id).await?;
                 }
-                Ok(files.len())
+                Ok(uploaded)
             },
-            |s, count, cx| {
+            move |s, uploaded, cx| {
                 s.media.upload = None;
+                let count = uploaded.len();
                 s.notify(
                     NotificationType::Success,
                     format!("Uploaded {count} file{}", plural(count)),
                     cx,
                 );
-                s.load_images(cx);
+                s.uploaded(uploaded, open, cx);
             },
             cx,
         );
     }
 
-    /// Paste images, file paths or an image URL into the active library.
-    pub fn paste_media(&mut self, cx: &mut Context<Self>) {
-        if !self.can_write_active_library() {
-            return;
+    /// Reload the listing after an upload; with `open` also add the
+    /// uploaded media to the canvas.
+    pub fn uploaded(&mut self, paths: Vec<String>, open: bool, cx: &mut Context<Self>) {
+        self.load_images(cx);
+        if open && !paths.is_empty() {
+            let opens = paths.into_iter().map(|path| (path, OpenMode::Append)).collect();
+            self.open_media(opens, cx);
         }
-        let Some(clipboard) = cx.read_from_clipboard() else {
-            return;
+    }
+
+    /// Paste images, file paths or an image URL into the active library;
+    /// with `open` the uploads are then added to the canvas. Returns false
+    /// when the clipboard holds no media.
+    pub fn paste_media(&mut self, open: bool, cx: &mut Context<Self>) -> bool {
+        let Some(media) = cx.read_from_clipboard().and_then(|item| pasted_media(&item))
+        else {
+            return false;
         };
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system clock is before the Unix epoch")
-            .as_millis() as u64;
-        let mut files = Vec::new();
-        for entry in &clipboard.entries {
-            match entry {
-                ClipboardEntry::ExternalPaths(paths) => {
-                    return self.upload_paths(paths.paths().to_vec(), cx);
-                }
-                ClipboardEntry::Image(image) => {
-                    let Some(extension) = pasted_image_extension(image.format) else {
-                        let message = format!(
-                            "Unsupported pasted image type: {}",
-                            image.format.mime_type()
-                        );
-                        return self.set_status(message, cx);
-                    };
-                    let name = pasted_image_file_name(extension, now_ms, files.len() + 1);
-                    files.push((name, image.bytes.clone()));
-                }
-                ClipboardEntry::String(_) => {}
-            }
+        if !self.can_write_active_library() {
+            self.notify(
+                NotificationType::Warning,
+                "The selected library is readonly",
+                cx,
+            );
+            return true;
         }
         let library_id = self
             .active_library
             .clone()
             .expect("writable implies active");
         let refresh = self.active_library_entry().is_some_and(MediaLibrary::is_s3);
-        if files.is_empty() {
-            let Some(text) = clipboard.text() else {
-                return;
-            };
-            let text = text.trim().to_owned();
-            let Some(url) = transform_image_url(&text) else {
-                return;
-            };
-            let name = match filename_from_url(&text, now_ms) {
-                Ok(name) => name,
-                Err(error) => return self.set_status(error, cx),
-            };
-            self.media_job(
-                true,
-                move |app| async move {
-                    app.upload_media_library_url(&library_id, &url, &name)
-                        .await?;
-                    if refresh {
-                        app.refresh_library_index(&library_id).await?;
-                    }
-                    Ok(())
-                },
-                |s, (), cx| s.load_images(cx),
-                cx,
-            );
-            return;
-        }
+        let images = match media {
+            Ok(PastedMedia::Paths(paths)) => {
+                self.upload_paths(paths, open, cx);
+                return true;
+            }
+            Ok(PastedMedia::Images(images)) => images,
+            Ok(PastedMedia::Url { url, name }) => {
+                self.media_job(
+                    true,
+                    move |app| async move {
+                        let path = app.upload_media_library_url(&library_id, &url, &name).await?;
+                        if refresh {
+                            app.refresh_library_index(&library_id).await?;
+                        }
+                        Ok(vec![path])
+                    },
+                    move |s, paths, cx| s.uploaded(paths, open, cx),
+                    cx,
+                );
+                return true;
+            }
+            Err(error) => {
+                self.set_status(error, cx);
+                return true;
+            }
+        };
         self.media_job(
             true,
             move |app| async move {
-                for (name, bytes) in files {
-                    app.upload_media_library_file(&library_id, &name, bytes, None, true)
-                        .await?;
+                let mut paths = Vec::new();
+                for (name, bytes) in images {
+                    paths.push(
+                        app.upload_media_library_file(&library_id, &name, bytes, None, true)
+                            .await?,
+                    );
                 }
                 if refresh {
                     app.refresh_library_index(&library_id).await?;
                 }
-                Ok(())
+                Ok(paths)
             },
-            |s, (), cx| s.load_images(cx),
+            move |s, paths, cx| s.uploaded(paths, open, cx),
             cx,
         );
+        true
     }
 
     pub fn set_upload_drag(&mut self, count: Option<usize>, cx: &mut Context<Self>) {
@@ -1543,20 +1600,23 @@ impl Store {
                 *used = tick;
             }
         }
-        thumbnails.active.retain(|id, (_, handle)| {
-            let keep = ids.contains(id);
+        thumbnails.visible = ids;
+        let wanted = self.wanted_thumbnail_ids();
+        self.thumbnails.active.retain(|id, (_, handle)| {
+            let keep = wanted.contains(id);
             if !keep {
                 handle.abort();
             }
             keep
         });
-        thumbnails.visible = ids;
         self.pump_thumbnails(cx);
     }
 
     pub fn pump_thumbnails(&mut self, cx: &mut Context<Self>) {
+        self.fill_artboard_backdrops();
+        let wanted = self.wanted_thumbnail_ids();
         while self.thumbnails.active.len() < MAX_ACTIVE_THUMBNAIL_LOADS {
-            let next = self.thumbnails.visible.iter().find(|id| {
+            let next = wanted.iter().find(|id| {
                 !self.thumbnails.entries.contains_key(*id)
                     && !self.thumbnails.active.contains_key(*id)
             });
@@ -1606,6 +1666,7 @@ impl Store {
         };
         self.thumbnails.entries.insert(id, entry);
         self.evict_thumbnails();
+        // A newly decoded thumbnail may stand in for an artboard's backdrop.
         self.pump_thumbnails(cx);
         cx.notify();
     }
@@ -1641,6 +1702,49 @@ pub fn plural(count: usize) -> &'static str {
     } else {
         "s"
     }
+}
+
+/// Media found on the clipboard, ready to upload.
+pub enum PastedMedia {
+    Paths(Vec<PathBuf>),
+    /// `(file name, encoded bytes)` per image.
+    Images(Vec<(String, Vec<u8>)>),
+    Url { url: String, name: String },
+}
+
+/// The media on `clipboard`: file paths, images or an image URL. `None`
+/// when it holds none (e.g. copied edits), an error for unusable media.
+pub fn pasted_media(clipboard: &ClipboardItem) -> Option<Result<PastedMedia, String>> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock is before the Unix epoch")
+        .as_millis() as u64;
+    let mut images = Vec::new();
+    for entry in &clipboard.entries {
+        match entry {
+            ClipboardEntry::ExternalPaths(paths) => {
+                return Some(Ok(PastedMedia::Paths(paths.paths().to_vec())));
+            }
+            ClipboardEntry::Image(image) => {
+                let Some(extension) = pasted_image_extension(image.format) else {
+                    return Some(Err(format!(
+                        "Unsupported pasted image type: {}",
+                        image.format.mime_type()
+                    )));
+                };
+                let name = pasted_image_file_name(extension, now_ms, images.len() + 1);
+                images.push((name, image.bytes.clone()));
+            }
+            ClipboardEntry::String(_) => {}
+        }
+    }
+    if !images.is_empty() {
+        return Some(Ok(PastedMedia::Images(images)));
+    }
+    let text = clipboard.text()?;
+    let text = text.trim();
+    let url = transform_image_url(text)?;
+    Some(filename_from_url(text, now_ms).map(|name| PastedMedia::Url { url, name }))
 }
 
 pub fn pasted_image_extension(format: ImageFormat) -> Option<&'static str> {
