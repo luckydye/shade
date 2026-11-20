@@ -261,7 +261,7 @@ pub fn library_item(
 ) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         h_flex()
-            .w_full()
+            .overflow_hidden()
             .gap(spacing::XS4)
             .child(Icon::new(icon.clone()).text_color(style.text_muted))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))

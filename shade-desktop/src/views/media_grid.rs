@@ -377,10 +377,10 @@ pub fn thumbnail_picture(
 /// Empty grid: offline, still scanning, or nothing (matching).
 pub fn empty_state(state: &Store, style: &Style) -> impl IntoElement {
     let library = state.active_library_entry();
-    let (title, body) = if library.is_some_and(|l| l.is_offline()) {
+    let (title, body) = if library.is_some_and(|l| l.is_offline()) && state.images.is_empty() {
         (
             "This library is currently offline".to_owned(),
-            "Reconnect it to browse the images that are already cached.".to_owned(),
+            "Nothing from it has been synced yet. Reconnect it to browse its images.".to_owned(),
         )
     } else if state.media.listing.is_some() || !state.media.listing_complete {
         // A scan lists the whole bucket / tree before items arrive; its total grows meanwhile.

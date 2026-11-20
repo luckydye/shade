@@ -105,24 +105,65 @@ impl App {
         });
         Ok(())
     }
+    pub async fn is_peer_online(&self, peer_endpoint_id: &str) -> bool {
+        self.discovered_peers_by_endpoint()
+            .await
+            .contains_key(peer_endpoint_id)
+    }
+    pub async fn require_peer_online(&self, peer_endpoint_id: &str) -> Result<(), String> {
+        if self.is_peer_online(peer_endpoint_id).await {
+            return Ok(());
+        }
+        Err(format!("device {peer_endpoint_id} is offline"))
+    }
+    /// The peer's pictures: fetched live and remembered while it is online, the
+    /// last remembered listing while it is offline.
     pub async fn list_peer_pictures(
         &self,
         peer_endpoint_id: &str,
     ) -> Result<Vec<PeerPictureInfo>, String> {
-        let pictures = self
-            .require_p2p()?
-            .list_peer_pictures(peer_endpoint_id)
-            .await
-            .map_err(|error| error.to_string())?;
+        let library_id = shade_io::peer_library_id(peer_endpoint_id);
+        let pictures = if self.is_peer_online(peer_endpoint_id).await {
+            let mut pictures: Vec<shade_io::IndexedLibraryImage> = self
+                .require_p2p()?
+                .list_peer_pictures(peer_endpoint_id)
+                .await
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|picture| shade_io::IndexedLibraryImage {
+                    path: picture.id,
+                    name: picture.name,
+                    modified_at: picture.modified_at,
+                    rating: None,
+                })
+                .collect();
+            shade_io::sort_indexed_library_items(&mut pictures);
+            shade_io::replace_persisted_library_index_by_root(
+                &self.library_index_db,
+                &library_id,
+                peer_endpoint_id,
+                &pictures,
+            )
+            .await?;
+            pictures
+        } else {
+            shade_io::load_persisted_library_index_by_root(
+                &self.library_index_db,
+                &library_id,
+                peer_endpoint_id,
+            )
+            .await?
+            .map_or_else(Vec::new, |index| index.items)
+        };
         let snapshot_ids = self.snapshot_ids_by_source_name().await?;
         let fingerprints = self.fingerprints_by_source_name().await?;
         Ok(pictures
             .into_iter()
             .map(|picture| {
-                let latest_snapshot_id = snapshot_ids.get(&picture.id).cloned();
+                let latest_snapshot_id = snapshot_ids.get(&picture.path).cloned();
                 PeerPictureInfo {
-                    fingerprint: fingerprints.get(&picture.id).cloned(),
-                    id: picture.id,
+                    fingerprint: fingerprints.get(&picture.path).cloned(),
+                    id: picture.path,
                     name: picture.name,
                     modified_at: picture.modified_at,
                     has_snapshots: latest_snapshot_id.is_some(),

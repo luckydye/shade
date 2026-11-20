@@ -86,6 +86,7 @@ impl App {
     }
     pub async fn load_peer_thumbnail(&self, peer_path: &str) -> Result<Vec<u8>, String> {
         let (peer_id, picture_id) = shade_io::parse_peer_media_path(peer_path)?;
+        self.require_peer_online(peer_id).await?;
         self.require_p2p()?
             .get_peer_thumbnail(peer_id, picture_id)
             .await
@@ -156,6 +157,7 @@ impl App {
     /// Encoded bytes of a paired peer's picture (`peer://<peer>/<id>`).
     pub async fn load_peer_media_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let (peer_id, picture_id) = shade_io::parse_peer_media_path(path)?;
+        self.require_peer_online(peer_id).await?;
         self.require_p2p()?
             .get_peer_image_bytes(peer_id, picture_id)
             .await

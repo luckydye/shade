@@ -392,7 +392,7 @@ impl App {
                         discovered
                             .map(|peer| peer.name.as_str())
                             .or(config.name.as_deref())
-                            .unwrap_or(config.peer_id.as_str()),
+                            .unwrap_or("Unnamed device"),
                         discovered.is_some(),
                     ));
                 }
@@ -973,7 +973,11 @@ impl App {
                     .await?;
                 self.s3_library_scan.remove_library(id)?;
             }
-            shade_io::LibraryConfig::Camera(_) | shade_io::LibraryConfig::Peer(_) => {}
+            shade_io::LibraryConfig::Peer(_) => {
+                shade_io::delete_persisted_library_index(&self.library_index_db, id)
+                    .await?;
+            }
+            shade_io::LibraryConfig::Camera(_) => {}
         }
         self.emit(AppEvent::MediaLibrariesChanged);
         Ok(())

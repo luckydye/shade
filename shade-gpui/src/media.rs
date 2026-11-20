@@ -345,6 +345,11 @@ impl Store {
                 if online(&s.media.peers) != online(&snapshot.peers) {
                     s.media.peers = snapshot.peers;
                     s.load_libraries(cx);
+                    // A peer library lists live while online and from its
+                    // remembered listing while offline.
+                    if s.active_library.as_deref().is_some_and(|id| id.starts_with("peer:")) {
+                        s.load_images(cx);
+                    }
                     cx.notify();
                 }
             });
