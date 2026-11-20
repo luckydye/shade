@@ -519,6 +519,22 @@ impl App {
     ) -> Result<(Vec<u8>, u32, u32), String> {
         let request = export_render_request(&stack, canvas_width, canvas_height)?;
         let (width, height) = (request.target_width, request.target_height);
+        let pixels = self
+            .render_request(stack, sources, canvas_width, canvas_height, request)
+            .await?;
+        Ok((pixels, width, height))
+    }
+
+    /// Render `stack` on the render worker with an explicit request; RGBA8 of
+    /// the request's target size.
+    pub async fn render_request(
+        &self,
+        stack: LayerStack,
+        sources: ImageSources,
+        canvas_width: u32,
+        canvas_height: u32,
+        request: PreviewRenderRequest,
+    ) -> Result<Vec<u8>, String> {
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         self.render_sender
             .send(RenderJob::Export {
@@ -530,7 +546,6 @@ impl App {
                 response: response_tx,
             })
             .map_err(|e| e.to_string())?;
-        let pixels = response_rx.await.map_err(|e| e.to_string())??;
-        Ok((pixels, width, height))
+        response_rx.await.map_err(|e| e.to_string())?
     }
 }

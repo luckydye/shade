@@ -147,6 +147,8 @@ function getLayerMaskDisplayName(layer: LayerInfo) {
       return "Radial Mask";
     case "brush":
       return "Brush Mask";
+    case "subject":
+      return "Subject Mask";
     default:
       throw new Error(`unknown mask kind: ${String(layer.mask_params.kind)}`);
   }
@@ -2022,7 +2024,46 @@ export const Inspector: Component = () => {
                   >
                     {getLayerMaskDisplayName(layer)}
                   </Button>
-                  <span />
+                  <Button
+                    type="button"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void layers.setMaskInverted(
+                        realIdx,
+                        !layer.mask_inverted,
+                      );
+                    }}
+                    class={`inline-flex h-4 w-4 items-center justify-center transition-colors focus-visible:outline-none ${
+                      layer.mask_inverted
+                        ? "style-text"
+                        : "style-text-faint hover:style-text"
+                    }`}
+                    title={
+                      layer.mask_inverted
+                        ? "Mask is inverted: show only the masked area"
+                        : "Invert mask"
+                    }
+                    aria-pressed={layer.mask_inverted === true}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      class="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="1.8"
+                      aria-hidden="true"
+                    >
+                      <rect x="4" y="4" width="16" height="16" rx="2" />
+                      <path
+                        d="M4 20 20 4v14a2 2 0 0 1-2 2H4Z"
+                        fill="currentColor"
+                        stroke="none"
+                      />
+                    </svg>
+                  </Button>
                   <Button
                     type="button"
                     onPointerDown={(event) => event.stopPropagation()}
@@ -2033,7 +2074,7 @@ export const Inspector: Component = () => {
                     class="inline-flex h-4 w-4 items-center justify-center style-text-faint transition-colors hover:text-(--style-text-danger) focus-visible:outline-none"
                     title="Remove mask"
                   >
-                    x
+                    <span class="h-4 w-4" innerHTML={trashSvg} />
                   </Button>
                 </div>
               </Show>

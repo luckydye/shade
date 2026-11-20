@@ -106,9 +106,6 @@ pub struct Store {
     /// drained by the root view, which owns `&mut Window`.
     pub pending_drops: Vec<Arc<RenderImage>>,
     pub opening: bool,
-    /// Library thumbnail of the locator being opened, shown until the
-    /// original has rendered.
-    pub opening_thumbnail: Option<Arc<RenderImage>>,
     pub status: Option<SharedString>,
     /// Toasts waiting for the root view to show them (`toasts::flush`).
     pub pending_toasts: Vec<crate::toasts::Toast>,
@@ -168,7 +165,6 @@ impl Store {
             min_preview_generation: 0,
             pending_drops: Vec::new(),
             opening: false,
-            opening_thumbnail: None,
             status: None,
             pending_toasts: Vec::new(),
             progress: Default::default(),
@@ -304,7 +300,6 @@ impl Store {
                 self.artboard_opened();
                 self.pump_thumbnails(cx);
                 self.opening = false;
-                self.opening_thumbnail = None;
                 match self.restoring {
                     0 => self.view = View::Editor,
                     _ => self.restoring -= 1,
@@ -620,6 +615,12 @@ impl Store {
     }
 
     pub fn status_text(&self) -> SharedString {
+        if self.layer_tools.subject_pending {
+            return "Picking subject…".into();
+        }
+        if self.canvas.tool == crate::canvas::Tool::Subject {
+            return "Click the subject · Alt-click to remove".into();
+        }
         if let Some(status) = &self.status {
             return status.clone();
         }
@@ -664,16 +665,25 @@ impl Store {
             .position(|image| image.source_name() == source)
     }
 
-    /// Rating of the open document's library item, with the id it is stored
-    /// under. `None` when the document is not part of the active library.
-    pub fn open_image_rating(&self) -> Option<(Option<u8>, &str)> {
-        let item = &self.images[self.open_image_index()?];
+    /// Rating of media locator `path`, with the id it is stored under. `None`
+    /// when it is not part of the active library.
+    pub fn image_rating(&self, path: &str) -> Option<(Option<u8>, &str)> {
+        let source = shade_app::media::media_source_name(path);
+        let item = self
+            .images
+            .iter()
+            .find(|item| item.source_name() == source)?;
         Some((item.rating, item.metadata_fingerprint()?))
     }
 
-    /// Store the open document's rating; `None` clears it.
-    pub fn set_open_image_rating(&mut self, rating: Option<u8>, cx: &mut Context<Self>) {
-        let Some((_, id)) = self.open_image_rating() else {
+    /// Store the rating of media locator `path`; `None` clears it.
+    pub fn set_image_rating(
+        &mut self,
+        path: &str,
+        rating: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, id)) = self.image_rating(path) else {
             return;
         };
         let id = id.to_owned();

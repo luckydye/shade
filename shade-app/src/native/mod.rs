@@ -15,6 +15,7 @@ pub mod presets;
 pub mod preview;
 pub mod render;
 pub mod snapshots;
+pub mod subject;
 pub mod sync;
 pub mod tagging_worker;
 pub mod thumbnail_progress;

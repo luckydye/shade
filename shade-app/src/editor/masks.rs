@@ -21,6 +21,11 @@ pub struct RemoveMaskParams {
     pub layer_idx: usize,
 }
 #[derive(Serialize, Deserialize, Debug)]
+pub struct SetMaskInvertedParams {
+    pub layer_idx: usize,
+    pub inverted: bool,
+}
+#[derive(Serialize, Deserialize, Debug)]
 pub struct CreateBrushMaskParams {
     pub layer_idx: usize,
 }
@@ -38,6 +43,14 @@ pub struct GetMaskThumbnailParams {
     pub layer_idx: usize,
     pub max_w: u32,
     pub max_h: u32,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct ApplySubjectMaskParams {
+    pub layer_idx: usize,
+    pub width: u32,
+    pub height: u32,
+    /// Tightly packed R8 alpha, canvas-sized.
+    pub pixels: Vec<u8>,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MaskThumbnail {
@@ -78,6 +91,22 @@ impl EditorState {
     pub fn remove_mask(&mut self, params: RemoveMaskParams) -> Result<(), String> {
         self.layer_mut(params.layer_idx)?;
         self.stack.remove_mask(params.layer_idx);
+        Ok(())
+    }
+
+    /// Flip how the layer's mask is interpreted when compositing.
+    pub fn set_mask_inverted(
+        &mut self,
+        params: SetMaskInvertedParams,
+    ) -> Result<(), String> {
+        let layer = self.layer_mut(params.layer_idx)?;
+        if layer.mask.is_none() {
+            return Err("layer has no mask".into());
+        }
+        if layer.mask_inverted != params.inverted {
+            layer.mask_inverted = params.inverted;
+            self.stack.generation += 1;
+        }
         Ok(())
     }
 
@@ -122,6 +151,30 @@ impl EditorState {
             params.erase,
         );
         self.stack.generation += 1;
+        Ok(())
+    }
+
+    /// Install a subject mask produced by the segmenter. `pixels` is a
+    /// canvas-sized R8 alpha buffer; the params embed its PNG so the mask
+    /// survives reload and sync.
+    pub fn apply_subject_mask(
+        &mut self,
+        params: ApplySubjectMaskParams,
+    ) -> Result<(), String> {
+        if (params.width, params.height) != (self.canvas_width, self.canvas_height) {
+            return Err(format!(
+                "subject mask is {}x{}, canvas is {}x{}",
+                params.width, params.height, self.canvas_width, self.canvas_height
+            ));
+        }
+        self.layer_mut(params.layer_idx)?;
+        let mask = MaskData::from_r8(params.width, params.height, params.pixels)?;
+        let mp = MaskParams::Subject {
+            width: params.width,
+            height: params.height,
+            pixels: mask.encode_png(),
+        };
+        self.stack.set_mask_with_params(params.layer_idx, mask, mp);
         Ok(())
     }
 

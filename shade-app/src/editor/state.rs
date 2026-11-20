@@ -182,6 +182,14 @@ pub fn restore_masks_from_params(
                 errors.push(format!("layer {i}: brush mask could not be restored: {e}"));
                 shade_lib::MaskData::new_empty(*bw, *bh)
             }),
+            shade_lib::MaskParams::Subject {
+                width: bw,
+                height: bh,
+                pixels,
+            } => shade_lib::MaskData::decode_png(pixels, *bw, *bh).unwrap_or_else(|e| {
+                errors.push(format!("layer {i}: subject mask could not be restored: {e}"));
+                shade_lib::MaskData::new_empty(*bw, *bh)
+            }),
         };
         stack.set_mask_with_params(i, mask, params.clone());
     }
@@ -503,6 +511,7 @@ impl EditorState {
                 opacity: l.opacity,
                 blend_mode: format!("{:?}", l.blend_mode),
                 has_mask: l.mask.is_some(),
+                mask_inverted: l.mask_inverted,
                 mask_params: l
                     .mask
                     .and_then(|id| self.stack.mask_params.get(&id))

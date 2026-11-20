@@ -134,7 +134,7 @@ export interface LsCurveValues {
 }
 
 export interface MaskParamsInfo {
-  kind: "linear" | "radial" | "brush";
+  kind: "linear" | "radial" | "brush" | "subject";
   x1?: number | null;
   y1?: number | null;
   x2?: number | null;
@@ -155,6 +155,7 @@ export interface LayerInfo {
   opacity: number;
   blend_mode?: string;
   has_mask?: boolean;
+  mask_inverted?: boolean;
   mask_params?: MaskParamsInfo | null;
   adjustments?: AdjustmentValues | null;
   transform?: ImageTransformValues | null;
@@ -475,6 +476,7 @@ export type EditorMutationRequest =
   | ({ type: "apply_edit" } & ApplyEditPayload)
   | ({ type: "apply_gradient_mask" } & ApplyGradientMaskPayload)
   | { type: "remove_mask"; layer_idx: number }
+  | { type: "set_mask_inverted"; layer_idx: number; inverted: boolean }
   | { type: "create_brush_mask"; layer_idx: number }
   | ({ type: "stamp_brush_mask" } & StampBrushMaskPayload)
   | { type: "add_text_layer"; content: string; font_id: number; size_px: number }

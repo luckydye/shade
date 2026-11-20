@@ -8,6 +8,10 @@ gpui = { package = "gpui-pre", version = "=0.3.11" }
 gpui-component = "0.9.0"
 # Icon SVGs drawn inside gpui-component controls (already a gpui-component dependency).
 gpui-kit-assets = "0.9.0"
+# `gpui-kit-assets` loads its SVGs through `rust-embed`, which in debug builds
+# reads them from this machine's source tree — a path that does not exist on a
+# phone. Embed them in debug builds too so buttons keep their icons on device.
+rust-embed = { version = "8.11.0", features = ["debug-embed"] }
 shade-gpui = { path = "../shade-gpui" }
 shade-app = { path = "../shade-app" }
 shade-canvas = { path = "../shade-canvas" }

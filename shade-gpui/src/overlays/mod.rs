@@ -20,7 +20,9 @@ pub mod anchor;
 pub mod brush;
 pub mod frame;
 pub mod gradient_mask;
+pub mod mask_overlay;
 pub mod snap;
+pub mod subject;
 pub mod text;
 pub mod transform;
 pub mod white_balance;
@@ -82,7 +84,9 @@ pub trait Overlay: Sync {
 pub static OVERLAYS: &[&dyn Overlay] = &[
     &white_balance::WhiteBalancePickerOverlay,
     &text::TextOverlay,
+    &mask_overlay::MaskOverlayPainter,
     &brush::BrushOverlay,
+    &subject::SubjectOverlay,
     &gradient_mask::GradientMaskOverlay,
     &transform::ImageTransformOverlay,
     &frame::FrameOverlay,

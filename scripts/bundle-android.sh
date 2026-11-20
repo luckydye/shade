@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build shade-mobile for Android (arm64) and assemble a signed APK at
 # target/aarch64-linux-android/<profile>/bundle/Shade.apk, without Gradle:
-# the app is a NativeActivity plus a few Java helpers (shade-mobile/android),
+# the app is a NativeActivity subclass plus a few Java helpers (shade-mobile/android),
 # so the SDK build tools compile and package everything directly.
 # Usage: bundle-android.sh [--release] [extra cargo build args]
 set -euo pipefail
@@ -105,7 +105,7 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
     <!-- Every configuration change the app can take without being recreated:
          a recreated activity restarts the app process (see shade-mobile/src/android.rs). -->
     <activity
-        android:name="android.app.NativeActivity"
+        android:name="dev.gpui.mobile.GpuiInputActivity"
         android:exported="true"
         android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode|mcc|mnc|touchscreen|grammaticalGender"

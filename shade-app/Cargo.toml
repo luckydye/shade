@@ -22,6 +22,7 @@ native = [
     "dep:libsql",
     "dep:log",
     "dep:shade-io",
+    "dep:shade-segmentation",
     "dep:shade-tagging",
     "dep:tokio",
     "dep:uuid",
@@ -40,6 +41,7 @@ iroh = { version = "0.96.1", features = ["address-lookup-mdns"], optional = true
 libsql = { version = "0.6", optional = true }
 log = { workspace = true, optional = true }
 shade-io = { path = "../shade-io", optional = true }
+shade-segmentation = { path = "../shade-segmentation", optional = true }
 shade-tagging = { path = "../shade-tagging", optional = true }
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }

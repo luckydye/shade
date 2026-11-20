@@ -108,7 +108,10 @@ pub struct Renderer {
     /// A group member's mask multiplied with its group's mask, by (member,
     /// group) mask id, with the pixels it was built from.
     pub combined_mask_textures: RefCell<
-        HashMap<(shade_lib::MaskId, shade_lib::MaskId), (Arc<[u8]>, Arc<[u8]>, Arc<wgpu::Texture>)>,
+        HashMap<
+            (shade_lib::MaskId, shade_lib::MaskId, bool, bool),
+            (Arc<[u8]>, Arc<[u8]>, Arc<wgpu::Texture>),
+        >,
     >,
     readback_buffer_pool: Mutex<ReadbackBufferPool>,
 }
@@ -607,18 +610,34 @@ impl Renderer {
 
     /// Mask layer `idx` composites through: its own mask, its group's mask,
     /// or both multiplied.
-    pub fn layer_mask_texture(&self, stack: &LayerStack, idx: usize) -> Option<Arc<wgpu::Texture>> {
-        let mask = |id: Option<shade_lib::MaskId>| id.and_then(|id| Some((id, stack.masks.get(&id)?)));
-        let own = mask(stack.layers[idx].mask);
-        let group = mask(stack.group_of(idx).and_then(|header| stack.layers[header].mask));
+    pub fn layer_mask_texture(
+        &self,
+        stack: &LayerStack,
+        idx: usize,
+    ) -> Option<(Arc<wgpu::Texture>, bool)> {
+        let layer = &stack.layers[idx];
+        let own = layer.mask.and_then(|id| {
+            Some((id, stack.masks.get(&id)?, layer.mask_inverted))
+        });
+        let group = stack.group_of(idx).and_then(|header| {
+            let group = &stack.layers[header];
+            let id = group.mask?;
+            Some((id, stack.masks.get(&id)?, group.mask_inverted))
+        });
         match (own, group) {
             (None, None) => None,
-            (Some((id, data)), None) | (None, Some((id, data))) => Some(self.cached_mask_texture(id, data)),
-            (Some((own_id, own)), Some((group_id, group))) => {
+            (Some((id, data, inverted)), None) => {
+                Some((self.cached_mask_texture(id, data), inverted))
+            }
+            (None, Some((id, data, inverted))) => {
+                Some((self.cached_mask_texture(id, data), inverted))
+            }
+            (Some((own_id, own, own_inverted)), Some((group_id, group, group_inverted))) => {
+                let key = (own_id, group_id, own_inverted, group_inverted);
                 let mut cache = self.combined_mask_textures.borrow_mut();
-                if let Some((a, b, texture)) = cache.get(&(own_id, group_id)) {
+                if let Some((a, b, texture)) = cache.get(&key) {
                     if Arc::ptr_eq(a, &own.pixels) && Arc::ptr_eq(b, &group.pixels) {
-                        return Some(texture.clone());
+                        return Some((texture.clone(), false));
                     }
                 }
                 assert_eq!(
@@ -630,7 +649,11 @@ impl Renderer {
                     .pixels
                     .iter()
                     .zip(group.pixels.iter())
-                    .map(|(&a, &b)| ((u16::from(a) * u16::from(b) + 127) / 255) as u8)
+                    .map(|(&a, &b)| {
+                        let a = if own_inverted { 255 - a } else { a };
+                        let b = if group_inverted { 255 - b } else { b };
+                        ((u16::from(a) * u16::from(b) + 127) / 255) as u8
+                    })
                     .collect();
                 let texture = Arc::new(upload_mask_texture(
                     &self.ctx.device,
@@ -639,8 +662,11 @@ impl Renderer {
                     own.width,
                     own.height,
                 ));
-                cache.insert((own_id, group_id), (own.pixels.clone(), group.pixels.clone(), texture.clone()));
-                Some(texture)
+                cache.insert(
+                    key,
+                    (own.pixels.clone(), group.pixels.clone(), texture.clone()),
+                );
+                Some((texture, false))
             }
         }
     }
@@ -1075,17 +1101,22 @@ impl Renderer {
             // resolution. The composite shader projects each output texel through
             // `crop` into mask space and bilinearly samples it, so the mask is no
             // longer pre-resampled to the preview size with nearest-neighbour.
-            let mask_tex_opt = self.layer_mask_texture(stack, idx);
+            let (mask_tex_opt, invert_mask) =
+                match self.layer_mask_texture(stack, idx) {
+                    Some((texture, inverted)) => (Some(texture), inverted),
+                    None => (None, false),
+                };
 
             // 2c. Build composite params.
-            let has_mask = if mask_tex_opt.is_some() { 1u32 } else { 0u32 };
+            let mask_flags = u32::from(mask_tex_opt.is_some())
+                | (u32::from(invert_mask) << 1);
             // Only the text pipeline writes a premultiplied layer texture; every
             // other layer type ends up with straight-alpha ACEScct pixels.
             let layer_premultiplied = matches!(entry.layer, Layer::Text { .. }) as u32;
             let composite_params = CompositeUniform {
                 opacity: entry.opacity,
                 blend_mode: entry.blend_mode.to_u32(),
-                has_mask,
+                mask_flags,
                 layer_premultiplied,
                 crop: [crop.x, crop.y, crop.width, crop.height],
             };

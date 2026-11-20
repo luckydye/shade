@@ -17,6 +17,7 @@ export interface LayerInfo {
   opacity: number;
   blend_mode?: string;
   has_mask?: boolean;
+  mask_inverted?: boolean;
   mask_params?: MaskParamsInfo | null;
   adjustments?: AdjustmentValues | null;
   transform?: ImageTransformValues | null;

@@ -64,6 +64,7 @@ enum Mutation {
     ApplyEdit(EditParams),
     ApplyGradientMask(GradientMaskParams),
     RemoveMask(RemoveMaskParams),
+    SetMaskInverted(SetMaskInvertedParams),
     CreateBrushMask(CreateBrushMaskParams),
     StampBrushMask(StampBrushMaskParams),
     AddTextLayer(AddTextLayerParams),
@@ -110,6 +111,7 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String
         Mutation::ApplyEdit(p) => st.apply_edit(p),
         Mutation::ApplyGradientMask(p) => st.apply_gradient_mask(p),
         Mutation::RemoveMask(p) => st.remove_mask(p),
+    Mutation::SetMaskInverted(p) => st.set_mask_inverted(p),
         Mutation::CreateBrushMask(p) => st.create_brush_mask(p),
         Mutation::StampBrushMask(p) => st.stamp_brush_mask(p),
         Mutation::AddTextLayer(p) => {

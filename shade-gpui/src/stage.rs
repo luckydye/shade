@@ -7,7 +7,7 @@ use shade_canvas::grid::{world_grid_lines, GridLevel};
 use shade_canvas::types::{Point, Rect, WorldTransform};
 
 use crate::canvas::{Artboard, Tool};
-use crate::overlays::{rgba, OverlayView, OVERLAYS};
+use crate::overlays::{rgba, OVERLAYS};
 use crate::store::{Preview, Store};
 use crate::theme::{self, Style, ACCENT};
 
@@ -38,20 +38,32 @@ pub fn paint_stage(
     cx: &mut App,
 ) {
     let state = store.read(cx);
-    let Some(view) = state.overlay_view() else {
+    // The artboards keep painting while another document loads (no artboard
+    // is selected then); only the overlays need one.
+    let Some(transform) = state.world_transform() else {
         return;
+    };
+    let origin = state.viewport.origin;
+    let window_bounds = |rect: Rect| {
+        gpui::Bounds::new(
+            gpui::point(
+                px((rect.x + origin.x) as f32),
+                px((rect.y + origin.y) as f32),
+            ),
+            gpui::size(px(rect.width as f32), px(rect.height as f32)),
+        )
     };
     let style = *cx.global::<Style>();
     // The grid covers the whole stage, also behind the panels: lay it out
     // for the stage rather than the viewport area.
     let (left, top) = (
-        f64::from(f32::from(bounds.origin.x)) - view.origin.x,
-        f64::from(f32::from(bounds.origin.y)) - view.origin.y,
+        f64::from(f32::from(bounds.origin.x)) - origin.x,
+        f64::from(f32::from(bounds.origin.y)) - origin.y,
     );
     let stage = WorldTransform {
-        dx: view.transform.dx - left,
-        dy: view.transform.dy - top,
-        ..view.transform
+        dx: transform.dx - left,
+        dy: transform.dy - top,
+        ..transform
     };
     let stage_size = shade_canvas::types::Size {
         width: f64::from(f32::from(bounds.size.width)),
@@ -88,16 +100,16 @@ pub fn paint_stage(
             true => state.crop_view_bounds(frame),
             false => frame,
         };
-        let clip_bounds = view.window_bounds(screen_rect(view.transform, artboard, clip));
+        let clip_bounds = window_bounds(screen_rect(transform, artboard, clip));
         let preview = selected.then_some(state.preview.as_ref()).flatten();
         if artboard.backdrop.is_none() && preview.is_none() {
             window.paint_quad(gpui::fill(clip_bounds, style.surface_inactive));
         }
         for tile in artboard.backdrop.iter().chain(preview) {
-            paint_tile(window, &view, artboard, tile, clip_bounds);
+            paint_tile(window, transform, origin, artboard, tile, clip_bounds);
         }
         window.paint_quad(gpui::outline(
-            view.window_bounds(screen_rect(view.transform, artboard, frame)),
+            window_bounds(screen_rect(transform, artboard, frame)),
             gpui::hsla(0., 0., 148. / 255., 0.7),
             BorderStyle::Solid,
         ));
@@ -113,12 +125,12 @@ pub fn paint_stage(
             state.thumbnail_of(&preview.path),
             state.drop_preview_size(&preview.path),
         ) {
-            let top_left = view.transform.world_to_screen(Point {
+            let top_left = transform.world_to_screen(Point {
                 x: preview.at.x - width / 2.,
                 y: preview.at.y - height / 2.,
             });
-            let scale = view.transform.scale;
-            let bounds = view.window_bounds(Rect {
+            let scale = transform.scale;
+            let bounds = window_bounds(Rect {
                 x: top_left.x,
                 y: top_left.y,
                 width: width * scale,
@@ -134,19 +146,29 @@ pub fn paint_stage(
             ));
         }
     }
-    for overlay in OVERLAYS {
-        overlay.paint(state, &view, window, cx);
+    if let Some(view) = state.overlay_view() {
+        for overlay in OVERLAYS {
+            overlay.paint(state, &view, window, cx);
+        }
     }
 }
 
 pub fn paint_tile(
     window: &mut Window,
-    view: &OverlayView,
+    transform: WorldTransform,
+    origin: Point,
     artboard: &Artboard,
     tile: &Preview,
     clip: Bounds<Pixels>,
 ) {
-    let placed = view.window_bounds(screen_rect(view.transform, artboard, tile.region));
+    let rect = screen_rect(transform, artboard, tile.region);
+    let placed = gpui::Bounds::new(
+        gpui::point(
+            px((rect.x + origin.x) as f32),
+            px((rect.y + origin.y) as f32),
+        ),
+        gpui::size(px(rect.width as f32), px(rect.height as f32)),
+    );
     window
         .paint_image(clip, placed, (0.).into(), tile.image.clone(), 0, false)
         .expect("failed to paint preview tile");

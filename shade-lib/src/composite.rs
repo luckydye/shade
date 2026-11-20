@@ -18,7 +18,8 @@ const COMPOSITE_WGSL: &str = include_str!("../shaders/composite.wgsl");
 pub struct CompositeUniform {
     pub opacity: f32,
     pub blend_mode: u32,
-    pub has_mask: u32,
+    /// Bit 0: the layer has a mask. Bit 1: invert the sampled mask.
+    pub mask_flags: u32,
     /// `1` when the layer texture stores premultiplied ACEScct (text layers),
     /// `0` for straight-alpha ACEScct (image, adjustment results). The
     /// premultiplied path decodes to linear AP1 before blending so glyph
@@ -27,7 +28,8 @@ pub struct CompositeUniform {
     pub layer_premultiplied: u32,
     /// Canvas-pixel region this composite target covers: `[x, y, width, height]`.
     /// The shader projects each output texel through this crop into the
-    /// full-resolution mask and bilinearly samples it. Ignored when `has_mask` is 0.
+    /// full-resolution mask and bilinearly samples it. Ignored when bit 0 of
+    /// `mask_flags` is clear.
     pub crop: [f32; 4],
 }
 

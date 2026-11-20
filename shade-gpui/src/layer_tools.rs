@@ -1,5 +1,5 @@
-//! Layers panel, mask (gradient + brush) and text tool state, and the store
-//! operations behind them. Views in `views/layers_panel.rs`,
+//! Layers panel, mask (gradient, brush, subject) and text tool state, and the
+//! store operations behind them. Views in `views/layers_panel.rs`,
 //! `views/text_style.rs`, `views/layer_controls.rs` and the gradient mask,
 //! brush and text overlays in `overlays/` only read this and call these
 //! methods. The active tool is `canvas.tool`, the pointer `canvas.hover`.
@@ -15,9 +15,9 @@ use shade_app::editor::{
     AddFontParams, AddTextLayerParams, CreateBrushMaskParams, DeleteLayerParams,
     FontInfo, GetMaskThumbnailParams, GradientMaskParams, GroupCollapsedParams,
     GroupLayerParams, LayerOpacityParams, LayerVisibility, MaskParamsInfo,
-    MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetTextTransformParams,
-    StampBrushMaskParams, StepLayerParams, TextLayerValues, UngroupParams,
-    UpdateTextContentParams, UpdateTextStyleParams,
+    MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetMaskInvertedParams,
+    SetTextTransformParams, StampBrushMaskParams, StepLayerParams, TextLayerValues,
+    UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
 use shade_canvas::freehand::{
@@ -246,6 +246,8 @@ pub struct LayerTools {
     pub mask_thumbnails: HashMap<usize, (u64, Arc<RenderImage>)>,
     pub gradient_drag: Option<GradientDrag>,
     pub gradient_draft: Option<GradientShape>,
+    /// A subject pick is running; the tile shows a spinner.
+    pub subject_pending: bool,
     pub editing_text: Option<usize>,
     /// A text layer being moved with the select tool.
     pub text_drag: Option<TextDrag>,
@@ -322,7 +324,10 @@ impl Store {
         let image = self
             .layer_info(idx)
             .is_some_and(|layer| layer.kind == "image");
-        if image || self.canvas.tool == Tool::Gradient {
+        if self.canvas.tool == Tool::Subject {
+            // Keep picking, but start from clicks on the newly selected layer.
+            self.core.app.subject.reset_points();
+        } else if image || self.canvas.tool == Tool::Gradient {
             self.put_tool(Tool::Select);
         }
         cx.notify();
@@ -335,6 +340,11 @@ impl Store {
             .layer_info(idx)
             .and_then(|l| l.mask_params.as_ref())
             .map(|p| p.kind.as_str());
+        if kind == Some("subject") {
+            // Continue refining this subject mask with clicks.
+            self.set_tool(Tool::Subject, cx);
+            return;
+        }
         self.put_tool(match kind {
             Some("brush") => Tool::Brush,
             Some(_) => Tool::Gradient,
@@ -527,6 +537,7 @@ impl Store {
         let layer = self.layer_info_mut(layer_idx);
         layer.has_mask = false;
         layer.mask_params = None;
+        layer.mask_inverted = false;
         if self.selected_layer == Some(layer_idx) {
             self.layer_tools.mask_selected = false;
             self.put_tool(Tool::Select);
@@ -538,9 +549,30 @@ impl Store {
         cx.notify();
     }
 
+    /// Flip how layer `layer_idx`'s mask is interpreted, as its own undo step.
+    pub fn toggle_mask_inverted(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        let inverted = {
+            let layer = self.layer_info_mut(layer_idx);
+            if !layer.has_mask {
+                return;
+            }
+            layer.mask_inverted = !layer.mask_inverted;
+            layer.mask_inverted
+        };
+        self.queue(move |app| async move {
+            app.editor().set_mask_inverted(SetMaskInvertedParams {
+                layer_idx,
+                inverted,
+            })?;
+            app.commit_editor_change_step().await.map(|_| ())
+        });
+        cx.notify();
+    }
+
     /// Drop per-document tool state when another image opens.
     pub fn reset_layer_tools_for_document(&mut self) {
         self.clear_mask_thumbnails();
+        self.core.app.subject.clear();
         if let Some(overlay) = self.layer_tools.mask_overlay.take() {
             self.pending_drops.push(overlay.image);
         }
@@ -551,6 +583,7 @@ impl Store {
         tools.mask_overlay_request = None;
         tools.gradient_drag = None;
         tools.gradient_draft = None;
+        tools.subject_pending = false;
         tools.editing_text = None;
         tools.text_drag = None;
         tools.fonts.clear();
@@ -732,6 +765,54 @@ impl Store {
         cx.notify();
     }
 
+    // ── Subject masks ───────────────────────────────────────────────────
+
+    /// The subject picker reacts to clicks on the viewport.
+    pub fn subject_active(&self) -> bool {
+        self.canvas.tool == Tool::Subject
+    }
+
+    /// Pick the object under a viewport click and install the refined mask on
+    /// the selected layer. `positive = false` (Alt) removes the clicked area.
+    pub fn add_subject_point(
+        &mut self,
+        view: &OverlayView,
+        local: Point,
+        positive: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(layer_idx) = self.selected_layer else {
+            return;
+        };
+        let at = view.to_artboard(local);
+        self.layer_tools.subject_pending = true;
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        self.queue(move |app| async move {
+            let _ = sender.send(
+                app.add_subject_point(layer_idx, at.x as f32, at.y as f32, positive)
+                    .await,
+            );
+            Ok(())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = receiver.await;
+            this.update(cx, |s, cx| {
+                s.layer_tools.subject_pending = false;
+                match result {
+                    Ok(Ok(())) => s.refresh_mask_thumbnails(),
+                    Ok(Err(error)) => s.set_status(error, cx),
+                    Err(_) => {
+                        s.set_status("Subject picking was interrupted.".into(), cx)
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     // ── Brush masks ─────────────────────────────────────────────────────
 
     /// Brush painting is live when the brush tool is armed on a selected
@@ -897,17 +978,23 @@ impl Store {
         cx.notify();
     }
 
-    /// Fetch the red coverage overlay of the brush mask being painted when
-    /// it is missing or older than the current stack.
+    /// The selected layer's mask coverage is shown on the canvas.
+    pub fn mask_overlay_active(&self) -> bool {
+        self.layer_tools.mask_selected || self.brush_active() || self.subject_active()
+    }
+
+    /// Fetch the red coverage overlay of the selected layer's mask: while a
+    /// mask row is selected, or while painting/picking one.
     pub fn sync_mask_overlay(&mut self, cx: &mut Context<Self>) {
-        let idx = self.selected_layer.filter(|_| self.brush_active());
-        let has_brush_mask = idx
+        let idx = self
+            .selected_layer
+            .filter(|_| self.mask_overlay_active());
+        let has_mask = idx
             .and_then(|idx| self.layer_info(idx))
-            .and_then(|l| l.mask_params.as_ref())
-            .is_some_and(|p| p.kind == "brush");
-        // Leaving brush painting or losing the mask (undo of the stroke that
-        // created it) drops the overlay and the strokes painted onto it.
-        if !has_brush_mask {
+            .is_some_and(|layer| layer.has_mask);
+        // Leaving the mask or losing it (undo) drops the overlay and the
+        // strokes painted onto it.
+        if !has_mask {
             if let Some(old) = self.layer_tools.mask_overlay.take() {
                 self.pending_drops.push(old.image);
             }
@@ -915,7 +1002,10 @@ impl Store {
             self.layer_tools.mask_overlay_request = None;
             return;
         }
-        let idx = idx.expect("brush mask implies a selected layer");
+        let idx = idx.expect("an active mask implies a selected layer");
+        let inverted = self
+            .layer_info(idx)
+            .is_some_and(|layer| layer.mask_inverted);
         let key = (idx, self.stack.as_ref().map_or(0, |s| s.generation));
         let current = self.layer_tools.mask_overlay.as_ref().map(|o| o.key);
         if self.layer_tools.stroke.is_some()
@@ -949,7 +1039,12 @@ impl Store {
                 let Ok(thumb) = thumb else {
                     return;
                 };
-                let image = mask_overlay_image(&thumb.pixels, thumb.width, thumb.height);
+                let image = mask_overlay_image(
+                    &thumb.pixels,
+                    thumb.width,
+                    thumb.height,
+                    inverted,
+                );
                 if let Some(old) = s
                     .layer_tools
                     .mask_overlay
@@ -1328,11 +1423,19 @@ pub fn font_family_from_file_name(file_name: &str) -> String {
 }
 
 /// BGRA image of an R8 mask as the red painting overlay.
-pub fn mask_overlay_image(mask: &[u8], width: u32, height: u32) -> Arc<RenderImage> {
+pub fn mask_overlay_image(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    inverted: bool,
+) -> Arc<RenderImage> {
     let [b, g, r] = MASK_OVERLAY_BGRA;
     let pixels = mask
         .iter()
-        .flat_map(|&v| [b, g, r, (f32::from(v) * MASK_OVERLAY_ALPHA).round() as u8])
+        .flat_map(|&v| {
+            let v = if inverted { 255 - v } else { v };
+            [b, g, r, (f32::from(v) * MASK_OVERLAY_ALPHA).round() as u8]
+        })
         .collect();
     bgra_image(pixels, width, height)
 }

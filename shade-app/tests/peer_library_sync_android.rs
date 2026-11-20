@@ -103,7 +103,7 @@ async fn sync_continues_while_phone_is_put_away() {
     shell(&["am", "force-stop", PACKAGE]);
     shell(&["input", "keyevent", "KEYCODE_WAKEUP"]);
     shell(&["wm", "dismiss-keyguard"]);
-    shell(&["am", "start", "-W", "-n", &format!("{PACKAGE}/android.app.NativeActivity")]);
+    shell(&["am", "start", "-W", "-n", &format!("{PACKAGE}/dev.gpui.mobile.GpuiInputActivity")]);
     let phone_name = shell(&["settings", "get", "global", "device_name"]);
 
     // The desktop.

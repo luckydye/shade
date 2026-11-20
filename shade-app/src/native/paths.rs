@@ -9,6 +9,18 @@ pub struct AppPaths {
     pub pictures_dir: PathBuf,
 }
 
+/// Root of the optional model files (gitignored). `SHADE_MODELS_DIR`
+/// overrides the workspace `models/` directory for packaged builds.
+pub fn models_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::var_os("SHADE_MODELS_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("failed to resolve workspace root")?;
+    Ok(root.join("models"))
+}
+
 pub fn home_dir() -> Result<PathBuf, String> {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))

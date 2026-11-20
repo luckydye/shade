@@ -365,6 +365,10 @@ async function removeMask(idx: number) {
   }
 }
 
+async function setMaskInverted(idx: number, inverted: boolean) {
+  await runLayerMutation(() => bridge.setMaskInverted(idx, inverted));
+}
+
 // Unlike gradient masks (whose drag handles require the mask part to be
 // selected), brush masks are painted via the mask brush tool with the parent
 // layer selected, so creation deliberately leaves the selection untouched.
@@ -554,6 +558,7 @@ export function useLayerStack() {
     applyEdit,
     applyGradientMask,
     removeMask,
+    setMaskInverted,
     createBrushMask,
     stampBrushMask,
     endBrushStroke: bridge.endBrushStroke,

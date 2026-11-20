@@ -208,6 +208,7 @@ impl EditorState {
                 blend_mode: shade_lib::BlendMode::Normal,
                 opacity: 1.0,
                 mask: None,
+                mask_inverted: false,
                 visible: true,
                 grouped: false,
             },
@@ -441,6 +442,16 @@ impl From<&MaskParams> for MaskParamsInfo {
                 cy: None,
                 radius: None,
             },
+            MaskParams::Subject { .. } => MaskParamsInfo {
+                kind: "subject".into(),
+                x1: None,
+                y1: None,
+                x2: None,
+                y2: None,
+                cx: None,
+                cy: None,
+                radius: None,
+            },
         }
     }
 }
@@ -456,6 +467,8 @@ pub struct LayerEntryInfo {
     pub opacity: f32,
     pub blend_mode: String,
     pub has_mask: bool,
+    #[serde(default)]
+    pub mask_inverted: bool,
     pub mask_params: Option<MaskParamsInfo>,
     pub adjustments: Option<AdjustmentValues>,
     #[serde(skip_serializing_if = "Option::is_none")]

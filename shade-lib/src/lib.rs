@@ -440,6 +440,15 @@ pub enum MaskParams {
         #[serde(with = "base64_serde")]
         pixels: Vec<u8>,
     },
+    /// A raster mask selected from the image content by the subject segmenter.
+    /// Always self-contained: it is created in one shot, never painted on.
+    Subject {
+        width: u32,
+        height: u32,
+        /// The mask as a lossless 8-bit grayscale PNG ([`MaskData::encode_png`]).
+        #[serde(with = "base64_serde")]
+        pixels: Vec<u8>,
+    },
 }
 
 /// R8 mask data (one byte per pixel, 0=transparent, 255=opaque).
@@ -467,6 +476,22 @@ impl MaskData {
             height,
             pixels: vec![0u8; (width * height) as usize].into(),
         }
+    }
+
+    /// Wrap a tightly packed R8 buffer (one alpha byte per pixel).
+    pub fn from_r8(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, String> {
+        let expected = (width as usize) * (height as usize);
+        if pixels.len() != expected {
+            return Err(format!(
+                "mask buffer is {} bytes, expected {expected} for {width}x{height}",
+                pixels.len()
+            ));
+        }
+        Ok(Self {
+            width,
+            height,
+            pixels: pixels.into(),
+        })
     }
 
     /// Fill with a linear gradient from (x1,y1) to (x2,y2).
@@ -727,6 +752,10 @@ pub struct LayerEntry {
     pub blend_mode: BlendMode,
     pub opacity: f32,
     pub mask: Option<MaskId>,
+    /// Invert the effective mask: sample `1 - mask` when compositing. Lives on
+    /// the layer, so replacing the mask content keeps the inversion.
+    #[serde(default)]
+    pub mask_inverted: bool,
     pub visible: bool,
     /// Member of the nearest [`Layer::Group`] above it. `serde(default)`:
     /// documents saved before layer groups have no groups.
@@ -793,6 +822,7 @@ impl LayerStack {
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
             mask: None,
+            mask_inverted: false,
             visible: true,
             grouped: false,
         });
@@ -817,6 +847,7 @@ impl LayerStack {
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
             mask: None,
+            mask_inverted: false,
             visible: true,
             grouped: false,
         });
@@ -901,6 +932,7 @@ impl LayerStack {
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
             mask: None,
+            mask_inverted: false,
             visible: true,
             grouped: false,
         });
@@ -1202,6 +1234,7 @@ impl LayerStack {
             self.masks.remove(&id);
             self.mask_params.remove(&id);
         }
+        self.layers[layer_idx].mask_inverted = false;
         self.generation += 1;
     }
 }

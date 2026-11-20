@@ -401,6 +401,14 @@ export async function removeMask(idx: number): Promise<void> {
   return;
 }
 
+export async function setMaskInverted(
+  idx: number,
+  inverted: boolean,
+): Promise<void> {
+  await sendMutation({ type: "set_mask_inverted", layer_idx: idx, inverted });
+  return;
+}
+
 export async function createBrushMask(layerIdx: number): Promise<void> {
   await sendMutation({ type: "create_brush_mask", layer_idx: layerIdx });
   return;

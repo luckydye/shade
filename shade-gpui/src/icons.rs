@@ -5,6 +5,7 @@ pub const ICON_CROP: &[u8] = include_bytes!("../assets/icons/tool-crop.svg");
 pub const ICON_TEXT: &[u8] = include_bytes!("../assets/icons/tool-text.svg");
 pub const ICON_BRUSH: &[u8] = include_bytes!("../assets/icons/tool-brush.svg");
 pub const ICON_GRADIENT: &[u8] = include_bytes!("../assets/icons/tool-gradient.svg");
+pub const ICON_SUBJECT: &[u8] = include_bytes!("../assets/icons/tool-subject.svg");
 pub const ICON_PICKER: &[u8] = include_bytes!("../assets/icons/picker.svg");
 pub const ICON_RESET: &[u8] = include_bytes!("../assets/icons/reset.svg");
 pub const ICON_VECTORSCOPE: &[u8] = include_bytes!("../assets/icons/vectorscope.svg");
@@ -14,6 +15,7 @@ pub const ICON_FLIP_HORIZONTAL: &[u8] =
     include_bytes!("../assets/icons/flip-horizontal.svg");
 pub const ICON_FLIP_VERTICAL: &[u8] = include_bytes!("../assets/icons/flip-vertical.svg");
 pub const ICON_TRASH: &[u8] = include_bytes!("../assets/icons/trash.svg");
+pub const ICON_MASK_INVERT: &[u8] = include_bytes!("../assets/icons/mask-invert.svg");
 /// Lucide `image` (ISC license).
 pub const ICON_IMAGE: &[u8] = include_bytes!("../assets/icons/image.svg");
 pub const ICON_OPEN: &[u8] = include_bytes!("../assets/icons/upload.svg");

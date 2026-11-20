@@ -17,10 +17,12 @@ use gpui::{
     prelude::*, px, quadratic, size, Animation, AnimationExt, AnyElement, App, Bounds,
     ClickEvent, Context, DispatchPhase, Edges, Entity, HitboxBehavior, Hsla,
     LongPressEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, ScrollEvent,
-    SharedString, Size, Subscription, Task, TouchDragEvent, TouchPhase, Window,
+    ScrollDelta, ScrollSource, SharedString, Size, Subscription, Task, TouchDragEvent, TouchPhase,
+    Window,
 };
 use gpui_component::input::{Input, InputState};
 use gpui_component::rating::Rating;
+use gpui_component::spinner::Spinner;
 use gpui_component::Sizable;
 use gpui_component::{v_virtual_list, Icon, IconName, VirtualListScrollHandle};
 use shade_app::media::MediaGridRow;
@@ -105,6 +107,42 @@ pub const MINIMIZED_RADIUS: f32 = 16.;
 /// Side of the photo in the bar (centered vertically).
 pub const MINIMIZED_THUMB: f32 = 48.;
 pub const MENU_CLOSE_DURATION: Duration = Duration::from_millis(160);
+/// Finger travel down from the top of the grid that triggers a refresh.
+pub const PULL_THRESHOLD: f32 = 96.;
+/// Farthest the finger is followed.
+pub const PULL_LIMIT: f32 = 200.;
+/// The grid moves this much of the finger's travel: it resists the pull.
+pub const PULL_RESISTANCE: f32 = 0.55;
+/// How far the grid stays down while the refresh runs, its indicator in the gap.
+pub const PULL_HOLD: f32 = 60.;
+pub const PULL_INDICATOR_HEIGHT: f32 = 36.;
+/// How long the grid takes to settle after the finger lifts.
+pub const PULL_SETTLE_DURATION: Duration = Duration::from_millis(280);
+
+/// The grid easing from one pull offset to another after the finger lifted.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Settle {
+    pub from: f32,
+    pub to: f32,
+    pub since: Instant,
+}
+
+impl Settle {
+    pub fn new(from: f32, to: f32) -> Self {
+        Self {
+            from,
+            to,
+            since: Instant::now(),
+        }
+    }
+
+    /// The offset now, and whether it has arrived.
+    pub fn frame(&self) -> (f32, bool) {
+        let t = (self.since.elapsed().as_secs_f32() / PULL_SETTLE_DURATION.as_secs_f32())
+            .min(1.);
+        (self.from + (self.to - self.from) * ease_out_cubic(t), t >= 1.)
+    }
+}
 
 pub struct LibraryScreen {
     pub store: Entity<Store>,
@@ -132,6 +170,13 @@ pub struct LibraryScreen {
     pub grid_left: f32,
     /// Inputs of the S3 library sheet while the store has a draft open.
     pub s3: Option<S3Inputs>,
+    /// Downward pull past the top of the grid while a finger pans it; `None`
+    /// between pans (fling momentum after the release does not pull).
+    pub pull: Option<f32>,
+    /// A pull was released and its library refresh is still running.
+    pub refreshing: bool,
+    /// The grid easing back (or to [`PULL_HOLD`]) after a pull.
+    pub settle: Option<Settle>,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -220,8 +265,13 @@ impl LibraryScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscriptions = vec![cx.observe_in(&store, window, |this, _, window, cx| {
-            this.sync_s3(window, cx)
+        let subscriptions = vec![cx.observe_in(&store, window, |this, store, window, cx| {
+            this.sync_s3(window, cx);
+            if this.refreshing && !store.read(cx).media.busy {
+                this.refreshing = false;
+                this.settle = Some(Settle::new(this.pull_shift(), 0.));
+                cx.notify();
+            }
         })];
         Self {
             store,
@@ -236,6 +286,9 @@ impl LibraryScreen {
             press: None,
             grid_left: 0.,
             s3: None,
+            pull: None,
+            refreshing: false,
+            settle: None,
             _subscriptions: subscriptions,
         }
     }
@@ -285,7 +338,7 @@ impl LibraryScreen {
         };
         self.pinch_scale = 1.;
         let state = self.store.read(cx);
-        let offset = f32::from(self.scroll.base_handle().offset().y);
+        let offset = self.content_offset();
         self.anchor =
             grid_item_at(state, event.position, self.grid_left, header_bottom, offset)
                 .map(|(position, tile)| (position, f32::from(tile.top())));
@@ -305,7 +358,7 @@ impl LibraryScreen {
             return;
         }
         let state = self.store.read(cx);
-        let offset = f32::from(self.scroll.base_handle().offset().y);
+        let offset = self.content_offset();
         self.press = grid_item_at(state, at, self.grid_left, header_bottom, offset)
             .map(|(position, tile)| Press::new(position, tile));
         cx.notify();
@@ -322,6 +375,83 @@ impl LibraryScreen {
         }
     }
 
+    /// A touch pan of the grid (after the grid has scrolled by it): pulling
+    /// down at the top builds up a pull; releasing it past
+    /// [`PULL_THRESHOLD`] refreshes the library.
+    pub fn pan(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        if event.source != ScrollSource::Touch {
+            return;
+        }
+        let ScrollDelta::Pixels(delta) = event.delta else {
+            return;
+        };
+        let handle = self.scroll.base_handle();
+        let at_top = handle.offset().y >= px(0.);
+        match (event.touch_phase, self.pull) {
+            (TouchPhase::Started, _) => {
+                // Catch the grid where it is, also while it settles or holds.
+                self.pull = Some(self.pull_shift() / PULL_RESISTANCE);
+                self.settle = None;
+                self.add_pull(f32::from(delta.y), at_top);
+            }
+            (TouchPhase::Moved, Some(_)) => self.add_pull(f32::from(delta.y), at_top),
+            (TouchPhase::Ended | TouchPhase::Cancelled, Some(pull)) => {
+                let shift = self.pull_shift();
+                self.pull = None;
+                let state = self.store.read(cx);
+                let can_refresh = !state.media.busy
+                    && state
+                        .active_library_entry()
+                        .is_some_and(|library| library.can_refresh());
+                if !self.refreshing
+                    && event.touch_phase == TouchPhase::Ended
+                    && pull >= PULL_THRESHOLD
+                    && can_refresh
+                {
+                    self.refreshing = true;
+                    self.store.update(cx, |s, cx| s.refresh_active_library(cx));
+                }
+                let rest = match self.refreshing {
+                    true => PULL_HOLD,
+                    false => 0.,
+                };
+                self.settle = Some(Settle::new(shift, rest));
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    /// Follow the finger by `dy` while the grid is at its top; once pulling,
+    /// moving back up shrinks the pull instead of scrolling the grid.
+    pub fn add_pull(&mut self, dy: f32, at_top: bool) {
+        let pull = self.pull.expect("pulling during a pan");
+        if pull == 0. && !at_top {
+            return;
+        }
+        if pull > 0. {
+            self.scroll
+                .base_handle()
+                .set_offset(gpui::point(px(0.), px(0.)));
+        }
+        self.pull = Some((pull + dy).clamp(0., PULL_LIMIT));
+    }
+
+    /// How far the grid is pushed down by a pull: following the finger, then
+    /// settling after it lifts.
+    pub fn pull_shift(&self) -> f32 {
+        match (self.pull, self.settle) {
+            (Some(pull), _) => pull * PULL_RESISTANCE,
+            (None, Some(settle)) => settle.frame().0,
+            (None, None) => 0.,
+        }
+    }
+
+    /// Scroll offset of the grid content as on screen: scrolled, then pulled.
+    pub fn content_offset(&self) -> f32 {
+        f32::from(self.scroll.base_handle().offset().y) + self.pull_shift()
+    }
+
     /// A long press at `at`: the photo there lifts and its menu opens next to
     /// it. Returns whether a photo was hit (and so the press is the screen's
     /// to claim).
@@ -332,7 +462,7 @@ impl LibraryScreen {
         cx: &mut Context<Self>,
     ) -> bool {
         let state = self.store.read(cx);
-        let offset = f32::from(self.scroll.base_handle().offset().y);
+        let offset = self.content_offset();
         let Some((position, tile)) =
             grid_item_at(state, at, self.grid_left, header_bottom, offset)
         else {
@@ -402,6 +532,64 @@ impl LibraryScreen {
         }
         cx.notify();
     }
+}
+
+/// Pull-to-refresh indicator in the gap a pull opens between the header and
+/// the rows (`shift` high): it grows in with the gap, its arrow turning, and
+/// brightens once letting go would refresh (`armed`); a spinner while the
+/// refresh runs. Nothing without a gap.
+pub fn pull_indicator(
+    shift: f32,
+    armed: bool,
+    refreshing: bool,
+    header_bottom: f32,
+    style: &Style,
+) -> Option<AnyElement> {
+    if shift <= 0. {
+        return None;
+    }
+    let progress = (shift / (PULL_THRESHOLD * PULL_RESISTANCE)).min(1.);
+    // Centered in the gap; while the gap is smaller than the badge it peeks
+    // out from under the header.
+    let top = header_bottom + (shift - PULL_INDICATOR_HEIGHT) / 2.;
+    let armed = armed || refreshing;
+    let icon_color = match armed {
+        true => style.text,
+        false => style.text_muted,
+    };
+    let content = match refreshing {
+        true => Spinner::new().color(icon_color).into_any_element(),
+        false => Icon::new(IconName::RefreshCw)
+            .text_color(icon_color)
+            .transform(gpui::Transformation::rotate(gpui::percentage(
+                progress * 0.75,
+            )))
+            .into_any_element(),
+    };
+    Some(
+        div()
+            .absolute()
+            .top(px(top))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .size(px(PULL_INDICATOR_HEIGHT))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(style.panel)
+                    .border_1()
+                    .border_color(gpui::white().opacity(0.08))
+                    .shadow_lg()
+                    .opacity(progress)
+                    .child(content),
+            )
+            .into_any_element(),
+    )
 }
 
 /// Where the minimized editor bar sits in a window of `size`.
@@ -498,6 +686,11 @@ impl Render for LibraryScreen {
             Some((_, (_, _, false))) => window.request_animation_frame(),
             _ => {}
         }
+        match self.settle.map(|settle| (settle, settle.frame().1)) {
+            Some((settle, true)) if settle.to == 0. => self.settle = None,
+            Some((_, false)) => window.request_animation_frame(),
+            _ => {}
+        }
         let store = self.store.clone();
         self.apply_anchor(store.read(cx), header_bottom);
         let state = store.read(cx);
@@ -563,9 +756,14 @@ impl Render for LibraryScreen {
                             }
                         });
                         let release = screen.clone();
-                        window.on_mouse_event(move |_: &ScrollEvent, phase, _, cx| {
+                        // Painted before the grid, so the grid has scrolled by
+                        // the time this bubbles here.
+                        window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
                             if phase == DispatchPhase::Bubble {
-                                release.update(cx, |this, cx| this.touch_released(cx));
+                                release.update(cx, |this, cx| {
+                                    this.touch_released(cx);
+                                    this.pan(event, cx);
+                                });
                             }
                         });
                         let screen = screen.clone();
@@ -604,6 +802,13 @@ impl Render for LibraryScreen {
                     .filter(|_| !matches!(self.menu, Some(HeaderMenu::Photo { .. })))
                     .map(|(press, frame)| lifted_photo(state, &press, frame, &style)),
             )
+            .children(pull_indicator(
+                self.pull_shift(),
+                self.pull.is_some_and(|pull| pull >= PULL_THRESHOLD),
+                self.refreshing,
+                header_bottom,
+                &style,
+            ))
             .child(header(&cx.entity(), state, insets.top))
             .children(state.document.as_ref().map(|document| {
                 let bounds = minimized_bounds(window.viewport_size(), insets);
@@ -691,7 +896,7 @@ pub fn grid(
             // Screen y of each row's top: the list starts below the header and
             // is scrolled by `offset` (negative).
             let header_bottom = f32::from(header_height(top_inset));
-            let offset = f32::from(this.scroll.base_handle().offset().y);
+            let offset = this.content_offset();
             let mut top = header_bottom
                 + offset
                 + (0..range.start)
@@ -741,7 +946,9 @@ pub fn grid(
         },
     )
     .size_full()
-    .pt(header_height(top_inset))
+    // A pull pushes the rows down below the header, opening a gap for its
+    // indicator.
+    .pt(header_height(top_inset) + px(screen.pull_shift()))
     .pb(bottom_inset)
     .track_scroll(&screen.scroll)
     .into_any_element()
@@ -1374,6 +1581,10 @@ pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
 pub fn action_rows(state: &Store) -> Vec<MenuRow> {
     let mut rows = Vec::new();
     for (action, enabled) in state.library_actions() {
+        // Pulling the grid down refreshes instead.
+        if action == LibraryAction::Refresh {
+            continue;
+        }
         let run = |target: Option<String>| {
             let action = action.clone();
             move |s: &mut Store, cx: &mut Context<Store>| {
@@ -1390,7 +1601,9 @@ pub fn action_rows(state: &Store) -> Vec<MenuRow> {
                 }
             }
             LibraryAction::Remove => {
-                rows.push(MenuRow::Separator);
+                if !rows.is_empty() {
+                    rows.push(MenuRow::Separator);
+                }
                 let mut row = MenuRow::item(action.label(), run(None));
                 if let MenuRow::Item {
                     destructive,

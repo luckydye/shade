@@ -1,7 +1,7 @@
 //! Layer list at the top of the inspector (shade-web Inspector.tsx
 //! `DesktopLayerList`): add, select, rename, reorder by drag, show/hide,
-//! delete, mask rows with thumbnail + remove, and the selected layer's
-//! The selected layer's opacity is a row of the inspector (`Inspector::opacity_row`).
+//! delete, mask rows with thumbnail, invert and remove. The selected layer's
+//! opacity is a row of the inspector (`Inspector::opacity_row`).
 
 use gpui::{
     div, img, prelude::*, px, Context, Entity, FontWeight, MouseButton, ObjectFit,
@@ -10,11 +10,12 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::PopupMenuItem;
+use gpui_component::tooltip::Tooltip;
 use crate::views::menu::AnimatedDropdownMenu;
 use gpui_component::{h_flex, v_flex, Disableable, Icon, IconName, Sizable};
 use shade_app::editor::LayerEntryInfo;
 
-use shade_gpui::icons::{ICON_IMAGE, ICON_TRASH};
+use shade_gpui::icons::{ICON_IMAGE, ICON_MASK_INVERT, ICON_TRASH};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{radius, spacing, Style};
 
@@ -268,6 +269,7 @@ impl LayersPanel {
             "linear" => "Linear Mask",
             "radial" => "Radial Mask",
             "brush" => "Brush Mask",
+            "subject" => "Subject Mask",
             other => panic!("unknown mask kind: {other}"),
         };
         let thumbnail = state
@@ -296,6 +298,12 @@ impl LayersPanel {
         });
         let store = self.store.clone();
         let remove_store = self.store.clone();
+        let invert_store = self.store.clone();
+        let invert_tooltip = if layer.mask_inverted {
+            "Mask is inverted (click to restore)"
+        } else {
+            "Invert mask"
+        };
         h_flex()
             .id(("mask", idx))
             .ml(px(26.) + if layer.grouped { GROUP_INDENT } else { px(0.) })
@@ -332,11 +340,39 @@ impl LayersPanel {
             )
             .child(
                 div()
+                    .id(("mask-invert", idx))
+                    .w(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(if layer.mask_inverted {
+                        style.text
+                    } else {
+                        style.text_faint
+                    })
+                    .hover(|s| s.text_color(style.text))
+                    .child(Icon::default().data(ICON_MASK_INVERT).size_4())
+                    .tooltip(move |window, cx| {
+                        Tooltip::new(invert_tooltip).build(window, cx)
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        invert_store
+                            .update(cx, |s, cx| s.toggle_mask_inverted(idx, cx));
+                    }),
+            )
+            .child(
+                div()
                     .id(("mask-remove", idx))
                     .w(px(20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .text_color(style.text_faint)
                     .hover(|s| s.text_color(style.text_danger))
-                    .child("x")
+                    .child(Icon::default().data(ICON_TRASH).size_4())
+                    .tooltip(|window, cx| Tooltip::new("Remove mask").build(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();

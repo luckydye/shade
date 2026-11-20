@@ -6,14 +6,15 @@
 //! pill, overlay elements) are children laid over it.
 
 use gpui::{
-    canvas, div, img, prelude::*, px, App, Bounds, CursorStyle, DispatchPhase, Entity,
-    Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit,
-    PinchEvent, Pixels, ScrollEvent, Window,
+    canvas, div, prelude::*, px, App, Bounds, CursorStyle, DispatchPhase, Entity, Hitbox,
+    HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
+    ScrollEvent, Window,
 };
 use gpui_component::rating::Rating;
+use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{h_flex, Icon, Sizable};
-use shade_canvas::types::Point;
+use gpui_component::{h_flex, Icon, Sizable, Size};
+use shade_canvas::types::{Point, WorldTransform};
 
 use crate::views::inspector::Inspector;
 use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
@@ -21,10 +22,12 @@ use crate::views::layer_controls::LayerControls;
 use crate::views::library::AMBER;
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 use shade_gpui::canvas::{point, pointer, Gesture, Tool};
-use shade_gpui::icons::{ICON_BRUSH, ICON_CROP, ICON_GRADIENT, ICON_SELECT, ICON_TEXT};
+use shade_gpui::icons::{
+    ICON_BRUSH, ICON_CROP, ICON_GRADIENT, ICON_SELECT, ICON_SUBJECT, ICON_TEXT,
+};
 use shade_gpui::media::DraggedMedia;
 use shade_gpui::overlays::anchor::{anchor_at, Placement};
-use shade_gpui::overlays::{OverlayView, OVERLAYS};
+use shade_gpui::overlays::OVERLAYS;
 use shade_gpui::stage::{paint_stage, screen_rect};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{self, radius, spacing, Style, ACCENT};
@@ -61,6 +64,12 @@ pub const TOOL_GROUPS: [&[ToolEntry]; 3] = [
             ICON_GRADIENT,
             "Gradient mask: add a linear or radial mask to the selected layer",
         ),
+        (
+            Tool::Subject,
+            "tool-subject",
+            ICON_SUBJECT,
+            "Select subject: click the subject to mask, Alt-click to remove",
+        ),
     ],
 ];
 
@@ -74,6 +83,12 @@ pub const TOOL_BAR_BOTTOM: Pixels = spacing::XS2;
 pub const ARTBOARD_CHIP_HEIGHT: f32 = 24.;
 pub const ARTBOARD_TITLE_MAX_WIDTH: f64 = 220.;
 pub const ARTBOARD_CHROME_GAP: f64 = 4.;
+/// Gap between an artboard's top edge and the bottom of its chrome.
+pub const ARTBOARD_CHROME_LIFT: f64 = 6.;
+/// How far above an artboard its chrome counts as hover: the lift plus the
+/// chip itself, with a little slack to reach it from the picture.
+pub const ARTBOARD_CHROME_REACH: f64 =
+    ARTBOARD_CHIP_HEIGHT as f64 + ARTBOARD_CHROME_LIFT + 2.;
 
 pub fn render(
     entity: &Entity<Store>,
@@ -122,13 +137,14 @@ pub fn render(
         .bottom_0()
         .left(px(VIEWPORT_LEFT_INSET))
         .right(px(VIEWPORT_RIGHT_INSET));
-    if let Some(view) = view {
-        area = area
-            .children(artboard_chrome(entity, state, &view, &style))
-            .child(layer_controls);
+    // The artboards and their chrome are the canvas, not the open document:
+    // they stay while another image loads.
+    if let Some(transform) = state.world_transform() {
+        area = area.children(artboard_chrome(entity, state, transform, &style));
     }
-    if state.opening && view.is_none() {
-        area = area.child(opening_overlay(state, &style));
+    // Editing overlays belong to the open document.
+    if view.is_some() {
+        area = area.child(layer_controls);
     }
     area = area
         .children(zoom_pill(entity, state, &style))
@@ -171,33 +187,6 @@ pub fn viewport_area(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Covers the stage while an open runs: the library thumbnail placed where
-/// the fitted original will appear, or a label without one.
-pub fn opening_overlay(state: &Store, style: &Style) -> impl IntoElement {
-    div()
-        .absolute()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(style.canvas_bg)
-        .text_color(style.text_faint)
-        .map(|overlay| match &state.opening_thumbnail {
-            // `img` lays itself out at the image's aspect ratio unless one is set, which
-            // makes portrait images overflow the viewport.
-            Some(image) => {
-                let screen = state.viewport.screen;
-                overlay.child(
-                    img(image.clone())
-                        .size_full()
-                        .aspect_ratio((screen.width / screen.height.max(1.)) as f32)
-                        .object_fit(ObjectFit::Contain),
-                )
-            }
-            None => overlay.child("Opening…"),
-        })
-}
-
 /// Tool bar at the bottom center choosing the viewport tool: one block of
 /// flush tiles per tool group, the active tile highlighted like the view switch.
 pub fn tool_bar(
@@ -230,6 +219,8 @@ pub fn tool_bar(
                         .children(group.iter().enumerate().map(
                             |(i, &(kind, id, icon, tooltip))| {
                                 let target = entity.clone();
+                                let pending = kind == Tool::Subject
+                                    && state.layer_tools.subject_pending;
                                 div()
                                     .id(id)
                                     .size(TOOL_TILE)
@@ -253,7 +244,17 @@ pub fn tool_bar(
                                             },
                                         ),
                                     })
-                                    .child(Icon::default().data(icon).size_4())
+                                    .child(if pending {
+                                        Spinner::new()
+                                            .with_size(Size::Small)
+                                            .color(style.text)
+                                            .into_any_element()
+                                    } else {
+                                        Icon::default()
+                                            .data(icon)
+                                            .size_4()
+                                            .into_any_element()
+                                    })
                                     .tooltip(move |window, cx| {
                                         Tooltip::new(tooltip).build(window, cx)
                                     })
@@ -307,27 +308,63 @@ pub fn zoom_pill(
     )
 }
 
-/// Title chip (drag to move, click to select) and close button above every artboard.
+/// Title chip (drag to move, click to select), rating and close button above
+/// every artboard: part of the canvas, so they show whatever is open.
 pub fn artboard_chrome(
     entity: &Entity<Store>,
     state: &Store,
-    view: &OverlayView,
+    transform: WorldTransform,
     style: &Style,
 ) -> Vec<gpui::AnyElement> {
+    // Only the topmost artboard under the pointer (or under its chrome)
+    // shows chrome, so overlapping pictures do not both sprout controls. A
+    // dragged artboard keeps its chrome even when the pointer outruns it.
+    let hovered = match &state.canvas.gesture {
+        Some(Gesture::MoveArtboard { id, .. }) => Some(*id),
+        _ => state.canvas.hover.and_then(|hover| {
+            state
+                .canvas
+                .artboards
+                .iter()
+                .rev()
+                .find(|artboard| {
+                    let frame = match state.canvas.selected_artboard == Some(artboard.id)
+                    {
+                        true => {
+                            state.draft_frame().expect("selected artboard has a frame")
+                        }
+                        false => artboard.frame,
+                    };
+                    let screen = screen_rect(transform, artboard, frame);
+                    hover.x >= screen.x
+                        && hover.x <= screen.x + screen.width
+                        && hover.y >= screen.y - ARTBOARD_CHROME_REACH
+                        && hover.y <= screen.y + screen.height
+                })
+                .map(|artboard| artboard.id)
+        }),
+    };
     let mut chrome = Vec::new();
     for artboard in &state.canvas.artboards {
+        if hovered != Some(artboard.id) {
+            continue;
+        }
         let selected = state.canvas.selected_artboard == Some(artboard.id);
         let frame = match selected {
             true => state.draft_frame().expect("selected artboard has a frame"),
             false => artboard.frame,
         };
         // Anchor on the artboard's frame as it is on screen.
-        let screen = screen_rect(view.transform, artboard, frame);
+        let screen = screen_rect(transform, artboard, frame);
+        // Stop short of the centered rating chip.
         let title_width = ARTBOARD_TITLE_MAX_WIDTH.min(
-            screen.width - f64::from(ARTBOARD_CHIP_HEIGHT) - ARTBOARD_CHROME_GAP,
+            screen.width * 0.5 - f64::from(ARTBOARD_CHIP_HEIGHT) - ARTBOARD_CHROME_GAP,
         );
         let id = artboard.id;
-        let offset = Point { x: 0.0, y: -6.0 };
+        let offset = Point {
+            x: 0.0,
+            y: -ARTBOARD_CHROME_LIFT,
+        };
         if title_width > 0.0 {
             let target = entity.clone();
             let (bg, fg) = match selected {
@@ -400,49 +437,48 @@ pub fn artboard_chrome(
             )
             .into_any_element(),
         );
-        if selected {
-            if let Some((rating, _)) = state.open_image_rating() {
-                let target = entity.clone();
-                let stars = div()
-                    .id(("artboard-rating", id as usize))
-                    .block_mouse_except_scroll()
-                    .h(px(ARTBOARD_CHIP_HEIGHT))
-                    .px(spacing::XS4)
-                    .flex()
-                    .items_center()
-                    .rounded(radius::SM)
-                    .border_1()
-                    .border_color(style.border)
-                    .bg(style.surface_header)
-                    .text_color(style.text_muted)
-                    .child(
-                        Rating::new(("artboard-rating-stars", id as usize))
-                            .value(usize::from(rating.unwrap_or(0)))
-                            .small()
-                            .color(theme::c(AMBER))
-                            .on_click(move |value, _, cx| {
-                                let rating =
-                                    u8::try_from(*value).expect("rating fits in u8");
-                                target.update(cx, |s, cx| {
-                                    s.set_open_image_rating(
-                                        (rating > 0).then_some(rating),
-                                        cx,
-                                    )
-                                });
-                            }),
-                    );
-                chrome.push(
-                    anchor_at(
-                        Point {
-                            x: screen.x + screen.width * 0.5 + offset.x,
-                            y: screen.y + offset.y,
-                        },
-                        Placement::TOP.origin,
-                        stars,
-                    )
-                    .into_any_element(),
+        if let Some((rating, _)) = state.image_rating(&artboard.path) {
+            let target = entity.clone();
+            let path = artboard.path.clone();
+            let stars = div()
+                .id(("artboard-rating", id as usize))
+                .block_mouse_except_scroll()
+                .h(px(ARTBOARD_CHIP_HEIGHT))
+                .px(spacing::XS4)
+                .flex()
+                .items_center()
+                .rounded(radius::SM)
+                .border_1()
+                .border_color(style.border)
+                .bg(style.surface_header)
+                .text_color(style.text_muted)
+                .child(
+                    Rating::new(("artboard-rating-stars", id as usize))
+                        .value(usize::from(rating.unwrap_or(0)))
+                        .small()
+                        .color(theme::c(AMBER))
+                        .on_click(move |value, _, cx| {
+                            let rating = u8::try_from(*value).expect("rating fits in u8");
+                            target.update(cx, |s, cx| {
+                                s.set_image_rating(
+                                    &path,
+                                    (rating > 0).then_some(rating),
+                                    cx,
+                                )
+                            });
+                        }),
                 );
-            }
+            chrome.push(
+                anchor_at(
+                    Point {
+                        x: screen.x + screen.width * 0.5 + offset.x,
+                        y: screen.y + offset.y,
+                    },
+                    Placement::TOP.origin,
+                    stars,
+                )
+                .into_any_element(),
+            );
         }
     }
     chrome
@@ -504,14 +540,21 @@ pub fn listen(store: &Entity<Store>, hitbox: &Hitbox, window: &mut Window) {
             });
         }
     });
-    let (target, area) = (store.clone(), hitbox.clone());
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+    let target = store.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
         if phase != DispatchPhase::Bubble {
             return;
         }
-        let hovered = area.is_hovered(window);
         target.update(cx, |s, cx| {
-            if s.canvas.gesture.is_some() || hovered {
+            // Track the pointer across the whole viewport, not just the canvas
+            // hitbox: floating chrome blocks the hitbox, yet hovering it must
+            // keep the chrome it belongs to visible.
+            let local = s.local(point(event.position));
+            let inside = local.x >= 0.
+                && local.y >= 0.
+                && local.x <= s.viewport.screen.width
+                && local.y <= s.viewport.screen.height;
+            if s.canvas.gesture.is_some() || inside {
                 let button = event.pressed_button.unwrap_or(gpui::MouseButton::Left);
                 let p = pointer(s, event.position, button, event.modifiers, 0);
                 s.pointer_move(p, cx);

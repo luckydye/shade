@@ -9137,6 +9137,7 @@ dependencies = [
  "serde_json",
  "shade-io",
  "shade-lib",
+ "shade-segmentation",
  "shade-tagging",
  "tokio",
  "uuid",
@@ -9287,9 +9288,19 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit",
  "raw-window-handle",
+ "rust-embed",
  "shade-app",
  "shade-canvas",
  "shade-gpui",
+]
+
+[[package]]
+name = "shade-segmentation"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "ort",
 ]
 
 [[package]]

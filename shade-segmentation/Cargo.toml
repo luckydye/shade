@@ -1,0 +1,9 @@
+[package]
+name = "shade-segmentation"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = { workspace = true }
+image = { workspace = true }
+ort = { version = "2.0.0-rc.9", features = ["download-binaries", "copy-dylibs"] }

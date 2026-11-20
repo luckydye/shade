@@ -8,6 +8,7 @@ use crate::native::render::{
 use crate::native::tagging_worker::{
     spawn_thumbnail_tagging_worker, ThumbnailTaggingService,
 };
+use crate::native::subject::SubjectService;
 use crate::native::thumbnail_progress::ThumbnailProgress;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -28,6 +29,8 @@ pub struct App {
     pub thumbnail_decode_semaphore: Arc<tokio::sync::Semaphore>,
     pub thumbnail_progress: Arc<ThumbnailProgress>,
     pub tagging: ThumbnailTaggingService,
+    /// Lazy SAM2.1 picker and the embedding of the frame being picked.
+    pub subject: Arc<SubjectService>,
     pub library_scan: Arc<shade_io::LibraryScanService>,
     pub s3_library_scan: Arc<shade_io::S3LibraryScanService>,
     pub camera_discovery: Arc<shade_io::CameraDiscoveryService>,
@@ -91,6 +94,7 @@ impl App {
             thumbnail_decode_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             thumbnail_progress: ThumbnailProgress::new(host.clone()),
             tagging: spawn_thumbnail_tagging_worker(&paths, library_db.clone())?,
+            subject: Arc::new(SubjectService::new()),
             camera_discovery: shade_io::CameraDiscoveryService::new(),
             camera_thumbnails: shade_io::CameraThumbnailService::new(),
             p2p: OnceLock::new(),

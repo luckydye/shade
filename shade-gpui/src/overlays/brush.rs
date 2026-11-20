@@ -9,7 +9,7 @@ use gpui::{
     PathStyle, Window,
 };
 use shade_canvas::freehand::{freehand_outline, FreehandOutline, FreehandStroke};
-use shade_canvas::types::{Point, Rect};
+use shade_canvas::types::Point;
 
 use super::{disc, ring, Overlay, OverlayView, Pointer};
 use crate::layer_tools::{MASK_OVERLAY_ALPHA, MASK_OVERLAY_BGRA};
@@ -76,18 +76,6 @@ impl Overlay for BrushOverlay {
             return;
         }
         let tools = &store.layer_tools;
-        if let Some(overlay) = &tools.mask_overlay {
-            let (w, h) = store.canvas_size();
-            let bounds = view.window_bounds(view.rect_to_screen(Rect {
-                x: 0.0,
-                y: 0.0,
-                width: f64::from(w),
-                height: f64::from(h),
-            }));
-            window
-                .paint_image(bounds, bounds, (0.).into(), overlay.image.clone(), 0, false)
-                .expect("failed to paint the brush mask overlay");
-        }
         let live = tools.stroke.as_ref().map(|s| (s.builder.stroke(), s.erase));
         let finished = tools.finished_strokes.iter().map(|(s, e)| (s, *e));
         for (stroke, erase) in finished.chain(live.iter().map(|(s, e)| (s, *e))) {

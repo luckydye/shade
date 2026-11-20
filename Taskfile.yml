@@ -68,7 +68,7 @@ tasks:
     deps: [android:build]
     cmds:
       - adb install -r target/aarch64-linux-android/release/bundle/Shade.apk
-      - adb shell am start -S -n com.tihav.shade/android.app.NativeActivity
+      - adb shell am start -S -n com.tihav.shade/dev.gpui.mobile.GpuiInputActivity
       - adb logcat -v brief -s shade:I
 
   install:
