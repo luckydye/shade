@@ -1096,13 +1096,35 @@ impl Store {
                 return;
             };
             let dir = dirs.remove(0).to_string_lossy().into_owned();
-            this.update(cx, |s, cx| s.export_items(&keys, dir, cx)).ok();
+            this.update(cx, |s, cx| {
+                s.export_items(
+                    &keys,
+                    dir.clone(),
+                    move |s, paths, cx| {
+                        let count = paths.len();
+                        s.notify(
+                            NotificationType::Success,
+                            format!("Exported {count} image{} to {dir}", plural(count)),
+                            cx,
+                        )
+                    },
+                    cx,
+                )
+            })
+            .ok();
         })
         .detach();
     }
 
-    /// Export the items `keys`, edits applied, into directory `dir`.
-    pub fn export_items(&mut self, keys: &[String], dir: String, cx: &mut Context<Self>) {
+    /// Export the items `keys`, edits applied, into directory `dir`, then
+    /// hand the written files to `done`.
+    pub fn export_items(
+        &mut self,
+        keys: &[String],
+        dir: String,
+        done: impl FnOnce(&mut Store, Vec<PathBuf>, &mut Context<Store>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let batch: Vec<_> = keys
             .iter()
             .map(|key| self.item_by_key(key).expect("exported item is listed"))
@@ -1112,20 +1134,15 @@ impl Store {
                 name: item.name.clone(),
             })
             .collect();
-        let target = dir.clone();
         self.media_job(
             true,
             move |app| async move {
-                std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-                app.batch_export_images(batch, &target).await
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                app.batch_export_images(batch, &dir).await
             },
-            move |s, count, cx| {
+            move |s, paths, cx| {
                 s.media.batch = None;
-                s.notify(
-                    NotificationType::Success,
-                    format!("Exported {count} image{} to {dir}", plural(count as usize)),
-                    cx,
-                )
+                done(s, paths, cx)
             },
             cx,
         )

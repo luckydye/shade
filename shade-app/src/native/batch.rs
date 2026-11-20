@@ -82,13 +82,13 @@ impl App {
         &self,
         items: Vec<BatchExportItem>,
         target_dir: &str,
-    ) -> Result<u32, String> {
+    ) -> Result<Vec<PathBuf>, String> {
         let target_path = PathBuf::from(target_dir);
         if !target_path.is_dir() {
             return Err("target directory does not exist".into());
         }
         let total = items.len() as u32;
-        let mut count = 0u32;
+        let mut exported = Vec::with_capacity(items.len());
         for (i, item) in items.into_iter().enumerate() {
             self.emit(AppEvent::BatchExportProgress {
                 current: i as u32,
@@ -133,13 +133,14 @@ impl App {
             let final_path = resolve_unique_export_path(
                 &target_path.join(format!("{}.jpg", file_stem)),
             );
+            let saved_path = final_path.clone();
             tokio::task::spawn_blocking(move || {
-                shade_io::save_image(&final_path, &pixels, width, height)
+                shade_io::save_image(&saved_path, &pixels, width, height)
                     .map_err(|e| e.to_string())
             })
             .await
             .map_err(|e| e.to_string())??;
-            count += 1;
+            exported.push(final_path);
         }
         self.emit(AppEvent::BatchExportProgress {
             current: total,
@@ -149,8 +150,8 @@ impl App {
         });
         self.emit(AppEvent::BatchCompleted {
             kind: "export_images".to_string(),
-            count,
+            count: exported.len() as u32,
         });
-        Ok(count)
+        Ok(exported)
     }
 }

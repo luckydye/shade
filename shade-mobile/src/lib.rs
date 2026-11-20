@@ -28,6 +28,29 @@ pub fn export_dir(pictures_dir: &std::path::Path) -> std::path::PathBuf {
     dir
 }
 
+/// Offer an exported photo to other apps: on Android in the system share
+/// sheet; elsewhere it stays in [`export_dir`], which a notification names.
+pub fn share(
+    store: &mut shade_gpui::store::Store,
+    paths: Vec<std::path::PathBuf>,
+    cx: &mut gpui::Context<shade_gpui::store::Store>,
+) {
+    let [path] = paths.as_slice() else {
+        panic!("Share exports one photo, got {}", paths.len());
+    };
+    #[cfg(target_os = "android")]
+    {
+        let _ = (store, cx);
+        android::share(path);
+    }
+    #[cfg(not(target_os = "android"))]
+    store.notify(
+        gpui_component::notification::NotificationType::Success,
+        format!("Exported to {}", path.display()),
+        cx,
+    );
+}
+
 /// Start the core for `paths` and run the touch UI on `application`.
 pub fn run(
     paths: shade_app::AppPaths,

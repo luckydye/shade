@@ -1338,7 +1338,8 @@ pub fn library_rows(state: &Store) -> Vec<MenuRow> {
 }
 
 /// A photo's menu: its name, its rating (when it can be rated) and Share,
-/// which saves it with its edits to [`crate::export_dir`].
+/// which saves it with its edits to [`crate::export_dir`] and offers it to
+/// other apps ([`crate::share`]).
 pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
     let item = &state.images[state.media.displayed[position]];
     let mut rows = vec![MenuRow::Label(item.name.clone().into())];
@@ -1353,7 +1354,12 @@ pub fn photo_rows(state: &Store, position: usize) -> Vec<MenuRow> {
     let key = item.key.clone();
     let mut export = MenuRow::item("Share", move |s, cx| {
         let dir = crate::export_dir(&s.core.app.paths.pictures_dir);
-        s.export_items(&[key.clone()], dir.to_string_lossy().into_owned(), cx)
+        s.export_items(
+            &[key.clone()],
+            dir.to_string_lossy().into_owned(),
+            crate::share,
+            cx,
+        )
     });
     if let MenuRow::Item { icon, enabled, .. } = &mut export {
         *icon = Some(IconName::ArrowDown);

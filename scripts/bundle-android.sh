@@ -127,7 +127,7 @@ EOF
 "$BUILD_TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$WORK/AndroidManifest.xml" \
   -o "$WORK/unsigned.apk" "$WORK/res.zip"
-# Java helpers (native dialogs, the peer sync service) → classes.dex.
+# Java helpers (native dialogs, the share sheet, the peer sync service) → classes.dex.
 mkdir -p "$WORK/classes"
 "$JAVA_HOME/bin/javac" --release 11 -classpath "$ANDROID_JAR" -d "$WORK/classes" \
   $(find shade-mobile/android -name '*.java')

@@ -361,6 +361,27 @@ fn call_peer_sync_service(method: &'static str) {
     .expect("failed to call the peer sync service");
 }
 
+/// Open the system share sheet for the photo at `path` (in shared storage),
+/// through `shade-mobile/android/.../Share.java`.
+pub fn share(path: &std::path::Path) {
+    platform::with_env(|env| {
+        let activity = platform::activity(env)?;
+        let class = platform::find_app_class(env, "com.tihav.shade.Share")?;
+        let path = env
+            .new_string(path.to_str().expect("export paths are UTF-8"))
+            .map_err(|e| e.to_string())?;
+        env.call_static_method(
+            &class,
+            jni_str!("photo"),
+            jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"),
+            &[JValue::Object(&activity), JValue::Object(&path)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .expect("failed to open the share sheet");
+}
+
 /// The class showing native alerts (`shade-mobile/android/.../Alert.java`).
 const ALERT_CLASS: &str = "com.tihav.shade.Alert";
 
