@@ -479,15 +479,22 @@ impl Store {
             .position(|artboard| artboard.id == id)
             .expect("closed an unknown artboard");
         let closed = self.canvas.artboards.remove(index);
-        self.save_session(cx);
         if let Some(backdrop) = closed.backdrop {
             self.pending_drops.push(backdrop.image);
         }
         if self.canvas.selected_artboard != Some(id) {
+            self.save_session(cx);
             cx.notify();
             return;
         }
+        // Deselect before anything looks the selection up: the artboard it
+        // names is gone, and `selected_artboard()` expects it to exist.
         self.canvas.selected_artboard = None;
+        self.canvas.frame_drag = None;
+        self.canvas.image_drag = None;
+        self.live_edits = None;
+        self.canvas.gesture = None;
+        self.save_session(cx);
         self.set_preview(None);
         // Frames still in flight belong to the closed artboard.
         self.min_preview_generation = self.preview_generation + 1;
