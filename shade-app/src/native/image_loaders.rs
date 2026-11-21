@@ -56,10 +56,9 @@ impl App {
         let bytes = if local_path.is_file() {
             std::fs::read(&local_path).map_err(|e| e.to_string())?
         } else {
-            // Defer the network fetch behind an active reindex: thumbnails are
-            // best-effort, so queuing them until the scan finishes keeps the
-            // reindex from being throttled by a flood of thumbnail requests.
-            shade_io::wait_for_s3_scans_idle().await;
+            // Not parked behind a running reindex: callers only request what is
+            // on screen, and GETs have their own semaphore, so a reindex of a
+            // large bucket must not leave the grid blank until it finishes.
             shade_io::get_s3_object_bytes(&config, &key).await?
         };
         let key_display = picture_display_name(&key);

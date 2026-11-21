@@ -566,8 +566,12 @@ pub async fn upsert_library_index_items(
                 .map_err(|error| error.to_string())?;
             let rating = item.rating.map(i64::from);
             conn.execute(
-                "INSERT OR REPLACE INTO library_index_items (library_id, path, name, modified_at, rating)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO library_index_items (library_id, path, name, modified_at, rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(library_id, path) DO UPDATE SET
+                     name = excluded.name,
+                     modified_at = excluded.modified_at,
+                     rating = COALESCE(library_index_items.rating, excluded.rating)",
                 libsql::params![
                     library_id,
                     item.path.as_str(),

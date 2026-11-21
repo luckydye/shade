@@ -2,7 +2,7 @@ use crate::library_index::{
     delete_persisted_library_index_item, is_supported_library_image,
     load_persisted_library_index_by_root, picture_display_name,
     replace_persisted_library_index_by_root, sort_indexed_library_items,
-    IndexedLibraryImage, LibraryIndexDb,
+    upsert_library_index_items, IndexedLibraryImage, LibraryIndexDb,
 };
 use crate::library_scan_service::{flush_library_scan_batch, LibraryScanSnapshot};
 use crate::library_source::{
@@ -12,6 +12,7 @@ use crate::library_source::{
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const S3_INDEX_STALE_AFTER_MS: u64 = 12 * 60 * 60 * 1000;
 
@@ -198,9 +199,6 @@ pub fn start_s3_library_scan(
     std::thread::Builder::new()
         .name("shade-s3-library-scan".into())
         .spawn(move || {
-            // Park best-effort thumbnail fetches until the scan finishes so a
-            // freshly-opened library's thumbnail flood doesn't throttle it.
-            let _scan_guard = crate::library_source::begin_s3_scan();
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -210,6 +208,7 @@ pub fn start_s3_library_scan(
                         let items = scan_s3_library_into_snapshot(
                             &config,
                             &snapshot,
+                            &index_db,
                             &*on_progress,
                         )
                         .await?;
@@ -247,16 +246,26 @@ pub fn start_s3_library_scan(
 pub async fn scan_s3_library_into_snapshot(
     config: &S3LibraryConfig,
     snapshot: &Arc<Mutex<LibraryScanSnapshot>>,
+    index_db: &LibraryIndexDb,
     on_progress: &dyn Fn(&str, u64, u64),
 ) -> Result<Vec<IndexedLibraryImage>, String> {
     let library_id = s3_library_id(&config.id);
+    let root = format_s3_library_detail(config);
     // A rescan keeps showing the previous index and swaps in the new one at
-    // the end; only a first scan fills the snapshot as items arrive.
-    let incremental = snapshot
-        .lock()
-        .map_err(|_| "S3 library scan snapshot lock poisoned".to_string())?
-        .items
-        .is_empty();
+    // the end; only a first scan fills the snapshot as items arrive. Objects
+    // the previous index already knows keep their time and skip the HEAD —
+    // that per-object round trip is what makes a large bucket's scan slow.
+    let (incremental, known) = {
+        let guard = snapshot
+            .lock()
+            .map_err(|_| "S3 library scan snapshot lock poisoned".to_string())?;
+        let known: HashMap<String, Option<u64>> = guard
+            .items
+            .iter()
+            .map(|item| (item.path.clone(), item.modified_at))
+            .collect();
+        (guard.items.is_empty(), known)
+    };
 
     // Collect all image objects across all pages first (listing is fast).
     // Paginate with `start-after=<last key>` and stop only on an empty page —
@@ -292,13 +301,32 @@ pub async fn scan_s3_library_into_snapshot(
     // opening a fresh TCP+TLS handshake, so higher concurrency is cheaper on the
     // endpoint than it was when every request churned a new connection.
     const MAX_CONCURRENT: usize = 16;
-    const BATCH_SIZE: usize = 100;
+    // HEAD results are saved to the index in batches, so a scan cut short
+    // (the app closed) resumes from where it got to instead of starting over.
+    const BATCH_SIZE: usize = 64;
+    // Each progress event makes the host reload the grid; keep them coarse.
+    const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
     let total = image_objects.len() as u64;
-    on_progress(&library_id, 0, total);
+    let mut all_items = Vec::with_capacity(image_objects.len());
+    let mut to_head = Vec::new();
+    for object in image_objects {
+        let path = media_path_for_s3_object(&config.id, &object.key);
+        match known.get(&path) {
+            Some(modified_at) => all_items.push(IndexedLibraryImage {
+                name: picture_display_name(&object.key),
+                path,
+                modified_at: modified_at.or(object.modified_at),
+                rating: None,
+            }),
+            None => to_head.push(object),
+        }
+    }
+    on_progress(&library_id, all_items.len() as u64, total);
+    let mut last_progress = Instant::now();
 
     let mut join_set = tokio::task::JoinSet::new();
-    let mut pending = image_objects.into_iter();
+    let mut pending = to_head.into_iter();
 
     for object in pending.by_ref().take(MAX_CONCURRENT) {
         let config = config.clone();
@@ -309,7 +337,6 @@ pub async fn scan_s3_library_into_snapshot(
     }
 
     let mut batch: Vec<IndexedLibraryImage> = Vec::with_capacity(BATCH_SIZE);
-    let mut all_items = Vec::new();
 
     while let Some(result) = join_set.join_next().await {
         let (object, atime) = result.map_err(|e| e.to_string())?;
@@ -344,21 +371,44 @@ pub async fn scan_s3_library_into_snapshot(
         }
 
         if batch.len() >= BATCH_SIZE {
-            if incremental {
-                flush_library_scan_batch(snapshot, &mut batch)?;
-            }
-            batch.clear();
+            save_s3_scan_batch(index_db, &library_id, &root, snapshot, incremental, &mut batch)
+                .await?;
+        }
+        if last_progress.elapsed() >= PROGRESS_INTERVAL {
+            last_progress = Instant::now();
             on_progress(&library_id, all_items.len() as u64, total);
         }
     }
 
-    if incremental {
-        flush_library_scan_batch(snapshot, &mut batch)?;
-    }
+    save_s3_scan_batch(index_db, &library_id, &root, snapshot, incremental, &mut batch)
+        .await?;
     on_progress(&library_id, all_items.len() as u64, total);
 
     sort_indexed_library_items(&mut all_items);
     Ok(all_items)
+}
+
+/// Persist one batch of HEAD results (best effort — the final replace writes
+/// everything again) and, on a first scan, show it in the grid.
+async fn save_s3_scan_batch(
+    index_db: &LibraryIndexDb,
+    library_id: &str,
+    root: &str,
+    snapshot: &Arc<Mutex<LibraryScanSnapshot>>,
+    incremental: bool,
+    batch: &mut Vec<IndexedLibraryImage>,
+) -> Result<(), String> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    if let Err(error) = upsert_library_index_items(index_db, library_id, root, batch).await {
+        eprintln!("shade: failed to save S3 scan progress for {library_id}: {error}");
+    }
+    if incremental {
+        flush_library_scan_batch(snapshot, batch)?;
+    }
+    batch.clear();
+    Ok(())
 }
 
 #[cfg(test)]
