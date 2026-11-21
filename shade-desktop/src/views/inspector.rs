@@ -40,7 +40,7 @@ use shade_gpui::adjustments::{AdjustmentField, ColorZone, CurveKind, HslChannel}
 use shade_gpui::inspector_state::{
     color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
 };
-use shade_gpui::store::Store;
+use shade_gpui::store::{Store, ViewportChanged};
 use shade_gpui::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
 use shade_gpui::widgets::{curve_point_at, dragged_curve_point, new_curve_point};
 
@@ -129,7 +129,19 @@ pub struct Inspector {
     pub presets_panel: AnyView,
     pub text_editor: AnyView,
     pub frame_panel: Entity<FramePanel>,
+    /// Tone curve guide as last rendered, in [`TONE_GUIDE_STEPS`] steps.
+    pub tone_guide: Option<i64>,
     pub _subscriptions: Vec<Subscription>,
+}
+
+/// Resolution of the tone curve guide: the inspector re-renders for pointer
+/// moves only when the guide moves by at least one step.
+pub const TONE_GUIDE_STEPS: f64 = 128.;
+
+pub fn tone_guide(state: &Store) -> Option<i64> {
+    state
+        .tone_sample
+        .map(|tone| (tone * TONE_GUIDE_STEPS).round() as i64)
 }
 
 impl Inspector {
@@ -171,6 +183,13 @@ impl Inspector {
                 this.sync(&store, window, cx);
                 cx.notify();
             }),
+            cx.subscribe(&store, |this: &mut Self, store, _: &ViewportChanged, cx| {
+                let guide = tone_guide(store.read(cx));
+                if guide != this.tone_guide {
+                    this.tone_guide = guide;
+                    cx.notify();
+                }
+            }),
         ];
         Self {
             store,
@@ -188,6 +207,7 @@ impl Inspector {
             presets_panel,
             text_editor,
             frame_panel,
+            tone_guide: None,
             _subscriptions: subscriptions,
         }
     }

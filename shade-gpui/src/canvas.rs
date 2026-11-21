@@ -39,7 +39,7 @@ use shade_canvas::view::{
 };
 
 use crate::overlays::{OverlayView, Pointer, OVERLAYS};
-use crate::store::{preview_from_frame, Preview, Store, View};
+use crate::store::{preview_from_frame, Preview, Store, View, ViewportChanged};
 
 /// Core artboard id of the high-resolution render of the visible region.
 pub const PREVIEW_SLOT: &str = "preview";
@@ -1092,7 +1092,7 @@ impl Store {
         }
         self.viewport.camera = camera;
         self.request_interactive_preview(cx);
-        cx.notify();
+        cx.emit(ViewportChanged);
     }
 
     /// Tool bar / layers panel tool switch. The gradient tool selects the
@@ -1209,20 +1209,26 @@ impl Store {
 
     pub fn pointer_move(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
         self.canvas.hover = Some(pointer.position);
-        self.tone_sample = self
-            .sample_preview(pointer.position)
-            .map(|rgb| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
+        // The tone curve guide follows a hovering pointer, not a dragging one.
+        if self.canvas.gesture.is_none() {
+            self.tone_sample = self
+                .sample_preview(pointer.position)
+                .map(|rgb| rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722);
+        }
         let Some(view) = self.overlay_view() else {
             // Artboard chrome still follows the pointer while no document is
             // open (or while the next one loads).
-            cx.notify();
+            cx.emit(ViewportChanged);
             return;
         };
         match self.canvas.gesture.as_mut() {
             None => {}
             Some(Gesture::Overlay(index)) => {
+                // Overlays edit the document (drafts the panels show).
                 let index = *index;
                 OVERLAYS[index].pointer_move(self, &view, &pointer, cx);
+                cx.notify();
+                return;
             }
             Some(Gesture::Pan {
                 last,
@@ -1286,7 +1292,7 @@ impl Store {
                 }
             }
         }
-        cx.notify();
+        cx.emit(ViewportChanged);
     }
 
     pub fn pointer_up(&mut self, pointer: Pointer, cx: &mut Context<Self>) {
@@ -1322,7 +1328,7 @@ impl Store {
     pub fn pointer_left(&mut self, cx: &mut Context<Self>) {
         self.tone_sample = None;
         if self.canvas.hover.take().is_some() {
-            cx.notify();
+            cx.emit(ViewportChanged);
         }
     }
 

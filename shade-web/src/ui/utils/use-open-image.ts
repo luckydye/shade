@@ -455,12 +455,13 @@ function panViewport(deltaX: number, deltaY: number, shouldRefresh = true) {
   }
 }
 
+// Called per pointer move while dragging an artboard; the caller refreshes the
+// preview once the drag ends.
 function offsetViewportCenter(deltaX: number, deltaY: number) {
   setState({
     viewportCenterX: state.viewportCenterX + deltaX,
     viewportCenterY: state.viewportCenterY + deltaY,
   });
-  void refreshPreview();
 }
 
 function setViewportState(params: { centerX?: number; centerY?: number; zoom?: number }) {

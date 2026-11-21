@@ -72,6 +72,10 @@ impl MobileApp {
         #[allow(unused_mut)]
         let mut subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
+            // Pointer-rate viewport changes only redraw the canvas.
+            cx.subscribe(&store, |_, _, _: &shade_gpui::store::ViewportChanged, cx| {
+                cx.notify()
+            }),
             // The drawer moving or settling freezes or unfreezes the preview.
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.observe_in(&store, window, |_, store, window, cx| {

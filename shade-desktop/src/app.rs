@@ -13,18 +13,13 @@ use gpui::{
 use gpui_component::{v_flex, ActiveTheme, Root};
 
 use crate::actions::*;
-use crate::views::inspector::PANEL_INSET_PX;
 use crate::views::layer_controls::LayerControls;
-use crate::views::media_panels::COLLECTION_SIDEBAR_WIDTH;
-use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
+use crate::views::media_strip::MediaStrip;
 use crate::views::{editor, inspector::Inspector, library::LibraryView, toolbar};
 use shade_gpui::core::{Core, HostMessage};
-use shade_gpui::store::{Store, View};
+use shade_gpui::store::{Store, View, ViewportChanged};
 use shade_gpui::theme;
-use shade_gpui::transition::{stacked_views, Morph, TransitionFrame, ViewTransitions};
-
-/// How far the library sidebar slides out to the left while it morphs.
-pub const SIDEBAR_SLIDE: f32 = 24.;
+use shade_gpui::transition::{stacked_views, TransitionFrame, ViewTransitions};
 
 pub struct ShadeApp {
     pub store: Entity<Store>,
@@ -68,6 +63,8 @@ impl ShadeApp {
         });
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
+            // The canvas and its chrome render here; the cached panels stay.
+            cx.subscribe(&store, |_, _, _: &ViewportChanged, cx| cx.notify()),
             cx.observe_in(&store, window, |_, store, window, cx| {
                 shade_gpui::toasts::flush(&store, window, cx)
             }),
@@ -149,8 +146,7 @@ impl Render for ShadeApp {
             .into_any_element()
         });
         let style = cx.global::<theme::Style>();
-        let body = stacked_views(library, editor, frame, style.canvas_bg)
-            .children(frame.morph.map(|morph| morph_surface(morph, style)));
+        let body = stacked_views(library, editor, frame, style.canvas_bg);
         let s = &self.store;
         v_flex()
             .id("shade")
@@ -207,40 +203,12 @@ impl ShadeApp {
         cx: &mut Context<Self>,
     ) -> TransitionFrame {
         let (frame, running) = self.transitions.frame(view);
-        // The sidebar slides out to the left as it morphs into the strip,
-        // and back in from the left on the way back.
-        let sidebar_shift = frame.morph.map_or(0., |morph| -SIDEBAR_SLIDE * morph.at);
-        let moved = self.store.update(cx, |s, _| {
-            s.set_viewport_frozen(running);
-            std::mem::replace(&mut s.library_sidebar_shift, sidebar_shift)
-                != sidebar_shift
-        });
-        if moved {
-            self.library.update(cx, |_, cx| cx.notify());
-        }
+        self.store.update(cx, |s, _| s.set_viewport_frozen(running));
         if running {
             window.request_animation_frame();
         }
         frame
     }
-}
-
-/// The surface between the library sidebar's and the photo strip's place,
-/// size and corners (both share the library background).
-pub fn morph_surface(morph: Morph, style: &theme::Style) -> impl IntoElement {
-    let lerp = |from: f32, to: f32| from + (to - from) * morph.at;
-    let inset = px(lerp(0., PANEL_INSET_PX));
-    div()
-        .absolute()
-        .left(inset)
-        .top(inset)
-        .bottom(inset)
-        .w(px(lerp(COLLECTION_SIDEBAR_WIDTH, STRIP_WIDTH)))
-        .rounded(px(lerp(0., f32::from(theme::radius::LG))))
-        .border_1()
-        .border_color(style.panel_border)
-        .bg(style.surface_background)
-        .opacity(morph.opacity)
 }
 
 /// Route an action to a method on the store.

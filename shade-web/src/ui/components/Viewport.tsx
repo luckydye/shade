@@ -2,6 +2,7 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createReaction,
   createSignal,
   onCleanup,
   Show,
@@ -187,31 +188,16 @@ export function getViewTransform(cssWidth: number, cssHeight: number): WorldTran
 }
 
 const HANDLE_SIZE = 10;
-const ARTBOARD_TITLE_HEIGHT = 24;
-const ARTBOARD_TITLE_MAX_WIDTH = 220;
-const ARTBOARD_CLOSE_SIZE = 24;
-const ARTBOARD_CHROME_GAP = 4;
+const ARTBOARD_BAR_HEIGHT = 28;
 const ARTBOARD_CHROME_FADE = 0;
 const ARTBOARD_DRAG_THRESHOLD = 6;
 const CROP_ROTATION_SNAP_STEP = Math.PI / 36;
 const SNAP_GUIDE_THRESHOLD_PX = 8;
-const ARTBOARD_CHROME_BUTTON_CLASS =
-  "border style-border type-control-xs style-text-muted shadow-floating backdrop-blur hover:style-border-active hover:style-surface-hover hover:style-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)";
-const ARTBOARD_CHROME_DEFAULT_CLASS = "style-surface-header";
-const ARTBOARD_CHROME_SELECTED_TITLE_CLASS =
-  "border-(--style-button-fill-base) bg-(--style-button-fill-base) text-(--style-button-text-base) hover:bg-(--style-button-hover-base)";
-
-function artboardChromeButtonClass(kind: "title" | "close", selected = false) {
-  return `${ARTBOARD_CHROME_BUTTON_CLASS} ${
-    selected && kind === "title"
-      ? ARTBOARD_CHROME_SELECTED_TITLE_CLASS
-      : ARTBOARD_CHROME_DEFAULT_CLASS
-  } ${
-    kind === "title"
-      ? "inline-flex items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-md px-3xs text-left"
-      : "inline-flex items-center justify-center rounded-md"
-  }`;
-}
+// Window-style titlebar flush with the artboard's top edge: title | rating | close.
+const ARTBOARD_BAR_CLASS =
+  "box-border grid grid-cols-[1fr_auto_1fr] items-center gap-4xs rounded-t-md border border-b-0 border-white/10 bg-white/[0.04] pl-3xs type-control-xs text-white/40 transition-colors hover:bg-white/[0.07] hover:text-white/60 data-[selected=true]:bg-white/[0.09] data-[selected=true]:text-white/70";
+const ARTBOARD_CLOSE_CLASS =
+  "flex h-full w-7 items-center justify-self-end justify-center rounded-tr-md text-white/40 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)";
 
 /** Linear → sRGB for CSS display. Mirrors the text inspector color conversion. */
 function linearToSrgb(c: number): number {
@@ -259,13 +245,18 @@ export const Viewport: Component = () => {
   let textControlsAnchor: Anchor | null = null;
   let disposeTextControls: (() => void) | null = null;
   let artboardChromeLayer: AnchorLayer | null = null;
+  // Rendered once and moved into the selected artboard's titlebar.
+  let artboardRatingElement: HTMLElement | null = null;
+  let disposeArtboardRating: (() => void) | null = null;
+  // Single-artboard focus hides the titlebar; the rating then floats instead.
+  const [ratingInArtboardBar, setRatingInArtboardBar] = createSignal(false);
   const artboardChromeAnchors = new Map<
     string,
     {
-      title: Anchor;
-      close: Anchor;
-      titleButton: HTMLButtonElement;
-      closeButton: HTMLButtonElement;
+      bar: Anchor;
+      barElement: HTMLElement;
+      titleElement: HTMLElement;
+      ratingSlot: HTMLElement;
       cleanup: () => void;
     }
   >();
@@ -763,23 +754,7 @@ export const Viewport: Component = () => {
       y: event.clientY,
     };
     stageRef.setPointerCapture(event.pointerId);
-    drawFrame();
-  }
-
-  function createArtboardChromeButton(kind: "title" | "close") {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = artboardChromeButtonClass(kind);
-    button.style.height = `${kind === "title" ? ARTBOARD_TITLE_HEIGHT : ARTBOARD_CLOSE_SIZE}px`;
-    button.style.boxSizing = "border-box";
-    button.style.cursor = kind === "title" ? "grab" : "pointer";
-    button.style.margin = "0";
-    if (kind === "title") {
-      button.style.maxWidth = `${ARTBOARD_TITLE_MAX_WIDTH}px`;
-    } else {
-      button.style.width = `${ARTBOARD_CLOSE_SIZE}px`;
-    }
-    return button;
+    requestDraw();
   }
 
   function ensureArtboardChromeAnchors(artboard: ArtboardState) {
@@ -789,34 +764,35 @@ export const Viewport: Component = () => {
       throw new Error("artboard chrome layer is required before creating anchors");
     }
 
-    const target: AnchorTarget = {
-      artboard,
-      x: artboard.frame.x,
-      y: artboard.frame.y,
-      width: artboard.frame.width,
-      height: artboard.frame.height,
-    };
-    const title = artboardChromeLayer.add(target, {
-      anchor: { x: 0, y: 0 },
-      origin: { x: 0, y: 1 },
-      offset: { x: 0, y: -6 },
-      hideWhenOffscreen: false,
-    });
-    const close = artboardChromeLayer.add(target, {
-      anchor: { x: 1, y: 0 },
-      origin: { x: 1, y: 1 },
-      offset: { x: 0, y: -6 },
-      hideWhenOffscreen: false,
-    });
-    const titleButton = createArtboardChromeButton("title");
-    const closeButton = createArtboardChromeButton("close");
-    closeButton.textContent = "x";
+    const bar = artboardChromeLayer.add(
+      {
+        artboard,
+        x: artboard.frame.x,
+        y: artboard.frame.y,
+        width: artboard.frame.width,
+        height: artboard.frame.height,
+      },
+      { anchor: { x: 0, y: 0 }, origin: { x: 0, y: 1 }, hideWhenOffscreen: false },
+    );
+    const barElement = document.createElement("div");
+    barElement.className = ARTBOARD_BAR_CLASS;
+    barElement.style.height = `${ARTBOARD_BAR_HEIGHT}px`;
+    barElement.style.cursor = "grab";
+    const titleElement = document.createElement("span");
+    titleElement.className = "min-w-0 truncate";
+    const ratingSlot = document.createElement("div");
+    ratingSlot.className = "flex justify-center";
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = ARTBOARD_CLOSE_CLASS;
     closeButton.title = "Close artboard";
     closeButton.setAttribute("aria-label", "Close artboard");
-    title.element.appendChild(titleButton);
-    close.element.appendChild(closeButton);
+    closeButton.innerHTML =
+      '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    barElement.append(titleElement, ratingSlot, closeButton);
+    bar.element.appendChild(barElement);
 
-    const titlePointerDown = (event: PointerEvent) =>
+    const barPointerDown = (event: PointerEvent) =>
       beginArtboardTitleGesture(event, artboard.id);
     const closeStop = (event: Event) => {
       event.preventDefault();
@@ -827,23 +803,24 @@ export const Viewport: Component = () => {
       event.stopPropagation();
       requestArtboardClose(artboard.id);
     };
-    titleButton.addEventListener("pointerdown", titlePointerDown);
+    barElement.addEventListener("pointerdown", barPointerDown);
+    ratingSlot.addEventListener("pointerdown", closeStop);
     closeButton.addEventListener("pointerdown", closeStop);
     closeButton.addEventListener("pointerup", closeStop);
     closeButton.addEventListener("click", closeClick);
 
     const entry = {
-      title,
-      close,
-      titleButton,
-      closeButton,
+      bar,
+      barElement,
+      titleElement,
+      ratingSlot,
       cleanup() {
-        titleButton.removeEventListener("pointerdown", titlePointerDown);
+        barElement.removeEventListener("pointerdown", barPointerDown);
+        ratingSlot.removeEventListener("pointerdown", closeStop);
         closeButton.removeEventListener("pointerdown", closeStop);
         closeButton.removeEventListener("pointerup", closeStop);
         closeButton.removeEventListener("click", closeClick);
-        title.remove();
-        close.remove();
+        bar.remove();
       },
     };
     artboardChromeAnchors.set(artboard.id, entry);
@@ -856,6 +833,10 @@ export const Viewport: Component = () => {
   ) {
     const layer = artboardChromeLayer;
     if (!layer) return;
+    const ratingElement = artboardRatingElement;
+    if (!ratingElement) {
+      throw new Error("artboard rating element is created with the chrome layer");
+    }
     const artboardIds = new Set(state.artboards.map((artboard) => artboard.id));
     for (const [artboardId, entry] of artboardChromeAnchors) {
       if (!artboardIds.has(artboardId)) {
@@ -864,43 +845,36 @@ export const Viewport: Component = () => {
       }
     }
 
+    let ratingInBar = false;
     for (const artboard of state.artboards) {
       const entry = ensureArtboardChromeAnchors(artboard);
       const isSelected = artboard.id === state.selectedArtboardId;
       const shouldFadeChrome =
         visibleArtboardIds.length === 1 && visibleArtboardIds[0] === artboard.id;
       const frame = isSelected ? getDraftFrame() : artboard.frame;
-      const frameScreenWidth = frame.width * transform.scale;
-      const titleMaxWidth = Math.max(
-        0,
-        Math.min(
-          ARTBOARD_TITLE_MAX_WIDTH,
-          frameScreenWidth - ARTBOARD_CLOSE_SIZE - ARTBOARD_CHROME_GAP,
-        ),
-      );
-      const target: AnchorTarget = {
+      entry.bar.setTarget({
         artboard,
         x: frame.x,
         y: frame.y,
         width: frame.width,
         height: frame.height,
-      };
-      entry.title.setTarget(target);
-      entry.close.setTarget(target);
-      entry.title.setVisible(titleMaxWidth > 0);
-      entry.close.setVisible(true);
-      entry.titleButton.textContent = artboard.title;
-      entry.titleButton.title = artboard.title;
-      entry.titleButton.style.maxWidth = `${titleMaxWidth}px`;
-      entry.title.element.style.opacity = shouldFadeChrome
+      });
+      entry.barElement.style.width = `${frame.width * transform.scale}px`;
+      entry.barElement.dataset.selected = String(isSelected);
+      entry.bar.element.style.opacity = shouldFadeChrome
         ? String(ARTBOARD_CHROME_FADE)
         : "1";
-      entry.close.element.style.opacity = shouldFadeChrome
-        ? String(ARTBOARD_CHROME_FADE)
-        : "1";
-      entry.titleButton.className = artboardChromeButtonClass("title", isSelected);
-      entry.closeButton.className = artboardChromeButtonClass("close", isSelected);
+      entry.titleElement.textContent = artboard.title;
+      entry.barElement.title = artboard.title;
+      if (isSelected && rating.ratingId() !== null && !shouldFadeChrome) {
+        if (ratingElement.parentElement !== entry.ratingSlot) {
+          entry.ratingSlot.appendChild(ratingElement);
+        }
+        ratingInBar = true;
+      }
     }
+    if (!ratingInBar) ratingElement.remove();
+    setRatingInArtboardBar(ratingInBar);
     layer.sync(transform);
   }
 
@@ -1845,7 +1819,7 @@ export const Viewport: Component = () => {
     };
     setDraftTextOffset({ layerIdx: hitIdx, dx: 0, dy: 0 });
     stageRef.setPointerCapture(pointerId);
-    drawFrame();
+    requestDraw();
     return true;
   }
 
@@ -2116,6 +2090,21 @@ export const Viewport: Component = () => {
     syncTextControls(cssWidth, cssHeight);
   }
 
+  // Coalesce redraws to one per display frame. Pointer handlers and store
+  // writes can each request a draw several times per event; drawing
+  // synchronously every time made interactions trail the pointer. The draw
+  // runs tracked, so any signal it reads schedules the next frame on change.
+  let drawRequest = 0;
+  const trackDraw = createReaction(() => requestDraw());
+  function requestDraw() {
+    if (drawRequest !== 0) return;
+    drawRequest = requestAnimationFrame(() => {
+      drawRequest = 0;
+      trackDraw(drawFrame);
+    });
+  }
+  onCleanup(() => cancelAnimationFrame(drawRequest));
+
   createEffect(() => {
     state.viewportScreenWidth;
     state.viewportScreenHeight;
@@ -2138,7 +2127,7 @@ export const Viewport: Component = () => {
     whiteBalancePickerLayerIdx();
     viewportTool();
     brushOverlay.canvas();
-    drawFrame();
+    requestDraw();
   });
 
   // Mount the artboard chrome overlay once the stage container exists. The
@@ -2150,8 +2139,20 @@ export const Viewport: Component = () => {
     const overlay = createAnchorLayer();
     overlay.root.style.zIndex = "10";
     container.appendChild(overlay.root);
+    const ratingElement = document.createElement("div");
+    disposeArtboardRating = render(
+      () => (
+        <MediaRating
+          rating={rating.rating()}
+          pending={rating.saving()}
+          onChange={(next) => void rating.setRating(next)}
+        />
+      ),
+      ratingElement,
+    );
+    artboardRatingElement = ratingElement;
     artboardChromeLayer = overlay;
-    queueMicrotask(drawFrame);
+    requestDraw();
   });
 
   // Mount the text controls overlay once the stage container exists. The anchor
@@ -2180,7 +2181,7 @@ export const Viewport: Component = () => {
     );
     textControlsLayer = overlay;
     textControlsAnchor = anchor;
-    queueMicrotask(drawFrame);
+    requestDraw();
   });
 
   onCleanup(() => {
@@ -2188,6 +2189,8 @@ export const Viewport: Component = () => {
       entry.cleanup();
     }
     artboardChromeAnchors.clear();
+    disposeArtboardRating?.();
+    artboardRatingElement = null;
     artboardChromeLayer?.destroy();
     artboardChromeLayer = null;
     disposeTextControls?.();
@@ -2348,7 +2351,7 @@ export const Viewport: Component = () => {
           erase,
         };
         stageRef.setPointerCapture(e.pointerId);
-        drawFrame();
+        requestDraw();
         return;
       }
     }
@@ -2375,7 +2378,7 @@ export const Viewport: Component = () => {
             transform: origin,
           });
           stageRef.setPointerCapture(e.pointerId);
-          drawFrame();
+          requestDraw();
           return;
         }
         if (imageRotateHandleAtPoint(sx, sy, imageIdx)) {
@@ -2397,7 +2400,7 @@ export const Viewport: Component = () => {
               transform: imageLayerTransform(imageIdx),
             });
             stageRef.setPointerCapture(e.pointerId);
-            drawFrame();
+            requestDraw();
             return;
           }
         }
@@ -2418,7 +2421,7 @@ export const Viewport: Component = () => {
           startFrame: { ...getSelectedFrame() },
         };
         stageRef.setPointerCapture(e.pointerId);
-        drawFrame();
+        requestDraw();
         return;
       }
       if (imageIdx >= 0) {
@@ -2436,7 +2439,7 @@ export const Viewport: Component = () => {
             transform: imageLayerTransform(imageIdx),
           });
           stageRef.setPointerCapture(e.pointerId);
-          drawFrame();
+          requestDraw();
           return;
         }
       }
@@ -2455,7 +2458,7 @@ export const Viewport: Component = () => {
           params: { ...params },
         };
         stageRef.setPointerCapture(e.pointerId);
-        drawFrame();
+        requestDraw();
         return;
       }
     }
@@ -2500,7 +2503,7 @@ export const Viewport: Component = () => {
             };
             setDraftTextTransform({ layerIdx: selectedTextIdx, transform: origin });
             stageRef.setPointerCapture(e.pointerId);
-            drawFrame();
+            requestDraw();
             return;
           }
         }
@@ -2527,7 +2530,7 @@ export const Viewport: Component = () => {
           };
           setDraftTextOffset({ layerIdx: hitIdx, dx: 0, dy: 0 });
           stageRef.setPointerCapture(e.pointerId);
-          drawFrame();
+          requestDraw();
           return;
         }
         const sel = state.layers[state.selectedLayerIdx];
@@ -2618,7 +2621,7 @@ export const Viewport: Component = () => {
           erase,
         };
       }
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "pan") {
@@ -2631,7 +2634,7 @@ export const Viewport: Component = () => {
       const dx = e.clientX - gesture.x;
       const dy = e.clientY - gesture.y;
       image.panViewport(dx, dy, false);
-      drawFrame();
+      requestDraw();
       gesture = {
         kind: "pan",
         x: e.clientX,
@@ -2661,7 +2664,7 @@ export const Viewport: Component = () => {
       if (gesture.artboardId === state.selectedArtboardId) {
         image.offsetViewportCenter(-deltaX, -deltaY);
       }
-      drawFrame();
+      requestDraw();
       gesture = {
         kind: "artboard",
         pointerId: gesture.pointerId,
@@ -2686,7 +2689,7 @@ export const Viewport: Component = () => {
         image.zoomViewport(delta, true, newMidX - rect.left, newMidY - rect.top);
         image.panViewport(newMidX - gesture.midX, newMidY - gesture.midY, false);
         gesture = { kind: "pinch", dist: newDist, midX: newMidX, midY: newMidY };
-        drawFrame();
+        requestDraw();
       }
       return;
     }
@@ -2714,7 +2717,7 @@ export const Viewport: Component = () => {
         dx: rawDx + snap.dx,
         dy: rawDy + snap.dy,
       });
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "text_rotate") {
@@ -2731,7 +2734,7 @@ export const Viewport: Component = () => {
         layerIdx: gesture.layerIdx,
         transform: { ...gesture.origin, rotation },
       });
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "mask") {
@@ -2765,7 +2768,7 @@ export const Viewport: Component = () => {
         }
       }
       setDraftMask(next);
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "frame_resize") {
@@ -2787,7 +2790,7 @@ export const Viewport: Component = () => {
         ratio,
       );
       useFrame().updateDraft(next);
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "image_move") {
@@ -2817,7 +2820,7 @@ export const Viewport: Component = () => {
         transform: snappedTransform,
       });
       scheduleImageTransformPreview(gesture.layerIdx, snappedTransform);
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "image_resize") {
@@ -2832,7 +2835,7 @@ export const Viewport: Component = () => {
       if (!transform) return;
       setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
       scheduleImageTransformPreview(gesture.layerIdx, transform);
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture.kind === "image_rotate") {
@@ -2848,7 +2851,7 @@ export const Viewport: Component = () => {
       const transform = { ...gesture.origin, rotation };
       setDraftImageTransform({ layerIdx: gesture.layerIdx, transform });
       scheduleImageTransformPreview(gesture.layerIdx, transform);
-      drawFrame();
+      requestDraw();
       return;
     }
   };
@@ -2862,7 +2865,11 @@ export const Viewport: Component = () => {
         !gesture.moved && gesture.artboardId !== state.selectedArtboardId;
       const artboardId = gesture.artboardId;
       const artboardPointerId = gesture.pointerId;
+      const movedSelected = gesture.moved && artboardId === state.selectedArtboardId;
       gesture = null;
+      if (movedSelected) {
+        void image.refreshFinalPreview();
+      }
       if (shouldSelect) {
         requestArtboardSelection(artboardId);
       }
@@ -2895,7 +2902,7 @@ export const Viewport: Component = () => {
           });
         }
       }
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture?.kind === "text_rotate") {
@@ -2909,7 +2916,7 @@ export const Viewport: Component = () => {
       if (draft && draft.layerIdx === g.layerIdx) {
         void layers.setTextTransform(g.layerIdx, draft.transform);
       }
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture?.kind === "brush_paint") {
@@ -2936,7 +2943,7 @@ export const Viewport: Component = () => {
       gesture = null;
       await layers.setFrame(getDraftFrame());
       useFrame().cancelDraft();
-      drawFrame();
+      requestDraw();
       return;
     }
     if (
@@ -2955,7 +2962,7 @@ export const Viewport: Component = () => {
         await layers.setImageTransform(g.layerIdx, draft.transform);
       }
       setDraftImageTransform(null);
-      drawFrame();
+      requestDraw();
       return;
     }
     if (gesture?.kind === "mask") {
@@ -3357,7 +3364,7 @@ export const Viewport: Component = () => {
               </svg>
             </Button>
           </div>
-          <Show when={rating.ratingId() !== null}>
+          <Show when={rating.ratingId() !== null && !ratingInArtboardBar()}>
             <MediaRating
               rating={rating.rating()}
               pending={rating.saving()}

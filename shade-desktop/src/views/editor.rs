@@ -8,16 +8,16 @@
 use gpui::{
     canvas, div, prelude::*, px, App, Bounds, CursorStyle, DispatchPhase, Entity, Hitbox,
     HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
-    ScrollEvent, Window,
+    ScrollEvent, StyleRefinement, Window,
 };
 use gpui_component::rating::Rating;
 use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{h_flex, Icon, Sizable, Size};
+use gpui_component::{h_flex, Icon, IconName, Sizable, Size};
 use shade_canvas::types::{Point, WorldTransform};
 
 use crate::views::inspector::Inspector;
-use crate::views::inspector::{INSPECTOR_WIDTH_PX, PANEL_INSET_PX};
+use crate::views::inspector::{INSPECTOR_WIDTH, INSPECTOR_WIDTH_PX, PANEL_INSET, PANEL_INSET_PX};
 use crate::views::layer_controls::LayerControls;
 use crate::views::library::AMBER;
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
@@ -80,15 +80,10 @@ pub const TOOL_BAR_HEIGHT: Pixels = px(34.);
 /// Bottom inset of the floating tool bar.
 pub const TOOL_BAR_BOTTOM: Pixels = spacing::XS2;
 
-pub const ARTBOARD_CHIP_HEIGHT: f32 = 24.;
-pub const ARTBOARD_TITLE_MAX_WIDTH: f64 = 220.;
-pub const ARTBOARD_CHROME_GAP: f64 = 4.;
-/// Gap between an artboard's top edge and the bottom of its chrome.
-pub const ARTBOARD_CHROME_LIFT: f64 = 6.;
-/// How far above an artboard its chrome counts as hover: the lift plus the
-/// chip itself, with a little slack to reach it from the picture.
-pub const ARTBOARD_CHROME_REACH: f64 =
-    ARTBOARD_CHIP_HEIGHT as f64 + ARTBOARD_CHROME_LIFT + 2.;
+/// Height of the titlebar sitting flush on an artboard's top edge.
+pub const ARTBOARD_BAR_HEIGHT: f32 = 28.;
+/// How far above an artboard its titlebar counts as hover.
+pub const ARTBOARD_CHROME_REACH: f64 = ARTBOARD_BAR_HEIGHT as f64;
 
 pub fn render(
     entity: &Entity<Store>,
@@ -149,7 +144,9 @@ pub fn render(
     area = area
         .children(zoom_pill(entity, state, &style))
         .child(tool_bar(entity, state, &style));
-    // The canvas spans the window; the panels float over its sides.
+    // The canvas spans the window; the panels float over its sides. They are
+    // cached: the canvas redraws at pointer rate, the panels only when they
+    // are notified.
     stage
         .child(area)
         .child(
@@ -158,7 +155,11 @@ pub fn render(
                 .top_0()
                 .bottom_0()
                 .left_0()
-                .child(media_strip),
+                .child(media_strip.cached(
+                    StyleRefinement::default()
+                        .h_full()
+                        .w(PANEL_INSET + px(STRIP_WIDTH)),
+                )),
         )
         .child(
             div()
@@ -166,7 +167,11 @@ pub fn render(
                 .top_0()
                 .bottom_0()
                 .right_0()
-                .child(inspector),
+                .child(inspector.cached(
+                    StyleRefinement::default()
+                        .h_full()
+                        .w(INSPECTOR_WIDTH + PANEL_INSET),
+                )),
         )
 }
 
@@ -356,102 +361,35 @@ pub fn artboard_chrome(
         };
         // Anchor on the artboard's frame as it is on screen.
         let screen = screen_rect(transform, artboard, frame);
-        // Stop short of the centered rating chip.
-        let title_width = ARTBOARD_TITLE_MAX_WIDTH.min(
-            screen.width * 0.5 - f64::from(ARTBOARD_CHIP_HEIGHT) - ARTBOARD_CHROME_GAP,
-        );
         let id = artboard.id;
-        let offset = Point {
-            x: 0.0,
-            y: -ARTBOARD_CHROME_LIFT,
+        let fg = match selected {
+            true => style.text,
+            false => style.text_muted,
         };
-        if title_width > 0.0 {
-            let target = entity.clone();
-            let (bg, fg) = match selected {
-                true => (style.button_fill_base, style.button_text_base),
-                false => (style.surface_header, style.text_muted),
-            };
-            let title = div()
-                .id(("artboard-title", id as usize))
-                .block_mouse_except_scroll()
-                .h(px(ARTBOARD_CHIP_HEIGHT))
-                .max_w(px(title_width as f32))
-                .px(spacing::XS5)
-                .flex()
-                .items_center()
-                .rounded(radius::SM)
-                .border_1()
-                .border_color(style.border)
-                .bg(bg)
-                .text_color(fg)
-                .text_size(px(11.))
-                .cursor(CursorStyle::OpenHand)
-                // `min_w_0` lets the text shrink to the chip so it ellipsizes.
-                .child(div().min_w_0().truncate().child(artboard.title.clone()))
-                .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
-                    cx.stop_propagation();
-                    target.update(cx, |s, _| {
-                        s.begin_artboard_drag(id, point(event.position))
-                    });
-                });
-            chrome.push(
-                anchor_at(
-                    Point {
-                        x: screen.x + offset.x,
-                        y: screen.y + offset.y,
-                    },
-                    Placement::TOP_LEFT.origin,
-                    title,
-                )
-                .into_any_element(),
-            );
-        }
+
         let target = entity.clone();
         let close = div()
             .id(("artboard-close", id as usize))
-            .block_mouse_except_scroll()
-            .size(px(ARTBOARD_CHIP_HEIGHT))
+            .h_full()
+            .w(px(ARTBOARD_BAR_HEIGHT))
             .flex()
             .items_center()
             .justify_center()
             .rounded(radius::SM)
-            .border_1()
-            .border_color(style.border)
-            .bg(style.surface_header)
             .text_color(style.text_muted)
-            .hover(|s| s.text_color(style.text))
+            .hover(|s| s.bg(style.surface_hover).text_color(style.text))
             .cursor_pointer()
-            .text_size(px(11.))
-            .child("x")
+            .child(Icon::new(IconName::Close).size_3())
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| {
                 target.update(cx, |s, cx| s.close_artboard(id, cx))
             });
-        chrome.push(
-            anchor_at(
-                Point {
-                    x: screen.x + screen.width + offset.x,
-                    y: screen.y + offset.y,
-                },
-                Placement::TOP_RIGHT.origin,
-                close,
-            )
-            .into_any_element(),
-        );
-        if let Some((rating, _)) = state.image_rating(&artboard.path) {
+
+        let stars = state.image_rating(&artboard.path).map(|(rating, _)| {
             let target = entity.clone();
             let path = artboard.path.clone();
-            let stars = div()
-                .id(("artboard-rating", id as usize))
-                .block_mouse_except_scroll()
-                .h(px(ARTBOARD_CHIP_HEIGHT))
-                .px(spacing::XS4)
-                .flex()
-                .items_center()
-                .rounded(radius::SM)
-                .border_1()
-                .border_color(style.border)
-                .bg(style.surface_header)
-                .text_color(style.text_muted)
+            div()
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     Rating::new(("artboard-rating-stars", id as usize))
                         .value(usize::from(rating.unwrap_or(0)))
@@ -467,19 +405,55 @@ pub fn artboard_chrome(
                                 )
                             });
                         }),
-                );
-            chrome.push(
-                anchor_at(
-                    Point {
-                        x: screen.x + screen.width * 0.5 + offset.x,
-                        y: screen.y + offset.y,
-                    },
-                    Placement::TOP.origin,
-                    stars,
                 )
-                .into_any_element(),
-            );
-        }
+        });
+
+        // Window-style titlebar: title | rating | close. The bar itself is the
+        // drag handle; the outer columns share the remaining width equally so
+        // the rating stays centered. It does not block the canvas hitbox, so
+        // trackpad pan and pinch over it still reach the viewport; presses
+        // stop propagating in the handlers below instead.
+        let target = entity.clone();
+        let bar = h_flex()
+            .id(("artboard-bar", id as usize))
+            .w(px(screen.width as f32))
+            .h(px(ARTBOARD_BAR_HEIGHT))
+            .pl(spacing::XS4)
+            .gap(spacing::XS4)
+            .rounded_t(radius::SM)
+            .border_t_1()
+            .border_l_1()
+            .border_r_1()
+            .border_color(style.border_subtle)
+            .bg(style.surface_header)
+            .text_color(fg)
+            .text_size(px(11.))
+            .cursor(CursorStyle::OpenHand)
+            .child(
+                div()
+                    .flex_1()
+                    .flex_basis(px(0.))
+                    .min_w_0()
+                    .truncate()
+                    .child(artboard.title.clone()),
+            )
+            .children(stars)
+            .child(div().flex_1().flex_basis(px(0.)).h_full().flex().justify_end().child(close))
+            .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
+                cx.stop_propagation();
+                target.update(cx, |s, _| s.begin_artboard_drag(id, point(event.position)));
+            });
+        chrome.push(
+            anchor_at(
+                Point {
+                    x: screen.x,
+                    y: screen.y,
+                },
+                Placement::TOP_LEFT.origin,
+                bar,
+            )
+            .into_any_element(),
+        );
     }
     chrome
 }

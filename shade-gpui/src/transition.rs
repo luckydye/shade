@@ -27,21 +27,6 @@ pub struct TransitionFrame {
     pub library_y: Option<f32>,
     pub editor: Option<Card>,
     pub dim: f32,
-    /// The library sidebar morphing into the editor's photo strip (desktop).
-    pub morph: Option<Morph>,
-}
-
-/// Shared surface between the library sidebar (`at` 0) and the photo strip
-/// (`at` 1). It covers both while their contents swap underneath.
-#[derive(Clone, Copy, PartialEq)]
-pub struct Morph {
-    pub at: f32,
-    pub opacity: f32,
-}
-
-/// Fade the morph in over the first `fade_in` and out over the last 30% of a switch.
-pub fn morph_opacity(t: f32, fade_in: f32) -> f32 {
-    (t / fade_in).min(1.) * ((1. - t) / 0.3).min(1.)
 }
 
 /// The editor card: inset from the full view (0 = full size) and opacity.
@@ -58,7 +43,6 @@ impl TransitionFrame {
                 library_y: Some(0.),
                 editor: None,
                 dim: 0.,
-                morph: None,
             },
             View::Editor => Self {
                 library_y: None,
@@ -67,7 +51,6 @@ impl TransitionFrame {
                     opacity: 1.,
                 }),
                 dim: 0.,
-                morph: None,
             },
         }
     }
@@ -90,10 +73,6 @@ impl TransitionFrame {
                 opacity: (p / 0.35).min(1.),
             }),
             dim: LIBRARY_DIM * ease_out_cubic(t),
-            morph: Some(Morph {
-                at: zoom,
-                opacity: morph_opacity(t, 0.15),
-            }),
         }
     }
 
@@ -109,11 +88,6 @@ impl TransitionFrame {
                 opacity: 1. - p,
             }),
             dim: LIBRARY_DIM * (1. - ease_out_cubic(t)),
-            // Covers the photo strip almost at once, so it leaves quickly.
-            morph: Some(Morph {
-                at: 1. - ease_in_out_cubic(t),
-                opacity: morph_opacity(t, 0.06),
-            }),
         }
     }
 }
