@@ -32,7 +32,7 @@ const mediaUiStore = createRoot(() => {
   const [showApplyPresetMenu, setShowApplyPresetMenu] = createSignal(false);
   const [mediaActionStatus, setMediaActionStatus] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const [pictureGridZoomIndex, setPictureGridZoomIndex] = createSignal(3);
+  const [pictureGridZoomIndex, setPictureGridZoomIndex] = createSignal(0);
   const [collectionsMobileSidebarOpen, setCollectionsMobileSidebarOpen] =
     createSignal(false);
   const [showAddToCollectionMenu, setShowAddToCollectionMenu] = createSignal(false);
