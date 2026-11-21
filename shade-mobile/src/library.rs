@@ -45,7 +45,7 @@ pub const EMPTY_LIBRARY: &str = "No photos yet.";
 /// Pinching steps through them.
 pub const GRID_TILES: [f32; 6] = [44., 64., 90., 120., 190., 400.];
 /// The step the library opens at (three columns on a phone).
-pub const DEFAULT_GRID_TILE: usize = 3;
+pub const DEFAULT_GRID_TILE: usize = 0;
 /// How far fingers must pinch (as a scale) to step the zoom once.
 pub const PINCH_STEP: f32 = 1.25;
 /// Height of a month header row.
