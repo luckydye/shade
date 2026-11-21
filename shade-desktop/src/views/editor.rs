@@ -313,7 +313,35 @@ pub fn zoom_pill(
     )
 }
 
-/// Title chip (drag to move, click to select), rating and close button above
+/// Width of the five extra-small rating stars (12px icon + 2px padding each side).
+pub const ARTBOARD_STARS_WIDTH: f64 = 5. * 16.;
+/// Narrowest title worth showing; below it the bar drops the title.
+pub const ARTBOARD_TITLE_MIN_WIDTH: f64 = 40.;
+
+/// Which parts of an artboard titlebar fit its on-screen width. The close
+/// button always shows; the stars need room to stay centered with a close
+/// button's width on each side; the title needs its minimum in the left column.
+pub struct ArtboardBarFit {
+    pub title: bool,
+    pub stars: bool,
+}
+
+pub fn artboard_bar_fit(width: f64, has_rating: bool) -> ArtboardBarFit {
+    let gap = f64::from(f32::from(spacing::XS4));
+    let close = f64::from(ARTBOARD_BAR_HEIGHT);
+    let stars = has_rating && width >= ARTBOARD_STARS_WIDTH + 2. * (close + gap);
+    // Width of the left column, after the padding and the gaps.
+    let left = match stars {
+        true => (width - ARTBOARD_STARS_WIDTH) * 0.5 - 2. * gap,
+        false => width - close - 2. * gap,
+    };
+    ArtboardBarFit {
+        title: left >= ARTBOARD_TITLE_MIN_WIDTH,
+        stars,
+    }
+}
+
+/// Titlebar (drag to move, click to select) with title, rating and close button on
 /// every artboard: part of the canvas, so they show whatever is open.
 pub fn artboard_chrome(
     entity: &Entity<Store>,
@@ -385,15 +413,18 @@ pub fn artboard_chrome(
                 target.update(cx, |s, cx| s.close_artboard(id, cx))
             });
 
-        let stars = state.image_rating(&artboard.path).map(|(rating, _)| {
+        let rating = state.image_rating(&artboard.path).map(|(rating, _)| rating);
+        let fits = artboard_bar_fit(screen.width, rating.is_some());
+        let stars = rating.filter(|_| fits.stars).map(|rating| {
             let target = entity.clone();
             let path = artboard.path.clone();
             div()
+                .flex_shrink_0()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     Rating::new(("artboard-rating-stars", id as usize))
                         .value(usize::from(rating.unwrap_or(0)))
-                        .small()
+                        .with_size(Size::XSmall)
                         .color(theme::c(AMBER))
                         .on_click(move |value, _, cx| {
                             let rating = u8::try_from(*value).expect("rating fits in u8");
@@ -428,17 +459,27 @@ pub fn artboard_chrome(
             .bg(style.surface_header)
             .text_color(fg)
             .text_size(px(11.))
+            .overflow_hidden()
             .cursor(CursorStyle::OpenHand)
+            // The left column stays (empty) without a title, keeping the
+            // stars centered.
             .child(
                 div()
                     .flex_1()
                     .flex_basis(px(0.))
                     .min_w_0()
                     .truncate()
-                    .child(artboard.title.clone()),
+                    .when(fits.title, |column| column.child(artboard.title.clone())),
             )
             .children(stars)
-            .child(div().flex_1().flex_basis(px(0.)).h_full().flex().justify_end().child(close))
+            .child(
+                div()
+                    .h_full()
+                    .flex()
+                    .justify_end()
+                    .when(fits.stars, |column| column.flex_1().flex_basis(px(0.)))
+                    .child(close),
+            )
             .on_mouse_down(gpui::MouseButton::Left, move |event, _, cx| {
                 cx.stop_propagation();
                 target.update(cx, |s, _| s.begin_artboard_drag(id, point(event.position)));
