@@ -269,9 +269,48 @@ pub const FONT_SIZE_XS: Pixels = px(11.);
 /// Height of rows and controls in the library chrome.
 pub const CONTROL_HEIGHT: Pixels = px(32.);
 
+/// The UI font family: Inter on every platform, registered from the bytes the
+/// app already embeds for text layers.
+pub struct UiFont(pub gpui::SharedString);
+
+impl Global for UiFont {}
+
+/// Register the embedded Inter with gpui (once) and return the family name
+/// to ask for. The variable font names its family "Inter Variable"; some
+/// platform font APIs list it by its legacy name ("Inter Variable Text"), so
+/// the name is taken from what gpui actually lists. Falls back to the system
+/// UI font if Inter cannot be registered.
+pub fn ui_font(cx: &mut App) -> gpui::SharedString {
+    if let Some(font) = cx.try_global::<UiFont>() {
+        return font.0.clone();
+    }
+    let registered = cx
+        .text_system()
+        .add_fonts(vec![std::borrow::Cow::Borrowed(shade_lib::FALLBACK_FONT_BYTES)]);
+    let names = cx.text_system().all_font_names();
+    let family = registered.ok().and_then(|()| {
+        names
+            .iter()
+            .find(|name| *name == "Inter Variable")
+            .or_else(|| names.iter().find(|name| name.starts_with("Inter Variable")))
+            .or_else(|| names.iter().find(|name| *name == "Inter"))
+            .cloned()
+    });
+    let family: gpui::SharedString = match family {
+        Some(family) => family.into(),
+        None => {
+            eprintln!("shade: could not register Inter as the UI font; using the system font");
+            ".SystemUIFont".into()
+        }
+    };
+    cx.set_global(UiFont(family.clone()));
+    family
+}
+
 /// Switch gpui-component to `appearance` and overwrite its palette with the
 /// Shade tokens for that mode.
 pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut App) {
+    let font = ui_font(cx);
     let mode = ThemeMode::from(appearance);
     let style = if mode.is_dark() {
         Style::dark()
@@ -281,6 +320,7 @@ pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut
     // `change` reloads the registered base theme, so overrides come after it.
     Theme::change(mode, window, cx);
     Theme::update(cx, |theme| {
+        theme.font_family = font;
         theme.font_size = FONT_SIZE;
         theme.radius = radius::SM;
         theme.radius_lg = radius::MD;
