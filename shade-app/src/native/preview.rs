@@ -28,6 +28,9 @@ pub struct ArtboardViewport {
     pub target_height: u32,
     pub priority: u32,
     pub ignore_frame: bool,
+    /// Render without the adjustment layers (before / after): a view of the
+    /// document only, its edits stay as they are.
+    pub bypass: bool,
     /// Output pixels that changed since the previous frame of this artboard
     /// at the same crop and size (e.g. brush stroke bounds); only those
     /// (tile-snapped) are rendered back. `None` renders the whole frame.
@@ -64,6 +67,14 @@ impl App {
             let mut job_stack = stack.clone();
             if viewport.ignore_frame {
                 job_stack.frame = None;
+            }
+            if viewport.bypass {
+                // Hidden rather than removed: indices and groups stay intact.
+                for entry in &mut job_stack.layers {
+                    if matches!(entry.layer, shade_lib::Layer::Adjustment { .. }) {
+                        entry.visible = false;
+                    }
+                }
             }
             self.render_sender
                 .send(RenderJob::ViewportPreview {

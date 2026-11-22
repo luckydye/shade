@@ -18,6 +18,8 @@ pub const ICON_TRASH: &[u8] = include_bytes!("../assets/icons/trash.svg");
 pub const ICON_MASK_INVERT: &[u8] = include_bytes!("../assets/icons/mask-invert.svg");
 /// Lucide `image` (ISC license).
 pub const ICON_IMAGE: &[u8] = include_bytes!("../assets/icons/image.svg");
+/// Lucide `square-split-horizontal` (ISC license): before / after.
+pub const ICON_COMPARE: &[u8] = include_bytes!("../assets/icons/compare.svg");
 pub const ICON_OPEN: &[u8] = include_bytes!("../assets/icons/upload.svg");
 pub const ICON_EXPORT: &[u8] = include_bytes!("../assets/icons/save.svg");
 pub const ICON_DOCK_RIGHT: &[u8] = include_bytes!("../assets/icons/dock-right.svg");

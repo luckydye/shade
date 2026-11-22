@@ -25,7 +25,7 @@ use crate::views::library::AMBER;
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
 use shade_gpui::canvas::{point, pointer, Gesture, Tool};
 use shade_gpui::icons::{
-    ICON_BRUSH, ICON_CROP, ICON_GRADIENT, ICON_SELECT, ICON_SUBJECT, ICON_TEXT,
+    ICON_BRUSH, ICON_COMPARE, ICON_CROP, ICON_GRADIENT, ICON_SELECT, ICON_SUBJECT, ICON_TEXT,
 };
 use shade_gpui::media::DraggedMedia;
 use shade_gpui::overlays::anchor::{anchor_at, Placement};
@@ -307,7 +307,47 @@ pub fn tool_bar(
                                     })
                             },
                         ))
-                })),
+                }))
+                .child(bypass_toggle(entity, state, style)),
+        )
+}
+
+/// Before / after: show the image without its adjustment layers (`\`).
+pub fn bypass_toggle(entity: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+    let target = entity.clone();
+    let on = state.canvas.bypass;
+    let tooltip = if on {
+        "Showing without adjustments (\\)"
+    } else {
+        "View without adjustments (\\)"
+    };
+    let inner_radius = radius::MD - px(1.);
+    h_flex()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(style.panel_border)
+        .bg(style.panel)
+        .shadow_lg()
+        .child(
+            div()
+                .id("tool-bypass")
+                .size(TOOL_TILE)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .rounded(inner_radius)
+                .map(|tile| match on {
+                    true => tile
+                        .bg(style.surface_active.opacity(1.4))
+                        .text_color(style.text),
+                    false => tile
+                        .text_color(style.text_muted)
+                        .hover(|tile| tile.bg(style.surface_hover).text_color(style.text)),
+                })
+                .child(Icon::default().data(ICON_COMPARE).size_4())
+                .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.toggle_bypass(cx))),
         )
 }
 

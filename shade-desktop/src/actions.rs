@@ -32,6 +32,7 @@ actions!(
         ViewZoomIn,
         ViewZoomOut,
         FitView,
+        ToggleBypass,
         // media.*
         SelectAll,
         PrevLibrary,
@@ -78,6 +79,7 @@ pub fn on_editor_actions<E: InteractiveElement>(element: E, s: &Entity<Store>) -
         .on_action(on(s, |s, _: &ViewZoomIn, cx| s.zoom_view(1, cx)))
         .on_action(on(s, |s, _: &ViewZoomOut, cx| s.zoom_view(-1, cx)))
         .on_action(on(s, |s, _: &FitView, cx| s.fit_view(cx)))
+        .on_action(on(s, |s, _: &ToggleBypass, cx| s.toggle_bypass(cx)))
         .on_action(on(s, |s, _: &Undo, _| s.undo()))
         .on_action(on(s, |s, _: &Redo, _| s.redo()))
         .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))
@@ -112,6 +114,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new(secondary!("+"), ViewZoomIn, editor),
         KeyBinding::new(secondary!("-"), ViewZoomOut, editor),
         KeyBinding::new(secondary!("0"), FitView, editor),
+        KeyBinding::new("\\", ToggleBypass, editor),
         KeyBinding::new(secondary!("a"), SelectAll, library),
         KeyBinding::new("[", PrevLibrary, library),
         KeyBinding::new("]", NextLibrary, library),
@@ -170,6 +173,8 @@ pub fn init(cx: &mut App) {
             MenuItem::action("Zoom In Image", ViewZoomIn),
             MenuItem::action("Zoom Out Image", ViewZoomOut),
             MenuItem::action("Fit Image", FitView),
+            MenuItem::separator(),
+            MenuItem::action("View Without Adjustments", ToggleBypass),
         ]),
     ]);
 }

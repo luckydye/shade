@@ -207,6 +207,9 @@ pub struct CanvasState {
     /// Pixel size of media locators read from their file headers; `None`
     /// while reading or when the header cannot be read here.
     pub media_sizes: HashMap<String, Option<(f64, f64)>>,
+    /// Show the image without its adjustment layers (before / after). A view
+    /// setting only: the document is unchanged.
+    pub bypass: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -236,6 +239,7 @@ impl CanvasState {
             backdrop_key: None,
             drop_preview: None,
             media_sizes: HashMap::new(),
+            bypass: false,
         }
     }
 }
@@ -768,6 +772,16 @@ impl Store {
 
     // ── Preview scheduling ───────────────────────────────────────────────
 
+    /// Show the image with or without its adjustment layers (before / after).
+    pub fn toggle_bypass(&mut self, cx: &mut Context<Self>) {
+        self.canvas.bypass = !self.canvas.bypass;
+        // The backdrop is cached per stack generation, which a view toggle
+        // leaves alone: render it again too.
+        self.canvas.backdrop_key = None;
+        self.request_preview();
+        cx.notify();
+    }
+
     /// Render the visible region at final quality.
     pub fn request_preview(&mut self) {
         self.request_preview_with(PreviewQuality::Final, None);
@@ -831,6 +845,7 @@ impl Store {
         };
         let viewport = self.viewport;
         let shown = self.preview.as_ref();
+        let bypass = self.canvas.bypass;
         let local = |spec: ViewportSpec, id: &str, priority: u32, dirty: Option<Rect>| {
             let crop = Rect {
                 x: (spec.crop.x - artboard.world_x) / scale,
@@ -851,6 +866,7 @@ impl Store {
                 target_height: spec.target_height,
                 priority,
                 ignore_frame: false,
+                bypass,
                 dirty: dirty.and_then(|dirty| dirty_pixels(crop, target, dirty, shown?)),
             }
         };
