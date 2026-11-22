@@ -223,6 +223,9 @@ pub fn slider_track(
 
 /// Fraction of the chart height the tallest histogram bin reaches.
 pub const HISTOGRAM_HEIGHT: f32 = 0.85;
+/// The clipping arrow at the top edge of a curve chart.
+pub const CLIP_ARROW_HALF_WIDTH: Pixels = px(4.5);
+pub const CLIP_ARROW_HEIGHT: Pixels = px(6.);
 
 pub struct CurveView {
     pub kind: CurveKind,
@@ -295,19 +298,20 @@ pub fn paint_curve(
         polygon.push(point(left + w, top + h));
         fill_polygon(window, &polygon, style.curve_stroke.opacity(0.07));
         stroke(window, &outline, 1., style.curve_stroke.opacity(0.18), None);
-        let white = style.curve_stroke.opacity(0.3);
+        // Clipping: a small arrow hanging from the top edge over the clipped end.
+        let arrow = |tip_x: Pixels| {
+            [
+                point(tip_x - CLIP_ARROW_HALF_WIDTH, top),
+                point(tip_x + CLIP_ARROW_HALF_WIDTH, top),
+                point(tip_x, top + CLIP_ARROW_HEIGHT),
+            ]
+        };
+        let color = style.curve_stroke.opacity(0.85);
         if histogram.shadows_clipping {
-            stroke(
-                window,
-                &[point(left + px(0.5), top), point(left + px(0.5), top + h)],
-                1.,
-                white,
-                None,
-            );
+            fill_polygon(window, &arrow(left + CLIP_ARROW_HALF_WIDTH), color);
         }
         if histogram.highlights_clipping {
-            let x = left + w - px(0.5);
-            stroke(window, &[point(x, top), point(x, top + h)], 1., white, None);
+            fill_polygon(window, &arrow(left + w - CLIP_ARROW_HALF_WIDTH), color);
         }
     }
     let mid_line = match view.kind {
