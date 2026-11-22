@@ -861,22 +861,24 @@ impl Render for Inspector {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div()
+                        // The layers panel scrolls its own rows below its
+                        // header; the opacity row stays at the bottom.
+                        v_flex()
                             .id("inspector-layers")
                             .flex_none()
                             .w(INSPECTOR_WIDTH)
                             .h_full()
+                            .pb(spacing::XS4)
                             .border_r_1()
                             .border_color(style.panel_border)
-                            .overflow_y_scrollbar()
                             .child(
                                 v_flex()
-                                    .pb(spacing::XS4)
-                                    .child(div().p(spacing::XS4).child(
-                                        self.layers_panel.clone().into_any_element(),
-                                    ))
-                                    .children(opacity),
-                            ),
+                                    .min_h_0()
+                                    .flex_shrink(1.)
+                                    .p(spacing::XS4)
+                                    .child(self.layers_panel.clone().into_any_element()),
+                            )
+                            .children(opacity.map(|row| div().flex_none().child(row))),
                     )
                     .child(
                         div()
@@ -899,10 +901,11 @@ impl Render for Inspector {
                     .border_b_1()
                     .border_color(style.panel_border)
                     .child(
-                        div()
+                        // Capped; the layers panel scrolls its own rows below
+                        // its header.
+                        v_flex()
                             .id("inspector-layers")
                             .max_h(px(280.))
-                            .overflow_y_scrollbar()
                             .p(spacing::XS4)
                             .child(self.layers_panel.clone().into_any_element()),
                     )

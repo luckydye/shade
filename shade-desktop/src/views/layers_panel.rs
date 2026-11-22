@@ -10,6 +10,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::PopupMenuItem;
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::tooltip::Tooltip;
 use crate::views::menu::AnimatedDropdownMenu;
 use gpui_component::{h_flex, v_flex, Disableable, Icon, IconName, Sizable};
@@ -607,10 +608,20 @@ impl Render for LayersPanel {
                         delete_store.update(cx, |s, cx| s.delete_layer(cx))
                     }),
             );
+        // The header stays put; only the rows scroll once the panel's height
+        // (capped by the inspector) runs out.
         v_flex()
+            .min_h_0()
             .gap(spacing::XS5)
-            .child(header)
-            .child(v_flex().gap(px(2.)).children(rows))
+            .child(header.flex_none())
+            .child(
+                div()
+                    .id("layer-rows")
+                    .min_h_0()
+                    .flex_shrink(1.)
+                    .overflow_y_scrollbar()
+                    .child(v_flex().gap(px(2.)).children(rows)),
+            )
     }
 }
 
