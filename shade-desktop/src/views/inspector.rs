@@ -216,8 +216,9 @@ pub struct Inspector {
     pub hsl_channel: HslChannel,
     pub hsl_scope: bool,
     pub drag: Option<Drag>,
-    /// Titles of the folded sections.
-    pub collapsed: Vec<&'static str>,
+    /// Titles of the unfolded sections: only Light starts open. One list for
+    /// every layer, so a section stays open or closed across layers.
+    pub expanded: Vec<&'static str>,
     pub scopes: Option<PreviewScopes>,
     /// Scopes being computed in the background.
     pub scopes_task: Option<Task<()>>,
@@ -303,7 +304,7 @@ impl Inspector {
             hsl_channel: HslChannel::Red,
             hsl_scope: false,
             drag: None,
-            collapsed: Vec::new(),
+            expanded: vec!["Light"],
             scopes: None,
             scopes_task: None,
             dropped: Vec::new(),
@@ -378,7 +379,7 @@ impl Inspector {
         self.tab = other.tab;
         self.hsl_channel = other.hsl_channel;
         self.hsl_scope = other.hsl_scope;
-        self.collapsed = other.collapsed.clone();
+        self.expanded = other.expanded.clone();
     }
 
     /// Side of the HSL vectorscope wheel.
@@ -1729,7 +1730,7 @@ impl Inspector {
     ) -> AnyElement {
         // Laid out horizontally everything is in view: no folding.
         let foldable = !self.dock.horizontal();
-        let open = !foldable || !self.collapsed.contains(&title);
+        let open = !foldable || self.expanded.contains(&title);
         let toggle = entity.clone();
         let body = match self.dock.horizontal() {
             true => h_flex()
@@ -1777,11 +1778,11 @@ impl Inspector {
                     .when(foldable, |header| {
                         header.on_click(move |_, _, cx| {
                             toggle.update(cx, |this, cx| {
-                                match this.collapsed.iter().position(|t| *t == title) {
+                                match this.expanded.iter().position(|t| *t == title) {
                                     Some(index) => {
-                                        this.collapsed.remove(index);
+                                        this.expanded.remove(index);
                                     }
-                                    None => this.collapsed.push(title),
+                                    None => this.expanded.push(title),
                                 }
                                 cx.notify();
                             })
