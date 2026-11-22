@@ -421,38 +421,27 @@ impl Store {
         .detach();
     }
 
-    /// World size the dragged `path` will have once opened: its header size,
-    /// oriented like its thumbnail (EXIF rotation); else the thumbnail's shape
-    /// at the selected artboard's height.
+    /// World size the dragged `path` will have once opened. Every artboard is
+    /// shown at the same world area (`ARTBOARD_AREA`), so only its aspect
+    /// matters: from its header size, oriented like its thumbnail (EXIF
+    /// rotation), else from the thumbnail itself (remote and RAW files).
     pub fn drop_preview_size(&self, path: &str) -> Option<(f64, f64)> {
         let thumbnail = self.thumbnail_of(path)?.size(0);
-        let aspect = f64::from(thumbnail.width.0) / f64::from(thumbnail.height.0);
-        let media = match self.canvas.media_sizes.get(path) {
-            Some(Some((width, height))) if (width > height) == (aspect > 1.) => {
-                Some((*width, *height))
+        let thumbnail_aspect = f64::from(thumbnail.width.0) / f64::from(thumbnail.height.0);
+        let aspect = match self.canvas.media_sizes.get(path) {
+            Some(Some((width, height))) if (width > height) == (thumbnail_aspect > 1.) => {
+                width / height
             }
-            Some(Some((width, height))) => Some((*height, *width)),
-            _ => None,
+            Some(Some((width, height))) => height / width,
+            _ => thumbnail_aspect,
         };
-        // Without a known media size, assume the selected artboard's height.
-        Some(match media {
-            Some((width, height)) => {
-                let scale = shade_canvas::types::Artboard {
-                    world_x: 0.0,
-                    world_y: 0.0,
-                    width,
-                    height,
-                }
-                .world_scale();
-                (width * scale, height * scale)
-            }
-            None => {
-                let height = self
-                    .selected_artboard()
-                    .map_or(1000., |artboard| artboard.world_size().1);
-                (height * aspect, height)
-            }
-        })
+        let shape = shade_canvas::types::Artboard {
+            world_x: 0.0,
+            world_y: 0.0,
+            width: aspect,
+            height: 1.0,
+        };
+        Some((shape.world_width(), shape.world_height()))
     }
 
     /// Switch the editor to artboard `id` by reopening its source.
