@@ -33,6 +33,11 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
 
     TitleBar::new()
         .h(TOOLBAR_HEIGHT)
+        // Without traffic lights the switch sits as far from the left edge as
+        // from the top and bottom.
+        .when(!cfg!(target_os = "macos"), |bar| {
+            bar.pl((TOOLBAR_HEIGHT - SEGMENT_HEIGHT - px(4.)) / 2.)
+        })
         .bg(cx.theme().title_bar)
         .child(view_switch(state, store, style))
         .child(
@@ -75,7 +80,7 @@ pub fn view_switch(
         // (it starts a window move and the click never lands) unless something on top
         // blocks the hit test.
         .occlude()
-        // Elsewhere the title bar's own 12px padding already lines it up with the panels below.
+        // Elsewhere the title bar's left padding places it (see `render`).
         .when(cfg!(target_os = "macos"), |switch| switch.ml(spacing::XS2))
         .child(segmented(
             style,

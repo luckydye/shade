@@ -290,9 +290,9 @@ impl ShadeApp {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             // Short enough for the horizontal layout.
             window_min_size: Some(size(INSPECTOR_WIDTH, px(BOTTOM_DOCK_HEIGHT_PX))),
-            // Drawn by the inspector's header (gpui-component TitleBar), like
-            // the main window's toolbar; the title still names it in the
-            // taskbar and window switcher.
+            // Drawn by the inspector's header (`window_title_bar`), like the
+            // main window's toolbar; the title still names it in the taskbar
+            // and window switcher.
             titlebar: Some(TitlebarOptions {
                 title: Some("Adjustments".into()),
                 ..TitleBar::title_bar_options()
@@ -311,7 +311,7 @@ impl ShadeApp {
             .open_window(options, |window, cx| {
                 theme::apply(window.appearance(), Some(window), cx);
                 #[cfg(target_os = "windows")]
-                crate::window_owner::set_owner(window, owner);
+                crate::window_owner::make_palette(window, owner);
                 let dock = InspectorDock::Window { horizontal };
                 let inspector = cx.new(|cx| Inspector::new(store, dock, window, cx));
                 let closing = inspector.clone();

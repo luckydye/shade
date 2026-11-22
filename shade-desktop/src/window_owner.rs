@@ -1,16 +1,20 @@
-//! Windows: keep the inspector's window above the main window by making the
-//! main window its owner. An owned window always stays above its owner and
+//! Windows: make the inspector's window a tool palette of the main window.
+//! The main window becomes its owner, so it always stays above it and
 //! minimizes and restores with it (the role `WindowKind::Floating` plays on
-//! macOS, which gpui does not implement on Windows).
+//! macOS, which gpui does not implement on Windows). It also loses its
+//! maximize box, so neither a caption double click nor Win+Up maximizes it.
 
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// `GWLP_HWNDPARENT`: on a top-level window, its owner.
 const GWLP_HWNDPARENT: i32 = -8;
+const GWL_STYLE: i32 = -16;
+const WS_MAXIMIZEBOX: isize = 0x0001_0000;
 
 #[link(name = "user32")]
 extern "system" {
+    fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
     fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
 }
 
@@ -25,10 +29,13 @@ pub fn hwnd(window: &Window) -> isize {
     }
 }
 
-/// Make `owner` the owner of `window`.
-pub fn set_owner(window: &Window, owner: isize) {
+/// Make `window` a palette owned by `owner`.
+pub fn make_palette(window: &Window, owner: isize) {
+    let hwnd = hwnd(window);
     // SAFETY: both handles belong to live top-level windows of this process.
     unsafe {
-        SetWindowLongPtrW(hwnd(window), GWLP_HWNDPARENT, owner);
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner);
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style & !WS_MAXIMIZEBOX);
     }
 }

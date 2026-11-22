@@ -19,15 +19,13 @@ use gpui::{
     canvas, div, prelude::*, px, size, AnyElement, AnyView, App, Context, DispatchPhase,
     Entity, EventEmitter, FocusHandle, FontWeight, Hsla, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, RenderImage, SharedString, Size, Subscription,
-    Task, Window,
+    Task, Window, WindowControlArea,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{
-    h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar,
-};
+use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
@@ -157,6 +155,49 @@ pub fn window_size(horizontal: bool) -> Size<Pixels> {
         true => size(px(1200.), px(BOTTOM_DOCK_HEIGHT_PX)),
         false => size(INSPECTOR_WIDTH + px(60.), px(820.)),
     }
+}
+
+/// Height of the inspector window's title bar (gpui-component's).
+const TITLE_BAR_HEIGHT: Pixels = px(34.);
+/// Height of an Edit / Presets segment; the switch adds 4px of padding.
+const TAB_HEIGHT: Pixels = px(22.);
+/// Width of the Edit / Presets switch in the inspector's window.
+const WINDOW_TABS_WIDTH: Pixels = px(150.);
+
+/// The inspector window's title bar: the tab switch and the dock buttons,
+/// which drags the window. There are no window controls besides the macOS
+/// traffic lights: the dock button closes the window. The switch and the
+/// buttons block the drag region beneath them.
+pub fn window_title_bar(
+    tabs: gpui::Div,
+    dock_buttons: impl IntoElement,
+    style: Style,
+    cx: &App,
+) -> AnyElement {
+    let is_macos = cfg!(target_os = "macos");
+    let is_windows = cfg!(target_os = "windows");
+    // The switch sits as far from the edges as from the top and bottom.
+    let inset = (TITLE_BAR_HEIGHT - TAB_HEIGHT - px(4.)) / 2.;
+    h_flex()
+        .id("inspector-title-bar")
+        .flex_none()
+        .h(TITLE_BAR_HEIGHT)
+        .justify_between()
+        .gap(spacing::XS4)
+        // Room for the traffic lights on macOS.
+        .pl(if is_macos { px(80.) } else { inset })
+        .pr(inset)
+        .bg(cx.theme().title_bar)
+        .border_b_1()
+        .border_color(style.panel_border)
+        // Windows hit-tests the drag region itself.
+        .when(is_windows, |bar| bar.window_control_area(WindowControlArea::Drag))
+        .when(!is_windows, |bar| {
+            bar.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+        })
+        .child(tabs.occlude())
+        .child(div().flex_none().occlude().child(dock_buttons))
+        .into_any_element()
 }
 
 pub enum InspectorEvent {
@@ -774,17 +815,20 @@ impl Render for Inspector {
         };
         let tabs = segmented(
             &style,
-            px(22.),
+            TAB_HEIGHT,
             [
                 tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
                 tab_segment("inspector-tab-presets", "Presets", InspectorTab::Presets),
             ],
         )
         .text_size(FONT_SIZE_SM)
-        // Along the bottom the switch keeps the width it has in the column.
-        .map(|tabs| match self.dock.horizontal() {
-            true => tabs.w(INSPECTOR_WIDTH - spacing::XS4 * 2),
-            false => tabs.flex_1(),
+        .map(|tabs| match self.dock {
+            // In its own window the switch stays compact: the rest of the
+            // title bar drags the window.
+            InspectorDock::Window { .. } => tabs.w(WINDOW_TABS_WIDTH),
+            // Along the bottom the switch keeps the width it has in the column.
+            InspectorDock::Bottom => tabs.w(INSPECTOR_WIDTH - spacing::XS4 * 2),
+            InspectorDock::Right => tabs.flex_1(),
         });
         let dock_buttons = self.dock_buttons(style, &entity);
         let header = match self.dock {
@@ -792,20 +836,9 @@ impl Render for Inspector {
             // window and holds the window controls. A press on the switch or
             // the buttons must not start a window move (Windows hit-tests the
             // drag region), so they block it.
-            InspectorDock::Window { .. } => TitleBar::new()
-                .bg(cx.theme().title_bar)
-                .border_color(style.panel_border)
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .justify_between()
-                        .gap(spacing::XS4)
-                        .pr(spacing::XS4)
-                        .child(tabs.occlude())
-                        .child(div().flex_none().occlude().child(dock_buttons)),
-                )
-                .into_any_element(),
+            InspectorDock::Window { .. } => {
+                window_title_bar(tabs, dock_buttons, style, cx)
+            }
             InspectorDock::Right | InspectorDock::Bottom => h_flex()
                 .flex_none()
                 .justify_between()
@@ -950,7 +983,7 @@ impl Render for Inspector {
 impl Inspector {
     /// Docked: dock right / dock at the bottom / open in a window, the
     /// current one selected. In its own window: vertical / horizontal layout,
-    /// then the docks to go back to.
+    /// then the dock that layout goes back to.
     pub fn dock_buttons(&self, style: Style, entity: &Entity<Self>) -> impl IntoElement {
         let button = |id: &'static str, icon, tooltip: &'static str, selected, dock| {
             let target = entity.clone();
@@ -1012,7 +1045,23 @@ impl Inspector {
                         .h(px(14.))
                         .bg(style.panel_border),
                 )
-                .children(docks),
+                // Back into the main window, where the layout fits.
+                .child(match horizontal {
+                    true => button(
+                        "dock-bottom",
+                        ICON_DOCK_BOTTOM,
+                        "Dock at the bottom",
+                        false,
+                        InspectorDock::Bottom,
+                    ),
+                    false => button(
+                        "dock-right",
+                        ICON_DOCK_RIGHT,
+                        "Dock on the right",
+                        false,
+                        InspectorDock::Right,
+                    ),
+                }),
             InspectorDock::Right | InspectorDock::Bottom => {
                 row.children(docks).child(button(
                     "dock-window",
