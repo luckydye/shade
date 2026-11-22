@@ -159,6 +159,7 @@ pub fn render(
     }
     area = area
         .children(zoom_pill(entity, state, &style))
+        .children(bypass_toggle(entity, state, &style))
         .child(tool_bar(entity, state, &style));
     // The canvas spans the window; the panels float over its sides. They are
     // cached: the canvas redraws at pointer rate, the panels only when they
@@ -307,13 +308,19 @@ pub fn tool_bar(
                                     })
                             },
                         ))
-                }))
-                .child(bypass_toggle(entity, state, style)),
+                })),
         )
 }
 
-/// Before / after: show the image without its adjustment layers (`\`).
-pub fn bypass_toggle(entity: &Entity<Store>, state: &Store, style: &Style) -> impl IntoElement {
+/// Before / after at the bottom right, a ghost button like the zoom label:
+/// show the image without its adjustment layers (`\`). Aligned with the
+/// tool bar.
+pub fn bypass_toggle(
+    entity: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> Option<impl IntoElement> {
+    state.overlay_view()?;
     let target = entity.clone();
     let on = state.canvas.bypass;
     let tooltip = if on {
@@ -321,34 +328,32 @@ pub fn bypass_toggle(entity: &Entity<Store>, state: &Store, style: &Style) -> im
     } else {
         "View without adjustments (\\)"
     };
-    let inner_radius = radius::MD - px(1.);
-    h_flex()
-        .rounded(radius::MD)
-        .border_1()
-        .border_color(style.panel_border)
-        .bg(style.panel)
-        .shadow_lg()
-        .child(
-            div()
-                .id("tool-bypass")
-                .size(TOOL_TILE)
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .rounded(inner_radius)
-                .map(|tile| match on {
-                    true => tile
-                        .bg(style.surface_active.opacity(1.4))
-                        .text_color(style.text),
-                    false => tile
-                        .text_color(style.text_muted)
-                        .hover(|tile| tile.bg(style.surface_hover).text_color(style.text)),
-                })
-                .child(Icon::default().data(ICON_COMPARE).size_4())
-                .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
-                .on_click(move |_, _, cx| target.update(cx, |s, cx| s.toggle_bypass(cx))),
-        )
+    let style = *style;
+    Some(
+        div()
+            .id("tool-bypass")
+            .block_mouse_except_scroll()
+            .absolute()
+            .bottom(TOOL_BAR_BOTTOM)
+            .right(spacing::XS2)
+            .size(TOOL_BAR_HEIGHT)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius::LG)
+            .cursor_pointer()
+            .map(|button| match on {
+                true => button
+                    .bg(style.surface_active.opacity(1.4))
+                    .text_color(style.text),
+                false => button
+                    .text_color(style.text_muted)
+                    .hover(|button| button.bg(style.surface_hover).text_color(style.text)),
+            })
+            .child(Icon::default().data(ICON_COMPARE).size_4())
+            .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+            .on_click(move |_, _, cx| target.update(cx, |s, cx| s.toggle_bypass(cx))),
+    )
 }
 
 /// "Zoom N%" label at the bottom left while not at fit; click to fit.
