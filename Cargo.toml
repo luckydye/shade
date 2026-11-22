@@ -1,5 +1,5 @@
 [workspace]
-members = ["shade-lib", "shade-canvas", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-segmentation", "shade-gpui", "shade-desktop", "shade-mobile", "vendor/gpui-android"]
+members = ["shade-lib", "shade-canvas", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-segmentation", "shade-gpui", "shade-desktop", "shade-mobile", "vendor/gpui-android", "vendor/gpui-pre-macos"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -22,6 +22,10 @@ uuid = { version = "1", features = ["v4"] }
 bytemuck = { version = "1", features = ["derive"] }
 log = "0.4"
 env_logger = "0.11"
+
+# gpui-pre's macOS platform with browser drops (see vendor/gpui-pre-macos/README.md).
+[patch.crates-io]
+gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
 
 [profile.release]
 lto = "thin"

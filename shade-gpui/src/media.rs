@@ -917,6 +917,18 @@ impl Store {
         cx.notify();
     }
 
+    /// Tile right click: selects only `key` unless it is already selected,
+    /// so a multi-selection survives right-clicking one of its items.
+    pub fn right_click_item(&mut self, key: &str, cx: &mut Context<Self>) {
+        let selection = &mut self.media.selection;
+        selection.focused = Some(key.to_owned());
+        if !selection.contains(key) {
+            selection.clear();
+            selection.toggle(key);
+        }
+        cx.notify();
+    }
+
     pub fn toggle_selection(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) {
         if shift {
             let keys = self.media.displayed_keys.clone();
@@ -995,21 +1007,26 @@ impl Store {
         self.open_paths(vec![self.images[index].path.clone()], cx);
     }
 
-    /// Open the items `keys` dropped at window position `at`: centered there
-    /// when artboards are shown, else as the first ones.
+    /// How media dropped at window position `at` opens: centered there when
+    /// artboards are shown, else as the first ones.
+    pub fn drop_mode(&self, at: gpui::Point<gpui::Pixels>) -> OpenMode {
+        match self.overlay_view() {
+            Some(view) => OpenMode::Drop(
+                view.transform
+                    .screen_to_world(self.local(crate::canvas::point(at))),
+            ),
+            None => OpenMode::Append,
+        }
+    }
+
+    /// Open the items `keys` dropped at window position `at`.
     pub fn drop_media(
         &mut self,
         keys: &[String],
         at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let mode = match self.overlay_view() {
-            Some(view) => OpenMode::Drop(
-                view.transform
-                    .screen_to_world(self.local(crate::canvas::point(at))),
-            ),
-            None => OpenMode::Append,
-        };
+        let mode = self.drop_mode(at);
         let opens = keys
             .iter()
             .map(|key| {
@@ -1439,9 +1456,27 @@ impl Store {
 
     // ── Uploads ──────────────────────────────────────────────────────────
 
-    /// Upload dropped files and folders (folders contribute their images);
-    /// with `open` the uploads are then added to the canvas.
-    pub fn upload_paths(&mut self, paths: Vec<PathBuf>, open: bool, cx: &mut Context<Self>) {
+    /// Upload files and folders dropped at window position `at` onto the
+    /// viewport, then open them there.
+    pub fn drop_files(
+        &mut self,
+        paths: Vec<PathBuf>,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let mode = self.drop_mode(at);
+        self.upload_paths(paths, Some(mode), cx);
+    }
+
+    /// Upload dropped files and folders (folders contribute their images,
+    /// Internet Shortcuts the image they link to); with `open` the uploads
+    /// are then added to the canvas that way.
+    pub fn upload_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        open: Option<OpenMode>,
+        cx: &mut Context<Self>,
+    ) {
         self.media.upload_drag = None;
         if !self.can_write_active_library() {
             self.notify(
@@ -1477,7 +1512,16 @@ impl Store {
                 }
                 let mut uploaded = Vec::new();
                 for file in &files {
-                    uploaded.push(app.upload_media_library_path(&library_id, file).await?);
+                    uploaded.push(match shortcut_link(file) {
+                        Some(link) => {
+                            let link = link?;
+                            let url = transform_image_url(&link)
+                                .ok_or_else(|| format!("Not an image link: {link}"))?;
+                            let name = filename_from_url(&link, unix_now_ms())?;
+                            app.upload_media_library_url(&library_id, &url, &name).await?
+                        }
+                        None => app.upload_media_library_path(&library_id, file).await?,
+                    });
                 }
                 if refresh {
                     app.refresh_library_index(&library_id).await?;
@@ -1499,11 +1543,11 @@ impl Store {
     }
 
     /// Reload the listing after an upload; with `open` also add the
-    /// uploaded media to the canvas.
-    pub fn uploaded(&mut self, paths: Vec<String>, open: bool, cx: &mut Context<Self>) {
+    /// uploaded media to the canvas that way.
+    pub fn uploaded(&mut self, paths: Vec<String>, open: Option<OpenMode>, cx: &mut Context<Self>) {
         self.load_images(cx);
-        if open && !paths.is_empty() {
-            let opens = paths.into_iter().map(|path| (path, OpenMode::Append)).collect();
+        if let Some(mode) = open.filter(|_| !paths.is_empty()) {
+            let opens = paths.into_iter().map(|path| (path, mode)).collect();
             self.open_media(opens, cx);
         }
     }
@@ -1511,7 +1555,7 @@ impl Store {
     /// Paste images, file paths or an image URL into the active library;
     /// with `open` the uploads are then added to the canvas. Returns false
     /// when the clipboard holds no media.
-    pub fn paste_media(&mut self, open: bool, cx: &mut Context<Self>) -> bool {
+    pub fn paste_media(&mut self, open: Option<OpenMode>, cx: &mut Context<Self>) -> bool {
         let Some(media) = cx.read_from_clipboard().and_then(|item| pasted_media(&item))
         else {
             return false;
@@ -1715,10 +1759,7 @@ pub enum PastedMedia {
 /// The media on `clipboard`: file paths, images or an image URL. `None`
 /// when it holds none (e.g. copied edits), an error for unusable media.
 pub fn pasted_media(clipboard: &ClipboardItem) -> Option<Result<PastedMedia, String>> {
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock is before the Unix epoch")
-        .as_millis() as u64;
+    let now_ms = unix_now_ms();
     let mut images = Vec::new();
     for entry in &clipboard.entries {
         match entry {
@@ -1745,6 +1786,29 @@ pub fn pasted_media(clipboard: &ClipboardItem) -> Option<Result<PastedMedia, Str
     let text = text.trim();
     let url = transform_image_url(text)?;
     Some(filename_from_url(text, now_ms).map(|name| PastedMedia::Url { url, name }))
+}
+
+pub fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock is before the Unix epoch")
+        .as_millis() as u64
+}
+
+/// The link in an Internet Shortcut (`.url`) file, the form links dragged
+/// out of browsers arrive in; `None` for other files.
+pub fn shortcut_link(path: &str) -> Option<Result<String, String>> {
+    let is_shortcut = std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("url"));
+    is_shortcut.then(|| {
+        std::fs::read_to_string(path)
+            .map_err(|error| format!("{path}: {error}"))?
+            .lines()
+            .find_map(|line| line.strip_prefix("URL="))
+            .map(|link| link.trim().to_owned())
+            .ok_or_else(|| format!("No link in {path}"))
+    })
 }
 
 pub fn pasted_image_extension(format: ImageFormat) -> Option<&'static str> {

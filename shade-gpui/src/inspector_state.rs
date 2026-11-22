@@ -1,11 +1,12 @@
 //! Inspector data: which layer the inspector shows, its optimistic edits
 //! (curves, HSL wheel, white balance pick, artboard background), image
-//! details, and the histogram / vectorscope derived from the preview.
+//! details, and the histogram / vectorscope derived from the whole-frame
+//! backdrop render (so they do not change when panning or zooming).
 //! Nothing in here renders.
 
 use std::sync::{Arc, OnceLock};
 
-use gpui::{Context, RenderImage, SharedString};
+use gpui::{Context, ImageId, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
 use shade_canvas::curve::{
@@ -30,7 +31,7 @@ pub const WHEEL_SIZE: f64 = 288.0;
 pub const COLOR_WHEEL_SIZE: f64 = 232.0;
 /// Device pixels per logical pixel of the baked wheel bitmap.
 pub const WHEEL_BITMAP_SCALE: f64 = 2.0;
-/// Pixels sampled from the preview for histogram and vectorscope.
+/// Pixels sampled from the backdrop for histogram and vectorscope.
 pub const SCOPE_SAMPLE_BUDGET: usize = 160_000;
 
 impl Store {
@@ -283,9 +284,10 @@ pub fn hsl_wheel_points(values: &AdjustmentValues) -> [WheelPoint; 3] {
     })
 }
 
-/// Histogram and vectorscope of one preview frame.
+/// Histogram and vectorscope of one whole-frame render.
 pub struct PreviewScopes {
-    pub generation: u64,
+    /// The image they were computed from.
+    pub source: ImageId,
     pub histogram: LuminanceHistogram,
     /// Wheel background, vectorscope and hue ring, baked for `WHEEL_SIZE`;
     /// only built while the wheel is shown.
@@ -293,9 +295,8 @@ pub struct PreviewScopes {
 }
 
 impl PreviewScopes {
-    /// Scopes of preview frame `image` (generation `generation`); per-pixel
-    /// work, so run it off the UI thread.
-    pub fn new(image: &RenderImage, generation: u64, with_wheel: bool) -> Self {
+    /// Scopes of `image`; per-pixel work, so run it off the UI thread.
+    pub fn new(image: &RenderImage, with_wheel: bool) -> Self {
         let size = image.size(0);
         let (width, height) = (size.width.0 as usize, size.height.0 as usize);
         let bgra = image.as_bytes(0).expect("preview has one frame");
@@ -319,7 +320,7 @@ impl PreviewScopes {
             bake_wheel(&scope, DEFAULT_SCOPE_SIZE)
         });
         Self {
-            generation,
+            source: image.id,
             histogram,
             wheel,
         }

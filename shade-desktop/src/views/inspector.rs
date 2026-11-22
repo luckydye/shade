@@ -7,24 +7,32 @@
 //! The view owns UI-only state (HSL tab, scope toggle, the active drag, the
 //! value being typed) and the histogram / vectorscope cache; edits go through
 //! `Store`.
+//!
+//! It floats on the right of the viewport, along the bottom, or fills a window
+//! of its own (see [`InspectorDock`]); the root view owns where it lives.
 
 use std::sync::Arc;
 
+use crate::actions::{on_editor_actions, EDITOR_CONTEXT};
 use crate::views::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, DispatchPhase,
-    Entity, FontWeight, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, RenderImage, SharedString, Subscription, Task, Window,
+    canvas, div, prelude::*, px, size, AnyElement, AnyView, App, Context, DispatchPhase,
+    Entity, EventEmitter, FocusHandle, FontWeight, Hsla, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, RenderImage, SharedString, Size, Subscription,
+    Task, Window,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{h_flex, v_flex, Icon, IconName, Selectable, Sizable};
+use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
-use shade_gpui::icons::{ICON_PICKER, ICON_RESET, ICON_VECTORSCOPE};
+use shade_gpui::icons::{
+    ICON_DOCK_BOTTOM, ICON_DOCK_RIGHT, ICON_LAYOUT_HORIZONTAL, ICON_LAYOUT_VERTICAL,
+    ICON_PICKER, ICON_POP_OUT, ICON_RESET, ICON_VECTORSCOPE,
+};
 
 use crate::views::frame_panel::{field_box, group_label, FramePanel};
 use crate::views::inspector_widgets::{
@@ -41,7 +49,7 @@ use shade_gpui::inspector_state::{
     color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
 };
 use shade_gpui::store::{Store, ViewportChanged};
-use shade_gpui::theme::{c, radius, spacing, Style, FONT_SIZE_SM};
+use shade_gpui::theme::{self, c, radius, spacing, Style, FONT_SIZE_SM};
 use shade_gpui::widgets::{curve_point_at, dragged_curve_point, new_curve_point};
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
@@ -49,6 +57,16 @@ pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
 /// Gap between the floating panels and the window edges.
 pub const PANEL_INSET_PX: f32 = 12.;
 pub const PANEL_INSET: Pixels = px(PANEL_INSET_PX);
+/// Height of the inspector docked at the bottom of the viewport: the panel
+/// header and a section header above a row of controls that fits.
+pub const BOTTOM_DOCK_HEIGHT_PX: f32 = 310.;
+/// Width of one column of a section's controls along the bottom.
+pub const BOTTOM_COLUMN_WIDTH: Pixels = px(240.);
+/// Along the bottom the curves and wheels shrink so every column fits the
+/// dock's height and nothing scrolls vertically.
+pub const BOTTOM_CURVE_HEIGHT: Pixels = px(170.);
+pub const BOTTOM_COLOR_WHEEL_SIZE: f64 = 160.;
+pub const BOTTOM_HSL_WHEEL_SIZE: f64 = 200.;
 /// Pointer travel before a value label press becomes a scrub (`FluidInput`).
 pub const SCRUB_THRESHOLD: f32 = 10.;
 
@@ -108,8 +126,49 @@ pub enum InspectorTab {
     Presets,
 }
 
+/// Where the inspector lives.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum InspectorDock {
+    /// Floating on the right of the viewport, one scrolling column.
+    Right,
+    /// Floating along the bottom of the viewport, laid out horizontally.
+    Bottom,
+    /// Filling a window of its own, laid out either way.
+    Window { horizontal: bool },
+}
+
+impl InspectorDock {
+    /// Horizontal: the sections side by side, their controls in columns that
+    /// fit the height. Otherwise one scrolling column of foldable sections.
+    pub fn horizontal(self) -> bool {
+        matches!(
+            self,
+            InspectorDock::Bottom | InspectorDock::Window { horizontal: true }
+        )
+    }
+}
+
+/// Size of the inspector's own window for its layout: a column like the
+/// right dock, or a strip like the bottom dock.
+pub fn window_size(horizontal: bool) -> Size<Pixels> {
+    match horizontal {
+        true => size(px(1200.), px(BOTTOM_DOCK_HEIGHT_PX)),
+        false => size(INSPECTOR_WIDTH + px(60.), px(820.)),
+    }
+}
+
+pub enum InspectorEvent {
+    /// The dock buttons asked to move the inspector.
+    Dock(InspectorDock),
+    /// The user closed the inspector's own window.
+    WindowClosed,
+}
+
+impl EventEmitter<InspectorEvent> for Inspector {}
+
 pub struct Inspector {
     pub store: Entity<Store>,
+    pub dock: InspectorDock,
     pub tab: InspectorTab,
     pub hsl_channel: HslChannel,
     pub hsl_scope: bool,
@@ -126,11 +185,14 @@ pub struct Inspector {
     pub background: Entity<ColorPickerState>,
     /// Panels owned by other features.
     pub layers_panel: AnyView,
-    pub presets_panel: AnyView,
+    pub presets_panel: Entity<PresetsPanel>,
     pub text_editor: AnyView,
     pub frame_panel: Entity<FramePanel>,
     /// Tone curve guide as last rendered, in [`TONE_GUIDE_STEPS`] steps.
     pub tone_guide: Option<i64>,
+    /// Focused in the inspector's own window, where its key context and the
+    /// editor shortcuts live.
+    pub focus: FocusHandle,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -147,13 +209,13 @@ pub fn tone_guide(state: &Store) -> Option<i64> {
 impl Inspector {
     pub fn new(
         store: Entity<Store>,
+        dock: InspectorDock,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let background = cx.new(|cx| ColorPickerState::new(window, cx));
-        let presets_panel = cx
-            .new(|cx| PresetsPanel::new(store.clone(), window, cx))
-            .into();
+        let presets_panel =
+            cx.new(|cx| PresetsPanel::new(store.clone(), dock.horizontal(), window, cx));
         let frame_panel = cx.new(|cx| FramePanel::new(store.clone(), window, cx));
         let layers_panel = cx
             .new(|cx| LayersPanel::new(store.clone(), window, cx))
@@ -193,6 +255,7 @@ impl Inspector {
         ];
         Self {
             store,
+            dock,
             tab: InspectorTab::Edit,
             hsl_channel: HslChannel::Red,
             hsl_scope: false,
@@ -208,11 +271,12 @@ impl Inspector {
             text_editor,
             frame_panel,
             tone_guide: None,
+            focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
 
-    /// Follow the store: rebuild scopes for a new preview frame, mirror the
+    /// Follow the store: rebuild scopes for a new backdrop frame, mirror the
     /// artboard background into the color picker.
     pub fn sync(
         &mut self,
@@ -221,21 +285,25 @@ impl Inspector {
         cx: &mut Context<Self>,
     ) {
         let state = store.read(cx);
-        let generation = state.preview.as_ref().map(|p| p.generation);
+        // The backdrop renders the whole frame, unlike the preview, which only
+        // covers the visible part: scopes must not change with the camera.
+        let backdrop = state
+            .selected_artboard()
+            .and_then(|artboard| artboard.backdrop.as_ref());
         let stale = self.scopes.as_ref().is_none_or(|s| {
-            Some(s.generation) != generation || s.wheel.is_some() != self.hsl_scope
+            Some(s.source) != backdrop.map(|b| b.image.id)
+                || s.wheel.is_some() != self.hsl_scope
         });
         // One computation at a time; when it lands, `sync` runs again and picks
-        // up whatever preview is current by then.
+        // up whatever backdrop is current by then.
         if stale && self.scopes_task.is_none() {
-            match state.preview.as_ref() {
+            match backdrop {
                 None => self.replace_scopes(None),
-                Some(preview) => {
-                    let (image, generation, with_wheel) =
-                        (preview.image.clone(), preview.generation, self.hsl_scope);
-                    let scopes = cx.background_executor().spawn(async move {
-                        PreviewScopes::new(&image, generation, with_wheel)
-                    });
+                Some(backdrop) => {
+                    let (image, with_wheel) = (backdrop.image.clone(), self.hsl_scope);
+                    let scopes = cx
+                        .background_executor()
+                        .spawn(async move { PreviewScopes::new(&image, with_wheel) });
                     self.scopes_task =
                         Some(cx.spawn_in(window, async move |this, cx| {
                             let scopes = scopes.await;
@@ -261,6 +329,31 @@ impl Inspector {
         }
     }
 
+    /// Carry over what the user set up in `other` (tab, folded sections, HSL
+    /// channel and scope) when the inspector moves between windows.
+    pub fn adopt_view_state(&mut self, other: &Inspector) {
+        self.tab = other.tab;
+        self.hsl_channel = other.hsl_channel;
+        self.hsl_scope = other.hsl_scope;
+        self.collapsed = other.collapsed.clone();
+    }
+
+    /// Side of the HSL vectorscope wheel.
+    pub fn hsl_wheel_size(&self) -> f64 {
+        match self.dock.horizontal() {
+            true => BOTTOM_HSL_WHEEL_SIZE,
+            false => WHEEL_SIZE,
+        }
+    }
+
+    /// Diameter of a color balance wheel disk.
+    pub fn color_wheel_size(&self) -> f64 {
+        match self.dock.horizontal() {
+            true => BOTTOM_COLOR_WHEEL_SIZE,
+            false => COLOR_WHEEL_SIZE,
+        }
+    }
+
     pub fn replace_scopes(&mut self, scopes: Option<PreviewScopes>) {
         if let Some(wheel) =
             std::mem::replace(&mut self.scopes, scopes).and_then(|s| s.wheel)
@@ -274,6 +367,7 @@ impl Inspector {
     pub fn drag_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let x = f32::from(event.position.x);
         let store = self.store.clone();
+        let wheel_size = self.hsl_wheel_size();
         // The window listener lives until the next frame, so moves can still
         // arrive after the mouse-up that ended the drag.
         let Some(drag) = self.drag.as_mut() else {
@@ -353,7 +447,7 @@ impl Inspector {
             } => {
                 let channel = *channel;
                 *constrained = event.modifiers.shift;
-                let g = WheelGeometry::new(WHEEL_SIZE);
+                let g = WheelGeometry::new(wheel_size);
                 let mut point = g.point_at(
                     start.0 + f64::from(f32::from(event.position.x - pointer.x)),
                     start.1 + f64::from(f32::from(event.position.y - pointer.y)),
@@ -491,7 +585,7 @@ impl Inspector {
             return;
         };
         let points = hsl_wheel_points(values);
-        let g = WheelGeometry::new(WHEEL_SIZE);
+        let g = WheelGeometry::new(self.hsl_wheel_size());
         let local = event.position - bounds.origin;
         let (lx, ly) = (f64::from(f32::from(local.x)), f64::from(f32::from(local.y)));
         let hit = HslChannel::ALL.into_iter().find(|channel| {
@@ -541,7 +635,7 @@ impl Inspector {
                 .update(cx, |s, cx| s.set_wheel_puck(zone, 0., 0., cx));
             return;
         }
-        let g = ColorWheelGeometry::new(bounds, COLOR_WHEEL_SIZE);
+        let g = ColorWheelGeometry::new(bounds, self.color_wheel_size());
         let start = (
             self.field_value(AdjustmentField::WheelX(zone), cx),
             self.field_value(AdjustmentField::WheelY(zone), cx),
@@ -626,7 +720,7 @@ impl Render for Inspector {
                 "Text",
                 style,
                 &entity,
-                vec![self.text_editor.clone().into_any_element()],
+                vec![vec![self.text_editor.clone().into_any_element()]],
             )],
             Some(layer) if layer.kind == "group" => Vec::new(),
             Some(_) => self.image_sections(state, style, &entity),
@@ -676,33 +770,71 @@ impl Render for Inspector {
                 }),
             }
         };
-        let tabs = div()
+        let tabs = segmented(
+            &style,
+            px(22.),
+            [
+                tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
+                tab_segment("inspector-tab-presets", "Presets", InspectorTab::Presets),
+            ],
+        )
+        .text_size(FONT_SIZE_SM)
+        // Along the bottom the switch keeps the width it has in the column.
+        .map(|tabs| match self.dock.horizontal() {
+            true => tabs.w(INSPECTOR_WIDTH - spacing::XS4 * 2),
+            false => tabs.flex_1(),
+        });
+        let header = h_flex()
             .flex_none()
+            .justify_between()
+            .gap(spacing::XS4)
             .px(spacing::XS4)
             .py(spacing::XS5)
             .border_b_1()
             .border_color(style.panel_border)
-            .child(
-                segmented(
-                    &style,
-                    px(22.),
-                    [
-                        tab_segment("inspector-tab-edit", "Edit", InspectorTab::Edit),
-                        tab_segment(
-                            "inspector-tab-presets",
-                            "Presets",
-                            InspectorTab::Presets,
-                        ),
-                    ],
-                )
-                .w_full()
-                .text_size(FONT_SIZE_SM),
-            );
+            .child(tabs)
+            .child(self.dock_buttons(style, &entity));
 
-        // A floating panel on the right of the viewport. Edit: the layers stay put
-        // above the layer's scrolling sections. Presets: the presets panel scrolls.
-        let content: Vec<AnyElement> = match self.tab {
-            InspectorTab::Edit => vec![
+        let content: Vec<AnyElement> = match (self.tab, self.dock.horizontal()) {
+            // Along the bottom: the layers in a column on the left, then the
+            // sections side by side, their controls in columns that fit the
+            // height; only the row scrolls, sideways.
+            (InspectorTab::Edit, true) => {
+                vec![h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("inspector-layers")
+                            .flex_none()
+                            .w(INSPECTOR_WIDTH)
+                            .h_full()
+                            .border_r_1()
+                            .border_color(style.panel_border)
+                            .overflow_y_scrollbar()
+                            .child(
+                                v_flex()
+                                    .pb(spacing::XS4)
+                                    .child(div().p(spacing::XS4).child(
+                                        self.layers_panel.clone().into_any_element(),
+                                    ))
+                                    .children(opacity),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("inspector-sections")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_x_scrollbar()
+                            .child(h_flex().h_full().items_start().children(body)),
+                    )
+                    .into_any_element()]
+            }
+            // One column: the layers stay put above the layer's scrolling
+            // sections.
+            (InspectorTab::Edit, false) => vec![
                 // The border stays on the outside: inside the scroll area it
                 // would scroll away with the layers.
                 div()
@@ -726,40 +858,178 @@ impl Render for Inspector {
                     .child(v_flex().children(opacity).children(body))
                     .into_any_element(),
             ],
-            InspectorTab::Presets => vec![div()
+            // Presets and snapshots side by side, scrolling sideways.
+            (InspectorTab::Presets, true) => vec![div()
                 .id("inspector-presets")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scrollbar()
-                .p(spacing::XS4)
-                .child(self.presets_panel.clone().into_any_element())
+                .overflow_x_scrollbar()
+                .child(self.presets_panel.clone())
+                .into_any_element()],
+            // The presets panel scrolls its own lists.
+            (InspectorTab::Presets, false) => vec![v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(self.presets_panel.clone())
                 .into_any_element()],
         };
-        div()
-            .h_full()
-            .flex_shrink_0()
-            .p(PANEL_INSET)
-            .pl(px(0.))
-            .children(drag_listener)
-            .child(
-                v_flex()
-                    // Floats over the viewport; presses stay with the panel.
-                    .occlude()
-                    .w(INSPECTOR_WIDTH)
-                    .h_full()
-                    .rounded(radius::LG)
-                    .border_1()
-                    .border_color(style.panel_border)
-                    .bg(style.panel)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(tabs)
-                    .children(content),
+        let panel = v_flex()
+            // Floats over the viewport; presses stay with the panel.
+            .occlude()
+            .size_full()
+            .bg(style.panel)
+            .overflow_hidden()
+            .when(
+                !matches!(self.dock, InspectorDock::Window { .. }),
+                |panel| {
+                    panel
+                        .rounded(radius::LG)
+                        .border_1()
+                        .border_color(style.panel_border)
+                        .shadow_lg()
+                },
             )
+            .child(header)
+            .children(content);
+        let frame = div().children(drag_listener).child(panel);
+        match self.dock {
+            InspectorDock::Right => frame
+                .h_full()
+                .w(INSPECTOR_WIDTH + PANEL_INSET)
+                .flex_shrink_0()
+                .p(PANEL_INSET)
+                .pl(px(0.)),
+            InspectorDock::Bottom => frame.size_full().p(PANEL_INSET).pt(px(0.)),
+            // The window's root view: no app root above to set the text
+            // style or handle the editor shortcuts.
+            InspectorDock::Window { .. } => {
+                let focus = self.focus.clone();
+                frame
+                    .size_full()
+                    .text_color(cx.theme().foreground)
+                    .text_size(theme::FONT_SIZE)
+                    .track_focus(&self.focus)
+                    .key_context(EDITOR_CONTEXT)
+                    // A typed value's field goes away with its focus: take
+                    // focus back so the shortcuts keep working.
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        if window.focused(cx).is_none() {
+                            window.focus(&focus, cx);
+                        }
+                    })
+                    .map(|frame| on_editor_actions(frame, &self.store))
+            }
+        }
     }
 }
 
 impl Inspector {
+    /// Docked: dock right / dock at the bottom / open in a window, the
+    /// current one selected. In its own window: vertical / horizontal layout,
+    /// then the docks to go back to.
+    pub fn dock_buttons(&self, style: Style, entity: &Entity<Self>) -> impl IntoElement {
+        let button = |id: &'static str, icon, tooltip: &'static str, selected, dock| {
+            let target = entity.clone();
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(Icon::default().data(icon))
+                .selected(selected)
+                .tooltip(tooltip)
+                .on_click(move |_, window, cx| {
+                    target.update(cx, |this, cx| match (this.dock, dock) {
+                        // Within its window the inspector only changes layout.
+                        (
+                            InspectorDock::Window { .. },
+                            InspectorDock::Window { horizontal },
+                        ) => this.set_window_layout(horizontal, window, cx),
+                        _ => cx.emit(InspectorEvent::Dock(dock)),
+                    })
+                })
+        };
+        let docks = [
+            (
+                InspectorDock::Right,
+                "dock-right",
+                ICON_DOCK_RIGHT,
+                "Dock on the right",
+            ),
+            (
+                InspectorDock::Bottom,
+                "dock-bottom",
+                ICON_DOCK_BOTTOM,
+                "Dock at the bottom",
+            ),
+        ]
+        .map(|(dock, id, icon, tooltip)| {
+            button(id, icon, tooltip, self.dock == dock, dock)
+        });
+        let row = h_flex().flex_none().gap(px(2.));
+        match self.dock {
+            InspectorDock::Window { horizontal } => row
+                .child(button(
+                    "layout-vertical",
+                    ICON_LAYOUT_VERTICAL,
+                    "Vertical layout",
+                    !horizontal,
+                    InspectorDock::Window { horizontal: false },
+                ))
+                .child(button(
+                    "layout-horizontal",
+                    ICON_LAYOUT_HORIZONTAL,
+                    "Horizontal layout",
+                    horizontal,
+                    InspectorDock::Window { horizontal: true },
+                ))
+                .child(
+                    div()
+                        .mx(spacing::XS5)
+                        .w(px(1.))
+                        .h(px(14.))
+                        .bg(style.panel_border),
+                )
+                .children(docks),
+            InspectorDock::Right | InspectorDock::Bottom => {
+                row.children(docks).child(button(
+                    "dock-window",
+                    ICON_POP_OUT,
+                    "Open in a window",
+                    false,
+                    // The window keeps the layout the inspector had docked.
+                    InspectorDock::Window {
+                        horizontal: self.dock.horizontal(),
+                    },
+                ))
+            }
+        }
+    }
+
+    /// Lay out the inspector's own window vertically or horizontally, and
+    /// reshape the window to suit.
+    pub fn set_window_layout(
+        &mut self,
+        horizontal: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        assert!(
+            matches!(self.dock, InspectorDock::Window { .. }),
+            "only the inspector's own window changes layout"
+        );
+        self.set_dock(InspectorDock::Window { horizontal }, cx);
+        window.resize(window_size(horizontal));
+    }
+
+    /// Move to `dock` within the same window.
+    pub fn set_dock(&mut self, dock: InspectorDock, cx: &mut Context<Self>) {
+        self.dock = dock;
+        self.presets_panel.update(cx, |panel, cx| {
+            panel.horizontal = dock.horizontal();
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     /// Opacity of the selected (non-image) layer, atop the scrolling sections.
     pub fn opacity_row(
         &self,
@@ -839,38 +1109,52 @@ impl Inspector {
                         store.update(cx, |s, cx| s.toggle_white_balance_picker(cx))
                     }),
             );
-        vec![
-            self.section(
-                "Light",
-                style,
-                entity,
+        let tone = self.curve_row(
+            CurveKind::Tone,
+            values,
+            histogram.clone(),
+            state.tone_sample,
+            style,
+            entity,
+        );
+        // Along the bottom the sliders sit next to the tone curve.
+        let light = match self.dock.horizontal() {
+            true => vec![
                 vec![
                     row(Exposure),
                     row(Gamma),
                     row(Contrast),
-                    self.curve_row(
-                        CurveKind::Tone,
-                        values,
-                        histogram.clone(),
-                        state.tone_sample,
-                        style,
-                        entity,
-                    ),
                     row(Blacks),
                     row(Whites),
                 ],
-            ),
+                vec![tone],
+            ],
+            false => vec![vec![
+                row(Exposure),
+                row(Gamma),
+                row(Contrast),
+                tone,
+                row(Blacks),
+                row(Whites),
+            ]],
+        };
+        vec![
+            self.section("Light", style, entity, light),
             self.section_with_action(
                 "Color",
                 Some(picker.into_any_element()),
                 style,
                 entity,
                 vec![
-                    row(Temperature),
-                    row(Tint),
-                    row(Saturation),
-                    row(Vibrancy),
-                    self.curve_row(CurveKind::Ls, values, histogram, None, style, entity),
+                    vec![row(Temperature), row(Tint), row(Saturation), row(Vibrancy)],
+                    vec![self.curve_row(
+                        CurveKind::Ls,
+                        values,
+                        histogram,
+                        None,
+                        style,
+                        entity,
+                    )],
                 ],
             ),
             self.section(
@@ -879,32 +1163,32 @@ impl Inspector {
                 entity,
                 ColorZone::ALL
                     .into_iter()
-                    .map(|zone| self.color_wheel_row(zone, values, style, entity))
+                    .map(|zone| vec![self.color_wheel_row(zone, values, style, entity)])
                     .collect(),
             ),
             self.section(
                 "HSL",
                 style,
                 entity,
-                vec![self.hsl_section(values, style, entity)],
+                self.hsl_section(values, style, entity),
             ),
             self.section(
                 "Effects",
                 style,
                 entity,
-                vec![
+                vec![vec![
                     row(Glow),
                     row(Vignette),
                     row(Sharpen),
                     row(Grain),
                     row(GrainSize),
-                ],
+                ]],
             ),
             self.section(
                 "Denoise",
                 style,
                 entity,
-                vec![row(DenoiseLuma), row(DenoiseChroma)],
+                vec![vec![row(DenoiseLuma), row(DenoiseChroma)]],
             ),
         ]
     }
@@ -1027,11 +1311,13 @@ impl Inspector {
                             }),
                         )
                         .w_full()
-                        .h(if kind == CurveKind::Tone {
-                            TONE_CURVE_SIZE
-                        } else {
-                            CURVE_HEIGHT
-                        }),
+                        .h(
+                            match (self.dock.horizontal(), kind) {
+                                (true, _) => BOTTOM_CURVE_HEIGHT,
+                                (_, CurveKind::Tone) => TONE_CURVE_SIZE,
+                                (_, CurveKind::Ls) => CURVE_HEIGHT,
+                            },
+                        ),
                     )
                     .children(labels),
             )
@@ -1059,7 +1345,7 @@ impl Inspector {
         let wheel = color_wheel(
             ColorWheelView {
                 image: color_wheel_image(),
-                disk_size: COLOR_WHEEL_SIZE,
+                disk_size: self.color_wheel_size(),
                 puck: (WheelX(zone).value(values), WheelY(zone).value(values)),
             },
             style,
@@ -1069,7 +1355,7 @@ impl Inspector {
                 });
             }),
         )
-        .size(px(COLOR_WHEEL_SIZE as f32));
+        .size(px(self.color_wheel_size() as f32));
         v_flex()
             .pt(spacing::XS4)
             .gap(px(6.))
@@ -1105,12 +1391,14 @@ impl Inspector {
             .into_any_element()
     }
 
+    /// Channel tabs and sliders; with the vectorscope on, its wheel takes the
+    /// place of the hue and saturation sliders (beside them along the bottom).
     pub fn hsl_section(
         &self,
         values: &AdjustmentValues,
         style: Style,
         entity: &Entity<Self>,
-    ) -> AnyElement {
+    ) -> Vec<Vec<AnyElement>> {
         let channel = self.hsl_channel;
         let accent = c(channel.accent());
         let toggle = entity.clone();
@@ -1170,44 +1458,29 @@ impl Inspector {
                     })
                 }),
         );
-        let middle = if self.hsl_scope {
-            div()
-                .flex()
-                .justify_center()
-                .py(spacing::XS4)
-                .child(self.wheel(values, style, entity))
-                .into_any_element()
-        } else {
-            v_flex()
-                .gap(px(3.))
-                .child(self.slider_row(
-                    AdjustmentField::HslHue(channel),
-                    values,
-                    Some(accent),
-                    style,
-                    entity,
-                ))
-                .child(self.slider_row(
-                    AdjustmentField::HslSat(channel),
-                    values,
-                    Some(accent),
-                    style,
-                    entity,
-                ))
-                .into_any_element()
-        };
-        v_flex()
-            .gap(px(3.))
-            .child(div().pb(spacing::XS5).child(header))
-            .child(middle)
-            .child(self.slider_row(
-                AdjustmentField::HslLum(channel),
-                values,
-                Some(accent),
-                style,
-                entity,
-            ))
-            .into_any_element()
+        let header = div().pb(spacing::XS5).child(header).into_any_element();
+        let slider = |field| self.slider_row(field, values, Some(accent), style, entity);
+        let lum = slider(AdjustmentField::HslLum(channel));
+        if !self.hsl_scope {
+            return vec![vec![
+                header,
+                slider(AdjustmentField::HslHue(channel)),
+                slider(AdjustmentField::HslSat(channel)),
+                lum,
+            ]];
+        }
+        let wheel = div()
+            .flex()
+            .justify_center()
+            .when(!self.dock.horizontal(), |wheel| wheel.py(spacing::XS4))
+            .child(self.wheel(values, style, entity))
+            .into_any_element();
+        match self.dock.horizontal() {
+            true => vec![vec![header, lum], vec![wheel]],
+            false => {
+                vec![vec![header, wheel, lum]]
+            }
+        }
     }
 
     pub fn wheel(
@@ -1216,7 +1489,8 @@ impl Inspector {
         style: Style,
         entity: &Entity<Self>,
     ) -> AnyElement {
-        let g = WheelGeometry::new(WHEEL_SIZE);
+        let size = self.hsl_wheel_size();
+        let g = WheelGeometry::new(size);
         let constrained = match &self.drag {
             Some(Drag::Wheel {
                 channel,
@@ -1245,7 +1519,7 @@ impl Inspector {
         });
         div()
             .relative()
-            .size(px(WHEEL_SIZE as f32))
+            .size(px(size as f32))
             .child(
                 hsl_wheel(
                     WheelView {
@@ -1277,30 +1551,39 @@ impl Inspector {
         let transparent = stack.background_color.is_none();
         let store = self.store.clone();
         let background = self.background.clone();
-        let artboard = v_flex()
-            .gap(px(6.))
-            .child(self.frame_panel.clone())
-            .child(group_label("Background", &style))
+        let frame = self.frame_panel.clone().into_any_element();
+        let background_label = group_label("Background", &style).into_any_element();
+        let background_box = field_box(&style)
+            .gap(spacing::XS4)
+            .child(ColorPicker::new(&self.background))
             .child(
-                field_box(&style)
-                    .gap(spacing::XS4)
-                    .child(ColorPicker::new(&self.background))
-                    .child(
-                        Checkbox::new("transparent-bg")
-                            .label("Transparent")
-                            .small()
-                            .checked(transparent)
-                            .on_click(move |checked, _, cx| {
-                                let color = (!checked).then(|| {
-                                    background.read(cx).value().map_or([1.0; 4], |c| {
-                                        let rgba = c.to_rgb();
-                                        [rgba.r, rgba.g, rgba.b, 1.0]
-                                    })
-                                });
-                                store.update(cx, |s, cx| s.set_background(color, cx));
-                            }),
-                    ),
-            );
+                Checkbox::new("transparent-bg")
+                    .label("Transparent")
+                    .small()
+                    .checked(transparent)
+                    .on_click(move |checked, _, cx| {
+                        let color = (!checked).then(|| {
+                            background.read(cx).value().map_or([1.0; 4], |c| {
+                                let rgba = c.to_rgb();
+                                [rgba.r, rgba.g, rgba.b, 1.0]
+                            })
+                        });
+                        store.update(cx, |s, cx| s.set_background(color, cx));
+                    }),
+            )
+            .into_any_element();
+        // Along the bottom the background sits beside the frame controls.
+        let artboard = match self.dock.horizontal() {
+            true => {
+                vec![vec![frame], vec![background_label, background_box]]
+            }
+            false => vec![vec![v_flex()
+                .gap(px(6.))
+                .child(frame)
+                .child(background_label)
+                .child(background_box)
+                .into_any_element()]],
+        };
         let details =
             v_flex()
                 .gap(px(2.))
@@ -1327,8 +1610,13 @@ impl Inspector {
                         )
                 }));
         vec![
-            self.section("Artboard", style, entity, vec![artboard.into_any_element()]),
-            self.section("Image", style, entity, vec![details.into_any_element()]),
+            self.section("Artboard", style, entity, artboard),
+            self.section(
+                "Image",
+                style,
+                entity,
+                vec![vec![details.into_any_element()]],
+            ),
         ]
     }
 }
@@ -1341,16 +1629,17 @@ pub fn section_header(title: &'static str, style: Style) -> impl IntoElement {
 }
 
 impl Inspector {
-    /// Foldable section: disclosure header, then its controls; sections are
+    /// Foldable section: disclosure header, then its controls in `columns`:
+    /// side by side along the bottom, one after another elsewhere. Sections are
     /// separated by a rule.
     pub fn section(
         &self,
         title: &'static str,
         style: Style,
         entity: &Entity<Self>,
-        children: Vec<AnyElement>,
+        columns: Vec<Vec<AnyElement>>,
     ) -> AnyElement {
-        self.section_with_action(title, None, style, entity, children)
+        self.section_with_action(title, None, style, entity, columns)
     }
 
     /// `section` with a control at the right end of its header.
@@ -1360,52 +1649,71 @@ impl Inspector {
         action: Option<AnyElement>,
         style: Style,
         entity: &Entity<Self>,
-        children: Vec<AnyElement>,
+        columns: Vec<Vec<AnyElement>>,
     ) -> AnyElement {
-        let open = !self.collapsed.contains(&title);
+        // Laid out horizontally everything is in view: no folding.
+        let foldable = !self.dock.horizontal();
+        let open = !foldable || !self.collapsed.contains(&title);
         let toggle = entity.clone();
+        let body = match self.dock.horizontal() {
+            true => h_flex()
+                .items_start()
+                .gap(spacing::XS3)
+                .children(columns.into_iter().map(|column| {
+                    v_flex()
+                        .flex_none()
+                        .w(BOTTOM_COLUMN_WIDTH)
+                        .gap(px(3.))
+                        .children(column)
+                }))
+                .into_any_element(),
+            false => v_flex()
+                .gap(px(3.))
+                .children(columns.into_iter().flatten())
+                .into_any_element(),
+        };
         v_flex()
             .px(spacing::XS4)
             .py(spacing::XS5)
-            .border_b_1()
+            .map(|section| match self.dock.horizontal() {
+                true => section.h_full().border_r_1(),
+                false => section.border_b_1(),
+            })
             .border_color(style.panel_border)
             .child(
                 h_flex()
                     .id(title)
                     .h(px(28.))
                     .gap(spacing::XS4)
-                    .cursor_pointer()
-                    .child(
-                        Icon::new(if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .xsmall()
-                        .text_color(style.text_faint),
-                    )
+                    .when(foldable, |header| {
+                        header.cursor_pointer().child(
+                            Icon::new(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .xsmall()
+                            .text_color(style.text_faint),
+                        )
+                    })
                     .child(div().flex_1().child(section_header(title, style)))
                     .children(action)
-                    .on_click(move |_, _, cx| {
-                        toggle.update(cx, |this, cx| {
-                            match this.collapsed.iter().position(|t| *t == title) {
-                                Some(index) => {
-                                    this.collapsed.remove(index);
+                    .when(foldable, |header| {
+                        header.on_click(move |_, _, cx| {
+                            toggle.update(cx, |this, cx| {
+                                match this.collapsed.iter().position(|t| *t == title) {
+                                    Some(index) => {
+                                        this.collapsed.remove(index);
+                                    }
+                                    None => this.collapsed.push(title),
                                 }
-                                None => this.collapsed.push(title),
-                            }
-                            cx.notify();
+                                cx.notify();
+                            })
                         })
                     }),
             )
             .when(open, |section| {
-                section.child(
-                    v_flex()
-                        .pt(px(2.))
-                        .pb(spacing::XS5)
-                        .gap(px(3.))
-                        .children(children),
-                )
+                section.child(div().pt(px(2.)).pb(spacing::XS5).child(body))
             })
             .into_any_element()
     }

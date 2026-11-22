@@ -492,7 +492,7 @@ impl Store {
     /// Paste in the editor: clipboard media is uploaded to the active library
     /// and added to the canvas, anything else is applied as copied edits.
     pub fn paste_edits(&mut self, cx: &mut Context<Self>) {
-        if self.paste_media(true, cx) || self.document.is_none() {
+        if self.paste_media(Some(crate::canvas::OpenMode::Append), cx) || self.document.is_none() {
             return;
         }
         let Some(json) = cx.read_from_clipboard().and_then(|item| item.text()) else {

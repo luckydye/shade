@@ -6,9 +6,9 @@
 //! pill, overlay elements) are children laid over it.
 
 use gpui::{
-    canvas, div, prelude::*, px, App, Bounds, CursorStyle, DispatchPhase, Entity, Hitbox,
-    HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
-    ScrollEvent, StyleRefinement, Window,
+    canvas, div, prelude::*, px, App, Bounds, CursorStyle, DispatchPhase, Edges, Entity, ExternalPaths,
+    Hitbox, HitboxBehavior, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
+    Pixels, ScrollEvent, StyleRefinement, Window,
 };
 use gpui_component::rating::Rating;
 use gpui_component::spinner::Spinner;
@@ -16,8 +16,10 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, Icon, IconName, Sizable, Size};
 use shade_canvas::types::{Point, WorldTransform};
 
-use crate::views::inspector::Inspector;
-use crate::views::inspector::{INSPECTOR_WIDTH, INSPECTOR_WIDTH_PX, PANEL_INSET, PANEL_INSET_PX};
+use crate::views::inspector::{
+    Inspector, InspectorDock, BOTTOM_DOCK_HEIGHT_PX, INSPECTOR_WIDTH, INSPECTOR_WIDTH_PX,
+    PANEL_INSET, PANEL_INSET_PX,
+};
 use crate::views::layer_controls::LayerControls;
 use crate::views::library::AMBER;
 use crate::views::media_strip::{MediaStrip, STRIP_WIDTH};
@@ -90,10 +92,12 @@ pub fn render(
     state: &Store,
     media_strip: Entity<MediaStrip>,
     inspector: Entity<Inspector>,
+    dock: InspectorDock,
     layer_controls: Entity<LayerControls>,
     cx: &App,
 ) -> impl IntoElement {
     let style = *cx.global::<Style>();
+    let insets = viewport_insets(dock);
     let view = state.overlay_view();
     let drop_store = entity.clone();
     let stage = div()
@@ -116,22 +120,34 @@ pub fn render(
                 store.update(cx, |s, cx| s.drag_media_over(&key, inside, cx));
             }
         })
-        .on_drop(move |dragged: &DraggedMedia, window, cx| {
-            let (keys, at) = (dragged.keys.clone(), window.mouse_position());
-            drop_store.update(cx, |s, cx| s.drop_media(&keys, at, cx));
+        .on_drop({
+            let store = entity.clone();
+            move |dragged: &DraggedMedia, window, cx| {
+                let (keys, at) = (dragged.keys.clone(), window.mouse_position());
+                store.update(cx, |s, cx| s.drop_media(&keys, at, cx));
+            }
+        })
+        // Files from Finder and images from browsers are uploaded to the
+        // library, then open where they were dropped.
+        .drag_over::<ExternalPaths>(|stage, _, _, _| {
+            stage.border_color(theme::c(ACCENT).opacity(0.7))
+        })
+        .on_drop(move |paths: &ExternalPaths, window, cx| {
+            let (paths, at) = (paths.paths().to_vec(), window.mouse_position());
+            drop_store.update(cx, |s, cx| s.drop_files(paths, at, cx));
         })
         .size_full()
         .overflow_hidden()
         .bg(style.canvas_bg)
-        .child(stage_canvas(entity.clone()).absolute().size_full());
+        .child(stage_canvas(entity.clone(), insets).absolute().size_full());
     // Viewport-local chrome lives in the area between the panels, where the
     // viewport origin is (see `viewport_area`).
     let mut area = div()
         .absolute()
-        .top_0()
-        .bottom_0()
-        .left(px(VIEWPORT_LEFT_INSET))
-        .right(px(VIEWPORT_RIGHT_INSET));
+        .top(insets.top)
+        .bottom(insets.bottom)
+        .left(insets.left)
+        .right(insets.right);
     // The artboards and their chrome are the canvas, not the open document:
     // they stay while another image loads.
     if let Some(transform) = state.world_transform() {
@@ -146,48 +162,71 @@ pub fn render(
         .child(tool_bar(entity, state, &style));
     // The canvas spans the window; the panels float over its sides. They are
     // cached: the canvas redraws at pointer rate, the panels only when they
-    // are notified.
-    stage
-        .child(area)
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .child(media_strip.cached(
-                    StyleRefinement::default()
-                        .h_full()
-                        .w(PANEL_INSET + px(STRIP_WIDTH)),
-                )),
-        )
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right_0()
-                .child(inspector.cached(
+    // are notified. In its own window the inspector is not drawn here.
+    // Docked at the bottom it spans the stage, the media strip stops above it.
+    let bottom_dock_height = px(BOTTOM_DOCK_HEIGHT_PX) + PANEL_INSET;
+    let strip_bottom = match dock {
+        InspectorDock::Bottom => bottom_dock_height,
+        InspectorDock::Right | InspectorDock::Window { .. } => px(0.),
+    };
+    let inspector = match dock {
+        InspectorDock::Right => Some(
+            div().absolute().top_0().bottom_0().right_0().child(
+                inspector.cached(
                     StyleRefinement::default()
                         .h_full()
                         .w(INSPECTOR_WIDTH + PANEL_INSET),
-                )),
+                ),
+            ),
+        ),
+        InspectorDock::Bottom => Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(bottom_dock_height)
+                .child(inspector.cached(StyleRefinement::default().size_full())),
+        ),
+        InspectorDock::Window { .. } => None,
+    };
+    stage
+        .child(area)
+        .child(
+            div().absolute().top_0().bottom(strip_bottom).left_0().child(
+                media_strip.cached(
+                    StyleRefinement::default()
+                        .h_full()
+                        .w(PANEL_INSET + px(STRIP_WIDTH)),
+                ),
+            ),
         )
+        .children(inspector)
 }
 
-/// Left and right insets of the viewport area (fit, camera and pointer
-/// coordinates) from the stage: the floating panels plus a gap.
-pub const VIEWPORT_LEFT_INSET: f32 = STRIP_WIDTH + 2. * PANEL_INSET_PX;
-pub const VIEWPORT_RIGHT_INSET: f32 = INSPECTOR_WIDTH_PX + 2. * PANEL_INSET_PX;
+/// Insets of the viewport area (fit, camera and pointer coordinates) from the
+/// stage: the floating panels plus a gap, or just the gap where no panel is.
+pub fn viewport_insets(dock: InspectorDock) -> Edges<Pixels> {
+    let (right, bottom) = match dock {
+        InspectorDock::Right => (INSPECTOR_WIDTH_PX + 2. * PANEL_INSET_PX, 0.),
+        InspectorDock::Bottom => (PANEL_INSET_PX, BOTTOM_DOCK_HEIGHT_PX + PANEL_INSET_PX),
+        InspectorDock::Window { .. } => (PANEL_INSET_PX, 0.),
+    };
+    Edges {
+        top: px(0.),
+        right: px(right),
+        bottom: px(bottom),
+        left: px(STRIP_WIDTH + 2. * PANEL_INSET_PX),
+    }
+}
 
 /// The part of the stage `bounds` between the floating panels.
-pub fn viewport_area(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+pub fn viewport_area(bounds: Bounds<Pixels>, insets: Edges<Pixels>) -> Bounds<Pixels> {
     Bounds::new(
-        gpui::point(bounds.origin.x + px(VIEWPORT_LEFT_INSET), bounds.origin.y),
+        gpui::point(bounds.origin.x + insets.left, bounds.origin.y + insets.top),
         gpui::size(
-            (bounds.size.width - px(VIEWPORT_LEFT_INSET + VIEWPORT_RIGHT_INSET))
-                .max(px(1.)),
-            bounds.size.height,
+            (bounds.size.width - insets.left - insets.right).max(px(1.)),
+            (bounds.size.height - insets.top - insets.bottom).max(px(1.)),
         ),
     )
 }
@@ -500,13 +539,13 @@ pub fn artboard_chrome(
 }
 
 /// The painted viewport: grid, artboards, overlays; plus its pointer input.
-pub fn stage_canvas(store: Entity<Store>) -> gpui::Canvas<Hitbox> {
+pub fn stage_canvas(store: Entity<Store>, insets: Edges<Pixels>) -> gpui::Canvas<Hitbox> {
     let sink = store.clone();
     canvas(
         move |bounds, window, cx| {
             let scale = window.scale_factor();
             sink.update(cx, |s, cx| {
-                s.set_viewport_bounds(viewport_area(bounds), scale, cx)
+                s.set_viewport_bounds(viewport_area(bounds, insets), scale, cx)
             });
             window.insert_hitbox(bounds, HitboxBehavior::Normal)
         },

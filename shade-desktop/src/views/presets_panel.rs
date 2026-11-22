@@ -1,19 +1,34 @@
-//! Presets and image snapshots at the bottom of the inspector (port of
+//! Image snapshots and presets in the inspector's Presets tab (port of
 //! `PresetsPanel` + "Image Snapshots" in `components/Inspector.tsx`). Data
 //! and operations live on the store (`presets.rs`); this view only keeps the
 //! rename editor.
+//!
+//! Snapshots come first: on top, or on the left in the horizontal inspector,
+//! where the two lists sit side by side, their rows in columns that fit the
+//! height.
 
-use gpui::{div, prelude::*, px, Context, Entity, SharedString, Subscription, Window};
+use gpui::{
+    div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window,
+};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, Disableable, Icon, Sizable};
 
+use crate::views::inspector::BOTTOM_COLUMN_WIDTH;
 use shade_gpui::icons::ICON_TRASH;
 use shade_gpui::store::Store;
 use shade_gpui::theme::{radius, spacing, Style};
 
+/// Rows per column in the horizontal layout, so a column fits the bottom
+/// dock's height: one-line preset rows (32px) and two-line snapshot rows.
+pub const PRESETS_PER_COLUMN: usize = 6;
+pub const SNAPSHOTS_PER_COLUMN: usize = 4;
+
 pub struct PresetsPanel {
     pub store: Entity<Store>,
+    /// Lists side by side in columns, or one after the other.
+    pub horizontal: bool,
     /// Preset being renamed and its editor.
     pub renaming: Option<(String, Entity<InputState>)>,
     /// Just-saved preset whose rename starts once it is listed.
@@ -25,6 +40,7 @@ pub struct PresetsPanel {
 impl PresetsPanel {
     pub fn new(
         store: Entity<Store>,
+        horizontal: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -41,6 +57,7 @@ impl PresetsPanel {
             });
         Self {
             store,
+            horizontal,
             renaming: None,
             rename_when_listed: None,
             _rename_subscription: None,
@@ -164,6 +181,7 @@ impl Render for PresetsPanel {
                             this.store.update(cx, |s, cx| s.delete_preset(name, cx));
                         })),
                 )
+                .into_any_element()
         });
 
         let snapshot_rows = state.snapshots.iter().enumerate().map(|(i, snapshot)| {
@@ -201,58 +219,130 @@ impl Render for PresetsPanel {
                             this.store.update(cx, |s, cx| s.load_snapshot(id, cx));
                         })),
                 )
+                .into_any_element()
         });
 
-        let presets = v_flex()
+        let presets_header = h_flex()
+            .justify_between()
             .gap(spacing::XS5)
+            .child(section_title("Saved Presets", state.presets.len(), &style))
             .child(
-                h_flex()
-                    .justify_between()
-                    .gap(spacing::XS5)
-                    .child(section_title("Saved Presets", state.presets.len(), &style))
-                    .child(
-                        Button::new("preset-save")
-                            .xsmall()
-                            .outline()
-                            .label("Save")
-                            .disabled(no_document)
-                            .on_click(cx.listener(|this, _, _, cx| this.save_preset(cx))),
-                    ),
-            )
-            .when(state.presets.is_empty(), |list| {
-                list.child(empty_state("No presets saved yet.", &style))
-            })
-            .children(preset_rows);
-
-        let snapshots = v_flex()
-            .gap(spacing::XS5)
+                Button::new("preset-save")
+                    .xsmall()
+                    .outline()
+                    .label("Save")
+                    .disabled(no_document)
+                    .on_click(cx.listener(|this, _, _, cx| this.save_preset(cx))),
+            );
+        let snapshots_header = h_flex()
+            .justify_between()
+            .gap(spacing::XS3)
+            .child(section_title(
+                "Image Snapshots",
+                state.snapshots.len(),
+                &style,
+            ))
             .child(
-                h_flex()
-                    .justify_between()
-                    .gap(spacing::XS3)
-                    .child(section_title(
-                        "Image Snapshots",
-                        state.snapshots.len(),
-                        &style,
-                    ))
-                    .child(
-                        Button::new("snapshot-save")
-                            .xsmall()
-                            .outline()
-                            .label("Save")
-                            .disabled(no_document)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.store.update(cx, |s, cx| s.save_snapshot(cx));
-                            })),
-                    ),
-            )
-            .when(state.snapshots.is_empty(), |list| {
-                list.child(empty_state("No snapshots yet.", &style))
-            })
-            .children(snapshot_rows);
+                Button::new("snapshot-save")
+                    .xsmall()
+                    .outline()
+                    .label("Save")
+                    .disabled(no_document)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.store.update(cx, |s, cx| s.save_snapshot(cx));
+                    })),
+            );
+        let mut presets: Vec<AnyElement> = preset_rows.collect();
+        if presets.is_empty() {
+            presets.push(empty_state("No presets saved yet.", &style).into_any_element());
+        }
+        let mut snapshots: Vec<AnyElement> = snapshot_rows.collect();
+        if snapshots.is_empty() {
+            snapshots.push(empty_state("No snapshots yet.", &style).into_any_element());
+        }
 
-        v_flex().gap(spacing::XS2).child(presets).child(snapshots)
+        // One column: the snapshots stay put on top (scrolling on their own
+        // once there are many), the presets scroll under their header.
+        if !self.horizontal {
+            return v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .flex_none()
+                        .border_b_1()
+                        .border_color(style.panel_border)
+                        .child(
+                            div()
+                                .id("snapshots-list")
+                                .max_h(px(280.))
+                                .overflow_y_scrollbar()
+                                .p(spacing::XS4)
+                                .child(
+                                    v_flex()
+                                        .gap(spacing::XS5)
+                                        .child(snapshots_header)
+                                        .children(snapshots),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(spacing::XS4)
+                        .pt(spacing::XS4)
+                        .pb(spacing::XS5)
+                        .child(presets_header),
+                )
+                .child(
+                    div()
+                        .id("presets-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .px(spacing::XS4)
+                        .pb(spacing::XS4)
+                        .child(v_flex().gap(spacing::XS5).children(presets)),
+                );
+        }
+        // Like the horizontal inspector's sections: the header over columns
+        // of rows, a rule after each list.
+        let list = |header: gpui::Div, rows: Vec<AnyElement>, per_column| {
+            v_flex()
+                .h_full()
+                .flex_none()
+                .gap(spacing::XS5)
+                .px(spacing::XS4)
+                .py(spacing::XS5)
+                .border_r_1()
+                .border_color(style.panel_border)
+                .child(header.h(px(28.)).w(BOTTOM_COLUMN_WIDTH))
+                .child(h_flex().items_start().gap(spacing::XS3).children(
+                    columns(rows, per_column).into_iter().map(|column| {
+                        v_flex()
+                            .flex_none()
+                            .w(BOTTOM_COLUMN_WIDTH)
+                            .gap(spacing::XS5)
+                            .children(column)
+                    }),
+                ))
+        };
+        h_flex()
+            .h_full()
+            .items_start()
+            .child(list(snapshots_header, snapshots, SNAPSHOTS_PER_COLUMN))
+            .child(list(presets_header, presets, PRESETS_PER_COLUMN))
     }
+}
+
+/// `rows` in columns of `per_column`, in order.
+pub fn columns(rows: Vec<AnyElement>, per_column: usize) -> Vec<Vec<AnyElement>> {
+    let mut rows = rows.into_iter().peekable();
+    let mut columns = Vec::new();
+    while rows.peek().is_some() {
+        columns.push(rows.by_ref().take(per_column).collect());
+    }
+    columns
 }
 
 pub fn item_row() -> gpui::Div {

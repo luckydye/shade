@@ -6,8 +6,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, size, Context, ExternalPaths, ObjectFit,
-    SharedString,
+    canvas, div, img, prelude::*, px, size, Context, ExternalPaths, MouseButton,
+    ObjectFit, SharedString,
 };
 use gpui_component::rating::Rating;
 use gpui_component::scroll::ScrollableElement;
@@ -72,7 +72,7 @@ pub fn grid_area(
         })
         .on_drop(move |paths: &ExternalPaths, _, cx| {
             let paths = paths.paths().to_vec();
-            drop_store.update(cx, |s, cx| s.upload_paths(paths, false, cx));
+            drop_store.update(cx, |s, cx| s.upload_paths(paths, None, cx));
         })
         .children(uploading.map(|count| upload_overlay(count, state, style)))
         .children(
@@ -217,7 +217,9 @@ pub fn tile(
     };
     let key = item.key.clone();
     let toggle_key = item.key.clone();
+    let right_click_key = item.key.clone();
     let click_store = store.clone();
+    let right_click_store = store.clone();
     let toggle_store = store.clone();
     let drag_store = store.clone();
     let payload_store = store.clone();
@@ -320,6 +322,9 @@ pub fn tile(
         .on_click(move |event, _, cx| {
             let modifiers = event.modifiers();
             click_store.update(cx, |s, cx| s.click_item(&key, modifiers, cx));
+        })
+        .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+            right_click_store.update(cx, |s, cx| s.right_click_item(&right_click_key, cx));
         })
         .on_drag(DraggedMedia { keys: dragged }, move |dragged, _, _, cx| {
             drag_store.update(cx, |s, cx| s.set_upload_drag(None, cx));

@@ -2,7 +2,11 @@
 //! native app menu. Handlers live on the root view (`app.rs`); actions without
 //! a handler yet show up disabled in the menu and do nothing on key press.
 
-use gpui::{actions, App, KeyBinding, Menu, MenuItem, SystemMenuType};
+use gpui::{
+    actions, App, Context, Entity, InteractiveElement, KeyBinding, Menu, MenuItem,
+    SystemMenuType, Window,
+};
+use shade_gpui::store::Store;
 
 /// Key context of the root view while the library is shown (`media.*`).
 pub const LIBRARY_CONTEXT: &str = "Library";
@@ -50,6 +54,36 @@ actions!(
         Quit,
     ]
 );
+
+/// Route an action to a method on the store.
+pub fn on<A: 'static>(
+    store: &Entity<Store>,
+    f: impl Fn(&mut Store, &A, &mut Context<Store>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+    let store = store.clone();
+    move |action, _, cx| store.update(cx, |s, cx| f(s, action, cx))
+}
+
+/// The editor's actions and the app-wide ones, routed to the store: on the
+/// main window's root, and on the inspector's own window so its shortcuts
+/// work there too (with [`EDITOR_CONTEXT`]).
+pub fn on_editor_actions<E: InteractiveElement>(element: E, s: &Entity<Store>) -> E {
+    element
+        .on_action(on(s, |s, _: &Open, cx| s.open(cx)))
+        .on_action(on(s, |s, _: &Export, cx| s.export(cx)))
+        .on_action(on(s, |s, _: &ShowLibrary, cx| s.show_library(cx)))
+        .on_action(on(s, |s, _: &ShowEditor, cx| s.show_editor(cx)))
+        .on_action(on(s, |s, _: &PrevImage, cx| s.step_image(-1, cx)))
+        .on_action(on(s, |s, _: &NextImage, cx| s.step_image(1, cx)))
+        .on_action(on(s, |s, _: &ViewZoomIn, cx| s.zoom_view(1, cx)))
+        .on_action(on(s, |s, _: &ViewZoomOut, cx| s.zoom_view(-1, cx)))
+        .on_action(on(s, |s, _: &FitView, cx| s.fit_view(cx)))
+        .on_action(on(s, |s, _: &Undo, _| s.undo()))
+        .on_action(on(s, |s, _: &Redo, _| s.redo()))
+        .on_action(on(s, |s, _: &CopyEdits, cx| s.copy_edits(cx)))
+        .on_action(on(s, |s, _: &PasteEdits, cx| s.paste_edits(cx)))
+        .on_action(on(s, |s, _: &DeleteLayer, cx| s.delete_layer(cx)))
+}
 
 /// `mod+key` from keybinds.json: cmd on macOS, ctrl elsewhere.
 macro_rules! secondary {

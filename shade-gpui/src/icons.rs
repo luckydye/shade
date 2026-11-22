@@ -20,3 +20,9 @@ pub const ICON_MASK_INVERT: &[u8] = include_bytes!("../assets/icons/mask-invert.
 pub const ICON_IMAGE: &[u8] = include_bytes!("../assets/icons/image.svg");
 pub const ICON_OPEN: &[u8] = include_bytes!("../assets/icons/upload.svg");
 pub const ICON_EXPORT: &[u8] = include_bytes!("../assets/icons/save.svg");
+pub const ICON_DOCK_RIGHT: &[u8] = include_bytes!("../assets/icons/dock-right.svg");
+pub const ICON_DOCK_BOTTOM: &[u8] = include_bytes!("../assets/icons/dock-bottom.svg");
+pub const ICON_POP_OUT: &[u8] = include_bytes!("../assets/icons/pop-out.svg");
+pub const ICON_LAYOUT_VERTICAL: &[u8] = include_bytes!("../assets/icons/layout-vertical.svg");
+pub const ICON_LAYOUT_HORIZONTAL: &[u8] =
+    include_bytes!("../assets/icons/layout-horizontal.svg");
