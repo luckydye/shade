@@ -11,7 +11,7 @@ use gpui::{
     PromptLevel, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
     WindowKind, WindowOptions,
 };
-use gpui_component::{v_flex, ActiveTheme, Root};
+use gpui_component::{v_flex, ActiveTheme, Root, TitleBar};
 
 use crate::actions::*;
 use crate::views::inspector::{
@@ -248,7 +248,7 @@ impl ShadeApp {
                 panic!("the inspector window changes its own layout")
             }
             (_, InspectorDock::Window { horizontal }) => {
-                self.open_inspector_window(horizontal, cx)
+                self.open_inspector_window(horizontal, window, cx)
             }
             (InspectorDock::Window { .. }, dock) => {
                 if let Some(handle) = self.inspector_window.take() {
@@ -276,23 +276,30 @@ impl ShadeApp {
         cx.notify();
     }
 
-    /// Open the inspector in a window of its own and return it.
+    /// Open the inspector in a window of its own, above `main`, and return it.
     pub fn open_inspector_window(
         &mut self,
         horizontal: bool,
+        #[allow(unused_variables)] main: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Inspector> {
+        #[cfg(target_os = "windows")]
+        let owner = crate::window_owner::hwnd(main);
         let bounds = Bounds::centered(None, window_size(horizontal), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             // Short enough for the horizontal layout.
             window_min_size: Some(size(INSPECTOR_WIDTH, px(BOTTOM_DOCK_HEIGHT_PX))),
+            // Drawn by the inspector's header (gpui-component TitleBar), like
+            // the main window's toolbar; the title still names it in the
+            // taskbar and window switcher.
             titlebar: Some(TitlebarOptions {
                 title: Some("Adjustments".into()),
-                ..Default::default()
+                ..TitleBar::title_bar_options()
             }),
-            // A tool palette: it stays above the main window when that takes
-            // key status back (see `take_key_from_inspector_window`).
+            app_owns_titlebar_drag: true,
+            // A tool palette that stays above the main window. Windows has no
+            // floating kind: there the main window becomes its owner instead.
             kind: WindowKind::Floating,
             // The scopes follow edits made in the main window.
             inactive_frame_interval: None,
@@ -303,6 +310,8 @@ impl ShadeApp {
         let handle = cx
             .open_window(options, |window, cx| {
                 theme::apply(window.appearance(), Some(window), cx);
+                #[cfg(target_os = "windows")]
+                crate::window_owner::set_owner(window, owner);
                 let dock = InspectorDock::Window { horizontal };
                 let inspector = cx.new(|cx| Inspector::new(store, dock, window, cx));
                 let closing = inspector.clone();
@@ -330,6 +339,10 @@ impl ShadeApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Elsewhere the pointer, not key status, decides where input goes.
+        if !cfg!(target_os = "macos") {
+            return;
+        }
         let Some(handle) = self.inspector_window else {
             return;
         };

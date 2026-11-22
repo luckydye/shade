@@ -6,6 +6,8 @@ mod app;
 mod app_icon;
 mod drag_out;
 mod views;
+#[cfg(target_os = "windows")]
+mod window_owner;
 
 fn main() {
     env_logger::init();

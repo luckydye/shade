@@ -25,7 +25,9 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable};
+use gpui_component::{
+    h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar,
+};
 use shade_app::editor::AdjustmentValues;
 use shade_canvas::curve::{is_endpoint_point, ControlPoint};
 use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
@@ -784,16 +786,38 @@ impl Render for Inspector {
             true => tabs.w(INSPECTOR_WIDTH - spacing::XS4 * 2),
             false => tabs.flex_1(),
         });
-        let header = h_flex()
-            .flex_none()
-            .justify_between()
-            .gap(spacing::XS4)
-            .px(spacing::XS4)
-            .py(spacing::XS5)
-            .border_b_1()
-            .border_color(style.panel_border)
-            .child(tabs)
-            .child(self.dock_buttons(style, &entity));
+        let dock_buttons = self.dock_buttons(style, &entity);
+        let header = match self.dock {
+            // In its own window the header is the title bar: it drags the
+            // window and holds the window controls. A press on the switch or
+            // the buttons must not start a window move (Windows hit-tests the
+            // drag region), so they block it.
+            InspectorDock::Window { .. } => TitleBar::new()
+                .bg(cx.theme().title_bar)
+                .border_color(style.panel_border)
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .justify_between()
+                        .gap(spacing::XS4)
+                        .pr(spacing::XS4)
+                        .child(tabs.occlude())
+                        .child(div().flex_none().occlude().child(dock_buttons)),
+                )
+                .into_any_element(),
+            InspectorDock::Right | InspectorDock::Bottom => h_flex()
+                .flex_none()
+                .justify_between()
+                .gap(spacing::XS4)
+                .px(spacing::XS4)
+                .py(spacing::XS5)
+                .border_b_1()
+                .border_color(style.panel_border)
+                .child(tabs)
+                .child(dock_buttons)
+                .into_any_element(),
+        };
 
         let content: Vec<AnyElement> = match (self.tab, self.dock.horizontal()) {
             // Along the bottom: the layers in a column on the left, then the
