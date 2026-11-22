@@ -1,16 +1,34 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use iroh::{
-    address_lookup::{DiscoveryEvent, MdnsAddressLookup},
+    address_lookup::{self, AddressLookup, DiscoveryEvent, EndpointData, MdnsAddressLookup},
     endpoint::Connection,
     endpoint_info::UserData,
     protocol::{AcceptError, ProtocolHandler, Router},
-    Endpoint, EndpointId, RelayMode, SecretKey,
+    Endpoint, EndpointId, RelayMode, SecretKey, Watcher,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc};
-use tokio::{sync::RwLock, task::JoinHandle};
-use tokio_stream::StreamExt;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::{Ipv4Addr, SocketAddrV4},
+    pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{Notify, RwLock},
+    task::JoinHandle,
+};
+use tokio_stream::{Stream, StreamExt};
+
+/// How often to check whether IPv4 mDNS has become available after it could
+/// not be set up, and how long to wait before retrying a failed mDNS start.
+const MDNS_RETRY_INTERVAL: Duration = Duration::from_secs(10);
+const MDNS_PORT: u16 = 5353;
+const MDNS_IPV4: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
 
 const SHADE_P2P_ALPN: &[u8] = b"/shade/p2p/2";
 const MAX_REQUEST_MESSAGE_BYTES: usize = 64 * 1024;
@@ -182,13 +200,100 @@ pub struct LocalPeerDiscoverySnapshot {
     pub local_endpoint_id: String,
     pub local_direct_addresses: Vec<String>,
     pub peers: Vec<LocalPeer>,
+    /// Whether mDNS listens on IPv4. Without it, most devices on the network
+    /// (which announce themselves over IPv4) are not found.
+    pub ipv4_discovery: bool,
 }
 
 pub struct LocalPeerDiscovery {
     endpoint: Endpoint,
     router: Router,
     peers: Arc<RwLock<BTreeMap<String, LocalPeer>>>,
+    ipv4_discovery: Arc<AtomicBool>,
+    restart: Arc<Notify>,
     event_task: JoinHandle<()>,
+}
+
+/// The endpoint's mDNS lookup, replaceable while the endpoint runs.
+///
+/// swarm-discovery sets up its IPv4 and IPv6 sockets once, and when the IPv4
+/// one fails (no IPv4 network yet at startup, for example) it carries on with
+/// IPv6 alone and never retries. iroh has no way to remove a lookup from an
+/// endpoint, so the endpoint gets this wrapper and the mDNS lookup inside it
+/// is rebuilt when the network changes or IPv4 becomes available.
+#[derive(Debug)]
+struct ReloadableMdns {
+    current: std::sync::RwLock<MdnsAddressLookup>,
+    /// The endpoint's addresses as last published, for advertising them from
+    /// a rebuilt lookup.
+    published: std::sync::Mutex<Option<EndpointData>>,
+}
+
+impl ReloadableMdns {
+    fn current(&self) -> MdnsAddressLookup {
+        self.current.read().expect("mdns lock poisoned").clone()
+    }
+
+    fn replace(&self, mdns: MdnsAddressLookup) {
+        if let Some(data) = self.published.lock().expect("mdns lock poisoned").as_ref() {
+            mdns.publish(data);
+        }
+        *self.current.write().expect("mdns lock poisoned") = mdns;
+    }
+}
+
+impl AddressLookup for ReloadableMdns {
+    fn publish(&self, data: &EndpointData) {
+        *self.published.lock().expect("mdns lock poisoned") = Some(data.clone());
+        self.current().publish(data);
+    }
+
+    fn resolve(
+        &self,
+        endpoint_id: EndpointId,
+    ) -> Option<
+        Pin<
+            Box<
+                dyn Stream<Item = Result<address_lookup::Item, address_lookup::Error>>
+                    + Send
+                    + 'static,
+            >,
+        >,
+    > {
+        self.current().resolve(endpoint_id)
+    }
+}
+
+/// Whether an mDNS socket can listen on IPv4, set up the way swarm-discovery
+/// sets up its own: shared port 5353, joined to the mDNS multicast group.
+fn ipv4_mdns_available() -> bool {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let probe = || -> std::io::Result<()> {
+        let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+        socket.set_reuse_address(true)?;
+        #[cfg(unix)]
+        socket.set_reuse_port(true)?;
+        socket.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, MDNS_PORT).into())?;
+        socket.join_multicast_v4(&MDNS_IPV4, &Ipv4Addr::UNSPECIFIED)?;
+        Ok(())
+    };
+    match probe() {
+        Ok(()) => true,
+        Err(error) => {
+            log::debug!("IPv4 mDNS is not available: {error}");
+            false
+        }
+    }
+}
+
+/// Starts an mDNS lookup and reports whether it listens on IPv4.
+fn build_mdns(endpoint_id: EndpointId) -> Result<(MdnsAddressLookup, bool)> {
+    let ipv4 = ipv4_mdns_available();
+    let mdns = MdnsAddressLookup::builder().build(endpoint_id)?;
+    if !ipv4 {
+        log::warn!("mDNS runs without IPv4; retrying every {MDNS_RETRY_INTERVAL:?}");
+    }
+    Ok((mdns, ipv4))
 }
 
 impl LocalPeerDiscovery {
@@ -204,8 +309,13 @@ impl LocalPeerDiscovery {
         }
         builder = builder.user_data_for_address_lookup(UserData::try_from(device_name)?);
         let endpoint = builder.bind().await?;
-        let mdns = MdnsAddressLookup::builder().build(endpoint.id())?;
-        endpoint.address_lookup().add(mdns.clone());
+        let (mdns, ipv4) = build_mdns(endpoint.id())?;
+        let mdns = Arc::new(ReloadableMdns {
+            current: std::sync::RwLock::new(mdns),
+            published: std::sync::Mutex::new(None),
+        });
+        let ipv4_discovery = Arc::new(AtomicBool::new(ipv4));
+        endpoint.address_lookup().add(Arc::clone(&mdns));
         let router = Router::builder(endpoint.clone())
             .accept(
                 SHADE_P2P_ALPN,
@@ -216,14 +326,29 @@ impl LocalPeerDiscovery {
             .spawn();
 
         let peers = Arc::new(RwLock::new(BTreeMap::new()));
-        let event_task = tokio::spawn(run_discovery_event_loop(mdns, Arc::clone(&peers)));
+        let restart = Arc::new(Notify::new());
+        let event_task = tokio::spawn(run_discovery(
+            endpoint.clone(),
+            mdns,
+            Arc::clone(&peers),
+            Arc::clone(&ipv4_discovery),
+            Arc::clone(&restart),
+        ));
 
         Ok(Self {
             endpoint,
             router,
             peers,
+            ipv4_discovery,
+            restart,
             event_task,
         })
+    }
+
+    /// Restarts mDNS discovery. It also restarts by itself when the network
+    /// changes or IPv4 mDNS becomes available.
+    pub fn restart_discovery(&self) {
+        self.restart.notify_one();
     }
 
     pub fn secret_key_bytes(&self) -> [u8; 32] {
@@ -243,6 +368,7 @@ impl LocalPeerDiscovery {
             local_endpoint_id: self.endpoint.id().to_string(),
             local_direct_addresses,
             peers,
+            ipv4_discovery: self.ipv4_discovery.load(Ordering::Relaxed),
         }
     }
 
@@ -524,40 +650,105 @@ impl Drop for LocalPeerDiscovery {
     }
 }
 
-async fn run_discovery_event_loop(
-    mdns: MdnsAddressLookup,
+fn ip_addrs(addr: &iroh::EndpointAddr) -> BTreeSet<String> {
+    addr.ip_addrs().map(|addr| addr.to_string()).collect()
+}
+
+/// Tracks discovered peers, and rebuilds the mDNS lookup when the endpoint's
+/// addresses change (network switch, wake from sleep) or when IPv4 mDNS
+/// becomes available after it was not.
+async fn run_discovery(
+    endpoint: Endpoint,
+    mdns: Arc<ReloadableMdns>,
     peers: Arc<RwLock<BTreeMap<String, LocalPeer>>>,
+    ipv4_discovery: Arc<AtomicBool>,
+    restart: Arc<Notify>,
 ) {
-    let mut events = mdns.subscribe().await;
-    while let Some(event) = events.next().await {
-        match event {
-            DiscoveryEvent::Discovered {
-                endpoint_info,
-                last_updated,
-            } => {
-                let endpoint_id = endpoint_info.endpoint_id.to_string();
-                let name = endpoint_info
-                    .data
-                    .user_data()
-                    .expect("discovered peer missing device name")
-                    .to_string();
-                let direct_addresses = endpoint_info
-                    .ip_addrs()
-                    .map(|addr| addr.to_string())
-                    .collect();
-                peers.write().await.insert(
-                    endpoint_id.clone(),
-                    LocalPeer {
-                        endpoint_id,
-                        name,
-                        direct_addresses,
-                        last_updated,
-                    },
-                );
+    let mut addr_watcher = endpoint.watch_addr();
+    let mut addrs = ip_addrs(&endpoint.addr());
+    let mut retry = tokio::time::interval(MDNS_RETRY_INTERVAL);
+    retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let mut events = mdns.current().subscribe().await;
+        loop {
+            tokio::select! {
+                event = events.next() => match event {
+                    Some(event) => apply_discovery_event(&peers, event).await,
+                    None => {
+                        log::warn!("mDNS stopped; restarting it");
+                        break;
+                    }
+                },
+                changed = addr_watcher.updated() => {
+                    let Ok(addr) = changed else {
+                        // The endpoint is closed.
+                        return;
+                    };
+                    let new_addrs = ip_addrs(&addr);
+                    if new_addrs != addrs {
+                        log::info!("Network addresses changed; restarting mDNS");
+                        addrs = new_addrs;
+                        break;
+                    }
+                },
+                _ = restart.notified() => break,
+                _ = retry.tick() => {
+                    if !ipv4_discovery.load(Ordering::Relaxed) && ipv4_mdns_available() {
+                        log::info!("IPv4 mDNS is available; restarting mDNS");
+                        break;
+                    }
+                },
             }
-            DiscoveryEvent::Expired { endpoint_id } => {
-                peers.write().await.remove(&endpoint_id.to_string());
+        }
+        match build_mdns(endpoint.id()) {
+            Ok((new_mdns, ipv4)) => {
+                mdns.replace(new_mdns);
+                ipv4_discovery.store(ipv4, Ordering::Relaxed);
+                // The new lookup finds the peers still around within seconds;
+                // the old one can no longer report the ones that left.
+                peers.write().await.clear();
             }
+            Err(error) => {
+                log::warn!("Could not restart mDNS: {error}");
+                tokio::time::sleep(MDNS_RETRY_INTERVAL).await;
+            }
+        }
+    }
+}
+
+async fn apply_discovery_event(
+    peers: &RwLock<BTreeMap<String, LocalPeer>>,
+    event: DiscoveryEvent,
+) {
+    match event {
+        DiscoveryEvent::Discovered {
+            endpoint_info,
+            last_updated,
+        } => {
+            let endpoint_id = endpoint_info.endpoint_id.to_string();
+            // Shade advertises its device name; other iroh apps on the
+            // network that use the same mDNS service do not.
+            let Some(name) = endpoint_info.data.user_data() else {
+                log::debug!("Ignoring mDNS peer {endpoint_id} without a device name");
+                return;
+            };
+            let name = name.to_string();
+            let direct_addresses = endpoint_info
+                .ip_addrs()
+                .map(|addr| addr.to_string())
+                .collect();
+            peers.write().await.insert(
+                endpoint_id.clone(),
+                LocalPeer {
+                    endpoint_id,
+                    name,
+                    direct_addresses,
+                    last_updated,
+                },
+            );
+        }
+        DiscoveryEvent::Expired { endpoint_id } => {
+            peers.write().await.remove(&endpoint_id.to_string());
         }
     }
 }
@@ -767,6 +958,34 @@ mod tests {
         ) -> Result<Vec<MetadataChange>> {
             Ok(Vec::new())
         }
+    }
+
+    /// A rebuilt mDNS lookup (after a network change, or once IPv4 works)
+    /// finds the other device again and advertises this one again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn discovery_recovers_after_mdns_restart() -> Result<()> {
+        let a = LocalPeerDiscovery::bind_with_name("a".into(), None, Arc::new(TestPeerProvider::new())).await?;
+        let b = LocalPeerDiscovery::bind_with_name("b".into(), None, Arc::new(TestPeerProvider::new())).await?;
+        let a_id = a.snapshot().await.local_endpoint_id;
+        let b_id = b.snapshot().await.local_endpoint_id;
+        wait_for_peer(&a, &b_id).await?;
+
+        a.restart_discovery();
+        timeout(Duration::from_secs(5), async {
+            while !a.snapshot().await.peers.is_empty() {
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("restart did not reset the peer list"))?;
+
+        wait_for_peer(&a, &b_id).await?;
+        b.restart_discovery();
+        sleep(Duration::from_millis(500)).await;
+        wait_for_peer(&b, &a_id).await?;
+        // Connections still resolve through the rebuilt lookup.
+        a.list_peer_pictures(&b_id).await?;
+        Ok(())
     }
 
     async fn wait_for_peer(

@@ -167,6 +167,9 @@ pub struct MediaState {
     pub selected_collection: Option<String>,
     pub collection_members: Option<HashSet<String>>,
     pub peers: Vec<LocalPeer>,
+    /// Peer discovery cannot listen on IPv4, so most devices are not found.
+    /// It recovers by itself once IPv4 multicast works.
+    pub ipv4_discovery_missing: bool,
     pub synced_peers: HashSet<String>,
     pub busy: bool,
     pub scan: Option<Progress>,
@@ -342,6 +345,11 @@ impl Store {
                         .map(|peer| peer.endpoint_id.clone())
                         .collect::<HashSet<_>>()
                 };
+                let ipv4_missing = !snapshot.ipv4_discovery;
+                if s.media.ipv4_discovery_missing != ipv4_missing {
+                    s.media.ipv4_discovery_missing = ipv4_missing;
+                    cx.notify();
+                }
                 if online(&s.media.peers) != online(&snapshot.peers) {
                     s.media.peers = snapshot.peers;
                     s.load_libraries(cx);

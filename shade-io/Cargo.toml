@@ -20,6 +20,7 @@ native = [
     "dep:quick-xml",
     "dep:reqwest",
     "dep:sha2",
+    "dep:socket2",
     "dep:tokio",
     "dep:tokio-stream",
     "dep:uuid",
@@ -59,6 +60,8 @@ iroh-tickets = { version = "0.3.0", optional = true }
 libc = { version = "0.2", optional = true }
 if-addrs = { version = "0.13", optional = true }
 tokio-stream = { version = "0.1", optional = true }
+# Probing whether mDNS can listen on IPv4 (see `p2p::ipv4_mdns_available`).
+socket2 = { version = "0.6", features = ["all"], optional = true }
 
 [dev-dependencies]
 wiremock = "0.6"

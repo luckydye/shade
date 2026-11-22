@@ -9699,6 +9699,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shade-lib",
+ "socket2 0.6.3",
  "tokio",
  "tokio-stream",
  "uuid",

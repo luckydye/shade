@@ -522,6 +522,7 @@ pub fn device_dialog(
 ) -> impl IntoElement {
     let peers = state.suggested_peers();
     let busy = state.media.busy;
+    let ipv4_missing = state.media.ipv4_discovery_missing;
     let close = store.clone();
     dialog(
         "device-dialog",
@@ -536,6 +537,16 @@ pub fn device_dialog(
                         .py(spacing::XS3)
                         .text_color(style.text_faint)
                         .child("Searching for devices on your network…")
+                }))
+                .children(ipv4_missing.then(|| {
+                    div()
+                        .pb(spacing::XS3)
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(style.text_muted)
+                        .child(
+                            "Local network discovery is limited: this computer can't \
+                             listen for devices over IPv4 right now. Shade keeps retrying.",
+                        )
                 }))
                 .children(peers.into_iter().map(|peer| {
                     let id = peer.endpoint_id.clone();
