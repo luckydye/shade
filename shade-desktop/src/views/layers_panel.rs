@@ -46,6 +46,35 @@ impl Render for DraggedLayer {
     }
 }
 
+/// Drag payload of a mask row: dropped on another layer it moves there, with
+/// Alt held it is copied. Renders as the drag preview.
+#[derive(Clone)]
+pub struct DraggedMask {
+    pub idx: usize,
+    pub label: SharedString,
+}
+
+impl Render for DraggedMask {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = *cx.global::<Style>();
+        let action = if window.modifiers().alt { "Copy" } else { "Move" };
+        div()
+            .px(spacing::XS4)
+            .py(spacing::XS5)
+            .rounded(radius::XS4)
+            .bg(style.surface_item)
+            .text_color(style.text)
+            .opacity(0.8)
+            .child(format!("{action} {}", self.label))
+    }
+}
+
+/// Drop `drag`'s mask on layer `to`: Alt copies it, otherwise it moves.
+fn drop_mask(store: &Entity<Store>, drag: &DraggedMask, to: usize, window: &Window, cx: &mut gpui::App) {
+    let copy = window.modifiers().alt;
+    store.update(cx, |s, cx| s.transfer_mask(drag.idx, to, copy, cx));
+}
+
 pub struct LayersPanel {
     pub store: Entity<Store>,
     /// Inline rename in progress: layer index and its input.
@@ -195,6 +224,7 @@ impl LayersPanel {
                 })
         });
         let drop_store = store.clone();
+        let mask_drop_store = store.clone();
         h_flex()
             .id(("layer", idx))
             .h(ROW_HEIGHT)
@@ -248,6 +278,16 @@ impl LayersPanel {
                     drop_store.update(cx, |s, cx| s.move_layer(drag.idx, to, cx));
                 }
             })
+            .drag_over::<DraggedMask>(move |s, drag: &DraggedMask, _, _| {
+                if drag.idx == idx {
+                    s
+                } else {
+                    s.bg(style.surface_active)
+                }
+            })
+            .on_drop(move |drag: &DraggedMask, window, cx| {
+                drop_mask(&mask_drop_store, drag, idx, window, cx)
+            })
     }
 
     pub fn render_mask_row(
@@ -297,6 +337,7 @@ impl LayersPanel {
                 .into_any_element()
         });
         let store = self.store.clone();
+        let drop_store = self.store.clone();
         let remove_store = self.store.clone();
         let invert_store = self.store.clone();
         let invert_tooltip = if layer.mask_inverted {
@@ -380,6 +421,24 @@ impl LayersPanel {
                     }),
             )
             .on_click(move |_, _, cx| store.update(cx, |s, cx| s.select_mask(idx, cx)))
+            .on_drag(
+                DraggedMask {
+                    idx,
+                    label: label.into(),
+                },
+                |drag, _, _, cx| cx.new(|_| drag.clone()),
+            )
+            // Dropping another layer's mask here replaces this one.
+            .drag_over::<DraggedMask>(move |s, drag: &DraggedMask, _, _| {
+                if drag.idx == idx {
+                    s
+                } else {
+                    s.border_color(style.border_active)
+                }
+            })
+            .on_drop(move |drag: &DraggedMask, window, cx| {
+                drop_mask(&drop_store, drag, idx, window, cx)
+            })
     }
 }
 

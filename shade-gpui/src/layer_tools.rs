@@ -17,7 +17,7 @@ use shade_app::editor::{
     GroupLayerParams, LayerOpacityParams, LayerVisibility, MaskParamsInfo,
     MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetMaskInvertedParams,
     SetTextTransformParams, StampBrushMaskParams, StepLayerParams, TextLayerValues,
-    UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
+    TransferMaskParams, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
 use shade_canvas::freehand::{
@@ -593,6 +593,32 @@ impl Store {
             app.edit(|st| st.remove_mask(RemoveMaskParams { layer_idx }))
                 .await
         });
+        cx.notify();
+    }
+
+    /// Move layer `from`'s mask onto layer `to` (with `copy`, give `to` a copy),
+    /// replacing any mask there; selects the moved mask. One undo step.
+    pub fn transfer_mask(&mut self, from: usize, to: usize, copy: bool, cx: &mut Context<Self>) {
+        if from == to {
+            return;
+        }
+        if self.selected_layer == Some(from) && !copy {
+            self.layer_tools.mask_selected = false;
+            self.put_tool(Tool::Select);
+        }
+        self.clear_mask_thumbnails();
+        self.queue_then(
+            move |app| async move {
+                app.editor().transfer_mask(TransferMaskParams {
+                    from_idx: from,
+                    to_idx: to,
+                    copy,
+                })?;
+                app.commit_editor_change_step().await.map(|_| ())
+            },
+            move |s, (), cx| s.select_mask(to, cx),
+            cx,
+        );
         cx.notify();
     }
 

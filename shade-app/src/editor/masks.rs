@@ -26,6 +26,13 @@ pub struct SetMaskInvertedParams {
     pub inverted: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
+pub struct TransferMaskParams {
+    pub from_idx: usize,
+    pub to_idx: usize,
+    /// Keep the mask on `from_idx` too (the target gets its own copy).
+    pub copy: bool,
+}
+#[derive(Serialize, Deserialize, Debug)]
 pub struct CreateBrushMaskParams {
     pub layer_idx: usize,
 }
@@ -91,6 +98,40 @@ impl EditorState {
     pub fn remove_mask(&mut self, params: RemoveMaskParams) -> Result<(), String> {
         self.layer_mut(params.layer_idx)?;
         self.stack.remove_mask(params.layer_idx);
+        Ok(())
+    }
+
+    /// Move layer `from_idx`'s mask, with its inversion, onto `to_idx`, or with
+    /// `copy` give `to_idx` a copy of it. A mask already on `to_idx` is
+    /// replaced. Masks are canvas-sized, so any layer can take any mask.
+    pub fn transfer_mask(&mut self, params: TransferMaskParams) -> Result<(), String> {
+        let TransferMaskParams {
+            from_idx,
+            to_idx,
+            copy,
+        } = params;
+        self.layer_mut(to_idx)?;
+        let source = self.layer_mut(from_idx)?;
+        let id = source.mask.ok_or("layer has no mask")?;
+        let inverted = source.mask_inverted;
+        if from_idx == to_idx {
+            return Ok(());
+        }
+        self.stack.remove_mask(to_idx);
+        if copy {
+            let mask = self.stack.masks[&id].clone();
+            match self.stack.mask_params.get(&id).cloned() {
+                Some(mask_params) => self.stack.set_mask_with_params(to_idx, mask, mask_params),
+                None => self.stack.set_mask(to_idx, mask),
+            };
+        } else {
+            let source = &mut self.stack.layers[from_idx];
+            source.mask = None;
+            source.mask_inverted = false;
+            self.stack.layers[to_idx].mask = Some(id);
+        }
+        self.stack.layers[to_idx].mask_inverted = inverted;
+        self.stack.generation += 1;
         Ok(())
     }
 
@@ -196,5 +237,71 @@ impl EditorState {
             width,
             height,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Base image and two adjustments; layer 1 has an inverted radial mask.
+    fn state_with_mask() -> EditorState {
+        let mut st = EditorState::default();
+        st.stack.add_image_layer(1, st.canvas_width, st.canvas_height);
+        st.add_layer("adjustment").unwrap();
+        st.add_layer("adjustment").unwrap();
+        st.apply_gradient_mask(GradientMaskParams {
+            layer_idx: 1,
+            kind: "radial".into(),
+            x1: None,
+            y1: None,
+            x2: None,
+            y2: None,
+            cx: Some(10.0),
+            cy: Some(10.0),
+            radius: Some(5.0),
+        })
+        .unwrap();
+        st.stack.layers[1].mask_inverted = true;
+        st
+    }
+
+    #[test]
+    fn moving_a_mask_takes_it_and_its_inversion_off_the_source() {
+        let mut st = state_with_mask();
+        let id = st.stack.layers[1].mask.unwrap();
+        st.transfer_mask(TransferMaskParams {
+            from_idx: 1,
+            to_idx: 2,
+            copy: false,
+        })
+        .unwrap();
+        assert_eq!(st.stack.layers[1].mask, None);
+        assert!(!st.stack.layers[1].mask_inverted);
+        assert_eq!(st.stack.layers[2].mask, Some(id));
+        assert!(st.stack.layers[2].mask_inverted);
+        assert_eq!(st.stack.masks.len(), 1);
+    }
+
+    #[test]
+    fn copying_a_mask_gives_the_target_its_own_and_replaces_its_old_one() {
+        let mut st = state_with_mask();
+        st.create_brush_mask(CreateBrushMaskParams { layer_idx: 2 }).unwrap();
+        let (source, replaced) = (st.stack.layers[1].mask.unwrap(), st.stack.layers[2].mask.unwrap());
+        st.transfer_mask(TransferMaskParams {
+            from_idx: 1,
+            to_idx: 2,
+            copy: true,
+        })
+        .unwrap();
+        let copy = st.stack.layers[2].mask.unwrap();
+        assert_eq!(st.stack.layers[1].mask, Some(source));
+        assert_ne!(copy, source);
+        assert!(!st.stack.masks.contains_key(&replaced), "the old target mask is dropped");
+        assert!(matches!(
+            st.stack.mask_params.get(&copy),
+            Some(MaskParams::Radial { .. })
+        ));
+        assert!(st.stack.layers[2].mask_inverted);
     }
 }
