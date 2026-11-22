@@ -631,16 +631,11 @@ impl Store {
         if self.opening {
             return "Opening…".into();
         }
+        // The name is in the toolbar's breadcrumbs.
         match &self.document {
             Some(doc) => format!(
-                "{} · {} × {} · {}",
-                doc.source_name
-                    .as_deref()
-                    .map(display_name)
-                    .unwrap_or("Untitled"),
-                doc.info.canvas_width,
-                doc.info.canvas_height,
-                doc.info.source_bit_depth,
+                "{} × {} · {}",
+                doc.info.canvas_width, doc.info.canvas_height, doc.info.source_bit_depth,
             )
             .into(),
             None => "No image loaded".into(),

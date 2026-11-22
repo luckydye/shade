@@ -3,7 +3,7 @@
 
 use gpui::{div, point, prelude::*, px, Action, App, Entity, FontWeight, Pixels, Point};
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{h_flex, ActiveTheme, Disableable, Icon, TitleBar};
+use gpui_component::{h_flex, ActiveTheme, Disableable, Icon, IconName, TitleBar};
 
 use crate::actions::{Export, Open};
 use shade_gpui::icons::{ICON_EXPORT, ICON_OPEN};
@@ -17,8 +17,8 @@ pub const TOOLBAR_HEIGHT: Pixels = if cfg!(target_os = "macos") {
 } else {
     px(40.)
 };
-/// Height of a view switch segment; the switch adds 4px of padding and keeps
-/// 6px of air above and below in the compact bar.
+/// Height of a breadcrumb; with the 4px the bar's left padding allows for it
+/// keeps 6px of air above and below in the compact bar.
 const SEGMENT_HEIGHT: Pixels = if cfg!(target_os = "macos") {
     px(28.)
 } else {
@@ -66,7 +66,8 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
         )
 }
 
-/// Library / Editing segmented switch.
+/// Breadcrumbs of the views: "Library", then the open image's name once one
+/// is open. The crumb of the shown view is current; the other switches to it.
 pub fn view_switch(
     state: &Store,
     store: &Entity<Store>,
@@ -74,38 +75,82 @@ pub fn view_switch(
 ) -> impl IntoElement {
     let to_library = store.clone();
     let to_editor = store.clone();
+    let image = state.document.as_ref().map(|_| {
+        state
+            .selected_artboard()
+            .map_or_else(|| "Untitled".into(), |artboard| artboard.title.clone())
+    });
     h_flex()
         .id("view-switch")
         // The title bar is a window-drag region: on Windows a press there is the OS's
         // (it starts a window move and the click never lands) unless something on top
         // blocks the hit test.
         .occlude()
+        .min_w_0()
+        .gap(px(2.))
         // Elsewhere the title bar's left padding places it (see `render`).
         .when(cfg!(target_os = "macos"), |switch| switch.ml(spacing::XS2))
-        .child(segmented(
+        .child(crumb(
             style,
-            SEGMENT_HEIGHT,
-            [
-                Segment {
-                    id: "view-library",
-                    label: "Library",
-                    selected: state.view == View::Library,
-                    enabled: true,
-                    on_click: Box::new(move |cx| {
-                        to_library.update(cx, |s, cx| s.show_library(cx))
-                    }),
-                },
-                Segment {
-                    id: "view-editor",
-                    label: "Editing",
-                    selected: state.view == View::Editor,
-                    enabled: state.document.is_some(),
-                    on_click: Box::new(move |cx| {
-                        to_editor.update(cx, |s, cx| s.show_editor(cx))
-                    }),
-                },
-            ],
+            "crumb-library",
+            "Library".into(),
+            state.view == View::Library,
+            move |cx| to_library.update(cx, |s, cx| s.show_library(cx)),
         ))
+        .children(image.map(|name| {
+            h_flex()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    // Centred on the lowercase letters the crumbs read by,
+                    // which sit lower than the middle of their line box.
+                    div().relative().top(px(1.5)).child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(px(14.))
+                            .text_color(style.text_faint),
+                    ),
+                )
+                .child(crumb(
+                    style,
+                    "crumb-image",
+                    name,
+                    state.view == View::Editor,
+                    move |cx| to_editor.update(cx, |s, cx| s.show_editor(cx)),
+                ))
+        }))
+}
+
+/// One breadcrumb: the current one is plain text, the others are links.
+fn crumb(
+    style: &Style,
+    id: &'static str,
+    label: gpui::SharedString,
+    current: bool,
+    on_click: impl Fn(&mut App) + 'static,
+) -> impl IntoElement {
+    let style = *style;
+    div()
+        .id(id)
+        .h(SEGMENT_HEIGHT)
+        .min_w_0()
+        .max_w(px(280.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(radius::XS4)
+        .font_weight(FontWeight::MEDIUM)
+        .child(div().truncate().child(label))
+        .map(|crumb| {
+            if current {
+                crumb.text_color(style.text)
+            } else {
+                crumb
+                    .cursor_pointer()
+                    .text_color(style.text_muted)
+                    .hover(|crumb| crumb.bg(style.surface_hover).text_color(style.text))
+                    .on_click(move |_, _, cx| on_click(cx))
+            }
+        })
 }
 
 pub struct Segment {
