@@ -118,7 +118,7 @@ impl LayersPanel {
     ) -> impl IntoElement {
         let style = *cx.global::<Style>();
         let store = &self.store;
-        let movable = layer.kind != "image";
+        let movable = !layer.base;
         let collapsed = layer.collapsed;
         let chevron = (layer.kind == "group").then(|| {
             let store = store.clone();
@@ -432,7 +432,7 @@ impl Render for LayersPanel {
         let selected = state
             .selected_layer
             .and_then(|idx| Some((idx, stack.layers.get(idx)?)))
-            .filter(|(_, layer)| layer.kind != "image");
+            .filter(|(_, layer)| !layer.base);
         let count = stack.layers.len();
         let store = self.store.clone();
         let tool = |id: &'static str, icon: IconName, tooltip: &'static str| {
@@ -483,8 +483,12 @@ impl Render for LayersPanel {
             .child(
                 tool("layer-add", IconName::Plus, "Add layer").dropdown_menu(
                     move |menu, _, _| {
-                        let (adjustment, text, group) =
-                            (add_store.clone(), add_store.clone(), add_store.clone());
+                        let (adjustment, text, image, group) = (
+                            add_store.clone(),
+                            add_store.clone(),
+                            add_store.clone(),
+                            add_store.clone(),
+                        );
                         let menu = menu
                             .item(PopupMenuItem::new("Adjustment Layer").on_click(
                                 move |_, _, cx| {
@@ -497,6 +501,11 @@ impl Render for LayersPanel {
                                     text.update(cx, |s, cx| {
                                         s.set_tool(shade_gpui::canvas::Tool::Text, cx)
                                     })
+                                },
+                            ))
+                            .item(PopupMenuItem::new("Image Layer…").on_click(
+                                move |_, _, cx| {
+                                    image.update(cx, |s, cx| s.add_image_layer_file(cx))
                                 },
                             ));
                         match group_header {

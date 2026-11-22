@@ -619,7 +619,9 @@ impl Renderer {
         let own = layer.mask.and_then(|id| {
             Some((id, stack.masks.get(&id)?, layer.mask_inverted))
         });
-        let group = stack.group_of(idx).and_then(|header| {
+        // An isolated group applies its mask once, when it composites.
+        let group = stack.group_of(idx).filter(|&header| !stack.isolates(header));
+        let group = group.and_then(|header| {
             let group = &stack.layers[header];
             let id = group.mask?;
             Some((id, stack.masks.get(&id)?, group.mask_inverted))
@@ -794,47 +796,95 @@ impl Renderer {
             Vec<wgpu::Texture>,
         )> = None;
 
+        // Whether any layer has been composited onto the current accumulator yet.
+        let mut composited_any = false;
+
+        // The isolated group being rendered (`LayerStack::isolates`): its header
+        // and the outer `composited_any`. Its members composite onto their own
+        // transparent accumulator, pushed on `accum_owned` at its bottom member
+        // and composited down like a layer at its header.
+        let mut group_frame: Option<(usize, bool)> = None;
+
         // 2. For each visible layer, composite it onto the accumulator.
         for (idx, entry) in stack.layers.iter().enumerate() {
-            if !stack.renders(idx) {
-                continue;
-            }
-            if let Layer::Adjustment { ops } = &entry.layer {
-                if ops.iter().all(is_noop_adjustment_op) {
-                    continue;
+            if let Some(header) = stack.group_of(idx) {
+                if group_frame.is_none()
+                    && stack.block(header).start == idx
+                    && stack.layers[header].visible
+                    && stack.isolates(header)
+                {
+                    let group_accum = self.ctx.acquire_work_texture(
+                        target_width,
+                        target_height,
+                        "group accumulator",
+                    );
+                    self.ctx
+                        .clear_work_texture_with_color(&group_accum, wgpu::Color::TRANSPARENT);
+                    accum_owned.push(group_accum);
+                    group_frame = Some((header, composited_any));
+                    composited_any = false;
                 }
             }
+            // Composites onto an isolated group's (maybe transparent) accumulator.
+            let in_isolated_group = group_frame.is_some_and(|(header, _)| header != idx);
+
+            // The header of the isolated group being rendered composites its
+            // members' result like a layer; other group headers render nothing.
+            let group_result = if stack.is_group(idx) {
+                let Some((_, outer)) = group_frame.filter(|(header, _)| *header == idx) else {
+                    continue;
+                };
+                group_frame = None;
+                composited_any = outer;
+                Some(accum_owned.pop().expect("an isolated group has its accumulator"))
+            } else {
+                if !stack.renders(idx) {
+                    continue;
+                }
+                if let Layer::Adjustment { ops } = &entry.layer {
+                    if ops.iter().all(is_noop_adjustment_op) {
+                        continue;
+                    }
+                }
+                None
+            };
 
             let current_accum = accum_owned.last().unwrap();
 
             // 2a. Compute layer result texture.
-            let layer_result: wgpu::Texture = match &entry.layer {
-                Layer::Group { .. } => unreachable!("group headers do not render"),
-                Layer::Image {
+            let layer_result: wgpu::Texture = match (group_result, &entry.layer) {
+                (Some(group_result), _) => group_result,
+                (None, Layer::Group { .. }) => unreachable!("group headers do not render"),
+                (None, Layer::Image {
                     texture_id,
                     transform,
-                } => {
+                    ..
+                }) => {
                     if let Some(source_texture) = source_texture(*texture_id) {
                         // Pre-apply the longest ordered prefix of ops that is safe to run on
                         // the full-resolution source before crop/downscale. This preserves the
                         // relative order of Tone/Color/Curves/HSL with Glow/Sharpen/Denoise,
                         // so the preview tile matches export for stacks like Tone -> Glow.
-                        // Look ahead for the immediately next visible Layer::Adjustment.
-                        let next_adj = stack.layers[idx + 1..]
-                            .iter()
-                            .enumerate()
-                            .find(|(j, e)| {
-                                quality == PreviewQuality::Final
-                                    && stack.renders(idx + 1 + j)
+                        // Only valid when this image is the first layer composited and the
+                        // adjustment is the very next layer that renders: an adjustment
+                        // applies to everything below it, so pre-applying it to an image
+                        // stacked over others (or below a text layer) would skip those.
+                        let next_adj = (quality == PreviewQuality::Final && !composited_any)
+                            .then(|| (idx + 1..stack.layers.len()).find(|&j| stack.renders(j)))
+                            .flatten()
+                            .map(|j| (j, &stack.layers[j]))
+                            .filter(|(j, e)| {
+                                // Same accumulator: an adjustment in an isolated
+                                // group never reaches an image outside it.
+                                stack.isolated_group_of(*j) == stack.isolated_group_of(idx)
                                     && e.mask.is_none()
                                     && stack
-                                        .group_of(idx + 1 + j)
+                                        .group_of(*j)
                                         .is_none_or(|header| stack.layers[header].mask.is_none())
                                     && e.opacity == 1.0
                                     && e.blend_mode == shade_lib::BlendMode::Normal
                                     && matches!(e.layer, Layer::Adjustment { .. })
-                            })
-                            .map(|(j, e)| (idx + 1 + j, e));
+                            });
 
                         let mut preprocess_owned: Vec<wgpu::Texture> = Vec::new();
                         if let Some((adj_idx, adj_entry)) = next_adj {
@@ -1047,7 +1097,7 @@ impl Renderer {
                         continue;
                     }
                 }
-                Layer::Adjustment { ops } => {
+                (None, Layer::Adjustment { ops }) => {
                     // Post-crop effects use the logical crop frame from the stack.
                     // Preview tiles are just a window into that frame, not a crop of their own.
                     let (vignette_uv_offset, vignette_uv_scale) =
@@ -1072,11 +1122,11 @@ impl Renderer {
                         None,
                     )?
                 }
-                Layer::Text {
+                (None, Layer::Text {
                     content,
                     style,
                     transform,
-                } => {
+                }) => {
                     let result = self.render_text_layer(
                         stack,
                         content,
@@ -1107,9 +1157,14 @@ impl Renderer {
                     None => (None, false),
                 };
 
-            // 2c. Build composite params.
+            // 2c. Build composite params. Inside an isolated group the target may
+            // be transparent, so layers composite with a straight-alpha "over"
+            // and adjustments keep the target's alpha (shader flag bits 2 and 3).
+            let is_adjustment = matches!(entry.layer, Layer::Adjustment { .. });
             let mask_flags = u32::from(mask_tex_opt.is_some())
-                | (u32::from(invert_mask) << 1);
+                | (u32::from(invert_mask) << 1)
+                | (u32::from(in_isolated_group) << 2)
+                | (u32::from(in_isolated_group && is_adjustment) << 3);
             // Only the text pipeline writes a premultiplied layer texture; every
             // other layer type ends up with straight-alpha ACEScct pixels.
             let layer_premultiplied = matches!(entry.layer, Layer::Text { .. }) as u32;
@@ -1134,6 +1189,7 @@ impl Renderer {
                 self.ctx.release_work_texture(previous_accum);
             }
             accum_owned.push(new_accum);
+            composited_any = true;
         }
 
         if let Some((_, _, textures)) = full_res_source.take() {

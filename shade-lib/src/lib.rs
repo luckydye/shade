@@ -690,6 +690,11 @@ pub enum Layer {
     Image {
         texture_id: TextureId,
         transform: AffineTransform,
+        /// Content hash of an added image layer's encoded file, stored with the
+        /// edit (the library's `edit_assets`). `None` for the document's base
+        /// image, which reloads from its own source.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset: Option<String>,
     },
     Adjustment {
         ops: Vec<AdjustmentOp>,
@@ -706,6 +711,13 @@ pub enum Layer {
     Group {
         collapsed: bool,
     },
+}
+
+impl Layer {
+    /// The document's base image: an image layer without an edit asset.
+    pub fn is_base_image(&self) -> bool {
+        matches!(self, Layer::Image { asset: None, .. })
+    }
 }
 
 /// Blend modes for layer compositing.
@@ -841,8 +853,37 @@ impl LayerStack {
             layer: Layer::Image {
                 texture_id,
                 transform: AffineTransform::identity(),
+                asset: None,
             },
             name: None,
+            precision: LayerPrecision::Half,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            mask: None,
+            mask_inverted: false,
+            visible: true,
+            grouped: false,
+        });
+        self.generation += 1;
+        idx
+    }
+
+    /// Add an image layer backed by edit asset `asset` on top of the stack.
+    pub fn add_asset_image_layer(
+        &mut self,
+        texture_id: TextureId,
+        asset: String,
+        transform: AffineTransform,
+        name: Option<String>,
+    ) -> usize {
+        let idx = self.layers.len();
+        self.layers.push(LayerEntry {
+            layer: Layer::Image {
+                texture_id,
+                transform,
+                asset: Some(asset),
+            },
+            name,
             precision: LayerPrecision::Half,
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
@@ -895,6 +936,23 @@ impl LayerStack {
             start -= 1;
         }
         start..idx + 1
+    }
+
+    /// Whether group `header` renders in isolation. A group holding an image or
+    /// text layer composites its members onto a transparent layer of its own,
+    /// so the adjustments in it only touch the group's own pixels; the result
+    /// then blends in with the header's opacity, blend mode and mask. A group
+    /// of only adjustments passes through: they adjust everything below it,
+    /// under the group's shared mask.
+    pub fn isolates(&self, header: usize) -> bool {
+        self.layers[self.block(header)]
+            .iter()
+            .any(|entry| matches!(entry.layer, Layer::Image { .. } | Layer::Text { .. }))
+    }
+
+    /// The isolated group layer `idx` renders inside, if any.
+    pub fn isolated_group_of(&self, idx: usize) -> Option<usize> {
+        self.group_of(idx).filter(|&header| self.isolates(header))
     }
 
     /// Whether layer `idx` contributes to the image: visible, inside a

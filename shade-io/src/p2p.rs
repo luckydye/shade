@@ -106,6 +106,10 @@ pub trait PeerProvider: Send + Sync + 'static {
     async fn list_edit_changes(&self, after_seq: i64, limit: usize)
         -> Result<Vec<EditChange>>;
     async fn get_snapshot_data(&self, id: &str) -> Result<Vec<u8>>;
+    /// An edit asset (image layer, mask, font) a snapshot refers to by hash.
+    async fn get_edit_asset(&self, hash: &str) -> Result<PeerEditAsset> {
+        Err(anyhow::anyhow!("edit asset not found: {hash}"))
+    }
     /// Up to `limit` metadata changes with `changed_seq > after_seq`, ascending.
     async fn list_metadata_changes(&self, after_seq: i64, limit: usize)
         -> Result<Vec<MetadataChange>>;
@@ -116,6 +120,13 @@ pub struct SharedPicture {
     pub id: String,
     pub name: String,
     pub modified_at: Option<u64>,
+}
+
+/// An edit asset as served to peers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PeerEditAsset {
+    pub bytes: Vec<u8>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,6 +141,7 @@ enum Request {
     // snapshot sync
     ListEditChanges { after_seq: i64 },
     GetSnapshotData { id: String },
+    GetEditAsset { hash: String },
     // metadata sync
     ListMetadataChanges { after_seq: i64 },
 }
@@ -151,6 +163,7 @@ enum Response {
     // snapshot sync
     EditChanges(Vec<EditChange>),
     SnapshotData(Vec<u8>),
+    EditAsset(PeerEditAsset),
     // metadata sync
     MetadataChanges(Vec<MetadataChange>),
     Error(String),
@@ -391,6 +404,27 @@ impl LocalPeerDiscovery {
             Response::SnapshotData(data) => Ok(data),
             Response::Error(message) => Err(anyhow::anyhow!(message)),
             _ => Err(anyhow::anyhow!("unexpected response for GetSnapshotData")),
+        }
+    }
+
+    pub async fn get_peer_edit_asset(
+        &self,
+        peer_endpoint_id: &str,
+        hash: &str,
+    ) -> Result<PeerEditAsset> {
+        match self
+            .send_request(
+                peer_endpoint_id,
+                Request::GetEditAsset {
+                    hash: hash.to_owned(),
+                },
+                MAX_IMAGE_MESSAGE_BYTES,
+            )
+            .await?
+        {
+            Response::EditAsset(asset) => Ok(asset),
+            Response::Error(message) => Err(anyhow::anyhow!(message)),
+            _ => Err(anyhow::anyhow!("unexpected response for GetEditAsset")),
         }
     }
 
@@ -641,6 +675,12 @@ impl ProtocolHandler for ShadeProtocol {
             Request::GetSnapshotData { id } => {
                 match self.peer_provider.get_snapshot_data(&id).await {
                     Ok(data) => Response::SnapshotData(data),
+                    Err(error) => Response::Error(error.to_string()),
+                }
+            }
+            Request::GetEditAsset { hash } => {
+                match self.peer_provider.get_edit_asset(&hash).await {
+                    Ok(asset) => Response::EditAsset(asset),
                     Err(error) => Response::Error(error.to_string()),
                 }
             }

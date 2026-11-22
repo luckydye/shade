@@ -8,7 +8,7 @@
 //!   whole) each keep the side with the higher `*_updated_at`, which also
 //!   covers removals.
 
-use crate::editor::{ensure_non_image_layers, parse_layer_data};
+use crate::editor::{ensure_no_base_image_layer, parse_layer_data};
 use crate::native::app::App;
 use crate::native::events::AppEvent;
 use crate::native::snapshots::LoadSnapshotParams;
@@ -186,7 +186,12 @@ impl App {
             .await
             .map_err(|e| e.to_string())?;
         let layers_json = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-        ensure_non_image_layers(&parse_layer_data(&layers_json)?.layers)?;
+        let data = parse_layer_data(&layers_json)?;
+        ensure_no_base_image_layer(&data.layers)?;
+        // The row refers to its binary data by hash: pull what is missing
+        // first, so a stored version always loads complete.
+        self.fetch_missing_peer_assets(p2p, peer_endpoint_id, &data)
+            .await?;
         let conn = self.library_db_conn().await;
         let now = shade_io::media_metadata::unix_timestamp_millis()?;
         conn.execute(

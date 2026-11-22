@@ -406,6 +406,21 @@ impl shade_io::p2p::PeerProvider for AppPeerProvider {
         Ok(layers_json.into_bytes())
     }
 
+    async fn get_edit_asset(
+        &self,
+        hash: &str,
+    ) -> anyhow::Result<shade_io::p2p::PeerEditAsset> {
+        let asset = self
+            .app()?
+            .get_edit_asset(hash)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        Ok(shade_io::p2p::PeerEditAsset {
+            bytes: asset.bytes,
+            name: asset.name,
+        })
+    }
+
     async fn list_metadata_changes(
         &self,
         after_seq: i64,

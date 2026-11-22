@@ -1,7 +1,9 @@
 struct CompositeParams {
     opacity: f32,
     blend_mode: u32,  // 0=Normal, 1=Multiply, 2=Screen, 3=Overlay, 4=SoftLight, 5=Luminosity
-    mask_flags: u32,  // bit 0 = has mask, bit 1 = invert it
+    // bit 0 = has mask, bit 1 = invert it, bit 2 = isolated group target
+    // (straight-alpha, maybe transparent), bit 3 = the layer is an adjustment
+    mask_flags: u32,
     layer_premultiplied: u32,  // 0 = straight-alpha ACEScct, 1 = premultiplied ACEScct (text)
     // The canvas-pixel region this composite target maps onto, used to project an
     // output texel back into the full-resolution mask. xy = origin, zw = size.
@@ -85,6 +87,42 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if ((params.mask_flags & 2u) != 0u) {
             mask_val = 1.0 - mask_val;
         }
+    }
+
+    if ((params.mask_flags & 4u) != 0u) {
+        // Isolated group target: it starts transparent and stays straight-alpha,
+        // so adjustments inside the group see true colours at soft edges.
+        if ((params.mask_flags & 8u) != 0u) {
+            // An adjustment recolours what is there and keeps its coverage.
+            let w = mask_val * params.opacity;
+            let adjusted = apply_blend(base.rgb, layer.rgb, params.blend_mode);
+            textureStore(output_tex, p, vec4<f32>(mix(base.rgb, adjusted, w), base.a));
+            return;
+        }
+        // Pixels: straight-alpha "over". Blend modes act on the covered part
+        // only; text (premultiplied) mixes in linear light as below.
+        let premult = params.layer_premultiplied == 1u;
+        var cs = layer.rgb;
+        if (premult) {
+            cs = cs * select(0.0, 1.0 / layer.a, layer.a > 1.0 / 65536.0);
+        }
+        var cb = base.rgb;
+        if (premult) {
+            cs = acescct_to_linear(cs);
+            cb = acescct_to_linear(cb);
+        }
+        let src_a = mask_val * params.opacity * layer.a;
+        let blended = mix(cs, apply_blend(cb, cs, params.blend_mode), base.a);
+        let out_a = src_a + base.a * (1.0 - src_a);
+        var rgb = blended;
+        if (out_a > 1.0 / 65536.0) {
+            rgb = (blended * src_a + cb * base.a * (1.0 - src_a)) / out_a;
+        }
+        if (premult) {
+            rgb = linear_to_acescct(rgb);
+        }
+        textureStore(output_tex, p, vec4<f32>(rgb, out_a));
+        return;
     }
 
     if (params.layer_premultiplied == 1u) {

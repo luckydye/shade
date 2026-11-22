@@ -32,6 +32,8 @@ pub mod ccapi;
 #[cfg(feature = "native")]
 pub mod collections;
 #[cfg(feature = "native")]
+pub mod edit_assets;
+#[cfg(feature = "native")]
 pub(crate) mod file_fingerprint_cache;
 #[cfg(feature = "native")]
 pub(crate) mod file_fingerprint_io;

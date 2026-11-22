@@ -60,7 +60,11 @@ pub fn synced_mask_params(
 }
 pub fn base_image_transform(stack: &LayerStack) -> Option<shade_lib::AffineTransform> {
     stack.layers.iter().find_map(|entry| match &entry.layer {
-        shade_lib::Layer::Image { transform, .. } => Some(transform.clone()),
+        shade_lib::Layer::Image {
+            transform,
+            asset: None,
+            ..
+        } => Some(transform.clone()),
         _ => None,
     })
 }
@@ -71,6 +75,7 @@ pub fn set_base_image_transform(
     for entry in stack.layers.iter_mut() {
         if let shade_lib::Layer::Image {
             transform: image_transform,
+            asset: None,
             ..
         } = &mut entry.layer
         {
@@ -79,11 +84,13 @@ pub fn set_base_image_transform(
         }
     }
 }
-pub fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
+/// The document's edits: every layer but the base image, which reloads from
+/// its source. Added image layers stay; their pixels live in edit assets.
+pub fn edit_layer_data(stack: &LayerStack) -> PersistedLayerData {
     let layers: Vec<_> = stack
         .layers
         .iter()
-        .filter(|entry| !matches!(entry.layer, shade_lib::Layer::Image { .. }))
+        .filter(|entry| !entry.layer.is_base_image())
         .cloned()
         .collect();
     // Persist the fonts referenced by the surviving text layers so reopened
@@ -109,14 +116,38 @@ pub fn non_image_layer_data(stack: &LayerStack) -> PersistedLayerData {
         frame: stack.frame,
         background_color: stack.background_color,
         image_transform: base_image_transform(stack),
+        mask_assets: HashMap::new(),
+        font_assets: HashMap::new(),
     }
 }
-pub fn ensure_non_image_layers(layers: &[shade_lib::LayerEntry]) -> Result<(), String> {
-    if layers
+/// Drop added image layers (and their masks): presets carry looks, not
+/// pictures, and must stay portable to other images and machines.
+pub fn strip_asset_image_layers(
+    layers: &mut Vec<shade_lib::LayerEntry>,
+    mask_params: &mut HashMap<shade_lib::MaskId, shade_lib::MaskParams>,
+) {
+    layers.retain(|entry| !matches!(entry.layer, shade_lib::Layer::Image { .. }));
+    let used: std::collections::HashSet<_> =
+        layers.iter().filter_map(|entry| entry.mask).collect();
+    mask_params.retain(|id, _| used.contains(id));
+}
+/// Edit asset hashes of the added image layers in `layers`.
+pub fn image_layer_assets(layers: &[shade_lib::LayerEntry]) -> Vec<(shade_lib::TextureId, String)> {
+    layers
         .iter()
-        .any(|entry| matches!(entry.layer, shade_lib::Layer::Image { .. }))
-    {
-        return Err("persisted edit versions cannot contain image layers".into());
+        .filter_map(|entry| match &entry.layer {
+            shade_lib::Layer::Image {
+                texture_id,
+                asset: Some(asset),
+                ..
+            } => Some((*texture_id, asset.clone())),
+            _ => None,
+        })
+        .collect()
+}
+pub fn ensure_no_base_image_layer(layers: &[shade_lib::LayerEntry]) -> Result<(), String> {
+    if layers.iter().any(|entry| entry.layer.is_base_image()) {
+        return Err("persisted edit versions cannot contain the base image layer".into());
     }
     Ok(())
 }
@@ -141,6 +172,8 @@ pub fn parse_layer_data(json: &str) -> Result<PersistedLayerData, String> {
         frame: None,
         background_color: None,
         image_transform: None,
+        mask_assets: HashMap::new(),
+        font_assets: HashMap::new(),
     })
 }
 /// Rebuild the masks of `stack.layers[base_idx..]` from persisted params.
@@ -222,7 +255,7 @@ pub fn build_persisted_layer_stack(
     height: u32,
     persisted: &PersistedEditVersion,
 ) -> Result<LayerStack, String> {
-    ensure_non_image_layers(&persisted.data.layers)?;
+    ensure_no_base_image_layer(&persisted.data.layers)?;
     let mut stack = LayerStack::new();
     stack.add_image_layer(texture_id, width, height);
     let base_idx = stack.layers.len();
@@ -243,7 +276,7 @@ pub fn build_persisted_layer_stack(
     stack.generation += 1;
     Ok(stack)
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PersistedLayerData {
     pub layers: Vec<shade_lib::LayerEntry>,
     #[serde(default)]
@@ -261,11 +294,46 @@ pub struct PersistedLayerData {
     pub background_color: Option<[f32; 4]>,
     #[serde(default)]
     pub image_transform: Option<shade_lib::AffineTransform>,
+    /// Stored rows only: brush/subject mask PNGs moved to edit assets, by mask
+    /// id. Their `mask_params` pixels are empty until loaded back.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub mask_assets: HashMap<shade_lib::MaskId, String>,
+    /// Stored rows only: uploaded font files moved to edit assets, by font id.
+    /// Their `fonts` blobs are empty until loaded back.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub font_assets: HashMap<FontId, String>,
 }
 #[derive(Debug)]
 pub struct PersistedEditVersion {
     pub id: String,
     pub data: PersistedLayerData,
+    /// Decoded pixels of the added image layers, by texture id.
+    pub images: HashMap<shade_lib::TextureId, FloatImage>,
+    /// Edit assets that could not be loaded; the document opens without them.
+    pub asset_errors: Vec<String>,
+}
+impl PersistedEditVersion {
+    pub fn new(id: String, data: PersistedLayerData) -> Self {
+        Self {
+            id,
+            data,
+            images: HashMap::new(),
+            asset_errors: Vec::new(),
+        }
+    }
+}
+/// Sources for rendering a persisted edit: the base image plus the added
+/// image layers' pixels.
+pub fn persisted_sources(
+    base_texture_id: shade_lib::TextureId,
+    base: FloatImage,
+    persisted: Option<&PersistedEditVersion>,
+) -> ImageSources {
+    let mut sources = HashMap::from([(base_texture_id, base)]);
+    if let Some(persisted) = persisted {
+        sources.extend(persisted.images.iter().map(|(id, image)| (*id, image.clone())));
+    }
+    Arc::new(sources)
 }
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LayerInfoResponse {
@@ -379,10 +447,19 @@ impl EditorState {
         }
     }
 
-    /// Keep the image layers and replace everything above them with `layers`,
-    /// rebuilding their masks from `mask_params` at canvas size. Callers bump
-    /// `stack.generation` after applying any further document fields.
-    /// `Ok` holds the per-layer mask errors of [`restore_masks_from_params`].
+    /// Make the pixels of added image layers available to rendering. Sources
+    /// stay until another image opens, so undo can bring a removed layer back.
+    pub fn add_image_sources(
+        &mut self,
+        sources: impl IntoIterator<Item = (shade_lib::TextureId, FloatImage)>,
+    ) {
+        Arc::make_mut(&mut self.image_sources).extend(sources);
+    }
+
+    /// Keep the base image layer and replace everything above it with
+    /// `layers`, rebuilding their masks from `mask_params` at canvas size.
+    /// Callers bump `stack.generation` after applying any further document
+    /// fields. `Ok` holds the per-layer mask errors of [`restore_masks_from_params`].
     pub fn replace_non_image_layers(
         &mut self,
         layers: Vec<shade_lib::LayerEntry>,
@@ -393,7 +470,7 @@ impl EditorState {
             .stack
             .layers
             .iter()
-            .filter(|entry| matches!(entry.layer, shade_lib::Layer::Image { .. }))
+            .filter(|entry| entry.layer.is_base_image())
             .cloned()
             .collect();
         if image_layers.is_empty() {
@@ -436,21 +513,35 @@ impl EditorState {
         let Some(persisted) = persisted else {
             return Ok(Vec::new());
         };
-        self.replace_document(
-            persisted.data,
+        self.replace_with_version(
+            persisted,
             "cannot restore persisted edits without an image layer",
         )
     }
 
-    /// Replace every non-image part of the document (layers, masks, fonts,
-    /// frame, background, image transform) with persisted edit data.
+    /// [`Self::replace_document`] with a loaded edit version, including its
+    /// added image layers' pixels. `Ok` holds mask and asset errors.
+    pub fn replace_with_version(
+        &mut self,
+        persisted: PersistedEditVersion,
+        missing_image_error: &str,
+    ) -> Result<Vec<String>, String> {
+        let mut errors = self.replace_document(persisted.data, missing_image_error)?;
+        self.add_image_sources(persisted.images);
+        errors.extend(persisted.asset_errors);
+        Ok(errors)
+    }
+
+    /// Replace every part of the document but the base image (layers, masks,
+    /// fonts, frame, background, image transform) with persisted edit data.
+    /// Added image layers need their sources ([`Self::add_image_sources`]).
     /// `Ok` holds the per-layer mask errors of [`restore_masks_from_params`].
     pub fn replace_document(
         &mut self,
         data: PersistedLayerData,
         missing_image_error: &str,
     ) -> Result<Vec<String>, String> {
-        ensure_non_image_layers(&data.layers)?;
+        ensure_no_base_image_layer(&data.layers)?;
         let mask_errors = self.replace_non_image_layers(
             data.layers,
             &data.mask_params,
@@ -504,6 +595,7 @@ impl EditorState {
                     shade_lib::Layer::Text { .. } => "text".into(),
                     shade_lib::Layer::Group { .. } => "group".into(),
                 },
+                base: l.layer.is_base_image(),
                 name: l.name.clone(),
                 visible: l.visible,
                 grouped: l.grouped,
@@ -517,13 +609,20 @@ impl EditorState {
                     .and_then(|id| self.stack.mask_params.get(&id))
                     .map(MaskParamsInfo::from),
                 transform: match &l.layer {
-                    shade_lib::Layer::Image { transform, .. } => {
+                    shade_lib::Layer::Image {
+                        transform,
+                        texture_id,
+                        ..
+                    } => {
+                        let source = self.image_sources.get(texture_id);
                         Some(ImageTransformValues {
                             tx: transform.tx,
                             ty: transform.ty,
                             scale_x: transform.scale_x,
                             scale_y: transform.scale_y,
                             rotation: transform.rotation,
+                            source_width: source.map_or(0, |image| image.width),
+                            source_height: source.map_or(0, |image| image.height),
                         })
                     }
                     _ => None,

@@ -1,6 +1,5 @@
 use crate::editor::{
-    ensure_masks_restored, ensure_non_image_layers, non_image_layer_data, parse_layer_data,
-    PersistedEditVersion, PersistedLayerData,
+    edit_layer_data, ensure_masks_restored, PersistedEditVersion, PersistedLayerData,
 };
 use crate::native::app::App;
 use crate::native::events::AppEvent;
@@ -100,9 +99,9 @@ impl App {
         };
         let id = row.get::<String>(0).map_err(|e| e.to_string())?;
         let layers_json = row.get::<String>(1).map_err(|e| e.to_string())?;
-        let data = parse_layer_data(&layers_json)?;
-        ensure_non_image_layers(&data.layers)?;
-        Ok(Some(PersistedEditVersion { id, data }))
+        drop(rows);
+        drop(conn);
+        Ok(Some(self.load_stored_version(id, &layers_json).await?))
     }
     pub async fn load_latest_edit_version_by_source(
         &self,
@@ -126,9 +125,9 @@ impl App {
         };
         let id = row.get::<String>(0).map_err(|e| e.to_string())?;
         let layers_json = row.get::<String>(1).map_err(|e| e.to_string())?;
-        let data = parse_layer_data(&layers_json)?;
-        ensure_non_image_layers(&data.layers)?;
-        Ok(Some(PersistedEditVersion { id, data }))
+        drop(rows);
+        drop(conn);
+        Ok(Some(self.load_stored_version(id, &layers_json).await?))
     }
     /// Latest edit version by fingerprint, else by `source_name`.
     pub async fn load_latest_edit_version_for(
@@ -206,9 +205,9 @@ impl App {
         source_name: Option<&str>,
         id: Option<&str>,
         peer_origin: Option<&str>,
-        data: &PersistedLayerData,
+        data: PersistedLayerData,
     ) -> Result<String, String> {
-        ensure_non_image_layers(&data.layers)?;
+        let layers_json = self.store_layer_data(data).await?;
         self.register_image_source(fingerprint, source_name).await?;
         let conn = self.library_db_conn().await;
         let now = shade_io::media_metadata::unix_timestamp_millis()?;
@@ -222,7 +221,7 @@ impl App {
             snapshot_id.as_str(),
             fingerprint,
             now,
-            serde_json::to_string(data).map_err(|e| e.to_string())?,
+            layers_json,
             peer_origin,
         ],
     )
@@ -241,12 +240,12 @@ impl App {
             (
                 fingerprint,
                 st.current_image_source.clone(),
-                non_image_layer_data(&st.stack),
+                edit_layer_data(&st.stack),
                 st.current_snapshot_id.clone(),
             )
         };
         let id = if let Some(existing_id) = current_snapshot_id {
-            ensure_non_image_layers(&data.layers)?;
+            let layers_json = self.store_layer_data(data).await?;
             let conn = self.library_db_conn().await;
             let now = shade_io::media_metadata::unix_timestamp_millis()?;
             // Upsert: a peer may have deleted this version while it was open;
@@ -261,7 +260,7 @@ impl App {
                     existing_id.as_str(),
                     fingerprint.as_str(),
                     now,
-                    serde_json::to_string(&data).map_err(|e| e.to_string())?,
+                    layers_json,
                 ],
             )
             .await
@@ -274,7 +273,7 @@ impl App {
             .map_err(|e| e.to_string())?;
             existing_id
         } else {
-            self.persist_snapshot(&fingerprint, source_name.as_deref(), None, None, &data)
+            self.persist_snapshot(&fingerprint, source_name.as_deref(), None, None, data)
                 .await?
         };
         self.editor().current_snapshot_id = Some(id.clone());
@@ -289,11 +288,11 @@ impl App {
             (
                 fingerprint,
                 st.current_image_source.clone(),
-                non_image_layer_data(&st.stack),
+                edit_layer_data(&st.stack),
             )
         };
         let id = self
-            .persist_snapshot(&fingerprint, source_name.as_deref(), None, None, &data)
+            .persist_snapshot(&fingerprint, source_name.as_deref(), None, None, data)
             .await?;
         self.editor().current_snapshot_id = Some(id.clone());
         Ok(id)
@@ -352,12 +351,9 @@ impl App {
             return Err(format!("unknown snapshot id: {id}"));
         };
         let layers_json = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let data = parse_layer_data(&layers_json)?;
-        ensure_non_image_layers(&data.layers)?;
-        Ok(PersistedEditVersion {
-            id: id.to_owned(),
-            data,
-        })
+        drop(rows);
+        drop(conn);
+        self.load_stored_version(id.to_owned(), &layers_json).await
     }
     /// Save the current edits as a new snapshot and notify the host.
     pub async fn save_snapshot(&self) -> Result<EditSnapshotInfo, String> {
@@ -391,11 +387,12 @@ impl App {
         let snapshot = self.load_snapshot_by_id(&fingerprint, &params.id).await?;
         let mask_errors = {
             let mut st = self.editor();
-            let mask_errors = st.replace_document(
-                snapshot.data,
+            let id = snapshot.id.clone();
+            let mask_errors = st.replace_with_version(
+                snapshot,
                 "cannot load a snapshot without a loaded image",
             )?;
-            st.current_snapshot_id = Some(snapshot.id);
+            st.current_snapshot_id = Some(id);
             mask_errors
         };
         self.broadcast_layer_stack();

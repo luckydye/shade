@@ -1495,6 +1495,20 @@ impl Store {
 
     // ── Image transform ──────────────────────────────────────────────────
 
+    /// Pixel size of image layer `idx`'s source: what its transform places on
+    /// the artboard. Added image layers differ from the artboard; the base
+    /// image (and a layer whose size is not known yet) is the artboard's size.
+    pub fn image_layer_size(&self, idx: usize) -> Option<(f64, f64)> {
+        let artboard = self.selected_artboard()?;
+        let size = self
+            .stack
+            .as_ref()
+            .and_then(|stack| stack.layers.get(idx)?.transform.as_ref())
+            .filter(|t| t.source_width > 0 && t.source_height > 0)
+            .map(|t| (f64::from(t.source_width), f64::from(t.source_height)));
+        Some(size.unwrap_or((artboard.width, artboard.height)))
+    }
+
     /// Image layer the transform tool edits: the selected layer when it is an
     /// image layer, else the base image layer.
     pub fn transform_target(&self) -> Option<(usize, ImageTransform)> {
@@ -1502,7 +1516,7 @@ impl Store {
         let idx = self
             .selected_layer
             .filter(|&idx| layers.get(idx).is_some_and(|layer| layer.kind == "image"))
-            .or_else(|| layers.iter().position(|layer| layer.kind == "image"))?;
+            .or_else(|| layers.iter().position(|layer| layer.base))?;
         let transform = match &layers[idx].transform {
             Some(t) => ImageTransform {
                 tx: f64::from(t.tx),
@@ -1527,12 +1541,18 @@ impl Store {
             .stack
             .as_mut()
             .expect("a transform edit needs a layer stack");
-        stack.layers[layer_idx].transform = Some(ImageTransformValues {
+        let entry = &mut stack.layers[layer_idx].transform;
+        let (source_width, source_height) = entry
+            .as_ref()
+            .map_or((0, 0), |t| (t.source_width, t.source_height));
+        *entry = Some(ImageTransformValues {
             tx: transform.tx as f32,
             ty: transform.ty as f32,
             scale_x: transform.scale_x as f32,
             scale_y: transform.scale_y as f32,
             rotation: transform.rotation as f32,
+            source_width,
+            source_height,
         });
         let params = image_transform_params(layer_idx, transform);
         self.queue_edit(move |st| st.set_image_transform(params));

@@ -158,6 +158,7 @@ pub async fn init_library_db(path: &Path) -> Result<LibraryDb, String> {
         .map_err(|e| e.to_string())?;
     }
     create_edit_sync_tables(&conn).await?;
+    crate::edit_assets::create_edit_assets_table(&conn).await?;
     create_metadata_sync_tables(&conn).await?;
     crate::collections::create_collections_tables(&conn).await?;
     Ok(LibraryDb {

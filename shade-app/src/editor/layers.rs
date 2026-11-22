@@ -1,4 +1,4 @@
-use super::state::{non_image_layer_data, EditorState};
+use super::state::{edit_layer_data, EditorState};
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
 use shade_lib::{linear_lut, AdjustmentOp, ColorWheel, CurveControlPoint, MaskParams};
@@ -91,6 +91,35 @@ impl EditorState {
             }]),
             _ => return Err(format!("unknown layer kind: {kind}")),
         })
+    }
+
+    /// Add an image layer on top showing `image`, the decoded edit asset
+    /// `asset`, fitted inside the document frame and centred on it. Returns
+    /// the layer index.
+    pub fn add_image_layer(
+        &mut self,
+        asset: String,
+        image: shade_lib::FloatImage,
+        name: Option<String>,
+    ) -> Result<usize, String> {
+        if self.canvas_width == 0 || self.canvas_height == 0 {
+            return Err("cannot add an image layer without a loaded image".into());
+        }
+        let texture_id = super::state::texture_id_for_fingerprint(&asset)?;
+        let frame = self.stack.frame_or_full(self.canvas_width, self.canvas_height);
+        let (width, height) = (image.width as f32, image.height as f32);
+        let scale = (frame.width / width).min(frame.height / height).min(1.0);
+        let transform = shade_lib::AffineTransform {
+            tx: frame.x + frame.width * 0.5 - width * 0.5,
+            ty: frame.y + frame.height * 0.5 - height * 0.5,
+            scale_x: scale,
+            scale_y: scale,
+            rotation: 0.0,
+        };
+        self.add_image_sources([(texture_id, image)]);
+        Ok(self
+            .stack
+            .add_asset_image_layer(texture_id, asset, transform, name))
     }
 
     pub fn set_image_transform(
@@ -191,8 +220,8 @@ impl EditorState {
     /// Wrap layer `layer_idx` in a new group; returns the header index.
     pub fn group_layer(&mut self, params: GroupLayerParams) -> Result<usize, String> {
         let entry = self.layer_mut(params.layer_idx)?;
-        if matches!(entry.layer, shade_lib::Layer::Image { .. } | shade_lib::Layer::Group { .. }) {
-            return Err("only adjustment and text layers can be grouped".into());
+        if entry.layer.is_base_image() || matches!(entry.layer, shade_lib::Layer::Group { .. }) {
+            return Err("the base image and groups cannot be grouped".into());
         }
         if entry.grouped {
             return Err("layer is already in a group".into());
@@ -254,7 +283,7 @@ impl EditorState {
         if idx >= layers.len() {
             return Err("index out of bounds".into());
         }
-        if matches!(layers[idx].layer, shade_lib::Layer::Image { .. }) {
+        if layers[idx].layer.is_base_image() {
             return Ok(None);
         }
         let stack = &self.stack;
@@ -372,10 +401,10 @@ impl EditorState {
         Ok(Some(moved))
     }
 
-    /// The document's edits (everything but the image layer) as JSON:
-    /// the persisted edit-version / snapshot shape.
+    /// The document's edits (everything but the base image layer) as JSON:
+    /// the persisted edit-version / snapshot shape, with binary data inline.
     pub fn stack_snapshot_json(&self) -> Result<String, String> {
-        serde_json::to_string(&non_image_layer_data(&self.stack))
+        serde_json::to_string(&edit_layer_data(&self.stack))
             .map_err(|e| e.to_string())
     }
 
@@ -458,6 +487,10 @@ impl From<&MaskParams> for MaskParamsInfo {
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LayerEntryInfo {
     pub kind: String,
+    /// The document's base image layer (kind `image`): it cannot be deleted,
+    /// moved or grouped. Added image layers are `false`.
+    #[serde(default)]
+    pub base: bool,
     pub name: Option<String>,
     pub visible: bool,
     /// Member of the nearest group header above it.
@@ -485,6 +518,12 @@ pub struct ImageTransformValues {
     pub scale_x: f32,
     pub scale_y: f32,
     pub rotation: f32,
+    /// Pixel size of the layer's source image, which the transform places
+    /// (added image layers need not match the canvas). 0 when unknown.
+    #[serde(default)]
+    pub source_width: u32,
+    #[serde(default)]
+    pub source_height: u32,
 }
 /// The document output frame (crop / canvas bounds) in source-image pixel
 /// coordinates. Mirrors shade-web's `FrameValues`.

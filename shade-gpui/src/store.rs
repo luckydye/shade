@@ -511,7 +511,7 @@ impl Store {
             .stack
             .as_ref()
             .expect("a selected layer implies a stack");
-        if stack.layers[layer_idx].kind != "image" {
+        if !stack.layers[layer_idx].base {
             self.delete_layer_at(layer_idx, cx);
         }
     }

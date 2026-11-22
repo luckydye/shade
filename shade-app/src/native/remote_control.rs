@@ -471,8 +471,8 @@ impl App {
             "delete_layer" => {
                 let layer_idx = index(&args, "layerIndex")?;
                 self.edit(|st| {
-                    if matches!(layer_kind(st, layer_idx)?, shade_lib::Layer::Image { .. }) {
-                        return Err("cannot delete the image layer".into());
+                    if layer_kind(st, layer_idx)?.is_base_image() {
+                        return Err("cannot delete the base image layer".into());
                     }
                     st.delete_layer(DeleteLayerParams { layer_idx })
                 })

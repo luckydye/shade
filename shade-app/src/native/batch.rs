@@ -1,11 +1,12 @@
-use crate::editor::{build_persisted_layer_stack, texture_id_for_fingerprint};
+use crate::editor::{
+    build_persisted_layer_stack, persisted_sources, texture_id_for_fingerprint,
+};
 use crate::native::app::App;
 use crate::native::peer_sync::delete_edit_version;
 use crate::native::events::AppEvent;
 use serde::{Deserialize, Serialize};
 use shade_lib::LayerStack;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 #[derive(Serialize, Deserialize)]
 pub struct BatchExportItem {
@@ -106,12 +107,12 @@ impl App {
             let texture_id = texture_id_for_fingerprint(&fingerprint)?;
             let canvas_width = opened.image.width;
             let canvas_height = opened.image.height;
-            let stack = match persisted {
+            let stack = match &persisted {
                 Some(p) => build_persisted_layer_stack(
                     texture_id,
                     canvas_width,
                     canvas_height,
-                    &p,
+                    p,
                 )?,
                 None => {
                     let mut stack = LayerStack::new();
@@ -119,10 +120,7 @@ impl App {
                     stack
                 }
             };
-            let sources = Arc::new(std::collections::HashMap::from([(
-                texture_id,
-                opened.image,
-            )]));
+            let sources = persisted_sources(texture_id, opened.image, persisted.as_ref());
             let (pixels, width, height) = self
                 .render_export(stack, sources, canvas_width, canvas_height)
                 .await?;

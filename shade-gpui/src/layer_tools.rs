@@ -361,11 +361,58 @@ impl Store {
         );
     }
 
+    /// Pick image files and add each as an image layer on top of the open
+    /// document.
+    pub fn add_image_layer_file(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add Image Layer".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let paths = match paths.await.expect("path prompt was dropped") {
+                Ok(Some(paths)) => paths,
+                Ok(None) => return,
+                Err(error) => {
+                    this.update(cx, |s, cx| {
+                        s.set_status(format!("Add image layer failed: {error}"), cx)
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            this.update(cx, |s, cx| s.add_image_layer_paths(paths, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Add the image files `paths` as image layers on top, in order; the
+    /// files are stored with the edit. Selects the last one added.
+    pub fn add_image_layer_paths(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        for path in paths {
+            self.queue_then(
+                move |app| async move {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    app.add_image_layer(bytes, name).await
+                },
+                |s, idx, cx| s.select_layer(idx, cx),
+                cx,
+            );
+        }
+    }
+
     pub fn delete_layer_at(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
-        assert_ne!(
-            self.layer_info(layer_idx).map(|l| l.kind.as_str()),
-            Some("image"),
-            "the image layer cannot be deleted"
+        assert!(
+            !self.layer_info(layer_idx).is_some_and(|l| l.base),
+            "the base image layer cannot be deleted"
         );
         if self
             .layer_info(layer_idx)

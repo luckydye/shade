@@ -1,5 +1,5 @@
 use crate::editor::{
-    build_persisted_layer_stack, texture_id_for_fingerprint, ImageSources,
+    build_persisted_layer_stack, persisted_sources, texture_id_for_fingerprint, ImageSources,
 };
 use crate::native::app::App;
 use crate::native::events::{
@@ -490,10 +490,7 @@ impl App {
             &persisted,
         )?;
         let request = thumbnail_render_request(&stack, canvas_width, canvas_height)?;
-        let sources = Arc::new(std::collections::HashMap::from([(
-            texture_id,
-            opened.image,
-        )]));
+        let sources = persisted_sources(texture_id, opened.image, Some(&persisted));
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         self.thumbnail_render_sender
             .send(ThumbnailRenderJob {

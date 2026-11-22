@@ -1113,7 +1113,7 @@ impl Inspector {
         let layer_idx = state.selected_layer?;
         let layer = state
             .layer_info(layer_idx)
-            .filter(|layer| layer.kind != "image" && layer.kind != "group")?;
+            .filter(|layer| !layer.base && layer.kind != "group")?;
         let opacity = layer.opacity;
         let down = entity.clone();
         Some(

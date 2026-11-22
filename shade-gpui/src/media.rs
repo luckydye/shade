@@ -1456,16 +1456,46 @@ impl Store {
 
     // ── Uploads ──────────────────────────────────────────────────────────
 
-    /// Upload files and folders dropped at window position `at` onto the
-    /// viewport, then open them there.
+    /// Files dropped at window position `at` onto the viewport: image files
+    /// dropped onto the open document become image layers of it; anything
+    /// else is uploaded and opened where it was dropped.
     pub fn drop_files(
         &mut self,
         paths: Vec<PathBuf>,
         at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
+        let only_files = paths.iter().all(|path| {
+            path.is_file() && shortcut_link(&path.to_string_lossy()).is_none()
+        });
+        if only_files && self.over_open_document(at) {
+            self.media.upload_drag = None;
+            self.add_image_layer_paths(paths, cx);
+            return;
+        }
         let mode = self.drop_mode(at);
         self.upload_paths(paths, Some(mode), cx);
+    }
+
+    /// Whether window position `at` is over the open document's artboard.
+    pub fn over_open_document(&self, at: gpui::Point<gpui::Pixels>) -> bool {
+        let (Some(view), Some(artboard)) = (self.overlay_view(), self.selected_artboard())
+        else {
+            return false;
+        };
+        if self.document.is_none() {
+            return false;
+        }
+        let world = view
+            .transform
+            .screen_to_world(self.local(crate::canvas::point(at)));
+        let bounds = artboard.to_world(shade_canvas::types::Rect {
+            x: 0.0,
+            y: 0.0,
+            width: artboard.width,
+            height: artboard.height,
+        });
+        crate::canvas::contains(bounds, world)
     }
 
     /// Upload dropped files and folders (folders contribute their images,

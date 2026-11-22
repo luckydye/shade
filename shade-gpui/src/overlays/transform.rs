@@ -34,16 +34,14 @@ pub fn layer_box(
     if store.canvas.tool != Tool::Select || store.selected_image_layer().is_none() {
         return None;
     }
-    let artboard = store.selected_artboard()?;
     let (idx, committed) = store.transform_target()?;
+    let (width, height) = store.image_layer_size(idx)?;
     let transform = match &store.canvas.image_drag {
         Some(drag) if drag.layer_idx == idx => drag.transform,
         _ => committed,
     };
-    let corners = transform
-        .quad(artboard.width, artboard.height)
-        .map(|p| view.to_screen(p));
-    let center = view.to_screen(transform.center(artboard.width, artboard.height));
+    let corners = transform.quad(width, height).map(|p| view.to_screen(p));
+    let center = view.to_screen(transform.center(width, height));
     Some((idx, transform, corners, center))
 }
 
@@ -106,16 +104,15 @@ impl Overlay for ImageTransformOverlay {
         pointer: &Pointer,
         cx: &mut Context<Store>,
     ) {
-        let artboard = store
-            .selected_artboard()
-            .expect("transform gesture without an artboard");
-        let (width, height) = (artboard.width, artboard.height);
         let drag = store
             .canvas
             .image_drag
             .as_ref()
             .expect("transform gesture without a drag");
         let (layer_idx, origin) = (drag.layer_idx, drag.origin);
+        let (width, height) = store
+            .image_layer_size(layer_idx)
+            .expect("transform gesture without an artboard");
         let modifiers = pointer.modifiers;
         let transform = match drag.kind {
             ImageDragKind::Move { start } => {
@@ -256,7 +253,13 @@ pub fn snap_move(
     let artboard = store
         .selected_artboard()
         .expect("snapping without an artboard");
-    let (width, height, scale) = (artboard.width, artboard.height, artboard.scale());
+    let scale = artboard.scale();
+    let size = |idx: usize| {
+        store
+            .image_layer_size(idx)
+            .expect("snapping without an artboard")
+    };
+    let (width, height) = size(layer_idx);
     let to_world = |rect: shade_canvas::types::Rect| artboard.to_world(rect);
     let stack = store
         .stack
@@ -280,6 +283,7 @@ pub fn snap_move(
                     scale_y: f64::from(t.scale_y),
                     rotation: f64::from(t.rotation),
                 });
+            let (width, height) = size(idx);
             SnapTarget {
                 id: format!("layer:{idx}"),
                 bounds: to_world(t.bounds(width, height)),

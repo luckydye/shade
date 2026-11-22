@@ -1,4 +1,6 @@
-use super::state::{non_image_layer_data, restore_fonts_into_stack, PersistedLayerData};
+use super::state::{
+    edit_layer_data, restore_fonts_into_stack, strip_asset_image_layers, PersistedLayerData,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -25,14 +27,18 @@ pub struct PresetFile {
 
 impl PresetFile {
     pub fn parse(json: &str) -> Result<Self, String> {
-        let file: PresetFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut file: PresetFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if file.version != 1 {
             return Err(format!("unsupported preset version: {}", file.version));
         }
+        strip_asset_image_layers(&mut file.layers, &mut file.mask_params);
         Ok(file)
     }
 
-    pub fn from_layer_data(data: PersistedLayerData) -> Self {
+    /// A preset of the edits in `data`, with binary data inline. Added image
+    /// layers are left out: a preset carries a look, not pictures.
+    pub fn from_layer_data(mut data: PersistedLayerData) -> Self {
+        strip_asset_image_layers(&mut data.layers, &mut data.mask_params);
         PresetFile {
             version: 1,
             layers: data.layers,
@@ -49,7 +55,7 @@ impl PresetFile {
         stack.layers.extend(self.layers.clone());
         stack.mask_params = self.mask_params.clone();
         restore_fonts_into_stack(&mut stack, &self.fonts);
-        non_image_layer_data(&stack)
+        edit_layer_data(&stack)
     }
 }
 

@@ -2,6 +2,7 @@ pub mod app;
 pub mod background;
 pub mod batch;
 pub mod config;
+pub mod edit_assets;
 pub mod peer_sync;
 pub mod events;
 pub mod image_loaders;

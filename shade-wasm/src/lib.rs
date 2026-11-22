@@ -246,7 +246,7 @@ pub fn stack_snapshot_json() -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn current_preset_json() -> Result<String, JsValue> {
     let file = EDITOR.with(|editor| {
-        PresetFile::from_layer_data(non_image_layer_data(&editor.borrow().stack))
+        PresetFile::from_layer_data(edit_layer_data(&editor.borrow().stack))
     });
     serde_json::to_string(&file).map_err(js_err)
 }

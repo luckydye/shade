@@ -1,7 +1,6 @@
 use crate::editor::presets::bundled_preset_json;
 use crate::editor::{
-    ensure_masks_restored, non_image_layer_data, PersistedLayerData, PresetFile,
-    BUNDLED_PRESETS,
+    edit_layer_data, ensure_masks_restored, PresetFile, BUNDLED_PRESETS,
 };
 use crate::native::app::App;
 use crate::native::events::AppEvent;
@@ -101,8 +100,7 @@ impl App {
     }
     /// Save the current edits as a user preset.
     pub fn save_preset(&self, name: &str) -> Result<PresetInfo, String> {
-        let file =
-            PresetFile::from_layer_data(non_image_layer_data(&self.editor().stack));
+        let file = PresetFile::from_layer_data(edit_layer_data(&self.editor().stack));
         let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
         let path = self.write_preset_json(name, &json)?;
         self.emit(AppEvent::PresetListChanged);
@@ -140,10 +138,12 @@ impl App {
             return Ok(None);
         };
         let layers_json: String = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let data: PersistedLayerData =
-            serde_json::from_str(&layers_json).map_err(|e| e.to_string())?;
+        drop(rows);
+        drop(conn);
+        // Presets carry their masks and fonts inline.
+        let version = self.load_stored_version(String::new(), &layers_json).await?;
         Ok(Some(
-            serde_json::to_string(&PresetFile::from_layer_data(data))
+            serde_json::to_string(&PresetFile::from_layer_data(version.data))
                 .map_err(|e| e.to_string())?,
         ))
     }
@@ -191,8 +191,7 @@ impl App {
     }
     /// The open document's edits as preset JSON (copy edits).
     pub fn current_preset_json(&self) -> Result<String, String> {
-        let file =
-            PresetFile::from_layer_data(non_image_layer_data(&self.editor().stack));
+        let file = PresetFile::from_layer_data(edit_layer_data(&self.editor().stack));
         serde_json::to_string(&file).map_err(|e| e.to_string())
     }
     /// Replace the open document's edits with preset JSON (paste edits).
@@ -260,7 +259,7 @@ impl App {
                 }
             };
             let source_name = crate::media::media_source_name(&item.path);
-            self.persist_snapshot(&fingerprint, Some(source_name), None, None, &data)
+            self.persist_snapshot(&fingerprint, Some(source_name), None, None, data.clone())
                 .await?;
             count += 1;
         }
