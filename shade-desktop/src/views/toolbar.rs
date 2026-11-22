@@ -10,23 +10,14 @@ use shade_gpui::icons::{ICON_EXPORT, ICON_OPEN};
 use shade_gpui::store::{Store, View};
 use shade_gpui::theme::{self, radius, spacing, Style};
 
-/// Height of `Toolbar.tsx`: 12px padding + 32px row + 12px padding. Elsewhere
-/// there are no traffic lights to make room for, so the bar stays compact.
-pub const TOOLBAR_HEIGHT: Pixels = if cfg!(target_os = "macos") {
-    px(56.)
-} else {
-    px(40.)
-};
+/// Same compact height on every platform.
+pub const TOOLBAR_HEIGHT: Pixels = px(40.);
 /// Height of a breadcrumb; with the 4px the bar's left padding allows for it
-/// keeps 6px of air above and below in the compact bar.
-const SEGMENT_HEIGHT: Pixels = if cfg!(target_os = "macos") {
-    px(28.)
-} else {
-    px(24.)
-};
-/// Traffic lights at x 18 on the toolbar row; gpui centers the
+/// keeps 6px of air above and below.
+const SEGMENT_HEIGHT: Pixels = px(24.);
+/// Traffic lights at x 18 on the toolbar row; gpui centers the 14px
 /// buttons at `y + button_height / 2`, so this keeps them on the row's center.
-pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(21.));
+pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(13.));
 
 pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElement {
     let style = cx.global::<Style>();
