@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  release-macos:
+  build-macos:
     runs-on: macos-latest
 
     steps:
@@ -26,10 +26,50 @@ jobs:
       - name: Build Shade.app
         run: bash scripts/bundle-macos.sh
 
+      - name: Package
+        run: ditto -c -k --keepParent target/release/bundle/Shade.app Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+
+      - name: Build Shade.exe
+        run: cargo build --release -p shade-desktop
+
+      - name: Package
+        shell: bash
+        run: cp target/release/Shade.exe Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.exe
+
+  publish:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ditto -c -k --keepParent target/release/bundle/Shade.app Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
-          gh release create "${{ github.ref_name }}" --latest --title "Shade ${{ github.ref_name }}" \
-            Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
+          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+            --latest --title "Shade ${{ github.ref_name }}" dist/*
