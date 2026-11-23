@@ -226,7 +226,7 @@ impl Renderer {
             (1.0, 1.0),
             full_texture_effect_space(&input_tex),
             None,
-        )?;
+        );
         let result = self
             .readback_work_texture_to_f32(&final_tex, width, height)
             .await;
@@ -256,7 +256,7 @@ impl Renderer {
             (1.0, 1.0),
             full_texture_effect_space(&input_tex),
             Some(frame_index),
-        )?;
+        );
         let result = self
             .readback_work_texture_to_u8(&final_tex, width, height)
             .await;
@@ -274,7 +274,7 @@ impl Renderer {
         effect_space: EffectSpace,
         // Video frame index for temporal grain variation. None for single-image rendering.
         frame_index: Option<u64>,
-    ) -> Result<wgpu::Texture> {
+    ) -> wgpu::Texture {
         let mut current_tex: &wgpu::Texture = input_tex;
         let mut owned_textures: Vec<wgpu::Texture> = Vec::new();
         for op in ops {
@@ -365,12 +365,10 @@ impl Renderer {
             owned_textures.push(output);
             current_tex = owned_textures.last().unwrap();
         }
-        if let Some(texture) = owned_textures.pop() {
-            Ok(texture)
-        } else {
+        owned_textures.pop().unwrap_or_else(|| {
             self.tone_pipeline
                 .process(&self.ctx, input_tex, ToneParams::default())
-        }
+        })
     }
 
     /// Render a full `LayerStack` to a flat RGBA8 image.
@@ -1065,7 +1063,7 @@ impl Renderer {
                         vignette_uv_scale,
                         effect_space,
                         None,
-                    )?
+                    )
                 }
                 (None, Layer::Text {
                     content,
