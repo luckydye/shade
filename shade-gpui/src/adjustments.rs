@@ -4,7 +4,7 @@
 
 use gpui::SharedString;
 use shade_app::editor::{AdjustmentValues, EditParams};
-use shade_canvas::curve::{normalize_points, ControlPoint, CurveRange};
+use shade_lib::curve::{normalize_points, ControlPoint, CurveRange};
 use shade_lib::{ColorParams, ColorWheel, CurveControlPoint, CurveParams, HslParams};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -210,7 +210,7 @@ impl AdjustmentField {
                 format!("{value:.2}").into()
             }
             GrainSize => format!("{value:.1}").into(),
-            _ => shade_canvas::curve::value_label(f64::from(value), 100.0).into(),
+            _ => shade_lib::curve::value_label(f64::from(value), 100.0).into(),
         }
     }
 
@@ -469,7 +469,7 @@ impl CurveKind {
                 .collect(),
             _ => {
                 let identity = self.range().identity_lut();
-                shade_canvas::curve::CURVE_SAMPLE_INDICES
+                shade_lib::curve::CURVE_SAMPLE_INDICES
                     .iter()
                     .map(|&x| ControlPoint {
                         x: x as f64,
@@ -484,7 +484,7 @@ impl CurveKind {
     /// y an endpoint snaps back to on double-click.
     pub fn endpoint_reset_y(self, point: ControlPoint) -> f64 {
         match self {
-            CurveKind::Tone if point.x == shade_canvas::curve::CURVE_MIN_X => 0.0,
+            CurveKind::Tone if point.x == shade_lib::curve::CURVE_MIN_X => 0.0,
             _ => 1.0,
         }
     }

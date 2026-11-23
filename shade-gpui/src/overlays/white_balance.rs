@@ -2,7 +2,7 @@
 //! the neutral color under the pointer (see `Store::pick_white_balance`).
 
 use gpui::{Context, CursorStyle};
-use shade_canvas::types::Point;
+use crate::canvas_math::types::Point;
 
 use super::{Overlay, OverlayView, Pointer};
 use crate::store::Store;

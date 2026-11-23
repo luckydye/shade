@@ -11,7 +11,7 @@ use gpui::{
     CursorStyle, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla, MouseButton,
     MouseDownEvent, Pixels, RenderImage, SharedString, Stateful, Window,
 };
-use shade_canvas::scope::{
+use shade_gpui::canvas_math::scope::{
     build_wheel_lut, hue_to_scope_unit_vector, rgb_to_scope_vector, WheelGeometry,
     WheelPoint, SCOPE_TARGETS, SKIN_TONE_HUE,
 };

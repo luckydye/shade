@@ -19,24 +19,24 @@ use shade_app::editor::{
 use shade_app::media::media_source_name;
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::PreviewFrame;
-use shade_lib::PixelRect;
-use shade_canvas::controls::{
+use shade_lib::{PixelRect, PreviewQuality};
+use crate::canvas_math::controls::{
     pan_camera_by_screen_delta, zoom_camera_at_point, ZoomLimits,
 };
-use shade_canvas::crop::{
+use shade_lib::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
     resolve_crop_aspect_ratio, rotate_frame_quarter, CropAspectRatioPreset,
 };
-use shade_canvas::layer_transform::{
+use crate::canvas_math::layer_transform::{
     mirror_about, rotate_about, straighten_angle, ImageTransform,
 };
-use shade_canvas::snap::SnapGuide;
-use shade_canvas::transform::{build_transform, compute_fit_scale};
-use shade_canvas::types::{Point, Rect, WorldTransform};
-use shade_canvas::view::{
+use crate::canvas_math::snap::SnapGuide;
+use crate::canvas_math::transform::{build_transform, compute_fit_scale};
+use crate::canvas_math::types::{Point, Rect, WorldTransform};
+use crate::canvas_math::view::{
     artboard_zoom_limits, backdrop_spec, fit_in_local_units, next_artboard_world_x,
     preview_spec_in, rect_union, reset_viewport_camera, viewport_zoom_percent,
-    zoom_viewport, PreviewQuality, ViewportSpec,
+    zoom_viewport, ViewportSpec,
 };
 
 use crate::overlays::{OverlayView, Pointer, OVERLAYS};
@@ -121,8 +121,8 @@ impl Artboard {
         self.to_world(full_canvas_frame(self.width, self.height))
     }
 
-    pub fn shape(&self) -> shade_canvas::types::Artboard {
-        shade_canvas::types::Artboard {
+    pub fn shape(&self) -> crate::canvas_math::types::Artboard {
+        crate::canvas_math::types::Artboard {
             world_x: self.world.x,
             world_y: self.world.y,
             width: self.width,
@@ -159,7 +159,7 @@ pub enum Gesture {
 /// In-progress crop frame drag (see `overlays::frame`).
 pub struct FrameDrag {
     /// The handle resizing the frame; `None` moves the whole frame.
-    pub handle: Option<shade_canvas::crop::FrameResizeHandle>,
+    pub handle: Option<shade_lib::crop::FrameResizeHandle>,
     pub start: Point,
     pub start_frame: Rect,
     pub frame: Rect,
@@ -168,7 +168,7 @@ pub struct FrameDrag {
 #[derive(Clone, Copy)]
 pub enum ImageDragKind {
     Move { start: Point },
-    Resize(shade_canvas::layer_transform::CornerHandle),
+    Resize(crate::canvas_math::layer_transform::CornerHandle),
     Rotate { center: Point, start_angle: f64 },
 }
 
@@ -440,7 +440,7 @@ impl Store {
             Some(Some((width, height))) => height / width,
             _ => thumbnail_aspect,
         };
-        let shape = shade_canvas::types::Artboard {
+        let shape = crate::canvas_math::types::Artboard {
             world_x: 0.0,
             world_y: 0.0,
             width: aspect,
@@ -881,7 +881,7 @@ impl Store {
         let backdrop = backdrop_spec(
             to_world(bounds),
             viewport.screen,
-            shade_canvas::types::Size {
+            crate::canvas_math::types::Size {
                 width: artboard.width * scale,
                 height: artboard.height * scale,
             },
@@ -1086,7 +1086,7 @@ impl Store {
 
     pub fn set_camera(
         &mut self,
-        camera: shade_canvas::types::ViewportCamera,
+        camera: crate::canvas_math::types::ViewportCamera,
         cx: &mut Context<Self>,
     ) {
         if camera == self.viewport.camera {

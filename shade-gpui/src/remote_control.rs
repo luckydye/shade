@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use shade_app::remote_control::{
     start_remote_control_server, OpenRequest, RemoteControlHandler, ToolFuture, UiRequest,
 };
-use shade_canvas::controls::pan_camera_by_screen_delta;
-use shade_canvas::view::viewport_zoom_percent;
+use crate::canvas_math::controls::pan_camera_by_screen_delta;
+use crate::canvas_math::view::viewport_zoom_percent;
 
 use crate::canvas::OpenMode;
 use crate::core::{Core, HostMessage};

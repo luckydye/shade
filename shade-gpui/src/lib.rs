@@ -1,10 +1,11 @@
 //! GPUI state and logic shared by the Shade apps (`shade-desktop`, and the
-//! touch app to come): the store, the core bridge, the canvas, media
-//! browsing, overlays and theme tokens. Nothing in here lays out a screen;
-//! each app owns its views.
+//! touch app to come): the store, the core bridge, the canvas and its pure
+//! geometry, media browsing, overlays and theme tokens. Nothing in here lays
+//! out a screen; each app owns its views.
 
 pub mod adjustments;
 pub mod canvas;
+pub mod canvas_math;
 pub mod core;
 pub mod icons;
 pub mod inspector_state;

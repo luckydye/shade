@@ -1,4 +1,4 @@
-use crate::types::{FitReference, Point, Size, ViewportCamera, WorldTransform};
+use super::types::{FitReference, Point, Size, ViewportCamera, WorldTransform};
 
 /// Scale that makes the fit reference fill the screen at zoom = 1.
 /// Degenerate screen or fit sizes yield 1 (TS behavior).

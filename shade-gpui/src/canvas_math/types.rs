@@ -1,34 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-/// Straight (non-premultiplied) RGBA in 0..1.
-pub type Color = [f32; 4];
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Size {
-    pub width: f64,
-    pub height: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
+pub use shade_lib::geometry::{Color, FrameRect, Point, Rect, Size};
 
 /// The rect used to compute the fit scale (what "zoom = 1" means).
 pub type FitReference = Rect;
-
-/// The document output frame in source-image pixels. Axis-aligned; may extend
-/// beyond the source image.
-pub type FrameRect = Rect;
 
 /// World area every artboard is shown at, so images of different sizes read
 /// the same on the canvas (`width * height * world_scale²`).

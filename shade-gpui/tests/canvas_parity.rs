@@ -3,15 +3,16 @@
 //! the use-open-image.ts viewport math) under bun on the same inputs as below.
 
 use serde_json::Value;
-use shade_canvas::controls::*;
-use shade_canvas::crop::*;
-use shade_canvas::curve::*;
-use shade_canvas::freehand::*;
-use shade_canvas::grid::*;
-use shade_canvas::snap::*;
-use shade_canvas::transform::*;
-use shade_canvas::types::*;
-use shade_canvas::view::*;
+use shade_gpui::canvas_math::controls::*;
+use shade_gpui::canvas_math::freehand::*;
+use shade_gpui::canvas_math::grid::*;
+use shade_gpui::canvas_math::snap::*;
+use shade_gpui::canvas_math::transform::*;
+use shade_gpui::canvas_math::types::*;
+use shade_gpui::canvas_math::view::*;
+use shade_lib::crop::*;
+use shade_lib::curve::*;
+use shade_lib::PreviewQuality;
 
 const EPS: f64 = 1e-9;
 

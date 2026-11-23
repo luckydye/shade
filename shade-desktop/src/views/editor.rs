@@ -14,7 +14,7 @@ use gpui_component::rating::Rating;
 use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, Icon, IconName, Sizable, Size};
-use shade_canvas::types::{Point, WorldTransform};
+use shade_gpui::canvas_math::types::{Point, WorldTransform};
 
 use crate::views::inspector::{
     Inspector, InspectorDock, BOTTOM_DOCK_HEIGHT_PX, INSPECTOR_WIDTH, INSPECTOR_WIDTH_PX,

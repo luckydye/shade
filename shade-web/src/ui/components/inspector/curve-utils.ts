@@ -31,7 +31,7 @@ export function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-// --- Curve math (shared Rust core: shade-canvas `curve`) ---
+// --- Curve math (shared Rust core: shade-lib `curve`) ---
 
 export function normalizeInteriorPoint(point: ControlPoint): ControlPoint {
   return getCoreMath().curve_normalize_interior_point(point, "tone");

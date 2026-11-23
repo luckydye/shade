@@ -27,8 +27,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
-use shade_canvas::curve::{is_endpoint_point, ControlPoint};
-use shade_canvas::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
+use shade_lib::curve::{is_endpoint_point, ControlPoint};
+use shade_gpui::canvas_math::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 use shade_gpui::icons::{
     ICON_DOCK_BOTTOM, ICON_DOCK_RIGHT, ICON_LAYOUT_HORIZONTAL, ICON_LAYOUT_VERTICAL,
     ICON_PICKER, ICON_POP_OUT, ICON_RESET, ICON_VECTORSCOPE,
@@ -643,8 +643,8 @@ impl Inspector {
             self.store.update(cx, |s, cx| {
                 s.set_hsl_wheel_point(
                     channel,
-                    shade_canvas::scope::hsl_to_wheel_point(
-                        shade_canvas::scope::HSL_WHEEL_BASE_ANGLES[channel.index()],
+                    shade_gpui::canvas_math::scope::hsl_to_wheel_point(
+                        shade_gpui::canvas_math::scope::HSL_WHEEL_BASE_ANGLES[channel.index()],
                         0.,
                         0.,
                     ),
@@ -1335,7 +1335,7 @@ impl Inspector {
         &self,
         kind: CurveKind,
         values: &AdjustmentValues,
-        histogram: Option<shade_canvas::curve::LuminanceHistogram>,
+        histogram: Option<shade_lib::curve::LuminanceHistogram>,
         tone_sample: Option<f64>,
         style: Style,
         entity: &Entity<Self>,

@@ -42,8 +42,11 @@ pub mod color;
 mod color_transform;
 mod composite;
 mod context;
+pub mod crop;
+pub mod curve;
 mod denoise;
 pub mod error;
+pub mod geometry;
 mod pipeline;
 mod pipelines;
 mod preview;
@@ -88,6 +91,17 @@ pub use text_buffer::PlacedGlyph;
 pub use text_layout::{compute_text_aabb, layout_text, TextBounds, TextLayoutEngine};
 pub(crate) use text_outline::{outline_glyph, DEFAULT_BANDS_PER_AXIS};
 pub(crate) use text_buffer::GlyphBufferLayout;
+
+/// JavaScript `Math.round`: rounds half towards +infinity (`-0.5 -> 0`),
+/// unlike `f64::round` which rounds half away from zero.
+pub fn js_round(value: f64) -> f64 {
+    let floor = value.floor();
+    if value - floor >= 0.5 {
+        floor + 1.0
+    } else {
+        floor
+    }
+}
 
 /// Tone adjustment parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -269,7 +283,7 @@ pub struct CurveControlPoint {
     pub y: f32,
 }
 
-pub use shade_canvas::curve::CurveRange;
+pub use curve::CurveRange;
 
 /// A curve through control points (x in 0..=255). Missing endpoints are
 /// implied, so no points is the identity curve.
@@ -300,19 +314,19 @@ impl CurveParams {
     }
 }
 
-/// Curve LUT in `range`; the math lives in `shade_canvas::curve` (shared with the UI).
+/// Curve LUT in `range`; the math lives in [`curve`].
 pub fn build_curve_lut_from_points(
     points: &[CurveControlPoint],
     range: CurveRange,
 ) -> Vec<f32> {
     let points: Vec<_> = points
         .iter()
-        .map(|p| shade_canvas::curve::ControlPoint {
+        .map(|p| curve::ControlPoint {
             x: p.x as f64,
             y: p.y as f64,
         })
         .collect();
-    shade_canvas::curve::build_lut(&points, range)
+    curve::build_lut(&points, range)
         .iter()
         .map(|&v| v as f32)
         .collect()

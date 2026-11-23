@@ -6,15 +6,15 @@
 //! edit on release.
 
 use gpui::{App, Context, CursorStyle, Window};
-use shade_canvas::layer_transform::{
+use crate::canvas_math::layer_transform::{
     point_in_convex_quad, resize_from_corner, rotate_by, rotate_handle, CornerHandle,
     ImageTransform, HANDLE_HIT_RADIUS,
 };
-use shade_canvas::snap::{
+use crate::canvas_math::snap::{
     compute_snap_guides, snap_rect_to_guides, SnapGuideQuery, SnapTarget,
     DEFAULT_SNAP_RADIUS_PX,
 };
-use shade_canvas::types::Point;
+use crate::canvas_math::types::Point;
 
 use super::{handle, stroke, Overlay, OverlayView, Pointer};
 use crate::canvas::{distance, ImageDrag, ImageDragKind, Tool};
@@ -260,7 +260,7 @@ pub fn snap_move(
             .expect("snapping without an artboard")
     };
     let (width, height) = size(layer_idx);
-    let to_world = |rect: shade_canvas::types::Rect| artboard.to_world(rect);
+    let to_world = |rect: crate::canvas_math::types::Rect| artboard.to_world(rect);
     let stack = store
         .stack
         .as_ref()

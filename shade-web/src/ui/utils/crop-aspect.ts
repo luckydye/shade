@@ -43,7 +43,7 @@ export const CROP_ASPECT_RATIO_OPTIONS: readonly {
   { value: "9:16", label: "9:16" },
 ] as const;
 
-// Frame math lives in the shared Rust core (shade-canvas `crop`).
+// Frame math lives in the shared Rust core (shade-lib `crop`).
 
 export function resolveCropAspectRatio(
   preset: CropAspectRatioPreset,

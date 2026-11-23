@@ -1,7 +1,7 @@
 //! Camera pan / zoom / pinch math from `viewport-controls.ts` (no event wiring).
 
-use crate::transform::{build_transform, compute_fit_scale};
-use crate::types::{FitReference, Point, Size, ViewportCamera};
+use super::transform::{build_transform, compute_fit_scale};
+use super::types::{FitReference, Point, Size, ViewportCamera};
 
 pub const DEFAULT_WHEEL_ZOOM_SPEED: f64 = 0.01;
 

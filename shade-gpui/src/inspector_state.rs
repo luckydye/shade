@@ -9,16 +9,16 @@ use std::sync::{Arc, OnceLock};
 use gpui::{Context, ImageId, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
-use shade_canvas::curve::{
+use shade_lib::curve::{
     build_luminance_histogram, ControlPoint, LuminanceHistogram,
     DEFAULT_HISTOGRAM_BIN_COUNT,
 };
-use shade_canvas::scope::{
+use crate::canvas_math::scope::{
     build_vectorscope, hsl_to_wheel_point, hue_to_rgb, wheel_point_to_hsl,
     white_balance_correction, WheelGeometry, WheelPoint, DEFAULT_SCOPE_SAMPLE_BUDGET,
     DEFAULT_SCOPE_SIZE, HSL_WHEEL_BASE_ANGLES,
 };
-use shade_canvas::types::Point;
+use crate::canvas_math::types::Point;
 
 use crate::adjustments::{
     op_params, AdjustmentField, AdjustmentOp, ColorZone, CurveKind, HslChannel,
@@ -374,7 +374,7 @@ pub fn bake_wheel_base(side: f64, interior_tint: f64) -> (usize, Vec<u8>) {
     let slots: Vec<[f64; 3]> = (0..1440)
         .map(|slot| {
             let angle = slot as f64 / 1440.0 * std::f64::consts::TAU;
-            let hue = shade_canvas::scope::nearest_scope_hue(angle.cos(), angle.sin());
+            let hue = crate::canvas_math::scope::nearest_scope_hue(angle.cos(), angle.sin());
             hue_to_rgb(hue)
         })
         .collect();

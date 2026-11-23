@@ -2,13 +2,14 @@
 //! zoom, visible region and preview / backdrop render specs. The fit reference
 //! is the stable source image bounds (not the output frame).
 
-use crate::controls::{zoom_camera_at_point, ZoomLimits};
-use crate::js_round;
-use crate::transform::compute_fit_scale;
-use crate::types::{
+use super::controls::{zoom_camera_at_point, ZoomLimits};
+use shade_lib::js_round;
+use super::transform::compute_fit_scale;
+use super::types::{
     Artboard, FitReference, FrameRect, Point, Rect, Size, ViewportCamera,
 };
 use serde::{Deserialize, Serialize};
+use shade_lib::PreviewQuality;
 
 pub const INTERACTIVE_SCALE: f64 = 0.33;
 pub const MIN_ZOOM: f64 = 0.1;
@@ -16,13 +17,6 @@ pub const MIN_ZOOM: f64 = 0.1;
 pub const MAX_IMAGE_SCALE: f64 = 8.0;
 pub const WHEEL_ZOOM_SENSITIVITY: f64 = 0.001;
 pub const PINCH_ZOOM_SENSITIVITY: f64 = 0.0005;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PreviewQuality {
-    Interactive,
-    Final,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ViewportSpec {

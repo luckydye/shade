@@ -6,7 +6,7 @@
 //! (they own input state).
 
 use gpui::{App, Context, CursorStyle, Window};
-use shade_canvas::types::{Point, Rect};
+use crate::canvas_math::types::{Point, Rect};
 
 use super::{stroke, Overlay, OverlayView, Pointer};
 use crate::canvas::{distance, Tool, DRAG_THRESHOLD};

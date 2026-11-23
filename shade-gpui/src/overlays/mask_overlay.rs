@@ -2,7 +2,7 @@
 //! (painting, gradient handles, subject picks) stays in the owning overlays.
 
 use gpui::{App, Window};
-use shade_canvas::types::Rect;
+use crate::canvas_math::types::Rect;
 
 use super::{Overlay, OverlayView};
 use crate::store::Store;

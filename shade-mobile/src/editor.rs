@@ -24,8 +24,8 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::{Icon, IconName};
-use shade_canvas::crop::CROP_ASPECT_RATIO_OPTIONS;
-use shade_canvas::curve::{is_endpoint_point, ControlPoint};
+use shade_lib::crop::CROP_ASPECT_RATIO_OPTIONS;
+use shade_lib::curve::{is_endpoint_point, ControlPoint};
 use shade_gpui::adjustments::{AdjustmentField, ColorZone, CurveKind, HslChannel};
 use shade_gpui::canvas::{point, pointer, Tool, STRAIGHTEN_MAX};
 use shade_gpui::icons::{

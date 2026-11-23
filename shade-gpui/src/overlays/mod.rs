@@ -4,7 +4,7 @@
 //!
 //! An overlay is a stateless unit struct implementing [`Overlay`] and listed
 //! in [`OVERLAYS`]. Its gesture state lives in the store (e.g.
-//! `Store::canvas.frame_drag`), its geometry in `shade-canvas`.
+//! `Store::canvas.frame_drag`), its geometry in `crate::canvas_math`.
 //! - Pointer presses are offered to the overlays in list order (left button
 //!   only); the first to return `true` owns the gesture and receives every
 //!   move and the release, even outside the viewport. Unclaimed presses pan.
@@ -28,7 +28,7 @@ pub mod transform;
 pub mod white_balance;
 
 use gpui::{App, Context, CursorStyle, Modifiers, MouseButton, Pixels, Window};
-use shade_canvas::types::{Point, Rect, Size, WorldTransform};
+use crate::canvas_math::types::{Point, Rect, Size, WorldTransform};
 
 use crate::store::Store;
 
@@ -273,7 +273,7 @@ pub fn disc(
     );
 }
 
-pub fn rgba(color: shade_canvas::types::Color) -> gpui::Hsla {
+pub fn rgba(color: crate::canvas_math::types::Color) -> gpui::Hsla {
     gpui::Rgba {
         r: color[0],
         g: color[1],

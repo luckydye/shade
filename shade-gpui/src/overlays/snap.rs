@@ -3,7 +3,7 @@
 //! (image move here, text move in the text overlay) fills that list.
 
 use gpui::{App, Window};
-use shade_canvas::snap::{
+use crate::canvas_math::snap::{
     snap_guide_screen_segment, DEFAULT_SNAP_GUIDE_COLOR, DEFAULT_SNAP_GUIDE_DASH,
     DEFAULT_SNAP_GUIDE_LINE_WIDTH,
 };

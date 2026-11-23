@@ -8,8 +8,8 @@ use gpui::{
     hsla, px, App, BorderStyle, Context, CursorStyle, FillOptions, Hsla, PathBuilder,
     PathStyle, Window,
 };
-use shade_canvas::freehand::{freehand_outline, FreehandOutline, FreehandStroke};
-use shade_canvas::types::Point;
+use crate::canvas_math::freehand::{freehand_outline, FreehandOutline, FreehandStroke};
+use crate::canvas_math::types::Point;
 
 use super::{disc, ring, Overlay, OverlayView, Pointer};
 use crate::layer_tools::{MASK_OVERLAY_ALPHA, MASK_OVERLAY_BGRA};

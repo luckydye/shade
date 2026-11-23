@@ -18,11 +18,10 @@ change the native one, and ask before touching the web twin as well.
 
 ## Crates
 
-- `shade-lib`: GPU image pipeline (wgpu): color, compositing, adjustments, preview rendering.
+- `shade-lib`: GPU image pipeline (wgpu): color, compositing, adjustments, preview rendering. Also owns the editor math shared by native and web (curves, crop, geometry).
 - `shade-io`: image decoding (RAW via rawler, EXR, TIFF, ...), thumbnails, library sources, p2p sync.
 - `shade-app`: application core. `editor` holds the pure document state; `App` (feature `native`) is the core the GPUI apps own.
-- `shade-canvas`: pure viewport and canvas geometry (transforms, crop, snapping, curves), shared by native and web.
-- `shade-gpui`: GPUI state and logic shared by desktop and mobile. No screen layouts here.
+- `shade-gpui`: GPUI state and logic shared by desktop and mobile, including the canvas math (`canvas_math`). No screen layouts here.
 - `shade-desktop`: desktop views (`src/views/`: editor/viewport, inspector, layers, library, ...).
 - `shade-mobile`: touch views.
 - `shade-wasm`: web host of the editor core.
@@ -32,5 +31,6 @@ change the native one, and ask before touching the web twin as well.
 ## Where things live (native)
 
 - Viewport painting: `shade-gpui/src/stage.rs`. Viewport input and gestures: `shade-gpui/src/canvas.rs`.
+- Canvas geometry (transforms, crop, snapping, curves, scopes): `shade-gpui/src/canvas_math/`; shared editor math lives in `shade-lib`.
 - Floating viewport chrome (artboard titlebar, tool bar, zoom pill): `shade-desktop/src/views/editor.rs`.
 - Theme tokens: `shade-gpui/src/theme.rs`. More docs: `docs/`.

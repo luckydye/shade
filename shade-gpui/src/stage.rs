@@ -3,8 +3,8 @@
 //! canvas element and routes its own input to the store.
 
 use gpui::{px, App, BorderStyle, Bounds, Entity, Pixels, Window};
-use shade_canvas::grid::{world_grid_lines, GridLevel};
-use shade_canvas::types::{Point, Rect, WorldTransform};
+use crate::canvas_math::grid::{world_grid_lines, GridLevel};
+use crate::canvas_math::types::{Point, Rect, WorldTransform};
 
 use crate::canvas::{Artboard, Tool};
 use crate::overlays::{rgba, OVERLAYS};
@@ -65,7 +65,7 @@ pub fn paint_stage(
         dy: transform.dy - top,
         ..transform
     };
-    let stage_size = shade_canvas::types::Size {
+    let stage_size = crate::canvas_math::types::Size {
         width: f64::from(f32::from(bounds.size.width)),
         height: f64::from(f32::from(bounds.size.height)),
     };

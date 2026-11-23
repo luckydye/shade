@@ -9,11 +9,11 @@ use gpui::{
     Div, Hsla, PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
 };
 use gpui_component::h_flex;
-use shade_canvas::curve::{
+use shade_lib::curve::{
     build_lut, is_endpoint_point, normalize_interior_point, sample_curve_value,
     ControlPoint, LuminanceHistogram,
 };
-use shade_canvas::scope::WheelGeometry;
+use crate::canvas_math::scope::WheelGeometry;
 
 use crate::adjustments::CurveKind;
 use crate::theme::Style;
@@ -260,7 +260,7 @@ pub fn paint_curve(
     let (w, h) = (bounds.size.width, bounds.size.height);
     let (left, top) = (bounds.left(), bounds.top());
     window.paint_quad(gpui::fill(bounds, style.curve_bg));
-    for (_, _, value) in shade_canvas::curve::TONE_THRESHOLD_BOUNDARIES {
+    for (_, _, value) in shade_lib::curve::TONE_THRESHOLD_BOUNDARIES {
         let x = left + w * value as f32;
         stroke(
             window,

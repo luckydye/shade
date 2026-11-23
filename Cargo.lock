@@ -9603,14 +9603,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "shade-canvas"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "shade-cli"
 version = "0.1.0"
 dependencies = [
@@ -9645,9 +9637,9 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "shade-app",
- "shade-canvas",
  "shade-gpui",
  "shade-io",
+ "shade-lib",
 ]
 
 [[package]]
@@ -9661,7 +9653,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shade-app",
- "shade-canvas",
  "shade-io",
  "shade-lib",
  "smallvec",
@@ -9721,7 +9712,6 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "shade-canvas",
  "shade-io",
  "tokio",
  "ttf-parser 0.25.1",
@@ -9751,8 +9741,8 @@ dependencies = [
  "raw-window-handle",
  "rust-embed",
  "shade-app",
- "shade-canvas",
  "shade-gpui",
+ "shade-lib",
 ]
 
 [[package]]
@@ -9792,7 +9782,6 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "shade-app",
- "shade-canvas",
  "shade-io",
  "shade-lib",
  "uuid",

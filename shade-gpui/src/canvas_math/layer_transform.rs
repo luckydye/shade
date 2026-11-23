@@ -3,7 +3,7 @@
 //! `canvas = center + R(rotation) * S * (p - center) + t`, with `center` the
 //! layer's (artboard-sized) box center.
 
-use crate::types::{Point, Rect};
+use super::types::{Point, Rect};
 
 pub const IMAGE_MIN_SCALE: f64 = 0.02;
 /// Screen distance of the rotation handle below the bottom edge.

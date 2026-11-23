@@ -20,12 +20,12 @@ use shade_app::editor::{
     TransferMaskParams, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
-use shade_canvas::freehand::{
+use crate::canvas_math::freehand::{
     FreehandPoint, FreehandStroke, FreehandStrokeBuilder, FreehandStrokeOptions,
     FreehandStrokeStyle,
 };
-use shade_canvas::types::{Point, Rect};
-use shade_canvas::view::rect_union;
+use crate::canvas_math::types::{Point, Rect};
+use crate::canvas_math::view::rect_union;
 
 use crate::canvas::Tool;
 use crate::overlays::OverlayView;

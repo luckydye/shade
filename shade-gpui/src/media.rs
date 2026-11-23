@@ -988,7 +988,7 @@ impl Store {
             // The whole image: the artboard clips it to its (maybe cropped) frame.
             artboard.backdrop = Some(Preview {
                 image,
-                region: shade_canvas::crop::full_canvas_frame(
+                region: shade_lib::crop::full_canvas_frame(
                     artboard.width,
                     artboard.height,
                 ),
@@ -1497,7 +1497,7 @@ impl Store {
         let world = view
             .transform
             .screen_to_world(self.local(crate::canvas::point(at)));
-        let bounds = artboard.to_world(shade_canvas::types::Rect {
+        let bounds = artboard.to_world(crate::canvas_math::types::Rect {
             x: 0.0,
             y: 0.0,
             width: artboard.width,

@@ -1,5 +1,5 @@
 /**
- * Pure editor math of the shared Rust core (shade-canvas, exported by
+ * Pure editor math of the shared Rust core (shade-lib, exported by
  * shade-wasm), called synchronously on the UI thread. The host instantiates
  * the wasm module and installs it before rendering.
  */

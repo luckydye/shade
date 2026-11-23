@@ -1,7 +1,7 @@
 //! Edge / center snapping from `snap-guides.ts`. Guides are returned as data.
 
-use crate::transform::build_transform;
-use crate::types::{
+use super::transform::build_transform;
+use super::types::{
     Artboard, Color, FitReference, Point, Rect, Size, ViewportCamera, WorldTransform,
 };
 use serde::{Deserialize, Serialize};

@@ -28,7 +28,7 @@ const TINT_STOP_RANGE: f32 = 0.25;
 const MID_GREY: f32 = 0.4135;
 // Stops of channel offset with a wheel puck at the rim.
 const WHEEL_COLOR_STOP_RANGE: f32 = 1.0;
-// Vectorscope chroma at the wheel rim (shade-canvas `MAX_CHROMA`).
+// Vectorscope chroma at the wheel rim (canvas_math::scope::MAX_CHROMA).
 const SCOPE_MAX_CHROMA: f32 = 0.596;
 
 // AP1 luminance coefficients (ACES S-2014-004).

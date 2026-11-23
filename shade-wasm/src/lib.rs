@@ -1,14 +1,14 @@
 //! Web host of the shared editor core: a [`shade_app::editor::EditorState`]
 //! driven through JSON mutations from the web worker, the GPU renderer, and
-//! the pure `shade-canvas` math the main-thread UI calls directly.
+//! the pure `shade-lib` math the main-thread UI calls directly.
 
 use js_sys::{Object, Reflect, Uint8Array};
 use serde::Deserialize;
 use shade_app::editor::*;
-use shade_canvas::crop::{self, CropAspectRatioPreset, FrameResizeHandle};
-use shade_canvas::curve::{self, ControlPoint, CurveRange};
-use shade_canvas::types::FrameRect;
 use shade_io::{fingerprint_from_bytes, load_image_bytes_f32_with_info};
+use shade_lib::crop::{self, CropAspectRatioPreset, FrameResizeHandle};
+use shade_lib::curve::{self, ControlPoint, CurveRange};
+use shade_lib::geometry::FrameRect;
 use shade_lib::{PreviewCrop, Renderer};
 use std::cell::RefCell;
 use std::collections::HashMap;

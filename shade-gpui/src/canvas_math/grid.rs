@@ -1,7 +1,7 @@
 //! Multi-level world grid from `grid.ts`, emitted as screen-space line specs.
 
-use crate::js_round;
-use crate::types::{Color, Point, Size, WorldTransform};
+use shade_lib::js_round;
+use super::types::{Color, Point, Size, WorldTransform};
 
 pub const DEFAULT_GRID_SIZE: f64 = 40.0;
 /// `rgba(255,255,255,0.08)`

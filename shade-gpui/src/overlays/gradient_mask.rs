@@ -2,7 +2,7 @@
 //! the selected layer's gradient mask is selected.
 
 use gpui::{hsla, App, BorderStyle, Context, CursorStyle, Window};
-use shade_canvas::types::Point;
+use crate::canvas_math::types::Point;
 
 use super::{disc, ring, stroke, Overlay, OverlayView, Pointer};
 use crate::canvas::Tool;

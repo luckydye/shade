@@ -2,8 +2,8 @@
 //! `editor-store.ts`. Frames may extend beyond the source image; nothing is
 //! clamped to the canvas.
 
+use crate::geometry::{FrameRect, Point};
 use crate::js_round;
-use crate::types::{FrameRect, Point};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

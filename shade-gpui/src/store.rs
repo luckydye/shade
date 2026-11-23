@@ -15,7 +15,7 @@ use shade_app::editor::{LayerInfoResponse, LayerStackInfo};
 use shade_app::media::MediaItem;
 use shade_app::media_libraries::MediaLibrary;
 use shade_app::{AppEvent, PreviewFrame};
-use shade_canvas::types::{Point, Rect, Size, ViewportCamera};
+use crate::canvas_math::types::{Point, Rect, Size, ViewportCamera};
 
 use gpui_component::notification::NotificationType;
 

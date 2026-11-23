@@ -2,7 +2,7 @@
 //! velocity-driven widths, Catmull-Rom -> cubic bezier fitting, and the
 //! screen-space variable-width outline (as data; painting is up to the caller).
 
-use crate::types::{Color, Point, WorldTransform};
+use super::types::{Color, Point, WorldTransform};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]

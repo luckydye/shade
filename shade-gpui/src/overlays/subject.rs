@@ -3,7 +3,7 @@
 //! replaces it on every pick); the shared mask overlay paints the tint.
 
 use gpui::{Context, CursorStyle, MouseButton};
-use shade_canvas::types::Point;
+use crate::canvas_math::types::Point;
 
 use super::{Overlay, OverlayView, Pointer};
 use crate::store::Store;

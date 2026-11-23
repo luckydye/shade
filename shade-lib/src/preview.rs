@@ -20,7 +20,12 @@ pub struct PreviewViewport {
 
 /// `Interactive` runs every op at output resolution. `Final` pre-applies the
 /// leading ops of the first adjustment layer at source resolution (matches export).
-pub use shade_canvas::view::PreviewQuality;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PreviewQuality {
+    Interactive,
+    Final,
+}
 
 /// Rectangle in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

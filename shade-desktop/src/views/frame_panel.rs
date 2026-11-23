@@ -10,8 +10,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Sizable};
-use shade_canvas::layer_transform::ImageTransform;
-use shade_canvas::types::Rect;
+use shade_gpui::canvas_math::layer_transform::ImageTransform;
+use shade_lib::geometry::Rect;
 
 use shade_gpui::store::Store;
 use shade_gpui::theme::{Style, FONT_SIZE_SM};

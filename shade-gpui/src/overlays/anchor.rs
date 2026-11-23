@@ -9,7 +9,7 @@
 //! on the child that lands there (each 0, 0.5 or 1).
 
 use gpui::{div, prelude::*, px, AnyElement, Div};
-use shade_canvas::types::{Point, Rect};
+use crate::canvas_math::types::{Point, Rect};
 
 use super::OverlayView;
 
