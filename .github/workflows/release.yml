@@ -64,6 +64,7 @@ jobs:
           cp target/release/Shade.exe "$STAGE/"
           find "$(cygpath -u "$ORT_DIR")" -maxdepth 1 -name '*.dll' -exec cp {} "$STAGE/" \;
           ls "$STAGE"
+          [[ -f "$STAGE/DirectML.dll" ]] || { echo "DirectML.dll missing from $ORT_DIR" >&2; exit 1; }
           (cd "$RUNNER_TEMP" && 7z a "$GITHUB_WORKSPACE/Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip" Shade)
 
       - uses: actions/upload-artifact@v4

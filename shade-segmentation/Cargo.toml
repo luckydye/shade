@@ -6,4 +6,5 @@ edition = "2021"
 [dependencies]
 anyhow = { workspace = true }
 image = { workspace = true }
-ort = { version = "2.0.0-rc.9", features = ["download-binaries"] }
+# ort's defaults minus `copy-dylibs`, whose build script crashes with cargo's new build-dir layout.
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "api-24"] }

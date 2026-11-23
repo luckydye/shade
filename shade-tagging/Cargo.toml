@@ -10,12 +10,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 
+# ort's defaults minus `copy-dylibs`, whose build script crashes with cargo's new build-dir layout.
 [target.'cfg(not(target_os = "windows"))'.dependencies]
-ort = { version = "2.0.0-rc.9", features = ["download-binaries", "ndarray", "cuda", "coreml"] }
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "api-24", "cuda", "coreml"] }
 
 # No CUDA on Windows: its provider DLLs would add several hundred MB to the release.
 [target.'cfg(target_os = "windows")'.dependencies]
-ort = { version = "2.0.0-rc.9", features = ["download-binaries", "ndarray"] }
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "api-24"] }
 
 [dev-dependencies]
 libsql = "0.6"
