@@ -55,12 +55,21 @@ jobs:
 
       - name: Package
         shell: bash
-        run: cp target/release/Shade.exe Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.exe
+        run: |
+          # ONNX Runtime's DLLs sit in ort's download cache; its build script reports that folder as a link search path.
+          ORT_DIR="$(find target/release/build -path '*ort-sys*' -name output -exec sed -n 's/^cargo:rustc-link-search=native=//p' {} + | head -1)"
+          [[ -n "$ORT_DIR" ]] || { echo "ort-sys build output has no link search path" >&2; exit 1; }
+          STAGE="$RUNNER_TEMP/Shade"
+          mkdir -p "$STAGE"
+          cp target/release/Shade.exe "$STAGE/"
+          find "$(cygpath -u "$ORT_DIR")" -maxdepth 1 -name '*.dll' -exec cp {} "$STAGE/" \;
+          ls "$STAGE"
+          (cd "$RUNNER_TEMP" && 7z a "$GITHUB_WORKSPACE/Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip" Shade)
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.exe
+          path: Shade-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip
 
   publish:
     needs: [build-macos, build-windows]
