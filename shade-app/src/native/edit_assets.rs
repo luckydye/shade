@@ -3,10 +3,7 @@
 //! the content-addressed `edit_assets` table. In memory, in presets and on the
 //! clipboard, edits keep that data inline; only stored rows refer to assets.
 
-use crate::editor::{
-    ensure_no_base_image_layer, image_layer_assets, parse_layer_data, PersistedEditVersion,
-    PersistedLayerData,
-};
+use crate::editor::{parse_layer_data, EditData, PersistedEditVersion};
 use crate::native::app::App;
 use shade_io::edit_assets::{
     asset_hash, get_edit_assets, has_edit_asset, put_edit_asset, EditAsset,
@@ -25,7 +22,7 @@ pub struct ExtractedAsset {
 /// Move brush/subject mask PNGs and uploaded font files out of `data`,
 /// recording their hashes in `mask_assets` / `font_assets`. Added image
 /// layers already refer to their asset.
-pub fn extract_assets(data: &mut PersistedLayerData) -> Vec<ExtractedAsset> {
+pub fn extract_assets(data: &mut EditData) -> Vec<ExtractedAsset> {
     let mut assets = Vec::new();
     for (id, params) in data.mask_params.iter_mut() {
         let (MaskParams::Brush { pixels, .. } | MaskParams::Subject { pixels, .. }) = params
@@ -56,13 +53,13 @@ pub fn extract_assets(data: &mut PersistedLayerData) -> Vec<ExtractedAsset> {
 
 /// Every asset hash `data` refers to: moved-out masks and fonts, added image
 /// layers.
-pub fn referenced_assets(data: &PersistedLayerData) -> Vec<String> {
+pub fn referenced_assets(data: &EditData) -> Vec<String> {
     let mut hashes: Vec<String> = data
         .mask_assets
         .values()
         .chain(data.font_assets.values())
         .cloned()
-        .chain(image_layer_assets(&data.layers).into_iter().map(|(_, hash)| hash))
+        .chain(data.image_layer_assets().into_iter().map(|(_, hash)| hash))
         .collect();
     hashes.sort();
     hashes.dedup();
@@ -73,7 +70,7 @@ pub fn referenced_assets(data: &PersistedLayerData) -> Vec<String> {
 /// missing asset: a missing mask becomes an empty mask (its layer shows
 /// nowhere rather than everywhere), a missing font falls back to the default.
 pub fn restore_assets(
-    data: &mut PersistedLayerData,
+    data: &mut EditData,
     assets: &HashMap<String, EditAsset>,
 ) -> Vec<String> {
     let mut errors = Vec::new();
@@ -140,8 +137,8 @@ async fn decode_asset_image(asset: &EditAsset) -> Result<FloatImage, String> {
 
 impl App {
     /// `data` as an `edit_versions` row: its binary data goes to edit assets.
-    pub async fn store_layer_data(&self, mut data: PersistedLayerData) -> Result<String, String> {
-        ensure_no_base_image_layer(&data.layers)?;
+    pub async fn store_layer_data(&self, mut data: EditData) -> Result<String, String> {
+        data.ensure_no_base_image().map_err(|e| e.to_string())?;
         let assets = extract_assets(&mut data);
         let json = serde_json::to_string(&data).map_err(|e| e.to_string())?;
         let conn = self.library_db_conn().await;
@@ -163,7 +160,7 @@ impl App {
         layers_json: &str,
     ) -> Result<PersistedEditVersion, String> {
         let mut data = parse_layer_data(layers_json)?;
-        ensure_no_base_image_layer(&data.layers)?;
+        data.ensure_no_base_image().map_err(|e| e.to_string())?;
         let hashes = referenced_assets(&data);
         let assets = {
             let conn = self.library_db_conn().await;
@@ -171,7 +168,7 @@ impl App {
         };
         let mut errors = restore_assets(&mut data, &assets);
         let mut images = HashMap::new();
-        for (texture_id, hash) in image_layer_assets(&data.layers) {
+        for (texture_id, hash) in data.image_layer_assets() {
             // The open document may hold these pixels already.
             let cached = self.editor().image_sources.get(&texture_id).cloned();
             if let Some(image) = cached {
@@ -236,7 +233,7 @@ impl App {
         &self,
         p2p: &LocalPeerDiscovery,
         peer_endpoint_id: &str,
-        data: &PersistedLayerData,
+        data: &EditData,
     ) -> Result<(), String> {
         for hash in referenced_assets(data) {
             let stored = has_edit_asset(&*self.library_db_conn().await, &hash).await?;
@@ -269,7 +266,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::edit_layer_data;
     use shade_lib::{LayerStack, MaskData};
 
     fn stack_with_mask_and_font() -> LayerStack {
@@ -298,8 +294,8 @@ mod tests {
 
     #[test]
     fn extract_then_restore_round_trips_masks_and_fonts() {
-        let original = edit_layer_data(&stack_with_mask_and_font());
-        let mut stored = edit_layer_data(&stack_with_mask_and_font());
+        let original = stack_with_mask_and_font().edit_data();
+        let mut stored = stack_with_mask_and_font().edit_data();
         let assets = extract_assets(&mut stored);
         assert_eq!(assets.len(), 2, "one mask and one font move out");
         assert!(stored.fonts.values().all(|font| font.blob.is_empty()));
@@ -324,7 +320,7 @@ mod tests {
 
     #[test]
     fn missing_assets_become_empty_mask_and_dropped_font() {
-        let mut stored = edit_layer_data(&stack_with_mask_and_font());
+        let mut stored = stack_with_mask_and_font().edit_data();
         extract_assets(&mut stored);
         let errors = restore_assets(&mut stored, &HashMap::new());
         assert_eq!(errors.len(), 2);

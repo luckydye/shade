@@ -1,5 +1,6 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
+use shade_lib::document::Edit;
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseParams,
     GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
@@ -44,191 +45,83 @@ pub struct EditParams {
     pub denoise_mode: Option<u32>,
 }
 impl EditorState {
+    /// Set the op `params.op` of adjustment layer `params.layer_idx` from
+    /// `params`. Fields `params` leaves out take their neutral values, except
+    /// for grain, which keeps the current ones.
     pub fn apply_edit(&mut self, params: EditParams) -> Result<(), String> {
-        if params.layer_idx >= self.stack.layers.len() {
-            return Err("layer index out of bounds".into());
-        }
-        let layer = &mut self.stack.layers[params.layer_idx];
-        match &mut layer.layer {
-            shade_lib::Layer::Adjustment { ops } => {
-                match params.op.as_str() {
-                    "tone" => {
-                        let next = AdjustmentOp::Tone(ToneParams {
-                            exposure: params.exposure.unwrap_or(0.0),
-                            contrast: params.contrast.unwrap_or(0.0),
-                            blacks: params.blacks.unwrap_or(0.0),
-                            whites: params.whites.unwrap_or(0.0),
-                            highlights: params.highlights.unwrap_or(0.0),
-                            shadows: params.shadows.unwrap_or(0.0),
-                            gamma: params.gamma.unwrap_or(1.0),
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Tone(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "color" => {
-                        let next = AdjustmentOp::Color(ColorParams {
-                            saturation: params.saturation.unwrap_or(1.0),
-                            vibrancy: params.vibrancy.unwrap_or(0.0),
-                            temperature: params.temperature.unwrap_or(0.0),
-                            tint: params.tint.unwrap_or(0.0),
-                            lift: params.color_lift.unwrap_or_default(),
-                            gamma: params.color_gamma.unwrap_or_default(),
-                            gain: params.color_gain.unwrap_or_default(),
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Color(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "curves" => {
-                        let curve_points =
-                            params.curve_points.ok_or("missing curve_points")?;
-                        let next = AdjustmentOp::Curves(CurveParams {
-                            control_points: curve_points,
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Curves(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "ls_curve" => {
-                        let curve_points =
-                            params.curve_points.ok_or("missing curve_points")?;
-                        let next = AdjustmentOp::LsCurve(CurveParams {
-                            control_points: curve_points,
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::LsCurve(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "vignette" => {
-                        let next = AdjustmentOp::Vignette(VignetteParams {
-                            amount: params.vignette_amount.unwrap_or(0.0),
-                            ..Default::default()
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Vignette(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "sharpen" => {
-                        let next = AdjustmentOp::Sharpen(SharpenParams {
-                            amount: params.sharpen_amount.unwrap_or(0.0),
-                            threshold: 0.1,
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Sharpen(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "grain" => {
-                        let existing = ops
-                            .iter()
-                            .find_map(|op| {
-                                if let AdjustmentOp::Grain(p) = op {
-                                    Some(*p)
-                                } else {
-                                    None
-                                }
-                            })
-                            .unwrap_or_default();
-                        let next = AdjustmentOp::Grain(GrainParams {
-                            amount: params.grain_amount.unwrap_or(existing.amount),
-                            size: params.grain_size.unwrap_or(existing.size),
-                            ..existing
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Grain(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "glow" => {
-                        let next = AdjustmentOp::Glow(GlowParams {
-                            amount: params.glow_amount.unwrap_or(0.0),
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Glow(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "hsl" => {
-                        let next = AdjustmentOp::Hsl(HslParams {
-                            red_hue: params.red_hue.unwrap_or(0.0),
-                            red_sat: params.red_sat.unwrap_or(0.0),
-                            red_lum: params.red_lum.unwrap_or(0.0),
-                            green_hue: params.green_hue.unwrap_or(0.0),
-                            green_sat: params.green_sat.unwrap_or(0.0),
-                            green_lum: params.green_lum.unwrap_or(0.0),
-                            blue_hue: params.blue_hue.unwrap_or(0.0),
-                            blue_sat: params.blue_sat.unwrap_or(0.0),
-                            blue_lum: params.blue_lum.unwrap_or(0.0),
-                        });
-                        if let Some(op) =
-                            ops.iter_mut().find(|op| matches!(op, AdjustmentOp::Hsl(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    "denoise" => {
-                        let next = AdjustmentOp::Denoise(DenoiseParams {
-                            luma_strength: params.denoise_luma_strength.unwrap_or(0.0),
-                            chroma_strength: params
-                                .denoise_chroma_strength
-                                .unwrap_or(0.0),
-                            mode: params.denoise_mode.unwrap_or(0),
-                        });
-                        if let Some(op) = ops
-                            .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Denoise(_)))
-                        {
-                            *op = next;
-                        } else {
-                            ops.push(next);
-                        }
-                    }
-                    _ => return Err(format!("unknown op: {}", params.op)),
-                }
-                self.stack.generation += 1;
+        let layer = self.layer_id(params.layer_idx)?;
+        let shade_lib::Layer::Adjustment { ops } = &self.doc.stack().layers[params.layer_idx].layer
+        else {
+            return Err("target layer is not editable by apply_edit".into());
+        };
+        let op = match params.op.as_str() {
+            "tone" => AdjustmentOp::Tone(ToneParams {
+                exposure: params.exposure.unwrap_or(0.0),
+                contrast: params.contrast.unwrap_or(0.0),
+                blacks: params.blacks.unwrap_or(0.0),
+                whites: params.whites.unwrap_or(0.0),
+                highlights: params.highlights.unwrap_or(0.0),
+                shadows: params.shadows.unwrap_or(0.0),
+                gamma: params.gamma.unwrap_or(1.0),
+            }),
+            "color" => AdjustmentOp::Color(ColorParams {
+                saturation: params.saturation.unwrap_or(1.0),
+                vibrancy: params.vibrancy.unwrap_or(0.0),
+                temperature: params.temperature.unwrap_or(0.0),
+                tint: params.tint.unwrap_or(0.0),
+                lift: params.color_lift.unwrap_or_default(),
+                gamma: params.color_gamma.unwrap_or_default(),
+                gain: params.color_gain.unwrap_or_default(),
+            }),
+            "curves" => AdjustmentOp::Curves(CurveParams {
+                control_points: params.curve_points.ok_or("missing curve_points")?,
+            }),
+            "ls_curve" => AdjustmentOp::LsCurve(CurveParams {
+                control_points: params.curve_points.ok_or("missing curve_points")?,
+            }),
+            "vignette" => AdjustmentOp::Vignette(VignetteParams {
+                amount: params.vignette_amount.unwrap_or(0.0),
+                ..Default::default()
+            }),
+            "sharpen" => AdjustmentOp::Sharpen(SharpenParams {
+                amount: params.sharpen_amount.unwrap_or(0.0),
+                threshold: 0.1,
+            }),
+            "grain" => {
+                let existing = ops
+                    .iter()
+                    .find_map(|op| match op {
+                        AdjustmentOp::Grain(p) => Some(*p),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                AdjustmentOp::Grain(GrainParams {
+                    amount: params.grain_amount.unwrap_or(existing.amount),
+                    size: params.grain_size.unwrap_or(existing.size),
+                    ..existing
+                })
             }
-            _ => return Err("target layer is not editable by apply_edit".into()),
-        }
-        Ok(())
+            "glow" => AdjustmentOp::Glow(GlowParams {
+                amount: params.glow_amount.unwrap_or(0.0),
+            }),
+            "hsl" => AdjustmentOp::Hsl(HslParams {
+                red_hue: params.red_hue.unwrap_or(0.0),
+                red_sat: params.red_sat.unwrap_or(0.0),
+                red_lum: params.red_lum.unwrap_or(0.0),
+                green_hue: params.green_hue.unwrap_or(0.0),
+                green_sat: params.green_sat.unwrap_or(0.0),
+                green_lum: params.green_lum.unwrap_or(0.0),
+                blue_hue: params.blue_hue.unwrap_or(0.0),
+                blue_sat: params.blue_sat.unwrap_or(0.0),
+                blue_lum: params.blue_lum.unwrap_or(0.0),
+            }),
+            "denoise" => AdjustmentOp::Denoise(DenoiseParams {
+                luma_strength: params.denoise_luma_strength.unwrap_or(0.0),
+                chroma_strength: params.denoise_chroma_strength.unwrap_or(0.0),
+                mode: params.denoise_mode.unwrap_or(0),
+            }),
+            _ => return Err(format!("unknown op: {}", params.op)),
+        };
+        self.edit(Edit::SetAdjustment { layer, op }).map(drop)
     }
 }

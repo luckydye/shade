@@ -1,7 +1,5 @@
 use crate::editor::presets::bundled_preset_json;
-use crate::editor::{
-    edit_layer_data, ensure_masks_restored, PresetFile, BUNDLED_PRESETS,
-};
+use crate::editor::{ensure_masks_restored, Preset, BUNDLED_PRESETS};
 use crate::native::app::App;
 use crate::native::events::AppEvent;
 use crate::native::snapshots::EditSnapshotInfo;
@@ -39,7 +37,7 @@ pub fn user_preset_info(name: &str, created_at: i64) -> PresetInfo {
 }
 
 impl App {
-    pub fn read_preset_file(&self, name: &str) -> Result<PresetFile, String> {
+    pub fn read_preset_file(&self, name: &str) -> Result<Preset, String> {
         let path = self.paths.preset_file_path(name)?;
         let json = if path.exists() {
             std::fs::read_to_string(&path).map_err(|e| e.to_string())?
@@ -48,7 +46,7 @@ impl App {
         } else {
             return Err(format!("preset not found: {}", name.trim()));
         };
-        PresetFile::parse(&json)
+        Preset::parse(&json).map_err(|e| e.to_string())
     }
     pub fn list_presets(&self) -> Result<Vec<PresetInfo>, String> {
         let dir = self.paths.presets_dir();
@@ -100,14 +98,14 @@ impl App {
     }
     /// Save the current edits as a user preset.
     pub fn save_preset(&self, name: &str) -> Result<PresetInfo, String> {
-        let file = PresetFile::from_layer_data(edit_layer_data(&self.editor().stack));
+        let file = Preset::from_edit_data(self.editor().doc.edit_data());
         let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
         let path = self.write_preset_json(name, &json)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(user_preset_info(name, file_created_at_millis(&path)))
     }
     pub fn save_preset_from_json(&self, name: &str, json: &str) -> Result<(), String> {
-        let _file: PresetFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let _file: Preset = serde_json::from_str(json).map_err(|e| e.to_string())?;
         self.write_preset_json(name, json)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(())
@@ -143,7 +141,7 @@ impl App {
         // Presets carry their masks and fonts inline.
         let version = self.load_stored_version(String::new(), &layers_json).await?;
         Ok(Some(
-            serde_json::to_string(&PresetFile::from_layer_data(version.data))
+            serde_json::to_string(&Preset::from_edit_data(version.data))
                 .map_err(|e| e.to_string())?,
         ))
     }
@@ -191,24 +189,15 @@ impl App {
     }
     /// The open document's edits as preset JSON (copy edits).
     pub fn current_preset_json(&self) -> Result<String, String> {
-        let file = PresetFile::from_layer_data(edit_layer_data(&self.editor().stack));
+        let file = Preset::from_edit_data(self.editor().doc.edit_data());
         serde_json::to_string(&file).map_err(|e| e.to_string())
     }
     /// Replace the open document's edits with preset JSON (paste edits).
     pub async fn apply_preset_json(&self, json: &str) -> Result<(), String> {
-        self.apply_preset_file(PresetFile::parse(json)?).await
+        self.apply_preset_file(Preset::parse(json).map_err(|e| e.to_string())?).await
     }
-    pub async fn apply_preset_file(&self, file: PresetFile) -> Result<(), String> {
-        let mask_errors = self
-            .edit(|st| {
-                st.replace_edit_layers(
-                    file.layers,
-                    &file.mask_params,
-                    &file.fonts,
-                    "cannot load a preset without a loaded image",
-                )
-            })
-            .await?;
+    pub async fn apply_preset_file(&self, file: Preset) -> Result<(), String> {
+        let mask_errors = self.edit(|st| st.apply_preset(file)).await?;
         ensure_masks_restored(mask_errors)
     }
     /// Apply the preset to the open document as a new snapshot.
@@ -217,12 +206,7 @@ impl App {
         name: &str,
     ) -> Result<EditSnapshotInfo, String> {
         let file = self.read_preset_file(name)?;
-        let mask_errors = self.editor().replace_edit_layers(
-            file.layers,
-            &file.mask_params,
-            &file.fonts,
-            "cannot apply a preset without a loaded image",
-        )?;
+        let mask_errors = self.editor().apply_preset(file)?;
         let id = self.save_new_snapshot().await?;
         self.broadcast_layer_stack();
         ensure_masks_restored(mask_errors)?;
@@ -234,7 +218,7 @@ impl App {
         items: Vec<BatchPresetItem>,
         name: &str,
     ) -> Result<u32, String> {
-        let data = self.read_preset_file(name)?.to_layer_data();
+        let data = self.read_preset_file(name)?.to_edit_data();
         let mut count = 0u32;
         for item in items {
             let fingerprint = match item.fingerprint {

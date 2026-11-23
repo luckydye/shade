@@ -477,7 +477,7 @@ impl App {
                     st.delete_layer(DeleteLayerParams { layer_idx })
                 })
                 .await?;
-                Ok(json!({ "layerCount": self.editor().stack.layers.len() }))
+                Ok(json!({ "layerCount": self.editor().doc.stack().layers.len() }))
             }
             "move_layer" => {
                 let params = MoveLayerParams {
@@ -548,11 +548,11 @@ impl App {
             }
             "set_frame" | "set_crop_rect" => {
                 let frame = self.edit(|st| {
-                    let current = st.stack.frame.unwrap_or(shade_lib::Frame {
+                    let current = st.doc.stack().frame.unwrap_or(shade_lib::Frame {
                         x: 0.0,
                         y: 0.0,
-                        width: st.canvas_width as f32,
-                        height: st.canvas_height as f32,
+                        width: st.doc.width() as f32,
+                        height: st.doc.height() as f32,
                     });
                     let value = |key, current: f32| {
                         optional_number(&args, key).map(|v| v.map_or(current, |v| v as f32))
@@ -623,9 +623,9 @@ impl App {
                 };
                 self.edit(|st| {
                     require_adjustment_layer(st, layer_idx)?;
-                    let mask = st.stack.layers[layer_idx].mask;
+                    let mask = st.doc.stack().layers[layer_idx].mask;
                     let is_brush = mask
-                        .and_then(|id| st.stack.mask_params.get(&id))
+                        .and_then(|id| st.doc.stack().mask_params.get(&id))
                         .is_some_and(|params| matches!(params, shade_lib::MaskParams::Brush { .. }));
                     if !is_brush {
                         return Err("target layer does not have a brush mask".into());
@@ -663,7 +663,7 @@ pub fn layer_kind(
     st: &crate::editor::EditorState,
     layer_idx: usize,
 ) -> Result<&shade_lib::Layer, String> {
-    st.stack
+    st.doc.stack()
         .layers
         .get(layer_idx)
         .map(|entry| &entry.layer)

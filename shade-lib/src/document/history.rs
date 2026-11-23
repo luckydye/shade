@@ -1,15 +1,16 @@
-//! Undo / redo over whole layer-stack snapshots (port of
-//! `shade-web/src/ui/utils/history.ts`). Changes recorded within
+//! Undo / redo over whole layer-stack snapshots. Changes recorded within
 //! [`HISTORY_MERGE_MS`] of the previous change merge into one step, so a
 //! slider drag undoes as a unit. Pure: the caller supplies the clock.
 
-use shade_lib::LayerStack;
+use crate::LayerStack;
 
+/// Changes recorded closer together than this merge into one undo step.
 pub const HISTORY_MERGE_MS: f64 = 500.0;
+/// Undo steps kept.
 pub const HISTORY_LIMIT: usize = 100;
 
 #[derive(Default)]
-pub struct History {
+pub(crate) struct History {
     pub undo: Vec<LayerStack>,
     pub redo: Vec<LayerStack>,
     /// The state the document is in, as last recorded or restored.
@@ -101,10 +102,12 @@ impl History {
     }
 
     /// Write `current` into `stack` under a fresh generation, so renderer
-    /// caches and change detection see the restore as a new state.
+    /// caches and change detection see the restore as a new state. Layer ids
+    /// handed out since stay used: a restored stack never reissues them.
     pub fn restore_current(&mut self, stack: &mut LayerStack) {
         let current = self.current.as_mut().expect("history has a current state");
         current.generation = stack.generation + 1;
+        current.next_layer_id = current.next_layer_id.max(stack.next_layer_id);
         *stack = current.clone();
         self.last_change_ms = None;
     }

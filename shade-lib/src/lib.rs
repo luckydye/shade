@@ -3,7 +3,8 @@
 //!
 //! - **Document**: [`LayerStack`] holds [`Layer`]s — images, adjustment layers
 //!   ([`AdjustmentOp`]), text and groups — with masks, blend modes and an
-//!   output [`Frame`]. It serializes with serde.
+//!   output [`Frame`]. [`document::Document`] changes it through
+//!   [`document::Edit`]s, with undo, and saves it as [`document::EditData`].
 //! - **Pixels**: [`FloatImage`] is RGBA `f32` in the ACEScct working space.
 //!   Convert with [`to_acescct_f32`] / [`from_acescct_f32`].
 //! - **Rendering**: [`Renderer::render_stack`] renders the whole canvas;
@@ -45,6 +46,7 @@ mod context;
 pub mod crop;
 pub mod curve;
 mod denoise;
+pub mod document;
 pub mod error;
 pub mod geometry;
 mod pipeline;
@@ -751,9 +753,21 @@ pub enum LayerPrecision {
     Full,
 }
 
+/// Stable identity of a layer. Unlike its index it survives edits, moves and
+/// saving; unique within a [`LayerStack`].
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct LayerId(pub u64);
+
 /// A layer entry in the edit graph with compositing metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerEntry {
+    // @deprecated `serde(default)`: layers saved before layer ids load with id
+    // 0 and get a fresh one from `LayerStack::assign_layer_ids`.
+    #[serde(default)]
+    pub id: LayerId,
     pub layer: Layer,
     #[serde(default)]
     pub name: Option<String>,
@@ -770,6 +784,24 @@ pub struct LayerEntry {
     /// documents saved before layer groups have no groups.
     #[serde(default)]
     pub grouped: bool,
+}
+
+impl LayerEntry {
+    /// A visible, unmasked, ungrouped `layer` at full opacity.
+    pub fn new(id: LayerId, layer: Layer) -> Self {
+        Self {
+            id,
+            layer,
+            name: None,
+            precision: LayerPrecision::Half,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            mask: None,
+            mask_inverted: false,
+            visible: true,
+            grouped: false,
+        }
+    }
 }
 
 /// Smallest deterministic [`FontId`]. Font ids are stored as JavaScript numbers
@@ -815,6 +847,9 @@ pub struct LayerStack {
     /// compatibility with documents serialized before text layers existed.
     #[serde(default)]
     pub fonts: HashMap<FontId, FontEntry>,
+    /// The last [`LayerId`] handed out.
+    #[serde(default)]
+    next_layer_id: u64,
 }
 
 impl LayerStack {
@@ -823,45 +858,57 @@ impl LayerStack {
         Self::default()
     }
 
-    /// Append an adjustment layer applying `ops` in order. Returns the layer index.
-    pub fn add_adjustment_layer(&mut self, ops: Vec<AdjustmentOp>) -> usize {
-        let idx = self.layers.len();
+    /// A fresh id for a new layer of this stack.
+    pub fn new_layer_id(&mut self) -> LayerId {
+        self.next_layer_id += 1;
+        LayerId(self.next_layer_id)
+    }
+
+    /// Index of layer `id`.
+    pub fn layer_index(&self, id: LayerId) -> Option<usize> {
+        self.layers.iter().position(|entry| entry.id == id)
+    }
+
+    /// Give every layer without an id, or with one an earlier layer already
+    /// has, a fresh id. Call after adding layers from elsewhere (a saved
+    /// document, a preset).
+    pub fn assign_layer_ids(&mut self) {
+        let max = self.layers.iter().map(|entry| entry.id.0).max().unwrap_or(0);
+        self.next_layer_id = self.next_layer_id.max(max);
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..self.layers.len() {
+            let id = self.layers[i].id;
+            if id == LayerId(0) || !seen.insert(id) {
+                self.layers[i].id = self.new_layer_id();
+                seen.insert(self.layers[i].id);
+            }
+        }
+    }
+
+    fn push_layer(&mut self, layer: Layer, name: Option<String>) -> usize {
+        let id = self.new_layer_id();
         self.layers.push(LayerEntry {
-            layer: Layer::Adjustment { ops },
-            name: None,
-            precision: LayerPrecision::Half,
-            blend_mode: BlendMode::Normal,
-            opacity: 1.0,
-            mask: None,
-            mask_inverted: false,
-            visible: true,
-            grouped: false,
+            name,
+            ..LayerEntry::new(id, layer)
         });
         self.generation += 1;
-        idx
+        self.layers.len() - 1
+    }
+
+    /// Append an adjustment layer applying `ops` in order. Returns the layer index.
+    pub fn add_adjustment_layer(&mut self, ops: Vec<AdjustmentOp>) -> usize {
+        self.push_layer(Layer::Adjustment { ops }, None)
     }
 
     /// Append an image layer showing the source registered under `texture_id`.
     /// Returns the layer index.
     pub fn add_image_layer(&mut self, texture_id: TextureId) -> usize {
-        let idx = self.layers.len();
-        self.layers.push(LayerEntry {
-            layer: Layer::Image {
-                texture_id,
-                transform: AffineTransform::identity(),
-                asset: None,
-            },
-            name: None,
-            precision: LayerPrecision::Half,
-            blend_mode: BlendMode::Normal,
-            opacity: 1.0,
-            mask: None,
-            mask_inverted: false,
-            visible: true,
-            grouped: false,
-        });
-        self.generation += 1;
-        idx
+        let layer = Layer::Image {
+            texture_id,
+            transform: AffineTransform::identity(),
+            asset: None,
+        };
+        self.push_layer(layer, None)
     }
 
     /// Add an image layer backed by edit asset `asset` on top of the stack.
@@ -872,24 +919,12 @@ impl LayerStack {
         transform: AffineTransform,
         name: Option<String>,
     ) -> usize {
-        let idx = self.layers.len();
-        self.layers.push(LayerEntry {
-            layer: Layer::Image {
-                texture_id,
-                transform,
-                asset: Some(asset),
-            },
-            name,
-            precision: LayerPrecision::Half,
-            blend_mode: BlendMode::Normal,
-            opacity: 1.0,
-            mask: None,
-            mask_inverted: false,
-            visible: true,
-            grouped: false,
-        });
-        self.generation += 1;
-        idx
+        let layer = Layer::Image {
+            texture_id,
+            transform,
+            asset: Some(asset),
+        };
+        self.push_layer(layer, name)
     }
 
     /// The output region in source-image coordinates, resolving `None` to the
@@ -978,24 +1013,12 @@ impl LayerStack {
     /// Add a text layer referencing a font already registered via [`Self::add_font`].
     /// Returns the layer index.
     pub fn add_text_layer(&mut self, content: TextContent, style: TextStyle) -> usize {
-        let idx = self.layers.len();
-        self.layers.push(LayerEntry {
-            layer: Layer::Text {
-                content,
-                style,
-                transform: AffineTransform::default(),
-            },
-            name: None,
-            precision: LayerPrecision::Half,
-            blend_mode: BlendMode::Normal,
-            opacity: 1.0,
-            mask: None,
-            mask_inverted: false,
-            visible: true,
-            grouped: false,
-        });
-        self.generation += 1;
-        idx
+        let layer = Layer::Text {
+            content,
+            style,
+            transform: AffineTransform::default(),
+        };
+        self.push_layer(layer, None)
     }
 
     /// Register the always-embedded fallback font (Inter) if absent, mark it a

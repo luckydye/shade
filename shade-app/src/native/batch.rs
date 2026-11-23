@@ -1,6 +1,4 @@
-use crate::editor::{
-    build_persisted_layer_stack, persisted_sources, texture_id_for_fingerprint,
-};
+use crate::editor::{persisted_sources, texture_id_for_fingerprint};
 use crate::native::app::App;
 use crate::native::peer_sync::delete_edit_version;
 use crate::native::events::AppEvent;
@@ -108,12 +106,10 @@ impl App {
             let canvas_width = opened.image.width;
             let canvas_height = opened.image.height;
             let stack = match &persisted {
-                Some(p) => build_persisted_layer_stack(
-                    texture_id,
-                    canvas_width,
-                    canvas_height,
-                    p,
-                )?,
+                Some(p) => p
+                    .data
+                    .build_stack(texture_id, canvas_width, canvas_height)
+                    .map_err(|e| e.to_string())?,
                 None => {
                     let mut stack = LayerStack::new();
                     stack.add_image_layer(texture_id);

@@ -1,9 +1,9 @@
-//! Pure document core: editor state and every layer-stack mutation. No I/O,
-//! no async; hosts (the native [`crate::App`], later shade-wasm) wrap these
+//! The hosts' editor state: the open [`shade_lib::document::Document`] plus
+//! what the hosts track around it, driven through the index-based protocols
+//! of the native app and the web worker. No I/O, no async; hosts wrap these
 //! with persistence and change notification.
 
 pub mod edit_apply;
-pub mod history;
 pub mod layers;
 pub mod masks;
 pub mod presets;
@@ -11,9 +11,9 @@ pub mod state;
 pub mod text_layers;
 
 pub use edit_apply::EditParams;
-pub use history::History;
 pub use layers::*;
 pub use masks::*;
-pub use presets::{PresetFile, BUNDLED_PRESETS};
+pub use presets::{bundled_preset_json, BUNDLED_PRESETS};
+pub use shade_lib::document::{EditData, Preset};
 pub use state::*;
 pub use text_layers::*;

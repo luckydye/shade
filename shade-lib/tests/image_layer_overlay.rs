@@ -59,17 +59,11 @@ fn group_from(stack: &mut LayerStack, first: usize) {
     for entry in &mut stack.layers[first..] {
         entry.grouped = true;
     }
-    stack.layers.push(shade_lib::LayerEntry {
-        layer: shade_lib::Layer::Group { collapsed: false },
-        name: None,
-        precision: shade_lib::LayerPrecision::Half,
-        blend_mode: shade_lib::BlendMode::Normal,
-        opacity: 1.0,
-        mask: None,
-        mask_inverted: false,
-        visible: true,
-        grouped: false,
-    });
+    let id = stack.new_layer_id();
+    stack.layers.push(shade_lib::LayerEntry::new(
+        id,
+        shade_lib::Layer::Group { collapsed: false },
+    ));
 }
 
 async fn render(

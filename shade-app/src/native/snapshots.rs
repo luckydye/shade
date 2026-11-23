@@ -1,6 +1,4 @@
-use crate::editor::{
-    edit_layer_data, ensure_masks_restored, PersistedEditVersion, PersistedLayerData,
-};
+use crate::editor::{ensure_masks_restored, EditData, PersistedEditVersion};
 use crate::native::app::App;
 use crate::native::events::AppEvent;
 use serde::{Deserialize, Serialize};
@@ -205,7 +203,7 @@ impl App {
         source_name: Option<&str>,
         id: Option<&str>,
         peer_origin: Option<&str>,
-        data: PersistedLayerData,
+        data: EditData,
     ) -> Result<String, String> {
         let layers_json = self.store_layer_data(data).await?;
         self.register_image_source(fingerprint, source_name).await?;
@@ -240,7 +238,7 @@ impl App {
             (
                 fingerprint,
                 st.current_image_source.clone(),
-                edit_layer_data(&st.stack),
+                st.doc.edit_data(),
                 st.current_snapshot_id.clone(),
             )
         };
@@ -288,7 +286,7 @@ impl App {
             (
                 fingerprint,
                 st.current_image_source.clone(),
-                edit_layer_data(&st.stack),
+                st.doc.edit_data(),
             )
         };
         let id = self
@@ -388,10 +386,7 @@ impl App {
         let mask_errors = {
             let mut st = self.editor();
             let id = snapshot.id.clone();
-            let mask_errors = st.replace_with_version(
-                snapshot,
-                "cannot load a snapshot without a loaded image",
-            )?;
+            let mask_errors = st.replace_with_version(snapshot)?;
             st.current_snapshot_id = Some(id);
             mask_errors
         };

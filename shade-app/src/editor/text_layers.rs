@@ -1,5 +1,6 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
+use shade_lib::document::Edit;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct AddTextLayerParams {
@@ -98,78 +99,50 @@ pub struct FontInfo {
     pub is_system: bool,
 }
 impl EditorState {
+    /// Add a text layer on top; returns its index. An unregistered font id
+    /// (e.g. the UI placeholder `0`) uses the default font.
     pub fn add_text_layer(&mut self, params: AddTextLayerParams) -> usize {
-        // If the caller passed a font id that isn't registered (e.g. the UI
-        // placeholder `0` when the user hasn't uploaded a font yet), seed the
-        // preferred default (Noto Sans KR on native) so the layer renders.
-        let font_id = if self.stack.fonts.contains_key(&params.font_id) {
-            params.font_id
-        } else {
-            self.stack.default_font_id()
-        };
-        let mut style = shade_lib::TextStyle::new(font_id, params.size_px);
-        style.color = [1.0, 1.0, 1.0, 1.0];
-        self.stack
-            .add_text_layer(shade_lib::TextContent::new(params.content), style)
-    }
-
-    pub fn text_layer_mut(
-        &mut self,
-        layer_idx: usize,
-    ) -> Result<
-        (
-            &mut shade_lib::TextContent,
-            &mut shade_lib::TextStyle,
-            &mut shade_lib::AffineTransform,
-        ),
-        String,
-    > {
-        let entry = self
-            .stack
-            .layers
-            .get_mut(layer_idx)
-            .ok_or_else(|| "layer index out of bounds".to_string())?;
-        let shade_lib::Layer::Text {
-            content,
-            style,
-            transform,
-        } = &mut entry.layer
-        else {
-            return Err("target layer is not a text layer".into());
-        };
-        Ok((content, style, transform))
+        let id = self
+            .edit(Edit::AddTextLayer {
+                content: params.content,
+                font_id: params.font_id,
+                size_px: params.size_px,
+            })
+            .expect("adding a text layer cannot fail");
+        self.layer_index(id.expect("adding a layer creates one"))
     }
 
     pub fn update_text_content(
         &mut self,
         params: UpdateTextContentParams,
     ) -> Result<(), String> {
-        *self.text_layer_mut(params.layer_idx)?.0 =
-            shade_lib::TextContent::new(params.content);
-        self.stack.generation += 1;
-        Ok(())
+        let layer = self.layer_id(params.layer_idx)?;
+        self.edit(Edit::SetTextContent {
+            layer,
+            content: params.content,
+        })
+        .map(drop)
     }
 
+    /// Change the fields of the text style that `params` sets.
     pub fn update_text_style(
         &mut self,
         params: UpdateTextStyleParams,
     ) -> Result<(), String> {
-        let style = self.text_layer_mut(params.layer_idx)?.1;
+        let layer = self.layer_id(params.layer_idx)?;
+        let shade_lib::Layer::Text { style, .. } = &self.doc.stack().layers[params.layer_idx].layer
+        else {
+            return Err("target layer is not a text layer".into());
+        };
+        let mut style = style.clone();
         if let Some(v) = params.font_id {
             style.font_id = v;
         }
-        // Ignore non-positive size / line height: cosmic-text panics on a zero
-        // line height, and a transient 0 (e.g. a cleared input field) must not
-        // be persisted into the layer or it would break every later render.
         if let Some(v) = params.size_px {
-            if v > 0.0 {
-                style.size_px = v;
-            }
+            style.size_px = v;
         }
         if let Some(v) = params.line_height {
-            if v > 0.0 {
-                style.line_height = v;
-            }
+            style.line_height = v;
         }
         if let Some(v) = params.letter_spacing {
             style.letter_spacing = v;
@@ -192,35 +165,36 @@ impl EditorState {
         if let Some(v) = params.color {
             style.color = v;
         }
-        self.stack.generation += 1;
-        Ok(())
+        self.edit(Edit::SetTextStyle { layer, style }).map(drop)
     }
 
     pub fn set_text_transform(
         &mut self,
         params: SetTextTransformParams,
     ) -> Result<(), String> {
-        let transform = self.text_layer_mut(params.layer_idx)?.2;
-        transform.tx = params.tx;
-        transform.ty = params.ty;
-        transform.scale_x = params.scale_x;
-        transform.scale_y = params.scale_y;
-        transform.rotation = params.rotation;
-        self.stack.generation += 1;
-        Ok(())
+        let layer = self.layer_id(params.layer_idx)?;
+        let transform = shade_lib::AffineTransform {
+            tx: params.tx,
+            ty: params.ty,
+            scale_x: params.scale_x,
+            scale_y: params.scale_y,
+            rotation: params.rotation,
+        };
+        self.edit(Edit::SetTextTransform { layer, transform }).map(drop)
     }
 
     pub fn add_font(&mut self, params: AddFontParams) -> u64 {
-        self.stack.add_font(params.family, params.bytes)
+        self.doc.add_font(params.family, params.bytes)
     }
 
     pub fn list_fonts(&mut self) -> Vec<FontInfo> {
         // Guarantee the bundled system fonts (Inter + Noto) are always registered
         // (and thus always selectable), even on projects that only have uploaded
         // fonts. Idempotent. Also re-hydrates any system blobs stripped on save.
-        let default_id = self.stack.ensure_system_fonts();
+        let default_id = self.doc.ensure_system_fonts();
         let mut out: Vec<FontInfo> = self
-            .stack
+            .doc
+            .stack()
             .fonts
             .iter()
             .map(|(id, e)| FontInfo {

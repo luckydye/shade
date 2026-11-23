@@ -28,7 +28,7 @@ impl App {
                 persisted,
             )?;
             let st = &mut *st;
-            st.history.reset(&st.stack);
+            st.doc.reset_history();
             response.fingerprint = Some(fingerprint);
             (response, mask_errors)
         };

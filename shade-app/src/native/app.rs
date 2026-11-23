@@ -183,9 +183,9 @@ impl App {
             let mut st = self.editor();
             let st = &mut *st;
             if step {
-                st.history.record_step(&st.stack, now_ms());
+                st.doc.record_step(now_ms());
             } else {
-                st.history.record(&st.stack, now_ms());
+                st.doc.record(now_ms());
             }
         }
         self.emit_layer_stack();
@@ -202,7 +202,7 @@ impl App {
         let changed = {
             let mut st = self.editor();
             let st = &mut *st;
-            st.history.undo(&mut st.stack)
+            st.doc.undo()
         };
         if changed {
             self.commit_editor_change().await?;
@@ -214,7 +214,7 @@ impl App {
         let changed = {
             let mut st = self.editor();
             let st = &mut *st;
-            st.history.redo(&mut st.stack)
+            st.doc.redo()
         };
         if changed {
             self.commit_editor_change().await?;

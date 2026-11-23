@@ -1371,7 +1371,8 @@ impl Store {
         self.layer_tools.fonts = editor.list_fonts();
         let loaded = &mut self.layer_tools.gpui_fonts;
         let new: Vec<Cow<'static, [u8]>> = editor
-            .stack
+            .doc
+            .stack()
             .fonts
             .values()
             .filter(|font| {
@@ -1453,7 +1454,7 @@ impl Store {
     pub fn prune_fonts(&mut self, cx: &mut Context<Self>) {
         self.queue_then(
             |app| async move {
-                let removed = app.editor().stack.remove_unused_fonts();
+                let removed = app.editor().doc.remove_unused_fonts();
                 if removed > 0 {
                     app.commit_editor_change().await?;
                 }

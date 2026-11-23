@@ -1,5 +1,5 @@
 use crate::editor::{
-    build_persisted_layer_stack, persisted_sources, texture_id_for_fingerprint, ImageSources,
+    persisted_sources, texture_id_for_fingerprint, ImageSources,
 };
 use crate::native::app::App;
 use crate::native::events::{
@@ -469,12 +469,10 @@ impl App {
         let texture_id = texture_id_for_fingerprint(&opened.fingerprint)?;
         let canvas_width = opened.image.width;
         let canvas_height = opened.image.height;
-        let stack = build_persisted_layer_stack(
-            texture_id,
-            canvas_width,
-            canvas_height,
-            &persisted,
-        )?;
+        let stack = persisted
+            .data
+            .build_stack(texture_id, canvas_width, canvas_height)
+            .map_err(|e| e.to_string())?;
         let request = thumbnail_render_request(&stack, canvas_width, canvas_height)?;
         let sources = persisted_sources(texture_id, opened.image, Some(&persisted));
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();

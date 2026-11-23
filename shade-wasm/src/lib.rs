@@ -91,7 +91,7 @@ enum Mutation {
 }
 
 /// `Ok` holds the per-layer mask errors of a document load
-/// (`restore_masks_from_params`); every other mutation has none.
+/// (`Document::replace_edits`); every other mutation has none.
 fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String>, String> {
     let mut mask_errors = Vec::new();
     match mutation {
@@ -129,35 +129,26 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String
             Ok(())
         }
         Mutation::PruneUnusedFonts => {
-            st.stack.remove_unused_fonts();
+            st.doc.remove_unused_fonts();
             Ok(())
         }
         Mutation::ApplyPreset { json } => {
-            let file = PresetFile::parse(&json)?;
-            st.replace_edit_layers(
-                file.layers,
-                &file.mask_params,
-                &file.fonts,
-                "cannot load a preset without a loaded image",
-            )
-            .map(|e| mask_errors = e)
+            let preset = Preset::parse(&json).map_err(|e| e.to_string())?;
+            st.apply_preset(preset).map(|e| mask_errors = e)
         }
         Mutation::LoadEditVersion { json } => st
-            .replace_document(
-                serde_json::from_str(&json).map_err(|e| e.to_string())?,
-                "cannot load a snapshot without a loaded image",
-            )
+            .replace_document(serde_json::from_str(&json).map_err(|e| e.to_string())?)
             .map(|e| mask_errors = e),
         Mutation::Undo => {
-            st.history.undo(&mut st.stack);
+            st.doc.undo();
             Ok(())
         }
         Mutation::Redo => {
-            st.history.redo(&mut st.stack);
+            st.doc.redo();
             Ok(())
         }
         Mutation::ResetHistory => {
-            st.history.reset(&st.stack);
+            st.doc.reset_history();
             Ok(())
         }
     }?;
@@ -174,7 +165,7 @@ pub fn mutate(request_json: &str) -> Result<Vec<String>, JsValue> {
     EDITOR.with(|editor| {
         let st = &mut *editor.borrow_mut();
         let mask_errors = apply_mutation(st, mutation).map_err(js_err)?;
-        st.history.record(&st.stack, js_sys::Date::now());
+        st.doc.record(js_sys::Date::now());
         Ok(mask_errors)
     })
 }
@@ -196,7 +187,7 @@ pub fn mutate_live(request_json: &str) -> Result<Vec<String>, JsValue> {
 pub fn record_history_step() {
     EDITOR.with(|editor| {
         let st = &mut *editor.borrow_mut();
-        st.history.record_step(&st.stack, js_sys::Date::now());
+        st.doc.record_step(js_sys::Date::now());
     });
 }
 
@@ -219,7 +210,7 @@ pub fn load_image_encoded(
     let mut response = EDITOR.with(|editor| {
         let st = &mut *editor.borrow_mut();
         let response = st.replace_with_working_image(image, info.bit_depth);
-        st.history.reset(&st.stack);
+        st.doc.reset_history();
         response
     });
     response.fingerprint = Some(fingerprint);
@@ -245,23 +236,21 @@ pub fn stack_snapshot_json() -> Result<String, JsValue> {
 /// The document's edits as preset JSON.
 #[wasm_bindgen]
 pub fn current_preset_json() -> Result<String, JsValue> {
-    let file = EDITOR.with(|editor| {
-        PresetFile::from_layer_data(edit_layer_data(&editor.borrow().stack))
-    });
+    let file = EDITOR.with(|editor| Preset::from_edit_data(editor.borrow().doc.edit_data()));
     serde_json::to_string(&file).map_err(js_err)
 }
 
 /// Validate preset JSON; returns it re-serialized.
 #[wasm_bindgen]
 pub fn parse_preset_json(json: &str) -> Result<String, JsValue> {
-    serde_json::to_string(&PresetFile::parse(json).map_err(js_err)?).map_err(js_err)
+    serde_json::to_string(&Preset::parse(json).map_err(js_err)?).map_err(js_err)
 }
 
 /// Preset JSON holding the edits of a persisted edit version (snapshot).
 #[wasm_bindgen]
 pub fn edit_version_preset_json(json: &str) -> Result<String, JsValue> {
-    let data: PersistedLayerData = serde_json::from_str(json).map_err(js_err)?;
-    serde_json::to_string(&PresetFile::from_layer_data(data)).map_err(js_err)
+    let data: EditData = serde_json::from_str(json).map_err(js_err)?;
+    serde_json::to_string(&Preset::from_edit_data(data)).map_err(js_err)
 }
 
 /// `[{ name, json }]` for the presets bundled with every build.
@@ -286,11 +275,7 @@ pub fn list_fonts_json() -> Result<String, JsValue> {
 /// across opened images.
 #[wasm_bindgen]
 pub fn set_default_font(family: String, blob: Vec<u8>) {
-    EDITOR.with(|editor| {
-        let stack = &mut editor.borrow_mut().stack;
-        stack.register_system_font(family, blob, true);
-        stack.rehydrate_system_fonts();
-    });
+    EDITOR.with(|editor| editor.borrow_mut().doc.register_system_font(family, blob));
 }
 
 #[wasm_bindgen]

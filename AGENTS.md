@@ -18,9 +18,9 @@ change the native one, and ask before touching the web twin as well.
 
 ## Crates
 
-- `shade-lib`: GPU image pipeline (wgpu): color, compositing, adjustments, preview rendering. Also owns the editor math shared by native and web (curves, crop, geometry).
+- `shade-lib`: GPU image pipeline (wgpu): color, compositing, adjustments, preview rendering. `document` is the editable document: `Document`, applying `Edit`s by `LayerId`, undo, saved `EditData` and `Preset`s. Also owns the editor math shared by native and web (curves, crop, geometry).
 - `shade-io`: image decoding (RAW via rawler, EXR, TIFF, ...), thumbnails, library sources, p2p sync.
-- `shade-app`: application core. `editor` holds the pure document state; `App` (feature `native`) is the core the GPUI apps own.
+- `shade-app`: application core. `editor` adapts the `Document` to the hosts' index-based protocols (`EditorState`); `App` (feature `native`) is the core the GPUI apps own.
 - `shade-gpui`: GPUI state and logic shared by desktop and mobile, including the canvas math (`canvas_math`). No screen layouts here.
 - `shade-desktop`: desktop views (`src/views/`: editor/viewport, inspector, layers, library, ...).
 - `shade-mobile`: touch views.

@@ -193,7 +193,7 @@ impl App {
         let (stack, sources, canvas_width, canvas_height, open_request_id) = {
             let editor = self.editor();
             let (stack, sources, width, height) = editor.render_state()?;
-            if editor.stack.layers.get(layer_idx).is_none() {
+            if editor.doc.stack().layers.get(layer_idx).is_none() {
                 return Err(format!("layer {layer_idx} does not exist"));
             }
             (stack, sources, width, height, editor.active_open_request_id)
