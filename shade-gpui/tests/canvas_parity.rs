@@ -21,7 +21,8 @@ fn expected() -> Value {
 }
 
 /// Structural comparison; numbers compare with a relative tolerance and
-/// objects by key (serde_json does not keep key order).
+/// objects by key, ignoring key order (gpui enables serde_json's
+/// `preserve_order`, so serialized structs keep their field order).
 fn assert_json(path: &str, expected: &Value, actual: &Value) {
     match (expected, actual) {
         (Value::Number(e), Value::Number(a)) => {
@@ -39,8 +40,8 @@ fn assert_json(path: &str, expected: &Value, actual: &Value) {
         }
         (Value::Object(e), Value::Object(a)) => {
             assert_eq!(
-                e.keys().collect::<Vec<_>>(),
-                a.keys().collect::<Vec<_>>(),
+                e.keys().collect::<std::collections::BTreeSet<_>>(),
+                a.keys().collect::<std::collections::BTreeSet<_>>(),
                 "{path}: keys differ"
             );
             for (key, e) in e {
