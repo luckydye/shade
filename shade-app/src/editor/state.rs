@@ -1,7 +1,6 @@
 use super::layers::{
-    AdjustmentValues, ColorValues, CurvesValues, DenoiseValues, FrameValues, GlowValues,
-    GrainValues, HslValues, ImageTransformValues, LayerEntryInfo, LayerStackInfo,
-    LsCurveValues, MaskParamsInfo, SharpenValues, ToneValues, VignetteValues,
+    AdjustmentValues, FrameValues, ImageTransformValues, LayerEntryInfo, LayerStackInfo,
+    MaskParamsInfo,
 };
 use super::text_layers::{
     text_align_str, text_anchor_str, TextBoundsValues, TextGlyphBox, TextLayerValues, TextLayoutValues,
@@ -10,7 +9,7 @@ use super::text_layers::{
 };
 use serde::{Deserialize, Serialize};
 use shade_lib::{
-    to_acescct_f32, AdjustmentOp, FloatImage, FontEntry, FontId, LayerStack,
+    to_acescct_f32, AdjustmentOp, FloatImage, FontEntry, FontId, LayerStack, ToneParams,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -429,15 +428,7 @@ impl EditorState {
         self.current_image_source = None;
         self.current_snapshot_id = None;
         self.stack.add_image_layer(texture_id, width, height);
-        self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
-            exposure: 0.0,
-            contrast: 0.0,
-            blacks: 0.0,
-            whites: 0.0,
-            highlights: 0.0,
-            shadows: 0.0,
-            gamma: 1.0,
-        }]);
+        self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams::NEUTRAL)]);
         LayerInfoResponse {
             layer_count: self.stack.layers.len(),
             canvas_width: width,
@@ -579,11 +570,8 @@ impl EditorState {
             .layers
             .iter()
             .any(|l| matches!(l.layer, shade_lib::Layer::Text { .. }));
-        let mut layout_engine = if has_text {
-            shade_lib::TextLayoutEngine::new(&self.stack.fonts).ok()
-        } else {
-            None
-        };
+        let mut layout_engine =
+            has_text.then(|| shade_lib::TextLayoutEngine::new(&self.stack.fonts));
         let layers = self
             .stack
             .layers
@@ -719,103 +707,16 @@ pub fn adjustment_values(ops: &[AdjustmentOp]) -> AdjustmentValues {
     let mut adjustments = AdjustmentValues::default();
     for op in ops {
         match op {
-            AdjustmentOp::Tone {
-                exposure,
-                contrast,
-                blacks,
-                whites,
-                highlights,
-                shadows,
-                gamma,
-            } => {
-                adjustments.tone = Some(ToneValues {
-                    exposure: *exposure,
-                    contrast: *contrast,
-                    blacks: *blacks,
-                    whites: *whites,
-                    highlights: *highlights,
-                    shadows: *shadows,
-                    gamma: *gamma,
-                });
-            }
-            AdjustmentOp::Color(params) => {
-                adjustments.color = Some(ColorValues {
-                    saturation: params.saturation,
-                    vibrancy: params.vibrancy,
-                    temperature: params.temperature,
-                    tint: params.tint,
-                    lift: params.lift,
-                    gamma: params.gamma,
-                    gain: params.gain,
-                });
-            }
-            AdjustmentOp::Curves {
-                lut_r,
-                lut_g,
-                lut_b,
-                lut_master,
-                per_channel,
-                control_points,
-            } => {
-                adjustments.curves = Some(CurvesValues {
-                    lut_r: lut_r.clone(),
-                    lut_g: lut_g.clone(),
-                    lut_b: lut_b.clone(),
-                    lut_master: lut_master.clone(),
-                    per_channel: *per_channel,
-                    control_points: control_points.clone(),
-                });
-            }
-            AdjustmentOp::LsCurve {
-                lut,
-                control_points,
-            } => {
-                adjustments.ls_curve = Some(LsCurveValues {
-                    lut: lut.clone(),
-                    control_points: control_points.clone(),
-                });
-            }
-            AdjustmentOp::Vignette(params) => {
-                adjustments.vignette = Some(VignetteValues {
-                    amount: params.amount,
-                });
-            }
-            AdjustmentOp::Sharpen(params) => {
-                adjustments.sharpen = Some(SharpenValues {
-                    amount: params.amount,
-                });
-            }
-            AdjustmentOp::Grain(params) => {
-                adjustments.grain = Some(GrainValues {
-                    amount: params.amount,
-                    size: params.size,
-                });
-            }
-            AdjustmentOp::Glow(params) => {
-                adjustments.glow = Some(GlowValues {
-                    amount: params.amount,
-                });
-            }
-            AdjustmentOp::Hsl(params) => {
-                adjustments.hsl = Some(HslValues {
-                    red_hue: params.red_hue,
-                    red_sat: params.red_sat,
-                    red_lum: params.red_lum,
-                    green_hue: params.green_hue,
-                    green_sat: params.green_sat,
-                    green_lum: params.green_lum,
-                    blue_hue: params.blue_hue,
-                    blue_sat: params.blue_sat,
-                    blue_lum: params.blue_lum,
-                });
-            }
-            AdjustmentOp::Denoise(params) => {
-                adjustments.denoise = Some(DenoiseValues {
-                    luma_strength: params.luma_strength,
-                    chroma_strength: params.chroma_strength,
-                    mode: params.mode,
-                });
-            }
+            AdjustmentOp::Tone(params) => adjustments.tone = Some(*params),
+            AdjustmentOp::Curves(params) => adjustments.curves = Some(params.clone()),
+            AdjustmentOp::LsCurve(params) => adjustments.ls_curve = Some(params.clone()),
+            AdjustmentOp::Color(params) => adjustments.color = Some(*params),
+            AdjustmentOp::Vignette(params) => adjustments.vignette = Some(*params),
+            AdjustmentOp::Sharpen(params) => adjustments.sharpen = Some(*params),
+            AdjustmentOp::Grain(params) => adjustments.grain = Some(*params),
+            AdjustmentOp::Glow(params) => adjustments.glow = Some(*params),
+            AdjustmentOp::Hsl(params) => adjustments.hsl = Some(*params),
+            AdjustmentOp::Denoise(params) => adjustments.denoise = Some(*params),
         }
     }
     adjustments

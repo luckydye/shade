@@ -198,23 +198,13 @@ function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unkno
     case "curves":
       setState("layers", layerIdx, "adjustments", {
         ...adjustments,
-        curves: {
-          lut_r: adjustments.curves?.lut_r ?? [],
-          lut_g: adjustments.curves?.lut_g ?? [],
-          lut_b: adjustments.curves?.lut_b ?? [],
-          lut_master: adjustments.curves?.lut_master ?? [],
-          per_channel: adjustments.curves?.per_channel ?? false,
-          control_points: params.curve_points as CurveControlPoint[] | undefined,
-        },
+        curves: { control_points: params.curve_points as CurveControlPoint[] },
       });
       return;
     case "ls_curve":
       setState("layers", layerIdx, "adjustments", {
         ...adjustments,
-        ls_curve: {
-          lut: adjustments.ls_curve?.lut ?? [],
-          control_points: params.curve_points as CurveControlPoint[] | undefined,
-        },
+        ls_curve: { control_points: params.curve_points as CurveControlPoint[] },
       });
       return;
     case "vignette":

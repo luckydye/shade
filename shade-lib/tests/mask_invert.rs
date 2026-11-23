@@ -3,6 +3,7 @@
 
 use shade_lib::{
     AdjustmentOp, FloatImage, LayerStack, MaskData, MaskParams, Renderer, TextureId,
+    ToneParams,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,15 +11,10 @@ use std::sync::Arc;
 const SIZE: u32 = 64;
 
 fn tone(exposure: f32) -> AdjustmentOp {
-    AdjustmentOp::Tone {
+    AdjustmentOp::Tone(ToneParams {
         exposure,
-        contrast: 0.0,
-        blacks: 0.0,
-        whites: 0.0,
-        highlights: 0.0,
-        shadows: 0.0,
-        gamma: 1.0,
-    }
+        ..ToneParams::NEUTRAL
+    })
 }
 
 fn red(pixels: &[u8], x: u32, y: u32) -> u8 {

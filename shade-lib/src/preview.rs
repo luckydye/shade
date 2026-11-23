@@ -18,11 +18,7 @@ pub struct PreviewViewport {
 
 /// `Interactive` runs every op at output resolution. `Final` pre-applies the
 /// leading ops of the first adjustment layer at source resolution (matches export).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PreviewQuality {
-    Interactive,
-    Final,
-}
+pub use shade_canvas::view::PreviewQuality;
 
 /// Rectangle in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +30,18 @@ pub struct PixelRect {
 }
 
 impl PixelRect {
+    /// The smallest rect containing both.
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+
     /// Grow to the enclosing `PREVIEW_TILE_SIZE` tile grid, clamped to `width`×`height`.
     pub fn snap_to_tiles(self, width: u32, height: u32) -> PixelRect {
         assert!(

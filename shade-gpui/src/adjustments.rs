@@ -3,11 +3,9 @@
 //! `apply_edit`. Mirrors the sliders of shade-web's `Inspector.tsx`.
 
 use gpui::SharedString;
-use shade_app::editor::{
-    AdjustmentValues, ColorValues, CurvesValues, EditParams, LsCurveValues,
-};
+use shade_app::editor::{AdjustmentValues, EditParams};
 use shade_canvas::curve::{normalize_points, ControlPoint, CurveRange};
-use shade_lib::{ColorWheel, CurveControlPoint};
+use shade_lib::{ColorParams, ColorWheel, CurveControlPoint, CurveParams, HslParams};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HslChannel {
@@ -72,7 +70,7 @@ impl ColorZone {
         ]
     }
 
-    pub fn wheel(self, color: &ColorValues) -> ColorWheel {
+    pub fn wheel(self, color: &ColorParams) -> ColorWheel {
         match self {
             ColorZone::Lift => color.lift,
             ColorZone::Gamma => color.gamma,
@@ -80,7 +78,7 @@ impl ColorZone {
         }
     }
 
-    pub fn wheel_mut(self, color: &mut ColorValues) -> &mut ColorWheel {
+    pub fn wheel_mut(self, color: &mut ColorParams) -> &mut ColorWheel {
         match self {
             ColorZone::Lift => &mut color.lift,
             ColorZone::Gamma => &mut color.gamma,
@@ -220,7 +218,7 @@ impl AdjustmentField {
         use AdjustmentField::*;
         let tone = values.tone.unwrap_or_default();
         let color = values.color.unwrap_or_default();
-        let hsl = |f: fn(&shade_app::editor::HslValues) -> [f32; 3],
+        let hsl = |f: fn(&HslParams) -> [f32; 3],
                    channel: HslChannel| {
             values
                 .hsl
@@ -457,15 +455,10 @@ impl CurveKind {
     /// sample indices when the layer has none (`defaultCurvePoints`).
     pub fn points(self, values: &AdjustmentValues) -> Vec<ControlPoint> {
         let stored = match self {
-            CurveKind::Tone => values
-                .curves
-                .as_ref()
-                .and_then(|c| c.control_points.as_ref()),
-            CurveKind::Ls => values
-                .ls_curve
-                .as_ref()
-                .and_then(|c| c.control_points.as_ref()),
-        };
+            CurveKind::Tone => values.curves.as_ref(),
+            CurveKind::Ls => values.ls_curve.as_ref(),
+        }
+        .map(|curve| &curve.control_points);
         let points: Vec<ControlPoint> = match stored {
             Some(points) if !points.is_empty() => points
                 .iter()
@@ -510,24 +503,12 @@ impl CurveKind {
                 y: p.y as f32,
             })
             .collect();
-        let lut = shade_lib::build_curve_lut_from_points(&points, self.range());
+        let curve = Some(CurveParams {
+            control_points: points.clone(),
+        });
         match self {
-            CurveKind::Tone => {
-                values.curves = Some(CurvesValues {
-                    lut_r: shade_lib::linear_lut(),
-                    lut_g: shade_lib::linear_lut(),
-                    lut_b: shade_lib::linear_lut(),
-                    lut_master: lut,
-                    per_channel: false,
-                    control_points: Some(points.clone()),
-                })
-            }
-            CurveKind::Ls => {
-                values.ls_curve = Some(LsCurveValues {
-                    lut,
-                    control_points: Some(points.clone()),
-                })
-            }
+            CurveKind::Tone => values.curves = curve,
+            CurveKind::Ls => values.ls_curve = curve,
         }
         EditParams {
             layer_idx,

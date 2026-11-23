@@ -2,22 +2,19 @@
 //! transform places it, and an adjustment above it applies to everything
 //! below: the added image and the base image around it.
 
-use shade_lib::{AdjustmentOp, AffineTransform, FloatImage, LayerStack, Renderer, TextureId};
+use shade_lib::{
+    AdjustmentOp, AffineTransform, FloatImage, LayerStack, Renderer, TextureId, ToneParams,
+};
 use std::collections::HashMap;
 
 const SIZE: u32 = 64;
 const OVERLAY: u32 = 32;
 
 fn tone(exposure: f32) -> AdjustmentOp {
-    AdjustmentOp::Tone {
+    AdjustmentOp::Tone(ToneParams {
         exposure,
-        contrast: 0.0,
-        blacks: 0.0,
-        whites: 0.0,
-        highlights: 0.0,
-        shadows: 0.0,
-        gamma: 1.0,
-    }
+        ..ToneParams::NEUTRAL
+    })
 }
 
 fn flat(size: u32, value: f32) -> FloatImage {

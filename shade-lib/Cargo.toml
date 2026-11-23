@@ -9,7 +9,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 bytemuck = { workspace = true }
 wgpu = { workspace = true }
-anyhow = { workspace = true }
 log = { workspace = true }
 half = { workspace = true }
 base64 = "0.22"
@@ -19,6 +18,7 @@ ttf-parser = "0.25"
 cosmic-text = { version = "0.12", default-features = false, features = ["std", "swash", "shape-run-cache"] }
 
 [dev-dependencies]
+anyhow = { workspace = true }
 shade-io = { path = "../shade-io" }
 tokio = { workspace = true }
 

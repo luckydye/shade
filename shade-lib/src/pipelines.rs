@@ -1,4 +1,3 @@
-use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use wgpu::{
@@ -22,14 +21,6 @@ const HSL_WGSL: &str = include_str!("../shaders/hsl_adjust.wgsl");
 const CROP_WGSL: &str = include_str!("../shaders/crop.wgsl");
 
 // ─── Uniform structs ──────────────────────────────────────────────────────────
-
-/// Uniform for CurvesPipeline. Single u32 padded to 16 bytes.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct CurvesUniform {
-    apply_per_channel: u32,
-    _pad: [u32; 3],
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -171,7 +162,7 @@ pub struct CropPipeline {
 }
 
 impl CropPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let bind_group_layout =
             make_simple_bind_group_layout(&ctx.device, "crop bind group layout");
         let pipeline = make_simple_pipeline(
@@ -182,10 +173,10 @@ impl CropPipeline {
             "crop pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -193,7 +184,7 @@ impl CropPipeline {
         ctx: &GpuContext,
         input_tex: &Texture,
         params: CropUniform,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let size = input_tex.size();
         self.process_to_size(ctx, input_tex, size.width, size.height, params)
     }
@@ -205,7 +196,7 @@ impl CropPipeline {
         output_width: u32,
         output_height: u32,
         params: CropUniform,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let output_tex =
             create_output_texture(ctx, output_width, output_height, "crop output");
         let uniform_buf = create_upload_buffer(
@@ -243,240 +234,34 @@ impl CropPipeline {
             output_height,
             "crop pass",
         );
-        Ok(output_tex)
+        output_tex
     }
 }
 
-// ─── CurvesPipeline ───────────────────────────────────────────────────────────
+// ─── LutPipeline ──────────────────────────────────────────────────────────────
 
-pub struct CurvesPipeline {
+/// A pass that maps pixels through one 256-entry lookup table: the tone curve
+/// (`curves.wgsl`) and the luminosity–saturation curve (`ls_curve.wgsl`).
+pub struct LutPipeline {
     pipeline: ComputePipeline,
     bind_group_layout: BindGroupLayout,
+    label: &'static str,
 }
 
-impl CurvesPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
-        let device = &ctx.device;
-
-        // Custom layout: 7 bindings (tex_in, tex_out, lut_r, lut_g, lut_b, lut_master, uniform)
-        let bind_group_layout =
-            device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: Some("curves bind group layout"),
-                entries: &[
-                    BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float {
-                                filterable: false,
-                            },
-                            view_dimension: TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::StorageTexture {
-                            access: StorageTextureAccess::WriteOnly,
-                            format: INTERNAL_TEXTURE_FORMAT,
-                            view_dimension: TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 4,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 5,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 6,
-                        visibility: ShaderStages::COMPUTE,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("curves.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(CURVES_WGSL.into()),
-            });
-
-        let pipeline_layout =
-            ctx.device
-                .create_pipeline_layout(&PipelineLayoutDescriptor {
-                    label: Some("curves pipeline layout"),
-                    bind_group_layouts: &[&bind_group_layout],
-                    push_constant_ranges: &[],
-                });
-
-        let pipeline = ctx
-            .device
-            .create_compute_pipeline(&ComputePipelineDescriptor {
-                label: Some("curves compute pipeline"),
-                layout: Some(&pipeline_layout),
-                module: &shader,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
-
-        Ok(Self {
-            pipeline,
-            bind_group_layout,
-        })
+impl LutPipeline {
+    pub fn curves(ctx: &GpuContext) -> Self {
+        Self::new(ctx, CURVES_WGSL, "curves")
     }
 
-    pub fn process(
-        &self,
-        ctx: &GpuContext,
-        input_tex: &Texture,
-        lut_r: &[f32],
-        lut_g: &[f32],
-        lut_b: &[f32],
-        lut_master: &[f32],
-        per_channel: bool,
-    ) -> Result<Texture> {
+    pub fn ls_curve(ctx: &GpuContext) -> Self {
+        Self::new(ctx, LS_CURVE_WGSL, "ls_curve")
+    }
+
+    fn new(ctx: &GpuContext, wgsl: &str, label: &'static str) -> Self {
         let device = &ctx.device;
-        let size = input_tex.size();
-        let (width, height) = (size.width, size.height);
-
-        let output_tex =
-            create_output_texture(ctx, width, height, "curves output texture");
-
-        let make_lut_buf = |data: &[f32], label: &str| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let bind_group_layout =
+            device.create_bind_group_layout(&BindGroupLayoutDescriptor {
                 label: Some(label),
-                contents: bytemuck::cast_slice(data),
-                usage: BufferUsages::STORAGE,
-            })
-        };
-
-        let buf_r = make_lut_buf(lut_r, "lut_r");
-        let buf_g = make_lut_buf(lut_g, "lut_g");
-        let buf_b = make_lut_buf(lut_b, "lut_b");
-        let buf_master = make_lut_buf(lut_master, "lut_master");
-
-        let uniform = CurvesUniform {
-            apply_per_channel: if per_channel { 1 } else { 0 },
-            _pad: [0; 3],
-        };
-        let uniform_buf = create_upload_buffer(
-            device,
-            &ctx.queue,
-            "curves uniform",
-            bytemuck::bytes_of(&uniform),
-            BufferUsages::UNIFORM,
-        );
-
-        let input_view = input_tex.create_view(&TextureViewDescriptor::default());
-        let output_view = output_tex.create_view(&TextureViewDescriptor::default());
-
-        let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("curves bind group"),
-            layout: &self.bind_group_layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(&input_view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::TextureView(&output_view),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: buf_r.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: buf_g.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: buf_b.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 5,
-                    resource: buf_master.as_entire_binding(),
-                },
-                BindGroupEntry {
-                    binding: 6,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-            ],
-        });
-
-        dispatch_simple(
-            ctx,
-            &self.pipeline,
-            &bind_group,
-            width,
-            height,
-            "curves pass",
-        );
-
-        Ok(output_tex)
-    }
-}
-
-// ─── LsCurvePipeline ───────────────────────────────────────────────────────────
-
-pub struct LsCurvePipeline {
-    pipeline: ComputePipeline,
-    bind_group_layout: BindGroupLayout,
-}
-
-impl LsCurvePipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
-        let device = &ctx.device;
-
-        let bind_group_layout =
-            device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: Some("ls_curve bind group layout"),
                 entries: &[
                     BindGroupLayoutEntry {
                         binding: 0,
@@ -512,63 +297,46 @@ impl LsCurvePipeline {
                     },
                 ],
             });
-
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("ls_curve.wgsl"),
-                source: wgpu::ShaderSource::Wgsl(LS_CURVE_WGSL.into()),
-            });
-
-        let pipeline_layout =
-            ctx.device
-                .create_pipeline_layout(&PipelineLayoutDescriptor {
-                    label: Some("ls_curve pipeline layout"),
-                    bind_group_layouts: &[&bind_group_layout],
-                    push_constant_ranges: &[],
-                });
-
-        let pipeline = ctx
-            .device
-            .create_compute_pipeline(&ComputePipelineDescriptor {
-                label: Some("ls_curve compute pipeline"),
-                layout: Some(&pipeline_layout),
-                module: &shader,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
-
-        Ok(Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&pipeline_layout),
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        Self {
             pipeline,
             bind_group_layout,
-        })
+            label,
+        }
     }
 
-    pub fn process(
-        &self,
-        ctx: &GpuContext,
-        input_tex: &Texture,
-        lut: &[f32],
-    ) -> Result<Texture> {
+    pub fn process(&self, ctx: &GpuContext, input_tex: &Texture, lut: &[f32]) -> Texture {
+        assert_eq!(lut.len(), 256, "{} LUT must have 256 entries", self.label);
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
 
-        let output_tex =
-            create_output_texture(ctx, width, height, "ls_curve output texture");
-
+        let output_tex = create_output_texture(ctx, width, height, self.label);
         let lut_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ls_curve lut"),
+            label: Some(self.label),
             contents: bytemuck::cast_slice(lut),
             usage: BufferUsages::STORAGE,
         });
-
         let input_view = input_tex.create_view(&TextureViewDescriptor::default());
         let output_view = output_tex.create_view(&TextureViewDescriptor::default());
-
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("ls_curve bind group"),
+            label: Some(self.label),
             layout: &self.bind_group_layout,
             entries: &[
                 BindGroupEntry {
@@ -585,21 +353,34 @@ impl LsCurvePipeline {
                 },
             ],
         });
-
-        dispatch_simple(
-            ctx,
-            &self.pipeline,
-            &bind_group,
-            width,
-            height,
-            "ls_curve pass",
-        );
-
-        Ok(output_tex)
+        dispatch_simple(ctx, &self.pipeline, &bind_group, width, height, self.label);
+        output_tex
     }
 }
 
 // ─── ColorPipeline ────────────────────────────────────────────────────────────
+
+/// `ColorParams` in the layout of `color.wgsl`: one vec4 per row.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ColorUniform {
+    color: [f32; 4],
+    lift: [f32; 4],
+    gamma: [f32; 4],
+    gain: [f32; 4],
+}
+
+impl From<shade_lib::ColorParams> for ColorUniform {
+    fn from(p: shade_lib::ColorParams) -> Self {
+        let wheel = |w: shade_lib::ColorWheel| [w.x, w.y, w.exposure, w.saturation];
+        Self {
+            color: [p.saturation, p.vibrancy, p.temperature, p.tint],
+            lift: wheel(p.lift),
+            gamma: wheel(p.gamma),
+            gain: wheel(p.gain),
+        }
+    }
+}
 
 pub struct ColorPipeline {
     pipeline: ComputePipeline,
@@ -607,7 +388,7 @@ pub struct ColorPipeline {
 }
 
 impl ColorPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "color bind group layout");
@@ -619,10 +400,10 @@ impl ColorPipeline {
             "color compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -630,7 +411,7 @@ impl ColorPipeline {
         ctx: &GpuContext,
         input_tex: &Texture,
         params: shade_lib::ColorParams,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -642,7 +423,7 @@ impl ColorPipeline {
             device,
             &ctx.queue,
             "color params uniform",
-            bytemuck::bytes_of(&params),
+            bytemuck::bytes_of(&ColorUniform::from(params)),
             BufferUsages::UNIFORM,
         );
 
@@ -677,7 +458,7 @@ impl ColorPipeline {
             "color pass",
         );
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -702,7 +483,7 @@ pub struct VignettePipeline {
 }
 
 impl VignettePipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "vignette bind group layout");
@@ -714,10 +495,10 @@ impl VignettePipeline {
             "vignette compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -727,7 +508,7 @@ impl VignettePipeline {
         params: shade_lib::VignetteParams,
         uv_offset: (f32, f32),
         uv_scale: (f32, f32),
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -784,7 +565,7 @@ impl VignettePipeline {
             "vignette pass",
         );
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -796,7 +577,7 @@ pub struct SharpenPipeline {
 }
 
 impl SharpenPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "sharpen bind group layout");
@@ -808,10 +589,10 @@ impl SharpenPipeline {
             "sharpen compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -819,7 +600,7 @@ impl SharpenPipeline {
         ctx: &GpuContext,
         input_tex: &Texture,
         params: shade_lib::SharpenParams,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -880,7 +661,7 @@ impl SharpenPipeline {
             "sharpen pass",
         );
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -920,7 +701,7 @@ impl GrainUniform {
 }
 
 impl GrainPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "grain bind group layout");
@@ -932,10 +713,10 @@ impl GrainPipeline {
             "grain compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -944,7 +725,7 @@ impl GrainPipeline {
         input_tex: &Texture,
         params: shade_lib::GrainParams,
         effect_space: EffectSpace,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -992,7 +773,7 @@ impl GrainPipeline {
             "grain pass",
         );
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -1025,7 +806,7 @@ impl GlowUniform {
 }
 
 impl GlowPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "glow bind group layout");
@@ -1037,10 +818,10 @@ impl GlowPipeline {
             "glow compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -1049,7 +830,7 @@ impl GlowPipeline {
         input_tex: &Texture,
         params: shade_lib::GlowParams,
         effect_space: EffectSpace,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -1089,7 +870,7 @@ impl GlowPipeline {
 
         dispatch_simple(ctx, &self.pipeline, &bind_group, width, height, "glow pass");
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -1119,7 +900,7 @@ pub struct HslPipeline {
 }
 
 impl HslPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let bind_group_layout =
             make_simple_bind_group_layout(device, "hsl bind group layout");
@@ -1131,10 +912,10 @@ impl HslPipeline {
             "hsl compute pipeline",
             &bind_group_layout,
         );
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     pub fn process(
@@ -1142,7 +923,7 @@ impl HslPipeline {
         ctx: &GpuContext,
         input_tex: &Texture,
         params: shade_lib::HslParams,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
         let (width, height) = (size.width, size.height);
@@ -1176,6 +957,6 @@ impl HslPipeline {
             ],
         });
         dispatch_simple(ctx, &self.pipeline, &bind_group, width, height, "hsl pass");
-        Ok(output_tex)
+        output_tex
     }
 }

@@ -1,7 +1,7 @@
 use shade_lib::{
-    build_curve_lut_from_points, AdjustmentOp, ColorParams, ColorSpace,
-    CurveControlPoint, CurveRange, DenoiseParams, FloatImage, GlowParams, GrainParams,
-    HslParams, LayerStack, Renderer, SharpenParams, VignetteParams,
+    AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseParams,
+    FloatImage, GlowParams, GrainParams, HslParams, LayerStack, Renderer, SharpenParams,
+    ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -58,33 +58,23 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
         },
         SnapshotCase {
             name: "expsoure",
-            ops: vec![AdjustmentOp::Tone {
+            ops: vec![AdjustmentOp::Tone(ToneParams {
                 exposure: 1.0,
-                contrast: 0.0,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            }],
+                ..ToneParams::NEUTRAL
+            })],
             compare_to_original: false,
         },
         SnapshotCase {
             name: "expsoure_minus_1ev",
-            ops: vec![AdjustmentOp::Tone {
+            ops: vec![AdjustmentOp::Tone(ToneParams {
                 exposure: -1.0,
-                contrast: 0.0,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            }],
+                ..ToneParams::NEUTRAL
+            })],
             compare_to_original: false,
         },
         SnapshotCase {
             name: "tone",
-            ops: vec![AdjustmentOp::Tone {
+            ops: vec![AdjustmentOp::Tone(ToneParams {
                 exposure: 0.18,
                 contrast: 0.22,
                 blacks: -0.06,
@@ -92,7 +82,7 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
                 highlights: -0.2,
                 shadows: 0.15,
                 gamma: 1.02,
-            }],
+            })],
             compare_to_original: false,
         },
         SnapshotCase {
@@ -138,7 +128,6 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
             name: "glow",
             ops: vec![AdjustmentOp::Glow(GlowParams {
                 amount: 0.35,
-                _pad: [0.0; 3],
             })],
             compare_to_original: false,
         },
@@ -159,62 +148,26 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
         },
         SnapshotCase {
             name: "curves",
-            ops: vec![AdjustmentOp::Curves {
-                lut_r: build_curve_lut_from_points(
-                    &[
-                        CurveControlPoint { x: 0.0, y: 0.0 },
-                        CurveControlPoint { x: 72.0, y: 0.2 },
-                        CurveControlPoint { x: 188.0, y: 0.86 },
-                        CurveControlPoint { x: 255.0, y: 1.0 },
-                    ],
-                    CurveRange::Tone,
-                ),
-                lut_g: build_curve_lut_from_points(
-                    &[
-                        CurveControlPoint { x: 0.0, y: 0.0 },
-                        CurveControlPoint { x: 96.0, y: 0.28 },
-                        CurveControlPoint { x: 176.0, y: 0.74 },
-                        CurveControlPoint { x: 255.0, y: 1.0 },
-                    ],
-                    CurveRange::Tone,
-                ),
-                lut_b: build_curve_lut_from_points(
-                    &[
-                        CurveControlPoint { x: 0.0, y: 0.0 },
-                        CurveControlPoint { x: 64.0, y: 0.1 },
-                        CurveControlPoint { x: 200.0, y: 0.84 },
-                        CurveControlPoint { x: 255.0, y: 1.0 },
-                    ],
-                    CurveRange::Tone,
-                ),
-                lut_master: build_curve_lut_from_points(
-                    &[
-                        CurveControlPoint { x: 0.0, y: 0.0 },
-                        CurveControlPoint { x: 80.0, y: 0.18 },
-                        CurveControlPoint { x: 200.0, y: 0.88 },
-                        CurveControlPoint { x: 255.0, y: 1.0 },
-                    ],
-                    CurveRange::Tone,
-                ),
-                per_channel: true,
-                control_points: None,
-            }],
+            ops: vec![AdjustmentOp::Curves(CurveParams {
+                control_points: vec![
+                    CurveControlPoint { x: 0.0, y: 0.0 },
+                    CurveControlPoint { x: 80.0, y: 0.18 },
+                    CurveControlPoint { x: 200.0, y: 0.88 },
+                    CurveControlPoint { x: 255.0, y: 1.0 },
+                ],
+            })],
             compare_to_original: false,
         },
         SnapshotCase {
             name: "lscurve",
-            ops: vec![AdjustmentOp::LsCurve {
-                lut: build_curve_lut_from_points(
-                    &[
-                        CurveControlPoint { x: 0.0, y: 0.0 },
-                        CurveControlPoint { x: 64.0, y: 0.14 },
-                        CurveControlPoint { x: 184.0, y: 0.82 },
-                        CurveControlPoint { x: 255.0, y: 1.0 },
-                    ],
-                    CurveRange::Ls,
-                ),
-                control_points: None,
-            }],
+            ops: vec![AdjustmentOp::LsCurve(CurveParams {
+                control_points: vec![
+                    CurveControlPoint { x: 0.0, y: 0.0 },
+                    CurveControlPoint { x: 64.0, y: 0.14 },
+                    CurveControlPoint { x: 184.0, y: 0.82 },
+                    CurveControlPoint { x: 255.0, y: 1.0 },
+                ],
+            })],
             compare_to_original: false,
         },
         SnapshotCase {
@@ -223,7 +176,6 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
                 luma_strength: 0.2,
                 chroma_strength: 0.2,
                 mode: 0,
-                _pad: 0.0,
             })],
             compare_to_original: false,
         },

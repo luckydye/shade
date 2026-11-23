@@ -18,7 +18,8 @@ use shade_app::editor::{
 };
 use shade_app::media::media_source_name;
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
-use shade_app::{PreviewFrame, PreviewPixelRect, PreviewQuality};
+use shade_app::PreviewFrame;
+use shade_lib::PixelRect;
 use shade_canvas::controls::{
     pan_camera_by_screen_delta, zoom_camera_at_point, ZoomLimits,
 };
@@ -35,7 +36,7 @@ use shade_canvas::types::{Point, Rect, WorldTransform};
 use shade_canvas::view::{
     artboard_zoom_limits, backdrop_spec, fit_in_local_units, next_artboard_world_x,
     preview_spec_in, rect_union, reset_viewport_camera, viewport_zoom_percent,
-    zoom_viewport, PreviewQuality as ViewQuality, ViewportSpec,
+    zoom_viewport, PreviewQuality, ViewportSpec,
 };
 
 use crate::overlays::{OverlayView, Pointer, OVERLAYS};
@@ -832,10 +833,6 @@ impl Store {
             width: rect.width * scale,
             height: rect.height * scale,
         };
-        let view_quality = match quality {
-            PreviewQuality::Interactive => ViewQuality::Interactive,
-            PreviewQuality::Final => ViewQuality::Final,
-        };
         // The crop tool shows what lies outside the frame (dimmed), so render
         // everything; otherwise only the frame is ever visible.
         let bounds = if self.canvas.tool == Tool::Crop {
@@ -877,7 +874,7 @@ impl Store {
             fit,
             to_world(bounds),
             viewport.scale_factor,
-            view_quality,
+            quality,
         ) {
             viewports.push(local(spec, PREVIEW_SLOT, 0, dirty));
         }
@@ -889,7 +886,7 @@ impl Store {
                 height: artboard.height * scale,
             },
             viewport.scale_factor,
-            view_quality,
+            quality,
         );
         if let Some(spec) = backdrop {
             let key = (generation, spec);
@@ -1573,7 +1570,7 @@ pub fn dirty_pixels(
     target: (u32, u32),
     dirty: Rect,
     shown: &Preview,
-) -> Option<PreviewPixelRect> {
+) -> Option<PixelRect> {
     let size = shown.image.size(0);
     if shown.region != crop || (size.width.0 as u32, size.height.0 as u32) != target {
         return None;
@@ -1584,7 +1581,7 @@ pub fn dirty_pixels(
     let y0 = ((dirty.y - crop.y) * sy).floor().max(0.0);
     let x1 = ((dirty.x + dirty.width - crop.x) * sx).ceil().min(tw);
     let y1 = ((dirty.y + dirty.height - crop.y) * sy).ceil().min(th);
-    (x1 > x0 && y1 > y0).then(|| PreviewPixelRect {
+    (x1 > x0 && y1 > y0).then(|| PixelRect {
         x: x0 as u32,
         y: y0 as u32,
         width: (x1 - x0) as u32,

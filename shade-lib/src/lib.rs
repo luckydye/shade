@@ -5,6 +5,7 @@ pub mod color_transform;
 pub mod composite;
 mod context;
 pub mod denoise;
+pub mod error;
 mod pipeline;
 pub mod pipelines;
 pub mod preview;
@@ -41,10 +42,11 @@ pub use composite::{
 };
 pub use context::GpuContext;
 pub use denoise::DenoisePipeline;
+pub use error::Error;
 pub use pipeline::TonePipeline;
 pub use pipelines::{
-    ColorPipeline, CropPipeline, CropUniform, CurvesPipeline, GlowPipeline,
-    GrainPipeline, HslPipeline, SharpenPipeline, VignettePipeline,
+    ColorPipeline, CropPipeline, CropUniform, GlowPipeline, GrainPipeline, HslPipeline,
+    LutPipeline, SharpenPipeline, VignettePipeline,
 };
 pub use preview::{
     PixelRect, PreviewPixels, PreviewQuality, PreviewViewport, PREVIEW_TILE_SIZE,
@@ -70,8 +72,7 @@ pub use text_outline::{
 pub use text_pipeline::{TextPipeline, TextViewUniform, VERTICES_PER_GLYPH};
 pub use texture_cache::{TextureCache, TextureCacheKey};
 
-/// Tone adjustment parameters — must match the WGSL uniform struct layout.
-#[repr(C)]
+/// Tone adjustment parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ToneParams {
     /// Exposure offset added to linear pixel values.
@@ -88,21 +89,28 @@ pub struct ToneParams {
     pub shadows: f32,
     /// Gamma exponent applied as pow(rgb, gamma). 1.0 = no change.
     pub gamma: f32,
-    pub _pad: f32,
+}
+
+impl ToneParams {
+    /// The parameters that change nothing.
+    pub const NEUTRAL: Self = Self {
+        exposure: 0.0,
+        contrast: 0.0,
+        blacks: 0.0,
+        whites: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
+        gamma: 1.0,
+    };
+
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::NEUTRAL
+    }
 }
 
 impl Default for ToneParams {
     fn default() -> Self {
-        Self {
-            exposure: 0.0,
-            contrast: 0.0,
-            blacks: 0.0,
-            whites: 0.0,
-            highlights: 0.0,
-            shadows: 0.0,
-            gamma: 1.0,
-            _pad: 0.0,
-        }
+        Self::NEUTRAL
     }
 }
 
@@ -111,17 +119,7 @@ impl Default for ToneParams {
 /// Saturation is a multiplier and the rest are signed offsets, so the value that
 /// changes nothing is [`ColorParams::NEUTRAL`] and not a zeroed struct. `Default`
 /// returns the neutral parameters for that reason.
-#[repr(C)]
-#[derive(
-    Copy,
-    Clone,
-    Debug,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    bytemuck::Pod,
-    bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ColorParams {
     pub saturation: f32,
     pub vibrancy: f32,
@@ -142,17 +140,7 @@ pub struct ColorParams {
 
 /// One tonal zone's color wheel: a color balance puck plus exposure and
 /// saturation, applied weighted by the zone (shadows / midtones / highlights).
-#[repr(C)]
-#[derive(
-    Copy,
-    Clone,
-    Debug,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    bytemuck::Pod,
-    bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ColorWheel {
     /// Puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk.
     pub x: f32,
@@ -203,10 +191,7 @@ impl Default for ColorParams {
 }
 
 /// Vignette parameters.
-#[repr(C)]
-#[derive(
-    Copy, Clone, Debug, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VignetteParams {
     pub amount: f32,
     pub midpoint: f32,
@@ -226,20 +211,14 @@ impl Default for VignetteParams {
 }
 
 /// Sharpen parameters.
-#[repr(C)]
-#[derive(
-    Copy, Clone, Debug, Default, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SharpenParams {
     pub amount: f32,
     pub threshold: f32,
 }
 
 /// Film grain parameters.
-#[repr(C)]
-#[derive(
-    Copy, Clone, Debug, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GrainParams {
     pub amount: f32,
     pub size: f32,
@@ -259,27 +238,9 @@ impl Default for GrainParams {
 }
 
 /// Highlight glow / film halation parameters.
-#[repr(C)]
-#[derive(
-    Copy, Clone, Debug, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlowParams {
     pub amount: f32,
-    pub _pad: [f32; 3],
-}
-
-impl Default for GlowParams {
-    fn default() -> Self {
-        Self {
-            amount: 0.0,
-            _pad: [0.0; 3],
-        }
-    }
-}
-
-/// Returns a 256-element identity LUT: [0/255, 1/255, ..., 1.0].
-pub fn linear_lut() -> Vec<f32> {
-    (0u32..256).map(|i| i as f32 / 255.0).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -289,6 +250,34 @@ pub struct CurveControlPoint {
 }
 
 pub use shade_canvas::curve::CurveRange;
+
+/// A curve through control points (x in 0..=255). Missing endpoints are
+/// implied, so no points is the identity curve.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CurveParams {
+    // @deprecated `deserialize_with`: curves saved without control points
+    // (`null`, lookup table only) load as the identity curve.
+    #[serde(default, deserialize_with = "deserialize_control_points")]
+    pub control_points: Vec<CurveControlPoint>,
+}
+
+/// @deprecated Reads `null` control points of curves saved as lookup tables only.
+fn deserialize_control_points<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<CurveControlPoint>, D::Error> {
+    Ok(Option::<Vec<CurveControlPoint>>::deserialize(d)?.unwrap_or_default())
+}
+
+impl CurveParams {
+    pub fn is_identity(&self) -> bool {
+        self.control_points.is_empty()
+    }
+
+    /// The 256-entry lookup table of this curve in `range`.
+    pub fn lut(&self, range: CurveRange) -> Vec<f32> {
+        build_curve_lut_from_points(&self.control_points, range)
+    }
+}
 
 /// Curve LUT in `range`; the math lives in `shade_canvas::curve` (shared with the UI).
 pub fn build_curve_lut_from_points(
@@ -308,15 +297,12 @@ pub fn build_curve_lut_from_points(
         .collect()
 }
 
-/// Denoiser parameters — must match the WGSL uniform struct layout.
+/// Denoiser parameters.
 ///
 /// Two algorithms are available:
 /// - mode 0 (bilateral): fast joint bilateral filter, suitable for interactive preview
 /// - mode 1 (NLM): non-local means with shared-memory tile caching, higher quality for export
-#[repr(C)]
-#[derive(
-    Copy, Clone, Debug, Serialize, Deserialize, bytemuck::Pod, bytemuck::Zeroable,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DenoiseParams {
     /// Luminance noise reduction strength (0.0 = off, 1.0 = maximum).
     pub luma_strength: f32,
@@ -324,18 +310,6 @@ pub struct DenoiseParams {
     pub chroma_strength: f32,
     /// Algorithm: 0 = bilateral (fast), 1 = NLM (quality).
     pub mode: u32,
-    pub _pad: f32,
-}
-
-impl Default for DenoiseParams {
-    fn default() -> Self {
-        Self {
-            luma_strength: 0.0,
-            chroma_strength: 0.0,
-            mode: 0,
-            _pad: 0.0,
-        }
-    }
 }
 
 /// Per-color HSL adjustment parameters (red, green, blue ranges).
@@ -356,27 +330,11 @@ pub struct HslParams {
 /// Adjustment operations that can be applied to a layer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AdjustmentOp {
-    Tone {
-        exposure: f32,
-        contrast: f32,
-        blacks: f32,
-        whites: f32,
-        highlights: f32,
-        shadows: f32,
-        gamma: f32,
-    },
-    Curves {
-        lut_r: Vec<f32>,
-        lut_g: Vec<f32>,
-        lut_b: Vec<f32>,
-        lut_master: Vec<f32>,
-        per_channel: bool,
-        control_points: Option<Vec<CurveControlPoint>>,
-    },
-    LsCurve {
-        lut: Vec<f32>,
-        control_points: Option<Vec<CurveControlPoint>>,
-    },
+    Tone(ToneParams),
+    /// Tone curve, applied to each channel.
+    Curves(CurveParams),
+    /// Luminosity–saturation curve: a saturation multiplier by luminosity.
+    LsCurve(CurveParams),
     Color(ColorParams),
     Vignette(VignetteParams),
     Sharpen(SharpenParams),
@@ -479,13 +437,13 @@ impl MaskData {
     }
 
     /// Wrap a tightly packed R8 buffer (one alpha byte per pixel).
-    pub fn from_r8(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, String> {
+    pub fn from_r8(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, Error> {
         let expected = (width as usize) * (height as usize);
         if pixels.len() != expected {
-            return Err(format!(
+            return Err(Error::InvalidMask(format!(
                 "mask buffer is {} bytes, expected {expected} for {width}x{height}",
                 pixels.len()
-            ));
+            )));
         }
         Ok(Self {
             width,
@@ -604,18 +562,18 @@ impl MaskData {
 
     /// Decode a mask written by [`Self::encode_png`]; errors unless it is an
     /// 8-bit grayscale PNG of `width` × `height`.
-    pub fn decode_png(png: &[u8], width: u32, height: u32) -> Result<Self, String> {
+    pub fn decode_png(png: &[u8], width: u32, height: u32) -> Result<Self, Error> {
         let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-            .map_err(|e| format!("mask is not a PNG: {e}"))?;
+            .map_err(|e| Error::InvalidMask(format!("not a PNG: {e}")))?;
         let image::DynamicImage::ImageLuma8(gray) = image else {
-            return Err("mask PNG is not 8-bit grayscale".into());
+            return Err(Error::InvalidMask("PNG is not 8-bit grayscale".into()));
         };
         if gray.dimensions() != (width, height) {
-            return Err(format!(
-                "mask PNG is {}x{}, expected {width}x{height}",
+            return Err(Error::InvalidMask(format!(
+                "PNG is {}x{}, expected {width}x{height}",
                 gray.width(),
                 gray.height()
-            ));
+            )));
         }
         Ok(Self {
             width,
@@ -1475,50 +1433,6 @@ impl ColorMatrix3x3 {
     /// Multiply two matrices at runtime: self × rhs (apply rhs first, then self).
     pub fn mul(&self, rhs: &Self) -> Self {
         self.const_mul(rhs)
-    }
-}
-
-/// Project-level colour settings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectColorSettings {
-    /// Internal working colour space for editing operations.
-    pub working_space: ColorSpace,
-    /// Display colour space (for viewport tone-mapping).
-    pub display_space: ColorSpace,
-    /// Export colour space (for final file output).
-    pub export_space: ColorSpace,
-}
-
-impl Default for ProjectColorSettings {
-    fn default() -> Self {
-        Self {
-            working_space: ColorSpace::AcesCct,
-            display_space: ColorSpace::Srgb,
-            export_space: ColorSpace::Srgb,
-        }
-    }
-}
-
-/// The main edit graph: an ordered list of layers plus a generation counter
-/// for dirty tracking.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct EditGraph {
-    pub layers: Vec<LayerEntry>,
-    pub generation: u64,
-}
-
-impl EditGraph {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn push_layer(&mut self, entry: LayerEntry) {
-        self.layers.push(entry);
-        self.generation += 1;
-    }
-
-    pub fn bump_generation(&mut self) {
-        self.generation += 1;
     }
 }
 

@@ -108,8 +108,8 @@ export interface CurveControlPoint {
 
 export interface AdjustmentValues {
   tone: ToneValues | null;
-  curves: CurvesValues | null;
-  ls_curve: LsCurveValues | null;
+  curves: CurveValues | null;
+  ls_curve: CurveValues | null;
   color: ColorValues | null;
   vignette: { amount: number } | null;
   sharpen: { amount: number } | null;
@@ -119,18 +119,9 @@ export interface AdjustmentValues {
   denoise: { luma_strength: number; chroma_strength: number; mode: number } | null;
 }
 
-export interface CurvesValues {
-  lut_r: number[];
-  lut_g: number[];
-  lut_b: number[];
-  lut_master: number[];
-  per_channel: boolean;
-  control_points?: CurveControlPoint[] | null;
-}
-
-export interface LsCurveValues {
-  lut: number[];
-  control_points?: CurveControlPoint[] | null;
+/** A curve through control points; no points is the identity curve. */
+export interface CurveValues {
+  control_points: CurveControlPoint[];
 }
 
 export interface MaskParamsInfo {

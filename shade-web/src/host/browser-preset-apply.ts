@@ -43,9 +43,6 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
     });
   }
   if (adjustments.curves) {
-    if (!adjustments.curves.control_points) {
-      throw new Error("preset curves are missing control points");
-    }
     await applyEdit({
       layer_idx: layerIdx,
       op: "curves",
@@ -53,9 +50,6 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
     });
   }
   if (adjustments.ls_curve) {
-    if (!adjustments.ls_curve.control_points) {
-      throw new Error("preset ls_curve are missing control points");
-    }
     await applyEdit({
       layer_idx: layerIdx,
       op: "ls_curve",

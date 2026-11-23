@@ -9,7 +9,6 @@
 //! output texture's `RENDER_ATTACHMENT` usage is supplied by the recently
 //! widened [`crate::WORK_TEXTURE_USAGE`].
 
-use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -45,7 +44,7 @@ pub struct TextPipeline {
 }
 
 impl TextPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
 
         let bind_group_layout =
@@ -134,10 +133,10 @@ impl TextPipeline {
             cache: None,
         });
 
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     /// Render `instances` into a fresh Rgba16Float texture sized
@@ -151,12 +150,11 @@ impl TextPipeline {
         instances: &[GpuPlacedGlyph],
         target_width: u32,
         target_height: u32,
-    ) -> Result<Texture> {
-        if target_width == 0 || target_height == 0 {
-            return Err(anyhow!(
-                "text pipeline target must be non-zero, got {target_width}×{target_height}"
-            ));
-        }
+    ) -> Texture {
+        assert!(
+            target_width > 0 && target_height > 0,
+            "text pipeline target must be non-zero, got {target_width}×{target_height}"
+        );
 
         let device = &ctx.device;
         let queue = &ctx.queue;
@@ -267,7 +265,7 @@ impl TextPipeline {
         }
 
         queue.submit(std::iter::once(encoder.finish()));
-        Ok(target)
+        target
     }
 }
 

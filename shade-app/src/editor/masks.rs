@@ -209,7 +209,8 @@ impl EditorState {
             ));
         }
         self.layer_mut(params.layer_idx)?;
-        let mask = MaskData::from_r8(params.width, params.height, params.pixels)?;
+        let mask = MaskData::from_r8(params.width, params.height, params.pixels)
+            .map_err(|e| e.to_string())?;
         let mp = MaskParams::Subject {
             width: params.width,
             height: params.height,

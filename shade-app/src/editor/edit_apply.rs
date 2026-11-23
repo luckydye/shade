@@ -1,9 +1,8 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::{
-    build_curve_lut_from_points, linear_lut, AdjustmentOp, ColorParams, ColorWheel,
-    CurveControlPoint, CurveRange, DenoiseParams, GlowParams, GrainParams, HslParams,
-    SharpenParams, VignetteParams,
+    AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseParams,
+    GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
 };
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -18,11 +17,6 @@ pub struct EditParams {
     pub shadows: Option<f32>,
     pub gamma: Option<f32>,
 
-    pub lut_r: Option<Vec<f32>>,
-    pub lut_g: Option<Vec<f32>>,
-    pub lut_b: Option<Vec<f32>>,
-    pub lut_master: Option<Vec<f32>>,
-    pub per_channel: Option<bool>,
     pub curve_points: Option<Vec<CurveControlPoint>>,
     pub saturation: Option<f32>,
     pub vibrancy: Option<f32>,
@@ -59,7 +53,7 @@ impl EditorState {
             shade_lib::Layer::Adjustment { ops } => {
                 match params.op.as_str() {
                     "tone" => {
-                        let next = AdjustmentOp::Tone {
+                        let next = AdjustmentOp::Tone(ToneParams {
                             exposure: params.exposure.unwrap_or(0.0),
                             contrast: params.contrast.unwrap_or(0.0),
                             blacks: params.blacks.unwrap_or(0.0),
@@ -67,10 +61,10 @@ impl EditorState {
                             highlights: params.highlights.unwrap_or(0.0),
                             shadows: params.shadows.unwrap_or(0.0),
                             gamma: params.gamma.unwrap_or(1.0),
-                        };
+                        });
                         if let Some(op) = ops
                             .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Tone { .. }))
+                            .find(|op| matches!(op, AdjustmentOp::Tone(_)))
                         {
                             *op = next;
                         } else {
@@ -99,20 +93,12 @@ impl EditorState {
                     "curves" => {
                         let curve_points =
                             params.curve_points.ok_or("missing curve_points")?;
-                        let next = AdjustmentOp::Curves {
-                            lut_r: linear_lut(),
-                            lut_g: linear_lut(),
-                            lut_b: linear_lut(),
-                            lut_master: build_curve_lut_from_points(
-                                &curve_points,
-                                CurveRange::Tone,
-                            ),
-                            per_channel: false,
-                            control_points: Some(curve_points),
-                        };
+                        let next = AdjustmentOp::Curves(CurveParams {
+                            control_points: curve_points,
+                        });
                         if let Some(op) = ops
                             .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::Curves { .. }))
+                            .find(|op| matches!(op, AdjustmentOp::Curves(_)))
                         {
                             *op = next;
                         } else {
@@ -122,16 +108,12 @@ impl EditorState {
                     "ls_curve" => {
                         let curve_points =
                             params.curve_points.ok_or("missing curve_points")?;
-                        let next = AdjustmentOp::LsCurve {
-                            lut: build_curve_lut_from_points(
-                                &curve_points,
-                                CurveRange::Ls,
-                            ),
-                            control_points: Some(curve_points),
-                        };
+                        let next = AdjustmentOp::LsCurve(CurveParams {
+                            control_points: curve_points,
+                        });
                         if let Some(op) = ops
                             .iter_mut()
-                            .find(|op| matches!(op, AdjustmentOp::LsCurve { .. }))
+                            .find(|op| matches!(op, AdjustmentOp::LsCurve(_)))
                         {
                             *op = next;
                         } else {
@@ -194,7 +176,6 @@ impl EditorState {
                     "glow" => {
                         let next = AdjustmentOp::Glow(GlowParams {
                             amount: params.glow_amount.unwrap_or(0.0),
-                            ..GlowParams::default()
                         });
                         if let Some(op) = ops
                             .iter_mut()
@@ -232,7 +213,6 @@ impl EditorState {
                                 .denoise_chroma_strength
                                 .unwrap_or(0.0),
                             mode: params.denoise_mode.unwrap_or(0),
-                            _pad: 0.0,
                         });
                         if let Some(op) = ops
                             .iter_mut()

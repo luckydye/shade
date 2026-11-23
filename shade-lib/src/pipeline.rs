@@ -1,4 +1,3 @@
-use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use shade_lib::ToneParams;
 use wgpu::{
@@ -52,7 +51,7 @@ pub struct TonePipeline {
 
 impl TonePipeline {
     /// Compile the tone WGSL compute pipeline.
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -118,10 +117,10 @@ impl TonePipeline {
             cache: None,
         });
 
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     /// Apply tone adjustments: reads from `input_tex`, writes to a new Rgba8Unorm texture.
@@ -132,7 +131,7 @@ impl TonePipeline {
         ctx: &GpuContext,
         input_tex: &Texture,
         params: ToneParams,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let queue = &ctx.queue;
 
@@ -196,7 +195,7 @@ impl TonePipeline {
 
         queue.submit(std::iter::once(encoder.finish()));
 
-        Ok(output_tex)
+        output_tex
     }
 
     /// Build a bind group for the given textures and params.

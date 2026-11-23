@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use crate::error::{Error, Result};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use wgpu::{Adapter, Buffer, BufferDescriptor, BufferUsages, Device, Instance, Queue};
@@ -168,7 +168,7 @@ impl GpuContext {
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| anyhow!("No suitable wgpu adapter found"))?;
+            .ok_or(Error::NoAdapter)?;
 
         log::info!(
             "Using adapter: {} ({:?})",
@@ -193,7 +193,8 @@ impl GpuContext {
                 },
                 None,
             )
-            .await?;
+            .await
+            .map_err(Error::RequestDevice)?;
 
         Ok(Self {
             instance,

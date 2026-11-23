@@ -2,6 +2,7 @@
 
 use crate::editor::{LayerInfoResponse, LayerStackInfo};
 use crate::native::media_libraries::MediaLibrary;
+use shade_lib::{PixelRect, PreviewQuality};
 
 #[derive(Debug)]
 pub enum AppEvent {
@@ -99,33 +100,6 @@ pub enum PairingRequest {
     Inbound { peer_endpoint_id: String },
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum PreviewQuality {
-    Interactive,
-    Final,
-}
-/// Rectangle in output (preview target) pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PreviewPixelRect {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-impl PreviewPixelRect {
-    pub fn union(self, other: Self) -> Self {
-        let x = self.x.min(other.x);
-        let y = self.y.min(other.y);
-        Self {
-            x,
-            y,
-            width: (self.x + self.width).max(other.x + other.width) - x,
-            height: (self.y + self.height).max(other.y + other.height) - y,
-        }
-    }
-}
-
 /// A rendered viewport preview: `width`×`height` sRGB display-encoded BGRA8
 /// (straight alpha), ready to hand to a native image. `crop_*` is the rendered region
 /// in source-image coordinates. With `dirty` set, `pixels` hold only that
@@ -142,7 +116,7 @@ pub struct PreviewFrame {
     pub crop_y: f64,
     pub crop_width: f64,
     pub crop_height: f64,
-    pub dirty: Option<PreviewPixelRect>,
+    pub dirty: Option<PixelRect>,
     pub pixels: Vec<u8>,
 }
 

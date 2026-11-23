@@ -1,23 +1,15 @@
-// LUT-based curves: 256-entry float array per channel (R, G, B) plus master
+// Tone curve: a 256-entry LUT applied to each channel.
 // Input: float texture, Output: rgba16float storage texture
-// Bindings: input_tex, output_tex, lut_r (array<f32,256>), lut_g, lut_b, lut_master
+// Bindings: input_tex, output_tex, lut (array<f32,256>)
 //
 // Like a Lightroom / Resolve tone curve, the LUT works on display-encoded
 // values: each ACEScct channel is decoded to linear, sRGB-encoded (0.5 = an
 // on-screen midtone, 1.0 = display white), mapped, and converted back. Values
 // past white continue along the curve's end slope.
 
-struct CurvesParams {
-    apply_per_channel: u32,  // 1 = per-channel, 0 = master only
-};
-
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
 @group(0) @binding(1) var output_tex: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(2) var<storage, read> lut_r: array<f32, 256>;
-@group(0) @binding(3) var<storage, read> lut_g: array<f32, 256>;
-@group(0) @binding(4) var<storage, read> lut_b: array<f32, 256>;
-@group(0) @binding(5) var<storage, read> lut_master: array<f32, 256>;
-@group(0) @binding(6) var<uniform> params: CurvesParams;
+@group(0) @binding(2) var<storage, read> lut: array<f32, 256>;
 
 fn acescct_to_linear(v: f32) -> f32 {
     if v < 0.1552511416 {
@@ -49,61 +41,16 @@ fn display_to_linear(v: f32) -> f32 {
 fn sample_lut(val: f32) -> f32 {
     let idx = val * 255.0;
     if (idx <= 0.0) {
-        let slope = lut_master[1] - lut_master[0];
-        return lut_master[0] + slope * idx;
+        let slope = lut[1] - lut[0];
+        return lut[0] + slope * idx;
     }
     if (idx >= 255.0) {
-        let slope = lut_master[255] - lut_master[254];
-        return lut_master[255] + slope * (idx - 255.0);
+        let slope = lut[255] - lut[254];
+        return lut[255] + slope * (idx - 255.0);
     }
     let lo = u32(floor(idx));
     let hi = lo + 1u;
-    return mix(lut_master[lo], lut_master[hi], fract(idx));
-}
-
-fn sample_lut_r(val: f32) -> f32 {
-    let idx = val * 255.0;
-    if (idx <= 0.0) {
-        let slope = lut_r[1] - lut_r[0];
-        return lut_r[0] + slope * idx;
-    }
-    if (idx >= 255.0) {
-        let slope = lut_r[255] - lut_r[254];
-        return lut_r[255] + slope * (idx - 255.0);
-    }
-    let lo = u32(floor(idx));
-    let hi = lo + 1u;
-    return mix(lut_r[lo], lut_r[hi], fract(idx));
-}
-
-fn sample_lut_g(val: f32) -> f32 {
-    let idx = val * 255.0;
-    if (idx <= 0.0) {
-        let slope = lut_g[1] - lut_g[0];
-        return lut_g[0] + slope * idx;
-    }
-    if (idx >= 255.0) {
-        let slope = lut_g[255] - lut_g[254];
-        return lut_g[255] + slope * (idx - 255.0);
-    }
-    let lo = u32(floor(idx));
-    let hi = lo + 1u;
-    return mix(lut_g[lo], lut_g[hi], fract(idx));
-}
-
-fn sample_lut_b(val: f32) -> f32 {
-    let idx = val * 255.0;
-    if (idx <= 0.0) {
-        let slope = lut_b[1] - lut_b[0];
-        return lut_b[0] + slope * idx;
-    }
-    if (idx >= 255.0) {
-        let slope = lut_b[255] - lut_b[254];
-        return lut_b[255] + slope * (idx - 255.0);
-    }
-    let lo = u32(floor(idx));
-    let hi = lo + 1u;
-    return mix(lut_b[lo], lut_b[hi], fract(idx));
+    return mix(lut[lo], lut[hi], fract(idx));
 }
 
 @compute @workgroup_size(16, 16)
@@ -117,9 +64,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         linear_to_display(acescct_to_linear(input.b)),
     );
     d = vec3<f32>(sample_lut(d.r), sample_lut(d.g), sample_lut(d.b));
-    if (params.apply_per_channel == 1u) {
-        d = vec3<f32>(sample_lut_r(d.r), sample_lut_g(d.g), sample_lut_b(d.b));
-    }
     let c = vec3<f32>(
         linear_to_acescct(display_to_linear(d.r)),
         linear_to_acescct(display_to_linear(d.g)),

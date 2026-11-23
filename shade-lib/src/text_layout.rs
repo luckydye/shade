@@ -7,7 +7,7 @@
 //! (no system probe) so this module is wasm-clean and pulls only the fonts
 //! registered on the surrounding [`crate::LayerStack`].
 
-use anyhow::{anyhow, Context, Result};
+use crate::error::{Error, Result};
 use cosmic_text::{
     fontdb, Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style as CtStyle, Weight,
 };
@@ -43,7 +43,7 @@ pub struct TextLayoutEngine {
 
 impl TextLayoutEngine {
     /// Build an engine from the fonts currently registered on a `LayerStack`.
-    pub fn new(fonts: &HashMap<FontId, FontEntry>) -> Result<Self> {
+    pub fn new(fonts: &HashMap<FontId, FontEntry>) -> Self {
         let mut db = fontdb::Database::new();
         let mut font_families = HashMap::new();
         let mut font_face_weight = HashMap::new();
@@ -94,12 +94,12 @@ impl TextLayoutEngine {
         // Locale only affects script-fallback selection; "en-US" is a safe
         // default for Latin-first documents and avoids env-dependent probing.
         let font_system = FontSystem::new_with_locale_and_db("en-US".to_string(), db);
-        Ok(Self {
+        Self {
             font_system,
             font_families,
             font_face_weight,
             fontdb_to_shade,
-        })
+        }
     }
 
     /// Shape and layout `content` according to `style`. Coordinates are in
@@ -112,16 +112,11 @@ impl TextLayoutEngine {
         if content.text.is_empty() {
             return Ok(Vec::new());
         }
-        let family_name =
-            self.font_families
-                .get(&style.font_id)
-                .cloned()
-                .ok_or_else(|| {
-                    anyhow!(
-                        "font_id {} is not registered with the engine",
-                        style.font_id
-                    )
-                })?;
+        let family_name = self
+            .font_families
+            .get(&style.font_id)
+            .cloned()
+            .ok_or(Error::MissingFont(style.font_id))?;
 
         // cosmic-text asserts `line_height != 0` (buffer.rs:251) and panics on
         // the render/thumbnail worker — which, undefended, blocks the document
@@ -203,10 +198,10 @@ impl TextLayoutEngine {
             buffer.shape_until_scroll(&mut self.font_system, false);
         }));
         if shape_result.is_err() {
-            return Err(anyhow!(
+            return Err(Error::Font(format!(
                 "cosmic-text shaper aborted (likely missing script fallback for {:?})",
                 content.text.chars().take(16).collect::<String>()
-            ));
+            )));
         }
 
         // Per-line horizontal offset correction. Two effects ride the same
@@ -503,9 +498,7 @@ pub fn layout_text(
     style: &TextStyle,
     fonts: &HashMap<FontId, FontEntry>,
 ) -> Result<Vec<PlacedGlyph>> {
-    let mut engine =
-        TextLayoutEngine::new(fonts).context("constructing TextLayoutEngine")?;
-    engine.layout(content, style)
+    TextLayoutEngine::new(fonts).layout(content, style)
 }
 
 #[cfg(test)]
@@ -547,7 +540,7 @@ mod tests {
         let mut fonts = HashMap::new();
         let entry = FontEntry::new("test", bytes);
         fonts.insert(1u64, entry);
-        let engine = TextLayoutEngine::new(&fonts).unwrap();
+        let engine = TextLayoutEngine::new(&fonts);
         Some((engine, 1u64, fonts))
     }
 
@@ -572,7 +565,7 @@ mod tests {
     #[test]
     fn engine_constructor_accepts_empty_font_map() {
         let fonts: HashMap<FontId, FontEntry> = HashMap::new();
-        TextLayoutEngine::new(&fonts).expect("empty font map should be allowed");
+        TextLayoutEngine::new(&fonts);
     }
 
     #[test]
@@ -586,12 +579,11 @@ mod tests {
             1u64,
             FontEntry::new("not-a-font", b"definitely not a font".to_vec()),
         );
-        let mut engine =
-            TextLayoutEngine::new(&fonts).expect("engine should build, skipping the bad font");
+        let mut engine = TextLayoutEngine::new(&fonts);
         let err = engine
             .layout(&TextContent::new("hi"), &TextStyle::new(1u64, 16.0))
             .expect_err("layout with the skipped font must error");
-        assert!(format!("{err}").contains("not registered with the engine"));
+        assert!(matches!(err, Error::MissingFont(1)), "unexpected error: {err}");
     }
 
     // ── Live tests using a real system font ───────────────────────────────
@@ -672,7 +664,7 @@ mod tests {
     ) -> (TextLayoutEngine, FontId, HashMap<FontId, FontEntry>) {
         let mut fonts = HashMap::new();
         fonts.insert(1u64, FontEntry::new("Inter", FALLBACK_FONT_BYTES.to_vec()));
-        let engine = TextLayoutEngine::new(&fonts).unwrap();
+        let engine = TextLayoutEngine::new(&fonts);
         (engine, 1u64, fonts)
     }
 

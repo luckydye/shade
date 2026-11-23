@@ -1,6 +1,5 @@
 import type { ColorValues } from "../../types";
 import type { LayerInfo } from "../../utils/editor-store";
-import { IDENTITY_LUT } from "./curve-utils";
 
 export type MobileLayerFocus =
   | "light"
@@ -75,14 +74,6 @@ export const DEFAULT_DENOISE = {
   luma_strength: 0,
   chroma_strength: 0,
   mode: 0,
-} as const;
-
-export const DEFAULT_CURVES = {
-  lut_r: IDENTITY_LUT,
-  lut_g: IDENTITY_LUT,
-  lut_b: IDENTITY_LUT,
-  lut_master: IDENTITY_LUT,
-  per_channel: false,
 } as const;
 
 export const DEFAULT_HSL = {

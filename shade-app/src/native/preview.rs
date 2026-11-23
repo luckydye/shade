@@ -10,7 +10,7 @@
 //! work that hasn't started yet. Hosts discard stale frames by `generation`.
 
 use crate::native::app::App;
-use crate::native::events::{PreviewPixelRect, PreviewQuality};
+use shade_lib::{PixelRect, PreviewQuality};
 use crate::native::render::{PreviewCrop, PreviewRenderRequest, RenderJob};
 
 #[derive(Clone, Debug)]
@@ -34,7 +34,7 @@ pub struct ArtboardViewport {
     /// Output pixels that changed since the previous frame of this artboard
     /// at the same crop and size (e.g. brush stroke bounds); only those
     /// (tile-snapped) are rendered back. `None` renders the whole frame.
-    pub dirty: Option<PreviewPixelRect>,
+    pub dirty: Option<PixelRect>,
 }
 
 impl App {

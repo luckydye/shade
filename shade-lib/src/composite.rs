@@ -1,4 +1,3 @@
-use anyhow::Result;
 use bytemuck::{Pod, Zeroable};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -41,7 +40,7 @@ pub struct CompositePipeline {
 }
 
 impl CompositePipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
 
         // 6 bindings:
@@ -151,12 +150,12 @@ impl CompositePipeline {
             ..Default::default()
         });
 
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
             white_mask_texture,
             mask_sampler,
-        })
+        }
     }
 
     /// Composite `layer_tex` over `base_tex` using the given params.
@@ -172,7 +171,7 @@ impl CompositePipeline {
         layer_tex: &Texture,
         mask_tex: Option<&Texture>,
         params: CompositeUniform,
-    ) -> Result<Texture> {
+    ) -> Texture {
         let device = &ctx.device;
         let queue = &ctx.queue;
 
@@ -251,7 +250,7 @@ impl CompositePipeline {
 
         queue.submit(std::iter::once(encoder.finish()));
 
-        Ok(output_tex)
+        output_tex
     }
 }
 
@@ -365,7 +364,7 @@ pub struct BrushStampPipeline {
 }
 
 impl BrushStampPipeline {
-    pub fn new(ctx: &GpuContext) -> Result<Self> {
+    pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
 
         // 2 bindings:
@@ -418,10 +417,10 @@ impl BrushStampPipeline {
             cache: None,
         });
 
-        Ok(Self {
+        Self {
             pipeline,
             bind_group_layout,
-        })
+        }
     }
 
     /// Stamp a brush footprint onto `mask_tex` in-place.
@@ -432,7 +431,7 @@ impl BrushStampPipeline {
         ctx: &GpuContext,
         mask_tex: &Texture,
         params: BrushStampUniform,
-    ) -> Result<()> {
+    ) {
         let device = &ctx.device;
         let queue = &ctx.queue;
 
@@ -480,8 +479,6 @@ impl BrushStampPipeline {
         }
 
         queue.submit(std::iter::once(encoder.finish()));
-
-        Ok(())
     }
 }
 

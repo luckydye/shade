@@ -318,8 +318,8 @@ impl Store {
                 }
                 // Mid-interaction (see `defer_final_preview`) stay interactive.
                 let quality = match self.canvas.final_preview {
-                    Some(_) => shade_app::PreviewQuality::Interactive,
-                    None => shade_app::PreviewQuality::Final,
+                    Some(_) => shade_lib::PreviewQuality::Interactive,
+                    None => shade_lib::PreviewQuality::Final,
                 };
                 self.request_preview_with(quality, None);
             }

@@ -569,19 +569,10 @@ async fn main() -> Result<()> {
                 whites,
                 highlights,
                 shadows,
-                gamma: 1.0,
-                _pad: 0.0,
+                ..ToneParams::NEUTRAL
             };
             log::info!("Tone params: {:?}", tone_params);
-            ops.push(AdjustmentOp::Tone {
-                exposure,
-                contrast,
-                blacks,
-                whites,
-                highlights,
-                shadows,
-                gamma: 1.0,
-            });
+            ops.push(AdjustmentOp::Tone(tone_params));
 
             if saturation.is_some()
                 || vibrancy.is_some()
@@ -687,15 +678,10 @@ async fn main() -> Result<()> {
             // Adjustment layer ops.
             let mut adj_ops: Vec<AdjustmentOp> = Vec::new();
 
-            adj_ops.push(AdjustmentOp::Tone {
+            adj_ops.push(AdjustmentOp::Tone(ToneParams {
                 exposure,
-                contrast: 0.0,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            });
+                ..ToneParams::NEUTRAL
+            }));
 
             if (saturation - 1.0).abs() > f32::EPSILON {
                 adj_ops.push(AdjustmentOp::Color(ColorParams {
@@ -847,15 +833,15 @@ async fn main() -> Result<()> {
 
             // Build the adjustment ops vector (same logic as Edit command).
             let mut ops: Vec<AdjustmentOp> = Vec::new();
-            ops.push(AdjustmentOp::Tone {
+            ops.push(AdjustmentOp::Tone(ToneParams {
                 exposure,
                 contrast,
                 blacks,
                 whites,
                 highlights,
                 shadows,
-                gamma: 1.0,
-            });
+                ..ToneParams::NEUTRAL
+            }));
             if saturation.is_some()
                 || vibrancy.is_some()
                 || temperature.is_some()

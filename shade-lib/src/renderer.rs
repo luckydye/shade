@@ -1,9 +1,10 @@
-use anyhow::Result;
+use crate::error::{Error, Result};
 use futures_channel::oneshot;
 use half::f16;
 use shade_lib::{
     compute_text_aabb, outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3,
-    ColorSpace, FloatImage, GlyphBufferLayout, HslParams, Layer, LayerStack, PlacedGlyph,
+    ColorSpace, CurveRange, FloatImage, GlyphBufferLayout, HslParams, Layer, LayerStack,
+    PlacedGlyph,
     TextContent, TextLayoutEngine, TextStyle, TextureId, ToneParams,
     DEFAULT_BANDS_PER_AXIS,
 };
@@ -25,9 +26,8 @@ use crate::{
     },
     denoise::DenoisePipeline,
     pipelines::{
-        ColorPipeline, CropPipeline, CropUniform, CurvesPipeline, EffectSpace,
-        GlowPipeline, GrainPipeline, HslPipeline, LsCurvePipeline, SharpenPipeline,
-        VignettePipeline,
+        ColorPipeline, CropPipeline, CropUniform, EffectSpace, GlowPipeline,
+        GrainPipeline, HslPipeline, LutPipeline, SharpenPipeline, VignettePipeline,
     },
     preview::{
         PixelRect, PreviewEncodePipeline, PreviewPixels, PreviewQuality, PreviewReadback,
@@ -80,8 +80,8 @@ pub struct PreviewCrop {
 pub struct Renderer {
     pub ctx: GpuContext,
     pub tone_pipeline: TonePipeline,
-    pub curves_pipeline: CurvesPipeline,
-    pub ls_curve_pipeline: LsCurvePipeline,
+    pub curves_pipeline: LutPipeline,
+    pub ls_curve_pipeline: LutPipeline,
     pub color_pipeline: ColorPipeline,
     pub vignette_pipeline: VignettePipeline,
     pub sharpen_pipeline: SharpenPipeline,
@@ -120,23 +120,23 @@ impl Renderer {
     /// Create a new headless renderer, initialising the GPU context and compiling all shaders.
     pub async fn new() -> Result<Self> {
         let ctx = GpuContext::new_headless().await?;
-        let tone_pipeline = TonePipeline::new(&ctx)?;
-        let curves_pipeline = CurvesPipeline::new(&ctx)?;
-        let ls_curve_pipeline = LsCurvePipeline::new(&ctx)?;
-        let color_pipeline = ColorPipeline::new(&ctx)?;
-        let vignette_pipeline = VignettePipeline::new(&ctx)?;
-        let sharpen_pipeline = SharpenPipeline::new(&ctx)?;
-        let grain_pipeline = GrainPipeline::new(&ctx)?;
-        let glow_pipeline = GlowPipeline::new(&ctx)?;
-        let hsl_pipeline = HslPipeline::new(&ctx)?;
-        let crop_pipeline = CropPipeline::new(&ctx)?;
-        let composite_pipeline = CompositePipeline::new(&ctx)?;
+        let tone_pipeline = TonePipeline::new(&ctx);
+        let curves_pipeline = LutPipeline::curves(&ctx);
+        let ls_curve_pipeline = LutPipeline::ls_curve(&ctx);
+        let color_pipeline = ColorPipeline::new(&ctx);
+        let vignette_pipeline = VignettePipeline::new(&ctx);
+        let sharpen_pipeline = SharpenPipeline::new(&ctx);
+        let grain_pipeline = GrainPipeline::new(&ctx);
+        let glow_pipeline = GlowPipeline::new(&ctx);
+        let hsl_pipeline = HslPipeline::new(&ctx);
+        let crop_pipeline = CropPipeline::new(&ctx);
+        let composite_pipeline = CompositePipeline::new(&ctx);
         let brush_stamp_pipeline = if ctx
             .device
             .features()
             .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
         {
-            Some(BrushStampPipeline::new(&ctx)?)
+            Some(BrushStampPipeline::new(&ctx))
         } else {
             None
         };
@@ -144,7 +144,7 @@ impl Renderer {
         let denoise_pipeline = DenoisePipeline::new(&ctx);
         let texture_cache = TextureCache::new();
         let color_transform_pipeline = ColorTransformPipeline::new(&ctx);
-        let text_pipeline = TextPipeline::new(&ctx)?;
+        let text_pipeline = TextPipeline::new(&ctx);
         let preview_encode_pipeline = PreviewEncodePipeline::new(&ctx);
         Ok(Self {
             ctx,
@@ -279,53 +279,23 @@ impl Renderer {
         let mut owned_textures: Vec<wgpu::Texture> = Vec::new();
         for op in ops {
             let output = match op {
-                AdjustmentOp::Tone {
-                    exposure,
-                    contrast,
-                    blacks,
-                    whites,
-                    highlights,
-                    shadows,
-                    gamma,
-                } => self.tone_pipeline.process(
+                AdjustmentOp::Tone(params) => {
+                    self.tone_pipeline
+                        .process(&self.ctx, current_tex, *params)
+                }
+                AdjustmentOp::Curves(curve) => self.curves_pipeline.process(
                     &self.ctx,
                     current_tex,
-                    ToneParams {
-                        exposure: *exposure,
-                        contrast: *contrast,
-                        blacks: *blacks,
-                        whites: *whites,
-                        highlights: *highlights,
-                        shadows: *shadows,
-                        gamma: *gamma,
-                        _pad: 0.0,
-                    },
-                )?,
-                AdjustmentOp::Curves {
-                    lut_r,
-                    lut_g,
-                    lut_b,
-                    lut_master,
-                    per_channel,
-                    control_points: _,
-                } => self.curves_pipeline.process(
+                    &curve.lut(CurveRange::Tone),
+                ),
+                AdjustmentOp::LsCurve(curve) => self.ls_curve_pipeline.process(
                     &self.ctx,
                     current_tex,
-                    lut_r,
-                    lut_g,
-                    lut_b,
-                    lut_master,
-                    *per_channel,
-                )?,
-                AdjustmentOp::LsCurve {
-                    lut,
-                    control_points: _,
-                } => self
-                    .ls_curve_pipeline
-                    .process(&self.ctx, current_tex, lut)?,
+                    &curve.lut(CurveRange::Ls),
+                ),
                 AdjustmentOp::Color(params) => {
                     self.color_pipeline
-                        .process(&self.ctx, current_tex, *params)?
+                        .process(&self.ctx, current_tex, *params)
                 }
                 AdjustmentOp::Vignette(params) => self.vignette_pipeline.process(
                     &self.ctx,
@@ -333,7 +303,7 @@ impl Renderer {
                     *params,
                     vignette_uv_offset,
                     vignette_uv_scale,
-                )?,
+                ),
                 AdjustmentOp::Sharpen(params) => self.sharpen2_pipeline.process(
                     &self.ctx,
                     current_tex,
@@ -352,16 +322,16 @@ impl Renderer {
                         current_tex,
                         grain,
                         effect_space,
-                    )?
+                    )
                 }
                 AdjustmentOp::Glow(params) => self.glow_pipeline.process(
                     &self.ctx,
                     current_tex,
                     *params,
                     effect_space,
-                )?,
+                ),
                 AdjustmentOp::Hsl(params) => {
-                    self.hsl_pipeline.process(&self.ctx, current_tex, *params)?
+                    self.hsl_pipeline.process(&self.ctx, current_tex, *params)
                 }
                 AdjustmentOp::Denoise(params) => {
                     if let Some(pipeline) = &self.denoise_pipeline {
@@ -474,7 +444,7 @@ impl Renderer {
         for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
             if let Layer::Image { texture_id, .. } = &entry.layer {
                 if !self.preview_sources.borrow().contains_key(texture_id) {
-                    anyhow::bail!("preview source {texture_id} was not uploaded");
+                    return Err(Error::MissingSource(*texture_id));
                 }
             }
         }
@@ -556,7 +526,7 @@ impl Renderer {
         for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
             if let Layer::Image { texture_id, .. } = &entry.layer {
                 if !self.preview_sources.borrow().contains_key(texture_id) {
-                    anyhow::bail!("preview source {texture_id} was not uploaded");
+                    return Err(Error::MissingSource(*texture_id));
                 }
             }
         }
@@ -601,7 +571,9 @@ impl Renderer {
             let _ = tx.send(result);
         });
         self.ctx.device.poll(wgpu::Maintain::Wait);
-        rx.await??;
+        rx.await
+            .expect("map_async callback always runs after poll(Wait)")
+            .map_err(Error::Readback)?;
         let bgra = slice.get_mapped_range().to_vec();
         readback.map.unmap();
         self.preview_readback.replace(Some(readback));
@@ -896,58 +868,31 @@ impl Renderer {
                                         .map(|t| t as &wgpu::Texture)
                                         .unwrap_or(&*source_texture);
                                     let output = match op {
-                                        AdjustmentOp::Tone {
-                                            exposure,
-                                            contrast,
-                                            blacks,
-                                            whites,
-                                            highlights,
-                                            shadows,
-                                            gamma,
-                                        } => Some(self.tone_pipeline.process(
-                                            &self.ctx,
-                                            tex_in,
-                                            ToneParams {
-                                                exposure: *exposure,
-                                                contrast: *contrast,
-                                                blacks: *blacks,
-                                                whites: *whites,
-                                                highlights: *highlights,
-                                                shadows: *shadows,
-                                                gamma: *gamma,
-                                                _pad: 0.0,
-                                            },
-                                        )?),
-                                        AdjustmentOp::Curves {
-                                            lut_r,
-                                            lut_g,
-                                            lut_b,
-                                            lut_master,
-                                            per_channel,
-                                            control_points: _,
-                                        } => Some(self.curves_pipeline.process(
-                                            &self.ctx,
-                                            tex_in,
-                                            lut_r,
-                                            lut_g,
-                                            lut_b,
-                                            lut_master,
-                                            *per_channel,
-                                        )?),
-                                        AdjustmentOp::LsCurve {
-                                            lut,
-                                            control_points: _,
-                                        } => Some(
-                                            self.ls_curve_pipeline
-                                                .process(&self.ctx, tex_in, lut)?,
+                                        AdjustmentOp::Tone(params) => Some(
+                                            self.tone_pipeline
+                                                .process(&self.ctx, tex_in, *params),
                                         ),
+                                        AdjustmentOp::Curves(curve) => {
+                                            Some(self.curves_pipeline.process(
+                                                &self.ctx,
+                                                tex_in,
+                                                &curve.lut(CurveRange::Tone),
+                                            ))
+                                        }
+                                        AdjustmentOp::LsCurve(curve) => {
+                                            Some(self.ls_curve_pipeline.process(
+                                                &self.ctx,
+                                                tex_in,
+                                                &curve.lut(CurveRange::Ls),
+                                            ))
+                                        }
                                         AdjustmentOp::Color(params) => Some(
                                             self.color_pipeline
-                                                .process(&self.ctx, tex_in, *params)?,
+                                                .process(&self.ctx, tex_in, *params),
                                         ),
                                         AdjustmentOp::Hsl(params) => Some(
                                             self.hsl_pipeline
-                                                .process(&self.ctx, tex_in, *params)?,
+                                                .process(&self.ctx, tex_in, *params),
                                         ),
                                         AdjustmentOp::Denoise(params) => {
                                             if (params.luma_strength > 0.0
@@ -1009,7 +954,7 @@ impl Renderer {
                                                     tex_in,
                                                     *params,
                                                     effect_space,
-                                                )?)
+                                                ))
                                             } else {
                                                 None
                                             }
@@ -1083,7 +1028,7 @@ impl Renderer {
                                 cos_r: transform.rotation.cos(),
                                 sin_r: transform.rotation.sin(),
                             },
-                        )?;
+                        );
                         if let Some((_, _, textures)) = full_res_source.take() {
                             for texture in textures {
                                 self.ctx.release_work_texture(texture);
@@ -1183,7 +1128,7 @@ impl Renderer {
                 &layer_result,
                 mask_tex_opt.as_deref(),
                 composite_params,
-            )?;
+            );
             self.ctx.release_work_texture(layer_result);
             if let Some(previous_accum) = accum_owned.pop() {
                 self.ctx.release_work_texture(previous_accum);
@@ -1218,10 +1163,10 @@ impl Renderer {
         pressure: f32,
         erase: bool,
     ) -> Result<()> {
-        let brush_stamp_pipeline =
-            self.brush_stamp_pipeline.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("brush stamping is unavailable on this GPU backend")
-            })?;
+        let brush_stamp_pipeline = self
+            .brush_stamp_pipeline
+            .as_ref()
+            .ok_or(Error::BrushUnavailable)?;
         let device = &self.ctx.device;
         let queue = &self.ctx.queue;
 
@@ -1239,7 +1184,7 @@ impl Renderer {
             _pad1: 0.0,
         };
 
-        brush_stamp_pipeline.stamp(&self.ctx, &mask_tex, params)?;
+        brush_stamp_pipeline.stamp(&self.ctx, &mask_tex, params);
 
         // Read back — but the texture is Rgba8Unorm (4 bytes per pixel); extract R channel.
         let rgba_bytes = self
@@ -1276,16 +1221,10 @@ impl Renderer {
         // V1: build a fresh layout engine per call. Caching by `stack.generation`
         // is a follow-up; a poster with frequent edits will pay an FT/HB
         // re-init cost (~10ms typical) per Text layer per render.
-        // Engine construction can fail (corrupt font blob); shaping can fail
-        // when cosmic-text's internal script fallback aborts. Either way,
-        // skip the layer — the rest of the stack should still render.
-        let mut engine = match TextLayoutEngine::new(&stack.fonts) {
-            Ok(e) => e,
-            Err(err) => {
-                log::warn!("text layer skipped: {err}");
-                return Ok(None);
-            }
-        };
+        // Shaping fails when the font is missing or cosmic-text's internal
+        // script fallback aborts: skip the layer, the rest of the stack
+        // should still render.
+        let mut engine = TextLayoutEngine::new(&stack.fonts);
         let placed_raw = match engine.layout(content, style) {
             Ok(p) => p,
             Err(err) => {
@@ -1315,12 +1254,10 @@ impl Renderer {
             {
                 continue;
             }
-            let entry = stack.fonts.get(&p.font_id).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "font_id {} referenced by placed glyph but not registered on the stack",
-                    p.font_id
-                )
-            })?;
+            let entry = stack
+                .fonts
+                .get(&p.font_id)
+                .ok_or(Error::MissingFont(p.font_id))?;
             // The `wght` axis is applied here, at outline extraction: a variable
             // font yields a distinct outline per weight. Must match the weight
             // the layout stage used to correct advances, or glyph shapes and
@@ -1354,27 +1291,15 @@ impl Renderer {
         // coordinates, so glyph pen positions are texel indices. This keeps
         // the text pipeline target-resolution-agnostic; placement within the
         // preview is decided by the resample step below.
-        let instances = buffer_layout.build_instances(&renderable)?;
+        let instances = buffer_layout.build_instances(&renderable);
         let canvas_tex = self.text_pipeline.process(
             &self.ctx,
             &buffer_layout,
             &instances,
             canvas_width,
             canvas_height,
-        )?;
+        );
 
-        // Debug: dump the rasterized text canvas to disk when
-        // `SHADE_DEBUG_TEXT_DUMP` is set. The output is the raw pre-resample
-        // glyph buffer — if visual artifacts are present here, the bug is in
-        // the rasterizer, not in the downstream resample or composite.
-        if std::env::var_os("SHADE_DEBUG_TEXT_DUMP").is_some() {
-            let _ = self.dump_rgba16f_texture(
-                &canvas_tex,
-                canvas_width,
-                canvas_height,
-                "/tmp/shade-text-canvas",
-            );
-        }
         let scale_x = if transform.scale_x == 0.0 {
             1.0
         } else {
@@ -1410,7 +1335,7 @@ impl Renderer {
                 cos_r: transform.rotation.cos(),
                 sin_r: transform.rotation.sin(),
             },
-        )?;
+        );
         self.ctx.release_work_texture(canvas_tex);
         Ok(Some(positioned))
     }
@@ -1497,103 +1422,6 @@ impl Renderer {
         })
     }
 
-    /// Synchronous readback + dump of an rgba16float texture to disk as two
-    /// PPM files (RGB + alpha). Used only when `SHADE_DEBUG_TEXT_DUMP` is
-    /// set — has no callers in production code paths.
-    fn dump_rgba16f_texture(
-        &self,
-        tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        base_path: &str,
-    ) -> Result<()> {
-        use std::io::Write;
-        let device = &self.ctx.device;
-        let queue = &self.ctx.queue;
-        let unpadded_bytes_per_row = width * 8; // rgba16f = 8 B / pixel
-        let padded_bytes_per_row =
-            align_up(unpadded_bytes_per_row, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buf_size = (padded_bytes_per_row * height) as u64;
-        let buf = device.create_buffer(&BufferDescriptor {
-            label: Some("text dump readback"),
-            size: buf_size,
-            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        encoder.copy_texture_to_buffer(
-            ImageCopyTexture {
-                texture: tex,
-                mip_level: 0,
-                origin: Origin3d::ZERO,
-                aspect: TextureAspect::All,
-            },
-            ImageCopyBuffer {
-                buffer: &buf,
-                layout: ImageDataLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit(std::iter::once(encoder.finish()));
-        let slice = buf.slice(..);
-        let done = std::sync::Arc::new(std::sync::Mutex::new(
-            None::<Result<(), wgpu::BufferAsyncError>>,
-        ));
-        let done_clone = done.clone();
-        slice.map_async(MapMode::Read, move |r| {
-            *done_clone.lock().unwrap() = Some(r);
-        });
-        device.poll(wgpu::Maintain::Wait);
-        if let Some(Err(e)) = done.lock().unwrap().take() {
-            return Err(anyhow::anyhow!("text dump map_async failed: {e:?}"));
-        }
-        let mapped = slice.get_mapped_range();
-
-        // RGB PPM (P6) — show what was actually rasterized, raw values clamped
-        // to [0, 1]. Premultiplied ACEScct, so white text renders ~141 grey;
-        // we just want to see stripe patterns, not pretty colours.
-        let mut rgb = Vec::with_capacity((width * height * 3) as usize);
-        let mut alpha = Vec::with_capacity((width * height) as usize);
-        for row in 0..height {
-            let off = (row * padded_bytes_per_row) as usize;
-            for col in 0..width {
-                let p = off + (col * 8) as usize;
-                let r = f16::from_le_bytes([mapped[p], mapped[p + 1]]).to_f32();
-                let g = f16::from_le_bytes([mapped[p + 2], mapped[p + 3]]).to_f32();
-                let b = f16::from_le_bytes([mapped[p + 4], mapped[p + 5]]).to_f32();
-                let a = f16::from_le_bytes([mapped[p + 6], mapped[p + 7]]).to_f32();
-                rgb.push((r.clamp(0.0, 1.0) * 255.0) as u8);
-                rgb.push((g.clamp(0.0, 1.0) * 255.0) as u8);
-                rgb.push((b.clamp(0.0, 1.0) * 255.0) as u8);
-                alpha.push((a.clamp(0.0, 1.0) * 255.0) as u8);
-            }
-        }
-        drop(mapped);
-        buf.unmap();
-
-        let mut f_rgb = std::fs::File::create(format!("{base_path}.rgb.ppm"))?;
-        write!(f_rgb, "P6\n{width} {height}\n255\n")?;
-        f_rgb.write_all(&rgb)?;
-
-        let mut f_a = std::fs::File::create(format!("{base_path}.alpha.pgm"))?;
-        write!(f_a, "P5\n{width} {height}\n255\n")?;
-        f_a.write_all(&alpha)?;
-
-        log::warn!(
-            "SHADE_DEBUG_TEXT_DUMP: wrote {base_path}.rgb.ppm and .alpha.pgm ({width}x{height})"
-        );
-        Ok(())
-    }
-
     fn release_readback_buffer(&self, size: u64, buffer: wgpu::Buffer) {
         if size > READBACK_BUFFER_POOL_BUDGET_BYTES {
             return;
@@ -1669,7 +1497,9 @@ impl Renderer {
             let _ = tx.send(result);
         });
         device.poll(wgpu::Maintain::Wait);
-        rx.await??;
+        rx.await
+            .expect("map_async callback always runs after poll(Wait)")
+            .map_err(Error::Readback)?;
         let mapped = buffer_slice.get_mapped_range();
         let mut result = Vec::with_capacity(output_capacity);
         for row in 0..height {
@@ -1909,25 +1739,8 @@ fn view_uv_mapping(
 
 fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
     match op {
-        AdjustmentOp::Tone {
-            exposure,
-            contrast,
-            blacks,
-            whites,
-            highlights,
-            shadows,
-            gamma,
-        } => {
-            *exposure == 0.0
-                && *contrast == 0.0
-                && *blacks == 0.0
-                && *whites == 0.0
-                && *highlights == 0.0
-                && *shadows == 0.0
-                && *gamma == 1.0
-        }
-        AdjustmentOp::Curves { control_points, .. } => control_points.is_none(),
-        AdjustmentOp::LsCurve { control_points, .. } => control_points.is_none(),
+        AdjustmentOp::Tone(params) => params.is_neutral(),
+        AdjustmentOp::Curves(curve) | AdjustmentOp::LsCurve(curve) => curve.is_identity(),
         // Saturation is a multiplier: neutral is 1.0. Testing it against 0.0 skipped a
         // full desaturation and ran an identity pass in its place.
         AdjustmentOp::Color(params) => params.is_neutral(),
@@ -2102,15 +1915,10 @@ mod tests {
 
         let mut stack = LayerStack::new();
         stack.add_image_layer(1, 2, 1);
-        stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
+        stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
             exposure: -2.0,
-            contrast: 0.0,
-            blacks: 0.0,
-            whites: 0.0,
-            highlights: 0.0,
-            shadows: 0.0,
-            gamma: 1.0,
-        }]);
+            ..ToneParams::NEUTRAL
+        })]);
         stack.add_adjustment_layer(Vec::new());
 
         let mut image_sources = HashMap::new();
@@ -2171,15 +1979,10 @@ mod tests {
         let unmasked_stack = {
             let mut stack = LayerStack::new();
             stack.add_image_layer(1, 1, 2);
-            stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
+            stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
                 exposure: 2.0,
-                contrast: 0.0,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            }]);
+                ..ToneParams::NEUTRAL
+            })]);
             stack
         };
         let masked_stack = {
@@ -2638,7 +2441,6 @@ mod tests {
         stack.add_image_layer(1, 8, 8);
         stack.add_adjustment_layer(vec![AdjustmentOp::Glow(GlowParams {
             amount: 1.0,
-            _pad: [0.0; 3],
         })]);
 
         let mut sources = HashMap::new();
@@ -2715,18 +2517,13 @@ mod tests {
         let mut stack = LayerStack::new();
         stack.add_image_layer(1, 8, 8);
         stack.add_adjustment_layer(vec![
-            AdjustmentOp::Tone {
+            AdjustmentOp::Tone(ToneParams {
                 exposure: 1.3,
                 contrast: 0.2,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            },
+                ..ToneParams::NEUTRAL
+            }),
             AdjustmentOp::Glow(GlowParams {
                 amount: 1.0,
-                _pad: [0.0; 3],
             }),
         ]);
 
@@ -2811,7 +2608,6 @@ mod tests {
         stack.add_image_layer(1, 16, 16);
         stack.add_adjustment_layer(vec![AdjustmentOp::Glow(GlowParams {
             amount: 1.0,
-            _pad: [0.0; 3],
         })]);
 
         let mut sources = HashMap::new();
@@ -3204,7 +3000,6 @@ mod tests {
                 luma_strength: 0.8,
                 chroma_strength: 0.6,
                 mode: 0,
-                _pad: 0.0,
             },
         )]);
 
@@ -3544,8 +3339,7 @@ mod tests {
                         gamma: 1.0,
                         ..Default::default()
                     },
-                )
-                .expect("tone pipeline");
+                );
             let pixels = renderer
                 .readback_work_texture_to_f32(&out_tex, 1, 1)
                 .await

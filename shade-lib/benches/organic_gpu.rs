@@ -1,7 +1,7 @@
 use shade_lib::{
     AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams, GrainParams,
     HslParams, LayerStack, PreviewCrop, Renderer, RendererMemoryStats, SharpenParams,
-    TextureId, VignetteParams,
+    TextureId, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -175,7 +175,6 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
         }),
         AdjustmentOp::Glow(GlowParams {
             amount: 0.35,
-            _pad: [0.0; 3],
         }),
         AdjustmentOp::Sharpen(SharpenParams {
             amount: 0.35,
@@ -185,7 +184,6 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
             luma_strength: 0.18,
             chroma_strength: 0.12,
             mode: 0,
-            _pad: 0.0,
         }),
     ]);
     stack
@@ -260,11 +258,9 @@ fn export_stack(texture_id: TextureId) -> LayerStack {
             luma_strength: 0.35,
             chroma_strength: 0.22,
             mode: 0,
-            _pad: 0.0,
         }),
         AdjustmentOp::Glow(GlowParams {
             amount: 0.25,
-            _pad: [0.0; 3],
         }),
         AdjustmentOp::Sharpen(SharpenParams {
             amount: 0.45,
@@ -275,15 +271,15 @@ fn export_stack(texture_id: TextureId) -> LayerStack {
 }
 
 fn tone(exposure: f32, contrast: f32) -> AdjustmentOp {
-    AdjustmentOp::Tone {
+    AdjustmentOp::Tone(ToneParams {
         exposure,
         contrast,
         blacks: -0.02,
         whites: 0.03,
         highlights: -0.08,
         shadows: 0.05,
-        gamma: 1.0,
-    }
+        ..ToneParams::NEUTRAL
+    })
 }
 
 fn report(phase: &str, elapsed: Duration, stats: RendererMemoryStats, checksum: usize) {

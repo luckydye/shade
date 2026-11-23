@@ -61,7 +61,6 @@ import {
   colorEditParams,
   DEFAULT_COLOR,
   DEFAULT_COLOR_WHEEL,
-  DEFAULT_CURVES,
   DEFAULT_DENOISE,
   DEFAULT_GLOW,
   DEFAULT_GRAIN,
@@ -360,7 +359,6 @@ export const Inspector: Component = () => {
     selectedAdjustmentLayer()?.adjustments?.tone ?? {
       ...DEFAULT_TONE,
     };
-  const curves = () => selectedAdjustmentLayer()?.adjustments?.curves ?? DEFAULT_CURVES;
   const color = (): ColorValues => ({
     ...DEFAULT_COLOR,
     ...(selectedAdjustmentLayer()?.adjustments?.color ?? {}),

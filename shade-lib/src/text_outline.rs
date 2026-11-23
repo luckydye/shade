@@ -23,7 +23,7 @@
 //! Béziers (CFF / `.otf`) are recursively subdivided into quadratics under
 //! a fixed em-units error tolerance.
 
-use anyhow::{anyhow, Result};
+use crate::error::{Error, Result};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 
 /// OpenType weight axis tag (`wght`). Driving this axis is how a single variable
@@ -331,7 +331,7 @@ pub fn outline_glyph(
     num_v_bands: usize,
 ) -> Result<GlyphCurves> {
     let mut face = Face::parse(blob, 0)
-        .map_err(|e| anyhow!("ttf-parser face parse failed: {e:?}"))?;
+        .map_err(|e| Error::Font(format!("ttf-parser face parse failed: {e:?}")))?;
     // Applies gvar/CFF2 deltas to the outline and the advance below. On a
     // static face `set_variation` returns `None`; we ignore that — the default
     // (and only) master is exactly what legacy callers got.
@@ -375,28 +375,6 @@ pub fn outline_glyph(
         hi[1] = hi[1].max(y_hi);
     }
     let em_bbox = Rect { min: lo, max: hi };
-
-    if std::env::var_os("SHADE_DEBUG_TEXT_DUMP").is_some() {
-        log::warn!(
-            "outline_glyph id={glyph_id} curves={} bbox=[{},{}]-[{},{}]",
-            collector.curves.len(),
-            lo[0],
-            lo[1],
-            hi[0],
-            hi[1],
-        );
-        for (i, q) in collector.curves.iter().enumerate() {
-            log::warn!(
-                "  curve {i}: p0=({:.1},{:.1}) p1=({:.1},{:.1}) p2=({:.1},{:.1})",
-                q.p0[0],
-                q.p0[1],
-                q.p1[0],
-                q.p1[1],
-                q.p2[0],
-                q.p2[1]
-            );
-        }
-    }
 
     let (h_bands, scale_y, offset_y) =
         build_h_bands(&collector.curves, num_h_bands.max(1), em_bbox);

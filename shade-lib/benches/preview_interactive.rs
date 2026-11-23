@@ -1,6 +1,7 @@
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerStack, MaskData,
     PixelRect, PreviewCrop, PreviewQuality, PreviewViewport, Renderer, TextureId,
+    ToneParams,
 };
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -213,15 +214,15 @@ fn slider_stack(step: f32) -> LayerStack {
 }
 
 fn tone(exposure: f32, contrast: f32) -> AdjustmentOp {
-    AdjustmentOp::Tone {
+    AdjustmentOp::Tone(ToneParams {
         exposure,
         contrast,
         blacks: -0.02,
         whites: 0.03,
         highlights: -0.08,
         shadows: 0.05,
-        gamma: 1.0,
-    }
+        ..ToneParams::NEUTRAL
+    })
 }
 
 fn make_image(width: u32, height: u32) -> FloatImage {

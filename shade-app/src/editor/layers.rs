@@ -1,7 +1,10 @@
 use super::state::{edit_layer_data, EditorState};
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
-use shade_lib::{linear_lut, AdjustmentOp, ColorWheel, CurveControlPoint, MaskParams};
+use shade_lib::{
+    AdjustmentOp, ColorParams, CurveParams, DenoiseParams, GlowParams, GrainParams,
+    HslParams, MaskParams, SharpenParams, ToneParams, VignetteParams,
+};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetImageTransformParams {
@@ -68,27 +71,13 @@ pub struct StepLayerParams {
 impl EditorState {
     pub fn add_layer(&mut self, kind: &str) -> Result<usize, String> {
         Ok(match kind {
-            "adjustment" => self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone {
-                exposure: 0.0,
-                contrast: 0.0,
-                blacks: 0.0,
-                whites: 0.0,
-                highlights: 0.0,
-                shadows: 0.0,
-                gamma: 1.0,
-            }]),
-            "curves" => self.stack.add_adjustment_layer(vec![AdjustmentOp::Curves {
-                lut_r: linear_lut(),
-                lut_g: linear_lut(),
-                lut_b: linear_lut(),
-                lut_master: linear_lut(),
-                per_channel: false,
-                control_points: None,
-            }]),
-            "ls_curve" => self.stack.add_adjustment_layer(vec![AdjustmentOp::LsCurve {
-                lut: linear_lut(),
-                control_points: None,
-            }]),
+            "adjustment" => self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams::NEUTRAL)]),
+            "curves" => self
+                .stack
+                .add_adjustment_layer(vec![AdjustmentOp::Curves(CurveParams::default())]),
+            "ls_curve" => self
+                .stack
+                .add_adjustment_layer(vec![AdjustmentOp::LsCurve(CurveParams::default())]),
             _ => return Err(format!("unknown layer kind: {kind}")),
         })
     }
@@ -534,122 +523,17 @@ pub struct FrameValues {
     pub width: f32,
     pub height: f32,
 }
+/// The adjustments of one layer, by kind. A layer has at most one op of each.
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct AdjustmentValues {
-    pub tone: Option<ToneValues>,
-    pub curves: Option<CurvesValues>,
-    pub ls_curve: Option<LsCurveValues>,
-    pub color: Option<ColorValues>,
-    pub vignette: Option<VignetteValues>,
-    pub sharpen: Option<SharpenValues>,
-    pub grain: Option<GrainValues>,
-    pub glow: Option<GlowValues>,
-    pub hsl: Option<HslValues>,
-    pub denoise: Option<DenoiseValues>,
-}
-#[derive(Serialize, Deserialize, Debug, Default)]
-pub struct DenoiseValues {
-    pub luma_strength: f32,
-    pub chroma_strength: f32,
-    pub mode: u32,
-}
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct ToneValues {
-    pub exposure: f32,
-    pub contrast: f32,
-    pub blacks: f32,
-    pub whites: f32,
-    pub highlights: f32,
-    pub shadows: f32,
-    pub gamma: f32,
-}
-/// Neutral tone (matches shade-web `DEFAULT_TONE`).
-impl Default for ToneValues {
-    fn default() -> Self {
-        Self {
-            exposure: 0.0,
-            contrast: 0.0,
-            blacks: 0.0,
-            whites: 0.0,
-            highlights: 0.0,
-            shadows: 0.0,
-            gamma: 1.0,
-        }
-    }
-}
-/// Neutral color (matches shade-web `DEFAULT_COLOR`).
-impl Default for ColorValues {
-    fn default() -> Self {
-        Self {
-            saturation: 1.0,
-            vibrancy: 0.0,
-            temperature: 0.0,
-            tint: 0.0,
-            lift: ColorWheel::NEUTRAL,
-            gamma: ColorWheel::NEUTRAL,
-            gain: ColorWheel::NEUTRAL,
-        }
-    }
-}
-#[derive(Serialize, Deserialize, Debug)]
-pub struct CurvesValues {
-    pub lut_r: Vec<f32>,
-    pub lut_g: Vec<f32>,
-    pub lut_b: Vec<f32>,
-    pub lut_master: Vec<f32>,
-    pub per_channel: bool,
-    pub control_points: Option<Vec<CurveControlPoint>>,
-}
-#[derive(Serialize, Deserialize, Debug)]
-pub struct LsCurveValues {
-    pub lut: Vec<f32>,
-    pub control_points: Option<Vec<CurveControlPoint>>,
-}
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct ColorValues {
-    pub saturation: f32,
-    pub vibrancy: f32,
-    pub temperature: f32,
-    pub tint: f32,
-    pub lift: ColorWheel,
-    pub gamma: ColorWheel,
-    pub gain: ColorWheel,
-}
-#[derive(Serialize, Deserialize, Debug, Default)]
-pub struct VignetteValues {
-    pub amount: f32,
-}
-#[derive(Serialize, Deserialize, Debug, Default)]
-pub struct SharpenValues {
-    pub amount: f32,
-}
-#[derive(Serialize, Deserialize, Debug)]
-pub struct GrainValues {
-    pub amount: f32,
-    pub size: f32,
-}
-/// Neutral grain (matches shade-web `DEFAULT_GRAIN`).
-impl Default for GrainValues {
-    fn default() -> Self {
-        Self {
-            amount: 0.0,
-            size: 1.0,
-        }
-    }
-}
-#[derive(Serialize, Deserialize, Debug, Default)]
-pub struct GlowValues {
-    pub amount: f32,
-}
-#[derive(Serialize, Deserialize, Debug, Default)]
-pub struct HslValues {
-    pub red_hue: f32,
-    pub red_sat: f32,
-    pub red_lum: f32,
-    pub green_hue: f32,
-    pub green_sat: f32,
-    pub green_lum: f32,
-    pub blue_hue: f32,
-    pub blue_sat: f32,
-    pub blue_lum: f32,
+    pub tone: Option<ToneParams>,
+    pub curves: Option<CurveParams>,
+    pub ls_curve: Option<CurveParams>,
+    pub color: Option<ColorParams>,
+    pub vignette: Option<VignetteParams>,
+    pub sharpen: Option<SharpenParams>,
+    pub grain: Option<GrainParams>,
+    pub glow: Option<GlowParams>,
+    pub hsl: Option<HslParams>,
+    pub denoise: Option<DenoiseParams>,
 }

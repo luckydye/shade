@@ -23,7 +23,6 @@
 //! - `instances: array<GpuPlacedGlyph>` — 48 bytes each, one per placed glyph
 //!   for a given text layer.
 
-use anyhow::{anyhow, Result};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
@@ -200,19 +199,17 @@ impl GlyphBufferLayout {
     /// Encode a list of [`PlacedGlyph`]s as `GpuPlacedGlyph` instances. Every
     /// referenced glyph must have been previously registered via
     /// [`Self::add_glyph`].
-    pub fn build_instances(&self, placed: &[PlacedGlyph]) -> Result<Vec<GpuPlacedGlyph>> {
+    pub fn build_instances(&self, placed: &[PlacedGlyph]) -> Vec<GpuPlacedGlyph> {
         let mut out = Vec::with_capacity(placed.len());
         for p in placed {
             let meta_index = self
                 .meta_index(p.font_id, p.glyph_id, p.weight)
-                .ok_or_else(|| {
-                    anyhow!(
+                .unwrap_or_else(|| {
+                    panic!(
                         "placed glyph (font={}, id={}, weight={}) has no registered meta",
-                        p.font_id,
-                        p.glyph_id,
-                        p.weight
+                        p.font_id, p.glyph_id, p.weight
                     )
-                })?;
+                });
             // `TextStyle::color` is documented as linear sRGB, but the layer
             // textures the rasterized glyphs land in are ACEScct (the engine's
             // working space). Without this conversion, anti-aliased glyph
@@ -227,7 +224,7 @@ impl GlyphBufferLayout {
                 color,
             });
         }
-        Ok(out)
+        out
     }
 
     /// Number of unique glyphs registered.
@@ -520,7 +517,7 @@ mod tests {
                 text_end: 1,
             },
         ];
-        let instances = layout.build_instances(&placed).unwrap();
+        let instances = layout.build_instances(&placed);
         assert_eq!(instances.len(), 2);
         assert_eq!(instances[0].meta_index, m1);
         assert_eq!(instances[0].xy_size, [10.0, 100.0, 24.0, 0.0]);
@@ -543,7 +540,8 @@ mod tests {
     }
 
     #[test]
-    fn build_instances_errors_on_unregistered_glyph() {
+    #[should_panic(expected = "font=99, id=1")]
+    fn build_instances_panics_on_unregistered_glyph() {
         let layout = GlyphBufferLayout::new();
         let placed = [PlacedGlyph {
             font_id: 99,
@@ -559,10 +557,7 @@ mod tests {
             text_start: 0,
             text_end: 1,
         }];
-        let err = layout.build_instances(&placed).unwrap_err();
-        let msg = format!("{err}");
-        assert!(msg.contains("font=99"), "unexpected error: {msg}");
-        assert!(msg.contains("id=1"));
+        layout.build_instances(&placed);
     }
 
     #[test]

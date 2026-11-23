@@ -3,11 +3,11 @@ use crate::editor::{
 };
 use crate::native::app::App;
 use crate::native::events::{
-    AppHost, PreviewFrame, PreviewPixelRect, PreviewQuality,
+    AppHost, PreviewFrame,
 };
 use shade_lib::{
     ColorSpace, FloatImage, LayerStack, PixelRect, PreviewCrop as GpuPreviewCrop,
-    PreviewViewport, Renderer,
+    PreviewQuality, PreviewViewport, Renderer,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub enum RenderJob {
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
-        dirty: Option<PreviewPixelRect>,
+        dirty: Option<PixelRect>,
     },
     Export {
         stack: LayerStack,
@@ -95,8 +95,8 @@ pub fn render_viewport_pixels(
     canvas_height: u32,
     quality: PreviewQuality,
     request: &PreviewRenderRequest,
-    dirty: Option<PreviewPixelRect>,
-) -> Result<(Vec<u8>, Option<PreviewPixelRect>), String> {
+    dirty: Option<PixelRect>,
+) -> Result<(Vec<u8>, Option<PixelRect>), String> {
     let crop = gpu_crop(
         request
             .crop
@@ -105,10 +105,6 @@ pub fn render_viewport_pixels(
     );
     let (width, height) = (request.target_width, request.target_height);
     sync_resident_sources(renderer, resident, sources);
-    let quality = match quality {
-        PreviewQuality::Interactive => shade_lib::PreviewQuality::Interactive,
-        PreviewQuality::Final => shade_lib::PreviewQuality::Final,
-    };
     runtime
         .block_on(renderer.render_preview(
             stack,
@@ -121,22 +117,12 @@ pub fn render_viewport_pixels(
             },
             &ColorSpace::Srgb,
             quality,
-            dirty.map(|rect| PixelRect {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
-            }),
+            dirty,
         ))
         .map(|pixels| {
             let rect = pixels.rect;
             let full = rect.width == width && rect.height == height;
-            let dirty = (!full).then_some(PreviewPixelRect {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
-            });
+            let dirty = (!full).then_some(rect);
             (pixels.bgra, dirty)
         })
         .map_err(|e| e.to_string())
