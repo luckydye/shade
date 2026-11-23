@@ -274,7 +274,7 @@ mod tests {
 
     fn stack_with_mask_and_font() -> LayerStack {
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 4, 4);
+        stack.add_image_layer(1);
         let idx = stack.add_adjustment_layer(Vec::new());
         let mut mask = MaskData::new_empty(4, 4);
         mask.fill_radial_gradient(2.0, 2.0, 1.0);

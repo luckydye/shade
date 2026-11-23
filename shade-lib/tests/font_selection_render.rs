@@ -13,7 +13,7 @@ async fn dark_for(select_noto: bool) -> Option<usize> {
     let r = match Renderer::new().await { Ok(r)=>r, Err(e) if e.to_string().contains("No suitable wgpu adapter")=>{eprintln!("SKIP");return None;} Err(e)=>panic!("{e}") };
     let (w,h)=(800u32,400u32);
     let mut s=LayerStack::new();
-    s.add_image_layer(1,w,h);
+    s.add_image_layer(1);
     let inter=s.add_font(FALLBACK_FONT_FAMILY, FALLBACK_FONT_BYTES.to_vec());
     let noto=s.add_font(DEFAULT_FONT_FAMILY, DEFAULT_FONT_BYTES.to_vec());
     let fid = if select_noto { noto } else { inter };

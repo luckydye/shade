@@ -673,7 +673,7 @@ async fn main() -> Result<()> {
 
             // Image layer — texture_id = 0.
             let base_texture_id: shade_lib::TextureId = 0;
-            stack.add_image_layer(base_texture_id, width, height);
+            stack.add_image_layer(base_texture_id);
 
             // Adjustment layer ops.
             let mut adj_ops: Vec<AdjustmentOp> = Vec::new();

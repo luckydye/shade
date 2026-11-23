@@ -90,7 +90,7 @@ pub struct PlacedGlyph {
     pub y: f32,
     pub size_px: f32,
     /// Horizontal advance in canvas pixels, including the variable-font
-    /// `wght` advance correction (see [`crate::text_layout`]). `x + advance`
+    /// `wght` advance correction. `x + advance`
     /// is the pen position of the next glyph, and a tight stand-in for this
     /// glyph's right edge when computing text bounds.
     pub advance: f32,
@@ -102,7 +102,7 @@ pub struct PlacedGlyph {
     /// OpenType `wght` applied to this glyph when extracting its outline from a
     /// variable font (100..=900). For static fonts this has no effect on the
     /// outline but still discriminates the glyph cache key, so it should mirror
-    /// the requested weight. See [`crate::text_outline::outline_glyph`].
+    /// the requested weight.
     pub weight: u16,
     /// Byte range in the layer's text of the cluster this glyph renders.
     pub text_start: usize,
@@ -226,11 +226,6 @@ impl GlyphBufferLayout {
         }
         out
     }
-
-    /// Number of unique glyphs registered.
-    pub fn glyph_count(&self) -> usize {
-        self.glyph_metas.len()
-    }
 }
 
 /// Linear sRGB → ACEScct (working-space). Alpha is left untouched.
@@ -286,7 +281,6 @@ mod tests {
                 min: [0.0, 0.0],
                 max: [20.0, 10.0],
             },
-            advance: 20.0,
             units_per_em: 1000,
         }
     }
@@ -298,7 +292,7 @@ mod tests {
         assert!(layout.band_headers.is_empty());
         assert!(layout.band_curves.is_empty());
         assert!(layout.glyph_metas.is_empty());
-        assert_eq!(layout.glyph_count(), 0);
+        assert_eq!(layout.glyph_metas.len(), 0);
     }
 
     #[test]
@@ -358,7 +352,7 @@ mod tests {
         let regular = layout.add_glyph(1, 5, 400, &g);
         let bold = layout.add_glyph(1, 5, 700, &g);
         assert_ne!(regular, bold);
-        assert_eq!(layout.glyph_count(), 2);
+        assert_eq!(layout.glyph_metas.len(), 2);
         assert_eq!(layout.meta_index(1, 5, 400), Some(regular));
         assert_eq!(layout.meta_index(1, 5, 700), Some(bold));
         // A weight never added is absent even though the glyph exists.
@@ -432,7 +426,6 @@ mod tests {
                 min: [0.0, 0.0],
                 max: [10.0, 10.0],
             },
-            advance: 10.0,
             units_per_em: 1000,
         };
         let mut layout = GlyphBufferLayout::new();
@@ -462,7 +455,6 @@ mod tests {
             v_bands: vec![],
             band_transform: [0.0; 4],
             em_bbox: Rect::ZERO,
-            advance: 250.0,
             units_per_em: 1000,
         };
         let idx = layout.add_glyph(1, 0, 400, &empty);

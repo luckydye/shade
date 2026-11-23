@@ -14,7 +14,6 @@ const CURVES_WGSL: &str = include_str!("../shaders/curves.wgsl");
 const LS_CURVE_WGSL: &str = include_str!("../shaders/ls_curve.wgsl");
 const COLOR_WGSL: &str = include_str!("../shaders/color.wgsl");
 const VIGNETTE_WGSL: &str = include_str!("../shaders/vignette.wgsl");
-const SHARPEN_WGSL: &str = include_str!("../shaders/sharpen.wgsl");
 const GRAIN_WGSL: &str = include_str!("../shaders/grain.wgsl");
 const GLOW_WGSL: &str = include_str!("../shaders/glow.wgsl");
 const HSL_WGSL: &str = include_str!("../shaders/hsl_adjust.wgsl");
@@ -177,16 +176,6 @@ impl CropPipeline {
             pipeline,
             bind_group_layout,
         }
-    }
-
-    pub fn process(
-        &self,
-        ctx: &GpuContext,
-        input_tex: &Texture,
-        params: CropUniform,
-    ) -> Texture {
-        let size = input_tex.size();
-        self.process_to_size(ctx, input_tex, size.width, size.height, params)
     }
 
     pub fn process_to_size(
@@ -569,102 +558,6 @@ impl VignettePipeline {
     }
 }
 
-// ─── SharpenPipeline ──────────────────────────────────────────────────────────
-
-pub struct SharpenPipeline {
-    pipeline: ComputePipeline,
-    bind_group_layout: BindGroupLayout,
-}
-
-impl SharpenPipeline {
-    pub fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
-        let bind_group_layout =
-            make_simple_bind_group_layout(device, "sharpen bind group layout");
-        let pipeline = make_simple_pipeline(
-            device,
-            SHARPEN_WGSL,
-            "sharpen.wgsl",
-            "sharpen pipeline layout",
-            "sharpen compute pipeline",
-            &bind_group_layout,
-        );
-        Self {
-            pipeline,
-            bind_group_layout,
-        }
-    }
-
-    pub fn process(
-        &self,
-        ctx: &GpuContext,
-        input_tex: &Texture,
-        params: shade_lib::SharpenParams,
-    ) -> Texture {
-        let device = &ctx.device;
-        let size = input_tex.size();
-        let (width, height) = (size.width, size.height);
-
-        let output_tex =
-            create_output_texture(ctx, width, height, "sharpen output texture");
-
-        // SharpenParams is 2×f32 = 8 bytes; pad to 16 for uniform alignment
-        #[repr(C)]
-        #[derive(Clone, Copy, Pod, Zeroable)]
-        struct SharpenUniform {
-            amount: f32,
-            threshold: f32,
-            _pad: [f32; 2],
-        }
-        let uniform = SharpenUniform {
-            amount: params.amount,
-            threshold: params.threshold,
-            _pad: [0.0; 2],
-        };
-
-        let uniform_buf = create_upload_buffer(
-            device,
-            &ctx.queue,
-            "sharpen params uniform",
-            bytemuck::bytes_of(&uniform),
-            BufferUsages::UNIFORM,
-        );
-
-        let input_view = input_tex.create_view(&TextureViewDescriptor::default());
-        let output_view = output_tex.create_view(&TextureViewDescriptor::default());
-
-        let bind_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("sharpen bind group"),
-            layout: &self.bind_group_layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(&input_view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::TextureView(&output_view),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-            ],
-        });
-
-        dispatch_simple(
-            ctx,
-            &self.pipeline,
-            &bind_group,
-            width,
-            height,
-            "sharpen pass",
-        );
-
-        output_tex
-    }
-}
-
 // ─── GrainPipeline ────────────────────────────────────────────────────────────
 
 pub struct GrainPipeline {
@@ -777,7 +670,7 @@ impl GrainPipeline {
     }
 }
 
-// ─── HslPipeline ──────────────────────────────────────────────────────────────
+// ─── GlowPipeline ─────────────────────────────────────────────────────────────
 
 pub struct GlowPipeline {
     pipeline: ComputePipeline,

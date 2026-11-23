@@ -80,7 +80,7 @@ async fn inter_xkma_has_no_internal_stroke_dropouts() {
 
     let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id, canvas_w, canvas_h);
+    stack.add_image_layer(texture_id);
 
     let font_id = stack.add_font(FALLBACK_FONT_FAMILY, FALLBACK_FONT_BYTES.to_vec());
     let mut style = TextStyle::new(font_id, 154.0);

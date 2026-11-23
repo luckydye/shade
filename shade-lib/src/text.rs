@@ -71,6 +71,7 @@ pub struct TextContent {
 }
 
 impl TextContent {
+    /// Plain text without style overrides.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -145,6 +146,7 @@ pub struct FontEntry {
 }
 
 impl FontEntry {
+    /// A user font named `family` with its file bytes.
     pub fn new(family: impl Into<String>, blob: Vec<u8>) -> Self {
         let blob_hash = fnv1a_64(&blob);
         Self {
@@ -207,8 +209,8 @@ impl<'de> Deserialize<'de> for FontEntry {
 /// carrying the full `wght` 100..=900 axis (plus `opsz`) in a single blob.
 /// Small enough to ship on every target (including the wasm bundle), so a
 /// `Layer::Text` that references a missing or not-yet-loaded font always renders
-/// *something*. The `wght` axis is applied at outline-extraction time; see
-/// [`crate::text_outline::outline_glyph`]. See [`crate::LayerStack::ensure_fallback_font`].
+/// *something*. The `wght` axis is applied at outline-extraction time.
+/// See [`crate::LayerStack::ensure_fallback_font`].
 pub const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../assets/InterVariable.ttf");
 
 /// Family label registered for [`FALLBACK_FONT_BYTES`].

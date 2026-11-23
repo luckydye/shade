@@ -24,7 +24,6 @@ impl WorkTexturePool {
 
 /// Owns the core wgpu objects needed for headless GPU compute.
 pub struct GpuContext {
-    pub instance: Instance,
     pub adapter: Adapter,
     pub device: Device,
     pub queue: Queue,
@@ -84,15 +83,6 @@ impl GpuContext {
             usage: crate::WORK_TEXTURE_USAGE,
             view_formats: &[],
         })
-    }
-
-    /// Clear a work texture to fully transparent (0,0,0,0). Work textures come
-    /// from a reuse pool and are NOT zero-initialized, so any pass that does not
-    /// write every output pixel (e.g. compositing a layer with transparent
-    /// margins onto the base accumulator) would otherwise reveal stale pixels
-    /// from a previous frame.
-    pub fn clear_work_texture(&self, texture: &wgpu::Texture) {
-        self.clear_work_texture_with_color(texture, wgpu::Color::TRANSPARENT);
     }
 
     /// Clear a pooled work texture to a specific RGBA value.
@@ -176,18 +166,11 @@ impl GpuContext {
             adapter.get_info().backend
         );
 
-        // Enable backend-specific texture format features when available so
-        // native backends can use read-write storage textures for mask stamping.
-        let optional_features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
-        let required_features = wgpu::Features::empty();
-        let enabled_features =
-            required_features | (adapter.features() & optional_features);
-
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("shade-lib device"),
-                    required_features: enabled_features,
+                    required_features: wgpu::Features::empty(),
                     required_limits: wgpu::Limits::default(),
                     memory_hints: wgpu::MemoryHints::default(),
                 },
@@ -197,7 +180,6 @@ impl GpuContext {
             .map_err(Error::RequestDevice)?;
 
         Ok(Self {
-            instance,
             adapter,
             device,
             queue,

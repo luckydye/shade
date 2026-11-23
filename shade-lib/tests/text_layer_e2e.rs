@@ -67,7 +67,7 @@ async fn text_layer_renders_some_dark_pixels_over_white_background() {
     // Stack: image (white) underneath, text on top.
     let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id, canvas_w, canvas_h);
+    stack.add_image_layer(texture_id);
 
     let font_id = stack.add_font("test", font_bytes);
     let mut style = TextStyle::new(font_id, 48.0);
@@ -126,7 +126,7 @@ async fn empty_text_layer_is_a_no_op_and_preserves_the_base() {
 
     let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id, canvas_w, canvas_h);
+    stack.add_image_layer(texture_id);
 
     // Empty text content with no font registered → render_text_layer returns
     // None and the composite is skipped.

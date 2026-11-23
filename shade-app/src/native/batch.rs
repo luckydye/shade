@@ -116,7 +116,7 @@ impl App {
                 )?,
                 None => {
                     let mut stack = LayerStack::new();
-                    stack.add_image_layer(texture_id, canvas_width, canvas_height);
+                    stack.add_image_layer(texture_id);
                     stack
                 }
             };

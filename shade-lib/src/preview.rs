@@ -1,4 +1,6 @@
-use crate::{context::create_upload_buffer, ColorTransformUniform, GpuContext};
+use crate::{
+    color_transform::ColorTransformUniform, context::create_upload_buffer, GpuContext,
+};
 use shade_lib::ColorSpace;
 use wgpu::*;
 

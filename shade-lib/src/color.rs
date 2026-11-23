@@ -1,7 +1,6 @@
 //! Colour-space conversion utilities operating on f32 RGBA pixel buffers.
 //!
-//! Mirrors the GPU pipeline in [`color_transform`](crate::color_transform), but
-//! runs on the CPU. Used by image loaders and exporters that need to normalise
+//! Mirrors the renderer's GPU colour transform, but runs on the CPU. Used by image loaders and exporters that need to normalise
 //! into / out of the ACEScct working space without paying for a GPU round-trip.
 
 use crate::{ColorMatrix3x3, ColorSpace};
@@ -170,6 +169,7 @@ pub fn from_acescct_f32(pixels: &mut [f32], color_space: &ColorSpace) {
     }
 }
 
+/// Convert RGBA `pixels` in place from `color_space` to linear sRGB.
 pub fn to_linear_srgb_f32(pixels: &mut [f32], color_space: &ColorSpace) {
     match color_space {
         ColorSpace::LinearSrgb => {}
@@ -206,6 +206,7 @@ pub fn to_linear_srgb_f32(pixels: &mut [f32], color_space: &ColorSpace) {
     }
 }
 
+/// Convert RGBA `pixels` in place from linear sRGB to `color_space`.
 pub fn from_linear_srgb_f32(pixels: &mut [f32], color_space: &ColorSpace) {
     match color_space {
         ColorSpace::LinearSrgb => {}

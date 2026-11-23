@@ -33,8 +33,10 @@ impl ColorTransformUniform {
         }
     }
 
-    /// Build a uniform for converting from `src` colour space into the ACEScct working space.
-    pub fn to_linear_srgb(src: &ColorSpace) -> Self {
+    /// Build a uniform for converting from `src` colour space into the ACEScct
+    /// working space: the inverse of [`Self::from_linear_srgb`].
+    #[cfg(test)]
+    pub fn to_acescct(src: &ColorSpace) -> Self {
         match src {
             ColorSpace::AcesCct => Self::identity(),
             ColorSpace::LinearSrgb => {

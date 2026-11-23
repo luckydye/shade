@@ -3,6 +3,7 @@
 use crate::{FontId, TextureId};
 use std::fmt;
 
+/// Why a shade-lib operation failed.
 #[derive(Debug)]
 pub enum Error {
     /// No GPU adapter is available.
@@ -14,8 +15,6 @@ pub enum Error {
     /// An image layer's source was not uploaded with
     /// [`crate::Renderer::set_preview_source`].
     MissingSource(TextureId),
-    /// This GPU backend cannot stamp brush masks.
-    BrushUnavailable,
     /// A text layer references a font that is not registered on the stack.
     MissingFont(FontId),
     /// Font bytes could not be parsed, or text could not be shaped with them.
@@ -24,6 +23,7 @@ pub enum Error {
     InvalidMask(String),
 }
 
+/// Result of a shade-lib operation.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl fmt::Display for Error {
@@ -33,9 +33,6 @@ impl fmt::Display for Error {
             Error::RequestDevice(e) => write!(f, "GPU device request failed: {e}"),
             Error::Readback(e) => write!(f, "GPU readback failed: {e}"),
             Error::MissingSource(id) => write!(f, "image source {id} was not uploaded"),
-            Error::BrushUnavailable => {
-                write!(f, "brush stamping is unavailable on this GPU backend")
-            }
             Error::MissingFont(id) => write!(f, "font {id} is not registered"),
             Error::Font(reason) => write!(f, "font error: {reason}"),
             Error::InvalidMask(reason) => write!(f, "invalid mask: {reason}"),

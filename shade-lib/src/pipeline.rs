@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use shade_lib::ToneParams;
 use wgpu::{
-    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
+    BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType,
     BufferBindingType, BufferUsages, ComputePipeline, ComputePipelineDescriptor,
     PipelineLayoutDescriptor, ShaderStages, StorageTextureAccess, Texture,
@@ -198,32 +198,4 @@ impl TonePipeline {
         output_tex
     }
 
-    /// Build a bind group for the given textures and params.
-    /// Exposed for use by the Renderer.
-    pub fn make_bind_group(
-        &self,
-        ctx: &GpuContext,
-        input_view: &wgpu::TextureView,
-        output_view: &wgpu::TextureView,
-        uniform_buf: &wgpu::Buffer,
-    ) -> BindGroup {
-        ctx.device.create_bind_group(&BindGroupDescriptor {
-            label: Some("tone bind group"),
-            layout: &self.bind_group_layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(input_view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::TextureView(output_view),
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-            ],
-        })
-    }
 }

@@ -53,14 +53,6 @@ impl Rect {
         min: [0.0, 0.0],
         max: [0.0, 0.0],
     };
-
-    pub fn width(&self) -> f32 {
-        self.max[0] - self.min[0]
-    }
-
-    pub fn height(&self) -> f32 {
-        self.max[1] - self.min[1]
-    }
 }
 
 /// One axis-aligned strip in a glyph's bbox.
@@ -82,7 +74,6 @@ pub struct GlyphCurves {
     /// `(scale_x, scale_y, offset_x, offset_y)` — see module docs.
     pub band_transform: [f32; 4],
     pub em_bbox: Rect,
-    pub advance: f32,
     pub units_per_em: u16,
 }
 
@@ -332,15 +323,11 @@ pub fn outline_glyph(
 ) -> Result<GlyphCurves> {
     let mut face = Face::parse(blob, 0)
         .map_err(|e| Error::Font(format!("ttf-parser face parse failed: {e:?}")))?;
-    // Applies gvar/CFF2 deltas to the outline and the advance below. On a
+    // Applies gvar/CFF2 deltas to the outline. On a
     // static face `set_variation` returns `None`; we ignore that — the default
     // (and only) master is exactly what legacy callers got.
     face.set_variation(WGHT_AXIS, weight as f32);
     let units_per_em = face.units_per_em();
-    let advance = face
-        .glyph_hor_advance(GlyphId(glyph_id))
-        .map(|a| a as f32)
-        .unwrap_or(0.0);
 
     let mut collector = OutlineCollector::new();
     let _bbox_from_face = face.outline_glyph(GlyphId(glyph_id), &mut collector);
@@ -352,7 +339,6 @@ pub fn outline_glyph(
             v_bands: Vec::new(),
             band_transform: [0.0; 4],
             em_bbox: Rect::ZERO,
-            advance,
             units_per_em,
         });
     }
@@ -387,7 +373,6 @@ pub fn outline_glyph(
         v_bands,
         band_transform: [scale_x, scale_y, offset_x, offset_y],
         em_bbox,
-        advance,
         units_per_em,
     })
 }
@@ -663,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn wght_axis_changes_advance_and_outline_on_bundled_inter() {
+    fn wght_axis_changes_outline_on_bundled_inter() {
         // The bundled default font is variable Inter; driving `wght` must
         // actually move the outline and advance, otherwise "all the weights"
         // is a lie and only Regular ever renders.
@@ -673,18 +658,8 @@ mod tests {
         // 'i' has one of the largest relative advance swings across weights.
         let gid = face.glyph_index('i').unwrap().0;
 
-        let thin = outline_glyph(blob, gid, 100, 16, 16).unwrap();
         let regular = outline_glyph(blob, gid, 400, 16, 16).unwrap();
         let black = outline_glyph(blob, gid, 900, 16, 16).unwrap();
-
-        // Advance grows monotonically with weight (Inter: heavier == wider).
-        assert!(
-            thin.advance < regular.advance && regular.advance < black.advance,
-            "advances not increasing with weight: {} {} {}",
-            thin.advance,
-            regular.advance,
-            black.advance
-        );
 
         // The outline itself differs — a heavier stem widens the em bbox.
         assert_ne!(

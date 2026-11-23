@@ -51,7 +51,7 @@ impl PresetFile {
     /// open (batch apply): only the non-image layers matter.
     pub fn to_layer_data(&self) -> PersistedLayerData {
         let mut stack = shade_lib::LayerStack::new();
-        stack.add_image_layer(0, 1, 1);
+        stack.add_image_layer(0);
         stack.layers.extend(self.layers.clone());
         stack.mask_params = self.mask_params.clone();
         restore_fonts_into_stack(&mut stack, &self.fonts);

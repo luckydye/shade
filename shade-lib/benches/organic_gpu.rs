@@ -163,7 +163,7 @@ fn make_image(seed: u32, width: u32, height: u32) -> FloatImage {
 
 fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
+    stack.add_image_layer(texture_id);
     stack.add_adjustment_layer(vec![
         tone(phase.sin() * 0.4, 0.18),
         AdjustmentOp::Color(ColorParams {
@@ -191,7 +191,7 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
 
 fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
+    stack.add_image_layer(texture_id);
     stack.add_adjustment_layer(vec![
         tone((step * 0.23).sin() * 1.2, (step * 0.17).cos() * 0.25),
         AdjustmentOp::Color(ColorParams {
@@ -219,7 +219,7 @@ fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
 
 fn crop_stack(texture_id: TextureId, step: f32) -> LayerStack {
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
+    stack.add_image_layer(texture_id);
     stack.set_frame(Frame {
         x: 160.0 + step * 12.0,
         y: 80.0 + step * 9.0,
@@ -244,7 +244,7 @@ fn crop_stack(texture_id: TextureId, step: f32) -> LayerStack {
 
 fn export_stack(texture_id: TextureId) -> LayerStack {
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
+    stack.add_image_layer(texture_id);
     stack.add_adjustment_layer(vec![
         tone(0.35, 0.22),
         AdjustmentOp::Color(ColorParams {

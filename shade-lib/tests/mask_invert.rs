@@ -34,7 +34,7 @@ async fn inverted_mask_flips_the_adjusted_region() {
 
     let mut stack = LayerStack::new();
     let texture: TextureId = 1;
-    stack.add_image_layer(texture, SIZE, SIZE);
+    stack.add_image_layer(texture);
     let adjustment = stack.add_adjustment_layer(vec![tone(4.0)]);
 
     let mut mask = MaskData::new_empty(SIZE, SIZE);

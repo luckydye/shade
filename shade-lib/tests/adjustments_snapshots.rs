@@ -207,7 +207,7 @@ async fn render_case(
         (TARGET_WIDTH, target_height)
     };
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, image.width, image.height);
+    stack.add_image_layer(texture_id);
     if !ops.is_empty() {
         stack.add_adjustment_layer(ops);
     }

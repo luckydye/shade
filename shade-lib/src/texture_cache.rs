@@ -91,17 +91,6 @@ impl TextureCache {
         texture
     }
 
-    /// Evict a cached entry (call when image source is replaced).
-    pub fn evict(&self, key: TextureCacheKey) {
-        let mut state = self.state.borrow_mut();
-        if let Some(entry) = state.map.remove(&key) {
-            state.bytes -= entry.bytes;
-        }
-        if let Some(position) = state.lru.iter().position(|candidate| candidate == &key) {
-            state.lru.remove(position);
-        }
-    }
-
     /// Clear all cached textures.
     pub fn clear(&self) {
         let mut state = self.state.borrow_mut();

@@ -21,13 +21,12 @@ use crate::{
     color::{linear_to_acescct_channel, srgb_to_linear},
     color_transform::{ColorTransformPipeline, ColorTransformUniform},
     composite::{
-        create_rw_mask_texture, upload_mask_texture, BrushStampPipeline,
-        BrushStampUniform, CompositePipeline, CompositeUniform,
+        upload_mask_texture, CompositePipeline, CompositeUniform,
     },
     denoise::DenoisePipeline,
     pipelines::{
         ColorPipeline, CropPipeline, CropUniform, EffectSpace, GlowPipeline,
-        GrainPipeline, HslPipeline, LutPipeline, SharpenPipeline, VignettePipeline,
+        GrainPipeline, HslPipeline, LutPipeline, VignettePipeline,
     },
     preview::{
         PixelRect, PreviewEncodePipeline, PreviewPixels, PreviewQuality, PreviewReadback,
@@ -58,6 +57,7 @@ impl ReadbackBufferPool {
     }
 }
 
+/// GPU memory the renderer holds in its pools and caches.
 #[derive(Clone, Copy, Debug)]
 pub struct RendererMemoryStats {
     pub work_texture_pool_bytes: u64,
@@ -68,6 +68,7 @@ pub struct RendererMemoryStats {
     pub readback_buffer_pool_buffers: usize,
 }
 
+/// A region of the canvas, in source-image pixel coordinates.
 #[derive(Clone, Debug)]
 pub struct PreviewCrop {
     pub x: f32,
@@ -76,38 +77,38 @@ pub struct PreviewCrop {
     pub height: f32,
 }
 
-/// High-level renderer: owns the GPU context and all compute pipelines.
+/// Renders a [`LayerStack`] on the GPU. Owns its own wgpu device.
+///
+/// Not `Sync`: keep it on one thread (e.g. a render worker) and send it jobs.
 pub struct Renderer {
-    pub ctx: GpuContext,
-    pub tone_pipeline: TonePipeline,
-    pub curves_pipeline: LutPipeline,
-    pub ls_curve_pipeline: LutPipeline,
-    pub color_pipeline: ColorPipeline,
-    pub vignette_pipeline: VignettePipeline,
-    pub sharpen_pipeline: SharpenPipeline,
-    pub grain_pipeline: GrainPipeline,
-    pub glow_pipeline: GlowPipeline,
-    pub hsl_pipeline: HslPipeline,
-    pub crop_pipeline: CropPipeline,
-    pub composite_pipeline: CompositePipeline,
-    pub brush_stamp_pipeline: Option<BrushStampPipeline>,
-    pub sharpen2_pipeline: SharpenTwoPassPipeline,
-    pub denoise_pipeline: Option<DenoisePipeline>,
-    pub texture_cache: TextureCache,
-    pub color_transform_pipeline: ColorTransformPipeline,
-    pub text_pipeline: TextPipeline,
-    pub preview_encode_pipeline: PreviewEncodePipeline,
+    pub(crate) ctx: GpuContext,
+    pub(crate) tone_pipeline: TonePipeline,
+    pub(crate) curves_pipeline: LutPipeline,
+    pub(crate) ls_curve_pipeline: LutPipeline,
+    pub(crate) color_pipeline: ColorPipeline,
+    pub(crate) vignette_pipeline: VignettePipeline,
+    pub(crate) grain_pipeline: GrainPipeline,
+    pub(crate) glow_pipeline: GlowPipeline,
+    pub(crate) hsl_pipeline: HslPipeline,
+    pub(crate) crop_pipeline: CropPipeline,
+    pub(crate) composite_pipeline: CompositePipeline,
+    pub(crate) sharpen2_pipeline: SharpenTwoPassPipeline,
+    pub(crate) denoise_pipeline: Option<DenoisePipeline>,
+    pub(crate) texture_cache: TextureCache,
+    pub(crate) color_transform_pipeline: ColorTransformPipeline,
+    pub(crate) text_pipeline: TextPipeline,
+    pub(crate) preview_encode_pipeline: PreviewEncodePipeline,
     /// GPU-resident source textures for `render_preview`, keyed by layer texture id.
-    pub preview_sources: RefCell<HashMap<TextureId, Arc<wgpu::Texture>>>,
-    pub preview_readback: RefCell<Option<PreviewReadback>>,
+    pub(crate) preview_sources: RefCell<HashMap<TextureId, Arc<wgpu::Texture>>>,
+    pub(crate) preview_readback: RefCell<Option<PreviewReadback>>,
     /// GPU mask textures keyed by mask id, with the pixel buffer each was
     /// uploaded from. Holding the `Arc` makes every later `Arc::make_mut` on
     /// those pixels (brush stamps) reallocate, so pointer identity is a
     /// reliable version check.
-    pub mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
+    pub(crate) mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
     /// A group member's mask multiplied with its group's mask, by (member,
     /// group) mask id, with the pixels it was built from.
-    pub combined_mask_textures: RefCell<
+    pub(crate) combined_mask_textures: RefCell<
         HashMap<
             (shade_lib::MaskId, shade_lib::MaskId, bool, bool),
             (Arc<[u8]>, Arc<[u8]>, Arc<wgpu::Texture>),
@@ -117,7 +118,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Create a new headless renderer, initialising the GPU context and compiling all shaders.
+    /// Create a headless renderer: request a GPU device and compile all shaders.
     pub async fn new() -> Result<Self> {
         let ctx = GpuContext::new_headless().await?;
         let tone_pipeline = TonePipeline::new(&ctx);
@@ -125,21 +126,11 @@ impl Renderer {
         let ls_curve_pipeline = LutPipeline::ls_curve(&ctx);
         let color_pipeline = ColorPipeline::new(&ctx);
         let vignette_pipeline = VignettePipeline::new(&ctx);
-        let sharpen_pipeline = SharpenPipeline::new(&ctx);
         let grain_pipeline = GrainPipeline::new(&ctx);
         let glow_pipeline = GlowPipeline::new(&ctx);
         let hsl_pipeline = HslPipeline::new(&ctx);
         let crop_pipeline = CropPipeline::new(&ctx);
         let composite_pipeline = CompositePipeline::new(&ctx);
-        let brush_stamp_pipeline = if ctx
-            .device
-            .features()
-            .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
-        {
-            Some(BrushStampPipeline::new(&ctx))
-        } else {
-            None
-        };
         let sharpen2_pipeline = SharpenTwoPassPipeline::new(&ctx);
         let denoise_pipeline = DenoisePipeline::new(&ctx);
         let texture_cache = TextureCache::new();
@@ -153,13 +144,11 @@ impl Renderer {
             ls_curve_pipeline,
             color_pipeline,
             vignette_pipeline,
-            sharpen_pipeline,
             grain_pipeline,
             glow_pipeline,
             hsl_pipeline,
             crop_pipeline,
             composite_pipeline,
-            brush_stamp_pipeline,
             sharpen2_pipeline,
             denoise_pipeline,
             texture_cache,
@@ -174,10 +163,12 @@ impl Renderer {
         })
     }
 
+    /// Drop the cached source textures of [`Self::render_stack_preview`].
     pub fn clear_image_cache(&self) {
         self.texture_cache.clear();
     }
 
+    /// Release all pooled and cached GPU memory, e.g. when the app goes idle.
     pub fn trim_memory(&self) {
         self.texture_cache.clear();
         self.preview_readback.replace(None);
@@ -185,6 +176,7 @@ impl Renderer {
         self.clear_readback_buffer_pool();
     }
 
+    /// Current GPU memory use of the pools and caches.
     pub fn memory_stats(&self) -> RendererMemoryStats {
         let work_pool = self
             .ctx
@@ -210,6 +202,7 @@ impl Renderer {
         }
     }
 
+    /// Apply `ops` to one RGBA ACEScct image and return the result, same format.
     pub async fn render_with_ops_f32(
         &self,
         input_data: &[f32],
@@ -371,9 +364,8 @@ impl Renderer {
         })
     }
 
-    /// Render a full `LayerStack` to a flat RGBA8 image.
-    ///
-    /// `image_sources`: map from TextureId → (pixels: Vec<u8>, width, height)
+    /// Render the whole canvas at full size to sRGB RGBA8. `image_sources`
+    /// holds the pixels of every image layer by texture id.
     pub async fn render_stack(
         &self,
         stack: &LayerStack,
@@ -393,6 +385,9 @@ impl Renderer {
         .await
     }
 
+    /// Render `crop` of the canvas (the whole canvas when `None`) at
+    /// `target_width`×`target_height` to sRGB RGBA8. Sources are uploaded and
+    /// cached per call; for interactive previews prefer [`Self::render_preview`].
     pub async fn render_stack_preview(
         &self,
         stack: &LayerStack,
@@ -501,6 +496,7 @@ impl Renderer {
             .insert(id, Arc::new(texture));
     }
 
+    /// Drop a source uploaded with [`Self::set_preview_source`].
     pub fn remove_preview_source(&self, id: TextureId) {
         self.preview_sources.borrow_mut().remove(&id);
     }
@@ -580,7 +576,7 @@ impl Renderer {
 
     /// Mask layer `idx` composites through: its own mask, its group's mask,
     /// or both multiplied.
-    pub fn layer_mask_texture(
+    pub(crate) fn layer_mask_texture(
         &self,
         stack: &LayerStack,
         idx: usize,
@@ -646,7 +642,7 @@ impl Renderer {
     /// The GPU texture of `mask`, uploaded only when its pixels changed.
     /// Masks of other stacks (other documents, exports) replace entries with
     /// the same id, so the cache holds at most one texture per id.
-    pub fn cached_mask_texture(
+    pub(crate) fn cached_mask_texture(
         &self,
         mask_id: shade_lib::MaskId,
         mask: &shade_lib::MaskData,
@@ -1148,55 +1144,6 @@ impl Renderer {
         Ok(final_accum)
     }
 
-    /// Stamp a brush onto a mask pixel buffer in-place.
-    pub async fn apply_brush_stamp(
-        &self,
-        mask_pixels: &mut Vec<u8>,
-        width: u32,
-        height: u32,
-        center_x: f32,
-        center_y: f32,
-        radius: f32,
-        hardness: f32,
-        pressure: f32,
-        erase: bool,
-    ) -> Result<()> {
-        let brush_stamp_pipeline = self
-            .brush_stamp_pipeline
-            .as_ref()
-            .ok_or(Error::BrushUnavailable)?;
-        let device = &self.ctx.device;
-        let queue = &self.ctx.queue;
-
-        // Upload current mask as a read-write Rgba8Unorm texture.
-        let mask_tex = create_rw_mask_texture(device, queue, mask_pixels, width, height);
-
-        let params = BrushStampUniform {
-            center_x,
-            center_y,
-            radius,
-            hardness,
-            pressure,
-            erase: if erase { 1 } else { 0 },
-            _pad0: 0.0,
-            _pad1: 0.0,
-        };
-
-        brush_stamp_pipeline.stamp(&self.ctx, &mask_tex, params);
-
-        // Read back — but the texture is Rgba8Unorm (4 bytes per pixel); extract R channel.
-        let rgba_bytes = self
-            .readback_rgba8_texture(&mask_tex, width, height)
-            .await?;
-        mask_pixels.clear();
-        mask_pixels.reserve((width * height) as usize);
-        for chunk in rgba_bytes.chunks_exact(4) {
-            mask_pixels.push(chunk[0]); // R channel = mask value
-        }
-
-        Ok(())
-    }
-
     /// Lay out, rasterize and place a single text layer.
     ///
     /// Returns `None` when there is nothing renderable (empty content,
@@ -1340,7 +1287,7 @@ impl Renderer {
 
     /// Apply a GPU colour transform to an existing texture.
     /// Use for viewport display: after compositing, transform linear sRGB → display space.
-    pub fn apply_color_transform(
+    pub(crate) fn apply_color_transform(
         &self,
         input_tex: &wgpu::Texture,
         uniform: ColorTransformUniform,
@@ -1509,42 +1456,6 @@ impl Renderer {
         readback_buffer.unmap();
         self.release_readback_buffer(readback_buffer_size, readback_buffer);
         Ok(result)
-    }
-
-    async fn readback_texture_bytes(
-        &self,
-        tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        unpadded_bytes_per_row: u32,
-        label: &'static str,
-    ) -> Result<Vec<u8>> {
-        self.readback_texture(
-            tex,
-            width,
-            height,
-            unpadded_bytes_per_row,
-            label,
-            (unpadded_bytes_per_row * height) as usize,
-            |row, result| result.extend_from_slice(row),
-        )
-        .await
-    }
-
-    async fn readback_rgba8_texture(
-        &self,
-        tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
-    ) -> Result<Vec<u8>> {
-        self.readback_texture_bytes(
-            tex,
-            width,
-            height,
-            width * 4,
-            "readback rgba8 encoder",
-        )
-        .await
     }
 
     /// Read back the pixels of a float work texture to CPU memory and quantize to preview RGBA8.
@@ -1847,9 +1758,10 @@ mod tests {
         view_uv_mapping, FloatImage, PreviewCrop, Renderer,
     };
     use shade_lib::{
-        AdjustmentOp, ColorSpace, ColorTransformUniform, Frame, GlowParams, LayerStack,
-        MaskData, TextureId, ToneParams, VignetteParams,
+        AdjustmentOp, ColorSpace, Frame, GlowParams, LayerStack, MaskData, TextureId,
+        ToneParams, VignetteParams,
     };
+    use crate::color_transform::ColorTransformUniform;
     use std::collections::HashMap;
 
     #[test]
@@ -1912,7 +1824,7 @@ mod tests {
         };
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 2, 1);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
             exposure: -2.0,
             ..ToneParams::NEUTRAL
@@ -1971,12 +1883,12 @@ mod tests {
 
         let baseline_stack = {
             let mut stack = LayerStack::new();
-            stack.add_image_layer(1, 1, 2);
+            stack.add_image_layer(1);
             stack
         };
         let unmasked_stack = {
             let mut stack = LayerStack::new();
-            stack.add_image_layer(1, 1, 2);
+            stack.add_image_layer(1);
             stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
                 exposure: 2.0,
                 ..ToneParams::NEUTRAL
@@ -2068,7 +1980,7 @@ mod tests {
         };
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 4, 2);
+        stack.add_image_layer(1);
 
         let mut image_sources = HashMap::new();
         image_sources.insert(
@@ -2128,7 +2040,7 @@ mod tests {
             }
         }
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 4, 4);
+        stack.add_image_layer(1);
         let mut sources = HashMap::new();
         sources.insert(
             1,
@@ -2436,7 +2348,7 @@ mod tests {
         pixels[hot + 2] = 1.0;
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 8, 8);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Glow(GlowParams {
             amount: 1.0,
         })]);
@@ -2513,7 +2425,7 @@ mod tests {
         pixels[hot + 2] = 0.6;
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 8, 8);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![
             AdjustmentOp::Tone(ToneParams {
                 exposure: 1.3,
@@ -2603,7 +2515,7 @@ mod tests {
         }
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 16, 16);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Glow(GlowParams {
             amount: 1.0,
         })]);
@@ -2692,7 +2604,7 @@ mod tests {
         }
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 16, 16);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Sharpen(
             shade_lib::SharpenParams {
                 amount: 1.0,
@@ -2783,7 +2695,7 @@ mod tests {
         }
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 16, 16);
+        stack.add_image_layer(1);
         stack.set_frame(Frame {
             x: 4.0,
             y: 3.0,
@@ -2887,7 +2799,7 @@ mod tests {
         }
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 8, 8);
+        stack.add_image_layer(1);
         stack.set_frame(Frame {
             x: 2.0,
             y: 2.0,
@@ -2992,7 +2904,7 @@ mod tests {
         }
 
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 16, 16);
+        stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Denoise(
             shade_lib::DenoiseParams {
                 luma_strength: 0.8,
@@ -3085,7 +2997,7 @@ mod tests {
             }
         }
         let mut stack = LayerStack::new();
-        stack.add_image_layer(1, 8, 2);
+        stack.add_image_layer(1);
         // Crop to right half: x=4, y=0, w=4, h=2.
         stack.set_frame(Frame {
             x: 4.0,
@@ -3224,7 +3136,7 @@ mod tests {
         let in_tex = renderer.upload_float_texture(&input, 1, 1, "ct_grey_in");
         let out_tex = renderer.apply_color_transform(
             &in_tex,
-            ColorTransformUniform::to_linear_srgb(&ColorSpace::LinearSrgb),
+            ColorTransformUniform::to_acescct(&ColorSpace::LinearSrgb),
         );
         let pixels = renderer
             .readback_work_texture_to_f32(&out_tex, 1, 1)
@@ -3286,7 +3198,7 @@ mod tests {
             let in_tex = renderer.upload_float_texture(input, 1, 1, "rt_in");
             let fwd_tex = renderer.apply_color_transform(
                 &in_tex,
-                ColorTransformUniform::to_linear_srgb(cs),
+                ColorTransformUniform::to_acescct(cs),
             );
             let inv_tex = renderer.apply_color_transform(
                 &fwd_tex,

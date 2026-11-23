@@ -1,76 +1,93 @@
+//! Shade's image editing core: a layer document ([`LayerStack`]) and a GPU
+//! [`Renderer`] for it.
+//!
+//! - **Document**: [`LayerStack`] holds [`Layer`]s — images, adjustment layers
+//!   ([`AdjustmentOp`]), text and groups — with masks, blend modes and an
+//!   output [`Frame`]. It serializes with serde.
+//! - **Pixels**: [`FloatImage`] is RGBA `f32` in the ACEScct working space.
+//!   Convert with [`to_acescct_f32`] / [`from_acescct_f32`].
+//! - **Rendering**: [`Renderer::render_stack`] renders the whole canvas;
+//!   [`Renderer::render_preview`] renders a viewport from GPU-resident sources
+//!   (see [`Renderer::set_preview_source`]) for interactive editing.
+//!
+//! ```no_run
+//! use shade_lib::{
+//!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, LayerStack, Renderer,
+//!     ToneParams,
+//! };
+//! use std::collections::HashMap;
+//!
+//! # async fn run(mut pixels: Vec<f32>, width: u32, height: u32) -> Result<(), shade_lib::Error> {
+//! // `pixels`: decoded RGBA f32 in sRGB.
+//! to_acescct_f32(&mut pixels, &ColorSpace::Srgb);
+//! let image = FloatImage { pixels: pixels.into(), width, height };
+//!
+//! let mut stack = LayerStack::new();
+//! stack.add_image_layer(1);
+//! stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
+//!     exposure: 0.5,
+//!     ..ToneParams::NEUTRAL
+//! })]);
+//!
+//! let renderer = Renderer::new().await?;
+//! let sources = HashMap::from([(1, image)]);
+//! let srgb_rgba8 = renderer.render_stack(&stack, &sources, width, height).await?;
+//! # Ok(())
+//! # }
+//! ```
+
 extern crate self as shade_lib;
 
 pub mod color;
-pub mod color_transform;
-pub mod composite;
+mod color_transform;
+mod composite;
 mod context;
-pub mod denoise;
+mod denoise;
 pub mod error;
 mod pipeline;
-pub mod pipelines;
-pub mod preview;
-pub mod profiler;
+mod pipelines;
+mod preview;
 mod renderer;
-pub mod sharpen2;
-pub mod text;
-pub mod text_buffer;
-pub mod text_layout;
-pub mod text_outline;
-pub mod text_pipeline;
-pub mod texture_cache;
-pub mod timestamp;
+mod sharpen2;
+mod text;
+mod text_buffer;
+mod text_layout;
+mod text_outline;
+mod text_pipeline;
+mod texture_cache;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub const INTERNAL_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-pub const WORK_TEXTURE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
-    .union(wgpu::TextureUsages::STORAGE_BINDING)
-    .union(wgpu::TextureUsages::COPY_SRC)
-    .union(wgpu::TextureUsages::COPY_DST)
-    .union(wgpu::TextureUsages::RENDER_ATTACHMENT);
+pub(crate) const INTERNAL_TEXTURE_FORMAT: wgpu::TextureFormat =
+    wgpu::TextureFormat::Rgba16Float;
+pub(crate) const WORK_TEXTURE_USAGE: wgpu::TextureUsages =
+    wgpu::TextureUsages::TEXTURE_BINDING
+        .union(wgpu::TextureUsages::STORAGE_BINDING)
+        .union(wgpu::TextureUsages::COPY_SRC)
+        .union(wgpu::TextureUsages::COPY_DST)
+        .union(wgpu::TextureUsages::RENDER_ATTACHMENT);
 
 pub use color::{
     from_acescct_f32, from_linear_srgb_f32, quantize_rgba_f32, to_acescct_f32,
     to_linear_srgb_f32,
 };
-pub use color_transform::{ColorTransformPipeline, ColorTransformUniform};
-pub use composite::{
-    create_rw_mask_texture, upload_mask_texture, BrushStampPipeline, BrushStampUniform,
-    CompositePipeline, CompositeUniform,
-};
-pub use context::GpuContext;
-pub use denoise::DenoisePipeline;
+pub(crate) use context::GpuContext;
 pub use error::Error;
-pub use pipeline::TonePipeline;
-pub use pipelines::{
-    ColorPipeline, CropPipeline, CropUniform, GlowPipeline, GrainPipeline, HslPipeline,
-    LutPipeline, SharpenPipeline, VignettePipeline,
-};
-pub use preview::{
-    PixelRect, PreviewPixels, PreviewQuality, PreviewViewport, PREVIEW_TILE_SIZE,
-};
-pub use profiler::{GpuProfiler, PassTiming};
+pub(crate) use pipeline::TonePipeline;
+pub use preview::{PixelRect, PreviewPixels, PreviewQuality, PreviewViewport};
 pub use renderer::{PreviewCrop, Renderer, RendererMemoryStats};
-pub use sharpen2::SharpenTwoPassPipeline;
 #[cfg(not(target_arch = "wasm32"))]
 pub use text::DEFAULT_FONT_BYTES;
 pub use text::{
-    FontBlobHash, FontEntry, FontId, TextAlign, TextAnchor, TextContent, TextSpan,
-    TextStyle, DEFAULT_FONT_FAMILY, FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
+    FontEntry, FontId, TextAlign, TextAnchor, TextContent, TextSpan, TextStyle,
+    DEFAULT_FONT_FAMILY, FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
 };
-pub use text_buffer::{
-    GlyphBufferLayout, GpuBandHeader, GpuGlyphMeta, GpuPlacedGlyph, PlacedGlyph,
-    FLOATS_PER_CURVE,
-};
+pub use text_buffer::PlacedGlyph;
 pub use text_layout::{compute_text_aabb, layout_text, TextBounds, TextLayoutEngine};
-pub use text_outline::{
-    build_h_bands, build_v_bands, outline_glyph, GlyphBand, GlyphCurves, QuadBezier,
-    Rect as GlyphRect, DEFAULT_BANDS_PER_AXIS,
-};
-pub use text_pipeline::{TextPipeline, TextViewUniform, VERTICES_PER_GLYPH};
-pub use texture_cache::{TextureCache, TextureCacheKey};
+pub(crate) use text_outline::{outline_glyph, DEFAULT_BANDS_PER_AXIS};
+pub(crate) use text_buffer::GlyphBufferLayout;
 
 /// Tone adjustment parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -103,6 +120,7 @@ impl ToneParams {
         gamma: 1.0,
     };
 
+    /// Whether applying these would leave every pixel alone.
     pub fn is_neutral(&self) -> bool {
         *self == Self::NEUTRAL
     }
@@ -152,6 +170,7 @@ pub struct ColorWheel {
 }
 
 impl ColorWheel {
+    /// The wheel that changes nothing: centred puck, no exposure, unit saturation.
     pub const NEUTRAL: Self = Self {
         x: 0.0,
         y: 0.0,
@@ -243,6 +262,7 @@ pub struct GlowParams {
     pub amount: f32,
 }
 
+/// A curve control point: `x` in `0..=255`, `y` in the curve's output range.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CurveControlPoint {
     pub x: f32,
@@ -269,6 +289,7 @@ fn deserialize_control_points<'de, D: serde::Deserializer<'de>>(
 }
 
 impl CurveParams {
+    /// Whether the curve leaves values unchanged (no control points).
     pub fn is_identity(&self) -> bool {
         self.control_points.is_empty()
     }
@@ -347,9 +368,11 @@ pub enum AdjustmentOp {
 /// A unique identifier for a texture resource.
 pub type TextureId = u64;
 
-/// Full-precision RGBA image data stored as linear or gamma-encoded `f32` samples.
+/// RGBA image, `f32` per channel, in the ACEScct working space (straight
+/// alpha). Convert decoded pixels with [`to_acescct_f32`].
 #[derive(Clone, Debug)]
 pub struct FloatImage {
+    /// `width * height * 4` samples, row-major.
     pub pixels: Arc<[f32]>,
     pub width: u32,
     pub height: u32,
@@ -420,6 +443,7 @@ pub struct MaskData {
 }
 
 impl MaskData {
+    /// A fully opaque mask: the layer applies everywhere.
     pub fn new_full(width: u32, height: u32) -> Self {
         Self {
             width,
@@ -428,6 +452,7 @@ impl MaskData {
         }
     }
 
+    /// A fully transparent mask: the layer applies nowhere.
     pub fn new_empty(width: u32, height: u32) -> Self {
         Self {
             width,
@@ -779,10 +804,12 @@ pub struct LayerStack {
 }
 
 impl LayerStack {
+    /// An empty stack.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Append an adjustment layer applying `ops` in order. Returns the layer index.
     pub fn add_adjustment_layer(&mut self, ops: Vec<AdjustmentOp>) -> usize {
         let idx = self.layers.len();
         self.layers.push(LayerEntry {
@@ -800,12 +827,9 @@ impl LayerStack {
         idx
     }
 
-    pub fn add_image_layer(
-        &mut self,
-        texture_id: TextureId,
-        _width: u32,
-        _height: u32,
-    ) -> usize {
+    /// Append an image layer showing the source registered under `texture_id`.
+    /// Returns the layer index.
+    pub fn add_image_layer(&mut self, texture_id: TextureId) -> usize {
         let idx = self.layers.len();
         self.layers.push(LayerEntry {
             layer: Layer::Image {
@@ -865,11 +889,13 @@ impl LayerStack {
         })
     }
 
+    /// Set the output region (crop / expanded canvas).
     pub fn set_frame(&mut self, frame: Frame) {
         self.frame = Some(frame);
         self.generation += 1;
     }
 
+    /// Whether layer `idx` is a group header.
     pub fn is_group(&self, idx: usize) -> bool {
         matches!(self.layers[idx].layer, Layer::Group { .. })
     }
@@ -921,6 +947,8 @@ impl LayerStack {
             && self.group_of(idx).is_none_or(|header| self.layers[header].visible)
     }
 
+    /// Set the fill behind all layers (`None` is transparent). Components are
+    /// clamped to `0..=1`.
     pub fn set_background_color(&mut self, color: Option<ArtboardBackgroundColor>) {
         self.background_color = color.map(|rgba| {
             [
@@ -1018,7 +1046,7 @@ impl LayerStack {
 
     /// Re-hydrate the bytes of any system font whose blob was stripped on save.
     /// A stripped entry keeps its `family`; we refill it from the matching
-    /// embedded font ([`text::embedded_system_fonts`]) or, failing that, from
+    /// embedded font or, failing that, from
     /// any already-registered font of the same family that still carries bytes
     /// (this is how the web build refills the runtime-fetched Noto after a
     /// document load). Stripped entries with no available source are left empty
@@ -1220,6 +1248,8 @@ impl LayerStack {
         removed
     }
 
+    /// Attach `mask` to layer `layer_idx`, replacing its mask reference.
+    /// Returns the new mask id.
     pub fn set_mask(&mut self, layer_idx: usize, mask: MaskData) -> MaskId {
         let id = self.next_mask_id;
         self.next_mask_id += 1;
@@ -1229,6 +1259,8 @@ impl LayerStack {
         id
     }
 
+    /// Like [`Self::set_mask`], also storing how the mask was made, so it can
+    /// be edited (gradient handles) and persisted.
     pub fn set_mask_with_params(
         &mut self,
         layer_idx: usize,
@@ -1240,11 +1272,13 @@ impl LayerStack {
         id
     }
 
+    /// How layer `layer_idx`'s mask was made, if it has one with params.
     pub fn get_mask_params(&self, layer_idx: usize) -> Option<&MaskParams> {
         let id = self.layers[layer_idx].mask?;
         self.mask_params.get(&id)
     }
 
+    /// Remove layer `layer_idx`'s mask and its params, and reset its inversion.
     pub fn remove_mask(&mut self, layer_idx: usize) {
         if let Some(id) = self.layers[layer_idx].mask.take() {
             self.masks.remove(&id);
@@ -1321,6 +1355,7 @@ pub struct ColorMatrix3x3 {
 }
 
 impl ColorMatrix3x3 {
+    /// The matrix that leaves colours unchanged.
     pub const IDENTITY: Self = Self {
         m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     };

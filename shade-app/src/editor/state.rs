@@ -256,7 +256,7 @@ pub fn build_persisted_layer_stack(
 ) -> Result<LayerStack, String> {
     ensure_no_base_image_layer(&persisted.data.layers)?;
     let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id, width, height);
+    stack.add_image_layer(texture_id);
     let base_idx = stack.layers.len();
     stack.layers.extend(persisted.data.layers.clone());
     ensure_masks_restored(restore_masks_from_params(
@@ -427,7 +427,7 @@ impl EditorState {
         self.current_image_hash = None;
         self.current_image_source = None;
         self.current_snapshot_id = None;
-        self.stack.add_image_layer(texture_id, width, height);
+        self.stack.add_image_layer(texture_id);
         self.stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams::NEUTRAL)]);
         LayerInfoResponse {
             layer_count: self.stack.layers.len(),

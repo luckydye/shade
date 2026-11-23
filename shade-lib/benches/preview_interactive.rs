@@ -208,7 +208,7 @@ fn slider_ops(step: f32) -> Vec<AdjustmentOp> {
 
 fn slider_stack(step: f32) -> LayerStack {
     let mut stack = LayerStack::new();
-    stack.add_image_layer(TEXTURE_ID, WIDTH, HEIGHT);
+    stack.add_image_layer(TEXTURE_ID);
     stack.add_adjustment_layer(slider_ops(step));
     stack
 }

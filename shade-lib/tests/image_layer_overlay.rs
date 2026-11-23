@@ -48,7 +48,7 @@ async fn renderer() -> Option<Renderer> {
 fn base_and_overlay() -> (LayerStack, HashMap<TextureId, FloatImage>) {
     let (base, overlay): (TextureId, TextureId) = (1, 2);
     let mut stack = LayerStack::new();
-    stack.add_image_layer(base, SIZE, SIZE);
+    stack.add_image_layer(base);
     stack.add_asset_image_layer(overlay, "asset".into(), AffineTransform::identity(), None);
     let sources = HashMap::from([(base, flat(SIZE, 0.3)), (overlay, flat(OVERLAY, 0.4))]);
     (stack, sources)
@@ -131,7 +131,7 @@ async fn adjustment_above_an_added_image_applies_to_both_images() {
     };
     let (base, overlay): (TextureId, TextureId) = (1, 2);
     let mut stack = LayerStack::new();
-    stack.add_image_layer(base, SIZE, SIZE);
+    stack.add_image_layer(base);
     // Identity transform: the 32px overlay covers the canvas' top-left quarter.
     stack.add_asset_image_layer(
         overlay,

@@ -248,7 +248,7 @@ mod tests {
     /// Base image and two adjustments; layer 1 has an inverted radial mask.
     fn state_with_mask() -> EditorState {
         let mut st = EditorState::default();
-        st.stack.add_image_layer(1, st.canvas_width, st.canvas_height);
+        st.stack.add_image_layer(1);
         st.add_layer("adjustment").unwrap();
         st.add_layer("adjustment").unwrap();
         st.apply_gradient_mask(GradientMaskParams {
