@@ -26,13 +26,18 @@ jobs:
       - name: Build Shade.app
         run: bash scripts/bundle-macos.sh
 
-      - name: Package
-        run: ditto -c -k --keepParent target/release/bundle/Shade.app Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
+      - name: Build dmg
+        run: |
+          STAGE="$RUNNER_TEMP/dmg"
+          mkdir -p "$STAGE"
+          ditto target/release/bundle/Shade.app "$STAGE/Shade.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname Shade -srcfolder "$STAGE" -format UDZO Shade-${{ github.ref_name }}-aarch64-apple-darwin.dmg
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: Shade-${{ github.ref_name }}-aarch64-apple-darwin.zip
+          path: Shade-${{ github.ref_name }}-aarch64-apple-darwin.dmg
 
   build-windows:
     runs-on: windows-latest
