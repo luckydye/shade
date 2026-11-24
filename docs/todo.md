@@ -1,5 +1,28 @@
 # shade-lib as an embeddable library: todo
 
+## Intent
+
+`shade-lib` should become an image editing library other applications can
+embed (first candidate: `~/source/rewind`, a GPUI app that receives BGRA
+frames). Embedders need a small, concrete, documented interface:
+
+- **Document**: `shade_lib::document::Document` holds the layers; it changes
+  only through `Edit`s addressed by stable `LayerId`s, has undo, and saves as
+  `EditData` / `Preset`.
+- **Renderer**: `Renderer` renders a `LayerStack` to pixels. Everything else
+  (GPU pipelines, uniforms, caches) stays crate-private.
+
+The Shade apps are consumers like any embedder. `shade-app`'s `EditorState`
+adapts the `Document` to the hosts' index-based protocols (web worker, GPUI)
+until those move to `LayerId`s.
+
+Ground rules: work in small committed steps; keep behaviour unchanged unless
+an item says otherwise; mark backward-compatibility paths for old saved
+documents `@deprecated`; integration tests over unit tests; run builds and
+tests only when the user asks.
+
+Only track embedding work here; unrelated bugs found along the way go elsewhere.
+
 - [ ] One render API: `Renderer::render(stack, &RenderRequest)` (region, size, quality, dirty rect, output format) instead of the five `render_*` methods; one way to supply sources
 - [ ] `Renderer::with_device(device, queue)` and `render_to_texture` for hosts that run wgpu themselves
 - [ ] Embedding example `shade-lib/examples/embed.rs`: decode, build a `Document`, apply edits, render, save
