@@ -1,23 +1,9 @@
 # shade-lib as an embeddable library: todo
 
-## Now
-
-- [x] Fix `shade-gpui/tests/canvas_parity.rs` `viewport_camera_math`: it compared JSON key order, which gpui's serde_json `preserve_order` changes; keys now compare as sets
-- [x] Fix `shade-lib/tests/adjustments_snapshots.rs`: snapshots dated from May and the test stopped at the first mismatch, hiding drift from later shader work (tone split, white balance, vibrancy, colour wheels). It now reports every mismatch; the colour case uses `saturation: 1.2` (saturation became a multiplier); 19 snapshots regenerated; sRGB noop tolerance 3 (f16 rounding, see below)
-
-- [x] Fix the shade-cli and shade-io tests: fixtures moved to `shade-lib/tests/fixtures`; `shade-cli edit` converted images to ACEScct twice, `stack` not at all, and `video` fed linear sRGB in and gamma-encoded sRGB out; negative CLI values (`--exposure -2`) were rejected; grain was zero at size 1 at full resolution (sampled on the noise lattice); the camera-only `ccapi::my_test` is ignored
-- [ ] Decide the highlights convention: positive `highlights` compresses (dims), as documented since April; Lightroom-style sliders brighten. The CLI test now follows the code
-- [ ] `p2p::tests::discovery_recovers_after_mdns_restart` is flaky under the parallel full test run (passes alone)
-- [ ] `shade-cli --features video` is untested here (FFmpeg headers missing); check the video fix on a machine with FFmpeg
-
-## Next
-
 - [ ] One render API: `Renderer::render(stack, &RenderRequest)` (region, size, quality, dirty rect, output format) instead of the five `render_*` methods; one way to supply sources
 - [ ] `Renderer::with_device(device, queue)` and `render_to_texture` for hosts that run wgpu themselves
 - [ ] Embedding example `shade-lib/examples/embed.rs`: decode, build a `Document`, apply edits, render, save
 - [ ] GPUI layer selection and layer tools by `LayerId`
-
-## Later
 
 ### API hardening
 - [ ] Private `LayerStack` fields: hosts read through accessors and change it only through `Document`
@@ -52,3 +38,6 @@
 - [x] Clean up public types: curves as control points, plain params without GPU padding, typed `Error`, one `PreviewQuality` / `PixelRect` (`ce65e05`, `9bfb99b`)
 - [x] Narrow the public API to the document and the renderer; remove unused code (`6ee642b`)
 - [x] `shade_lib::document`: `Document`, `Edit`, `LayerId`, undo, `EditData`, `Preset` (`d7eb879`)
+- [x] Fix `shade-gpui/tests/canvas_parity.rs` `viewport_camera_math`: it compared JSON key order, which gpui's serde_json `preserve_order` changes; keys now compare as sets
+- [x] Fix `shade-lib/tests/adjustments_snapshots.rs`: snapshots dated from May and the test stopped at the first mismatch, hiding drift from later shader work (tone split, white balance, vibrancy, colour wheels). It now reports every mismatch; the colour case uses `saturation: 1.2` (saturation became a multiplier); 19 snapshots regenerated; sRGB noop tolerance 3 (f16 rounding, see below)
+- [x] Fix the shade-cli and shade-io tests: fixtures moved to `shade-lib/tests/fixtures`; `shade-cli edit` converted images to ACEScct twice, `stack` not at all, and `video` fed linear sRGB in and gamma-encoded sRGB out; negative CLI values (`--exposure -2`) were rejected; grain was zero at size 1 at full resolution (sampled on the noise lattice); the camera-only `ccapi::my_test` is ignored
