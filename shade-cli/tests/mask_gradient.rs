@@ -12,7 +12,7 @@ fn cli_bin() -> &'static str {
 }
 
 fn desk_exr() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/Desk.exr")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/Desk.exr")
 }
 
 fn run_cli(args: &[&str]) -> std::process::Output {

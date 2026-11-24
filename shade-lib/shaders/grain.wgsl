@@ -52,7 +52,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // would sample only zero-crossings and produce no visible grain.
     let image_pos =
         params.image_space0.xy + (vec2<f32>(gid.xy) + vec2<f32>(0.5, 0.5)) * params.image_space0.zw;
-    let p = image_pos / max(params.grain.y, 1.0) + 0.5;
+    // `image_pos` is a pixel centre: at size 1 the noise samples mid-cell,
+    // never on the lattice, where Perlin noise is always zero.
+    let p = image_pos / max(params.grain.y, 1.0);
 
     // Independent grain per channel (R/G/B film emulsion layers)
     let gr = perlin(p, 0u);

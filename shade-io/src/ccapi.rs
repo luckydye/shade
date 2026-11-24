@@ -225,6 +225,7 @@ impl CCAPI {
 }
 
 #[tokio::test]
+#[ignore = "needs a Canon camera's CCAPI at 127.0.0.1:3000"]
 async fn my_test() -> Result<(), anyhow::Error> {
     let api = CCAPI::new("127.0.0.1:3000");
 

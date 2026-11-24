@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn applies_orientation_to_cr3_fixture() {
         let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/_MGC3030.CR3");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/_MGC3030.CR3");
         let (_, width, height) = load_image(&path).expect("fixture should decode");
         assert_eq!((width, height), (3648, 5472));
     }
@@ -870,7 +870,7 @@ mod tests {
     #[test]
     fn applies_orientation_to_cr3_fixture_in_f32_info_path() {
         let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/_MGC3030.CR3");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/_MGC3030.CR3");
         let (image, _) = load_image_f32_with_info(&path).expect("fixture should decode");
         assert_eq!((image.width, image.height), (3648, 5472));
     }
@@ -878,7 +878,7 @@ mod tests {
     #[test]
     fn reports_actual_exr_bit_depth_for_fixture() {
         let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/Desk.exr");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/Desk.exr");
         let (_, info) = load_image_f32_with_info(&path).expect("fixture should decode");
         assert_eq!(info.bit_depth, "16-bit float");
     }
@@ -911,7 +911,7 @@ mod tests {
     #[ignore = "benchmark helper"]
     fn benchmark_cr3_wasm_open_path() {
         let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/_MGC3030.CR3");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/_MGC3030.CR3");
         let bytes = std::fs::read(&path).expect("fixture bytes");
 
         let decode_start = Instant::now();

@@ -1,4 +1,4 @@
-/// Snapshot tests for each adjustment type using test/fixtures/Desk.exr.
+/// Snapshot tests for each adjustment type using shade-lib/tests/fixtures/Desk.exr.
 ///
 /// Each test applies an adjustment in two opposite directions and asserts that the
 /// measurable effect is in the expected direction (e.g. higher exposure → brighter image).
@@ -14,7 +14,7 @@ fn cli_bin() -> &'static str {
 }
 
 fn desk_exr() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/Desk.exr")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../shade-lib/tests/fixtures/Desk.exr")
 }
 
 fn run_cli(args: &[&str]) -> std::process::Output {
@@ -38,6 +38,8 @@ struct Stats {
     mean_g: f64,
     mean_b: f64,
     variance: f64,
+    /// Mean luminance difference between horizontal neighbours: fine detail.
+    detail: f64,
     corner_mean: f64,
     center_mean: f64,
 }
@@ -102,11 +104,24 @@ fn compute_stats(path: &Path) -> Stats {
         .sum::<f64>()
         / n;
 
+    let lum = |x: u32, y: u32| {
+        let p = img.get_pixel(x, y).0;
+        (p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0
+    };
+    let mut detail_sum = 0.0;
+    for y in 0..h {
+        for x in 1..w {
+            detail_sum += (lum(x, y) - lum(x - 1, y)).abs();
+        }
+    }
+    let detail = detail_sum / ((w - 1) * h) as f64;
+
     Stats {
         mean_r,
         mean_g,
         mean_b,
         variance,
+        detail,
         corner_mean: corner_sum as f64 / corner_count as f64,
         center_mean: center_sum as f64 / center_count as f64,
     }
@@ -196,12 +211,13 @@ fn blacks_positive_lifts_mean_luminance() {
 
 // ── Tone: highlights ──────────────────────────────────────────────────────────
 
+/// Positive highlights compress (dim) the highlights.
 #[test]
-fn highlights_negative_dims_image() {
-    let Some(compressed) = run_edit(&["--highlights", "-1.0"]) else {
+fn highlights_positive_dims_image() {
+    let Some(compressed) = run_edit(&["--highlights", "1.0"]) else {
         return;
     };
-    let Some(expanded) = run_edit(&["--highlights", "1.0"]) else {
+    let Some(expanded) = run_edit(&["--highlights", "-1.0"]) else {
         return;
     };
     let mean_compressed =
@@ -209,7 +225,7 @@ fn highlights_negative_dims_image() {
     let mean_expanded = (expanded.mean_r + expanded.mean_g + expanded.mean_b) / 3.0;
     assert!(
         mean_compressed < mean_expanded,
-        "highlights -1 should dim relative to +1: {mean_compressed:.1} vs {mean_expanded:.1}"
+        "highlights +1 should dim relative to -1: {mean_compressed:.1} vs {mean_expanded:.1}"
     );
 }
 
@@ -347,10 +363,11 @@ fn grain_increases_variance() {
     let Some(none) = run_edit(&[]) else {
         return;
     };
+    // Image-wide variance can drop: noise pulls clipped highlights down.
     assert!(
-        grainy.variance > none.variance,
-        "grain=0.5 should raise pixel variance above clean render: {:.1} vs {:.1}",
-        grainy.variance,
-        none.variance
+        grainy.detail > none.detail,
+        "grain=0.5 should add fine detail over the clean render: {:.2} vs {:.2}",
+        grainy.detail,
+        none.detail
     );
 }

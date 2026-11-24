@@ -6,16 +6,15 @@ use shade_io::p2p::{
     EditChange,
 };
 use shade_io::{
-    generate_desktop_thumbnail, load_image, load_image_f32_with_info, save_image,
+    generate_desktop_thumbnail, load_image_f32_with_info, save_image,
     scan_directory_images,
 };
 #[cfg(feature = "video")]
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
 use shade_lib::{
-    from_acescct_f32, from_linear_srgb_f32, quantize_rgba_f32, to_acescct_f32,
-    to_linear_srgb_f32, AdjustmentOp, BlendMode, ColorParams, ColorSpace, FloatImage,
-    GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop, Renderer, SharpenParams,
-    ToneParams, VignetteParams,
+    from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, BlendMode,
+    ColorParams, ColorSpace, GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop,
+    Renderer, SharpenParams, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,6 +34,7 @@ enum Commands {
     Serve,
 
     /// Apply tone and color adjustments to an image and export the result.
+    #[command(allow_negative_numbers = true)]
     Edit {
         /// Input image path (JPEG, PNG, TIFF, WebP, …)
         input: PathBuf,
@@ -127,6 +127,7 @@ enum Commands {
     },
 
     /// Test the layer compositor: base Image layer + Adjustment layer.
+    #[command(allow_negative_numbers = true)]
     Stack {
         /// Input image path (JPEG, PNG, TIFF, WebP, …)
         input: PathBuf,
@@ -212,6 +213,7 @@ enum Commands {
     ///
     /// Requires system FFmpeg. Rebuild with `--features video` to enable.
     #[cfg(feature = "video")]
+    #[command(allow_negative_numbers = true)]
     Video {
         /// Input video path (MP4, MOV, MKV, …)
         input: PathBuf,
@@ -557,8 +559,12 @@ async fn main() -> Result<()> {
             log::info!("Source colour space: {}", src_cs.name());
             log::info!("Display colour space: {}", display_cs.name());
 
-            // Convert source pixels to ACEScct (internal working space).
-            to_acescct_f32(&mut pixels, &src_cs);
+            // The loader already converted from the detected colour space into
+            // ACEScct; an explicit --color-space reinterprets the source.
+            if src_cs != detected_cs {
+                from_acescct_f32(&mut pixels, &detected_cs);
+                to_acescct_f32(&mut pixels, &src_cs);
+            }
 
             let mut ops: Vec<AdjustmentOp> = Vec::new();
 
@@ -663,7 +669,9 @@ async fn main() -> Result<()> {
             mask_radius,
         } => {
             log::info!("Loading image: {}", input.display());
-            let (pixels, width, height) = load_image(&input)?;
+            // Pixels in the ACEScct working space.
+            let (image, _) = load_image_f32_with_info(&input)?;
+            let (width, height) = (image.width, image.height);
             log::info!("Image loaded: {}×{} px", width, height);
 
             // Build a 2-layer stack:
@@ -734,19 +742,7 @@ async fn main() -> Result<()> {
             stack.layers[1].opacity = 1.0;
 
             // Image sources map.
-            let mut image_sources = HashMap::new();
-            image_sources.insert(
-                base_texture_id,
-                FloatImage {
-                    pixels: pixels
-                        .into_iter()
-                        .map(|channel| channel as f32 / 255.0)
-                        .collect::<Vec<_>>()
-                        .into(),
-                    width,
-                    height,
-                },
-            );
+            let image_sources = HashMap::from([(base_texture_id, image)]);
 
             log::info!("Initialising GPU renderer…");
             let renderer = Renderer::new().await?;
@@ -909,22 +905,17 @@ async fn main() -> Result<()> {
                     }
                 }
 
-                // Convert sRGB (video colour space) → linear sRGB for GPU pipeline.
+                // Video frames are sRGB; the pipeline works in ACEScct.
                 let mut pixels = frame.data.clone();
-                to_linear_srgb_f32(&mut pixels, &ColorSpace::Srgb);
+                to_acescct_f32(&mut pixels, &ColorSpace::Srgb);
 
-                // Render through the adjustment pipeline. frame.index seeds temporal grain.
+                // Render through the adjustment pipeline (sRGB RGBA8 out).
+                // frame.index seeds temporal grain.
                 let rgba8 = renderer
                     .render_frame(&pixels, width, height, &ops, frame.index)
                     .await?;
 
-                // Convert linear sRGB → sRGB for video output.
-                let mut out_f32: Vec<f32> =
-                    rgba8.iter().map(|&b| b as f32 / 255.0).collect();
-                from_linear_srgb_f32(&mut out_f32, &ColorSpace::Srgb);
-                let out_rgba8 = quantize_rgba_f32(&out_f32);
-
-                encoder.push_frame(&out_rgba8, frame.index)?;
+                encoder.push_frame(&rgba8, frame.index)?;
                 frames_written += 1;
 
                 if frames_written % 25 == 0 {
