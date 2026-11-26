@@ -16,11 +16,20 @@ pub enum AppEvent {
     },
     /// A paired device is downloading one of this device's pictures.
     PeerImageServed,
+    /// A sync-mode library is about to sync (listing, then transferring).
+    LibrarySyncStarted {
+        library_id: String,
+    },
     LibrarySyncProgress {
         library_id: String,
         total: u64,
         completed: u64,
         current_name: Option<String>,
+    },
+    /// A sync-mode library finished; `error` is set when it failed.
+    LibrarySyncFinished {
+        library_id: String,
+        error: Option<String>,
     },
     ImageOpenPhase {
         phase: String,

@@ -670,21 +670,99 @@ pub fn row_height(state: &Store, row: usize) -> f32 {
     }
 }
 
-/// A floating card at `bottom` while a library syncs: what is syncing, the
-/// file being transferred and a progress bar. A paired device pulling this
-/// phone's pictures has no file progress, so its bar slides.
+/// The library `id`'s display name, or the id itself when it is not listed.
+pub fn library_name(state: &Store, id: &str) -> String {
+    state
+        .libraries
+        .iter()
+        .find(|library| library.id == id)
+        .map_or_else(|| id.to_string(), |library| library.name.clone())
+}
+
+/// "just now", "12s ago", "3m ago" or "2h ago".
+pub fn synced_ago(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    match seconds {
+        0..=9 => "just now".to_string(),
+        10..=59 => format!("{seconds}s ago"),
+        60..=3599 => format!("{}m ago", seconds / 60),
+        _ => format!("{}h ago", seconds / 3600),
+    }
+}
+
+/// What to show next to the photo count: the running sync, a failure, or when
+/// the last sync succeeded. The second value marks a failure.
+pub fn sync_status(state: &Store) -> Option<(SharedString, bool)> {
+    // Keep a failure visible while the scheduler retries, rather than
+    // flickering to "Syncing…" every 30 s.
+    if !state.media.sync_errors.is_empty() {
+        return Some((SharedString::from("Sync failed"), true));
+    }
+    if state.media.sync.is_some() || state.media.sync_library.is_some() {
+        return Some((SharedString::from("Syncing…"), false));
+    }
+    let last = state.media.last_sync_success?;
+    Some((
+        SharedString::from(format!("Synced {}", synced_ago(last.elapsed()))),
+        false,
+    ))
+}
+
+/// The failure to show: the active library's, else any library's.
+fn sync_failure(state: &Store) -> Option<(&String, &String)> {
+    state
+        .active_library
+        .as_deref()
+        .and_then(|id| state.media.sync_errors.get_key_value(id))
+        .or_else(|| state.media.sync_errors.iter().next())
+}
+
+/// A floating card at `bottom` while a library syncs or fails: what is
+/// syncing, the file being transferred and a progress bar. A paired device
+/// pulling this phone's pictures has no file progress, so its bar slides.
 pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElement> {
-    let (title, detail, counts) = match &state.media.sync {
+    let (title, detail, counts, failed, note) = match &state.media.sync {
         Some(progress) => (
             progress.label.clone(),
             progress.current_name.clone(),
             Some((progress.completed, progress.total)),
+            false,
+            None,
         ),
+        None if !state.media.sync_errors.is_empty() => {
+            let (id, error) = sync_failure(state).expect("errors are not empty");
+            (
+                SharedString::from("Sync failed"),
+                Some(SharedString::from(format!(
+                    "{}: {error}",
+                    library_name(state, id)
+                ))),
+                None,
+                true,
+                Some("Retrying automatically"),
+            )
+        }
+        None if state.media.sync_library.is_some() => {
+            let id = state
+                .media
+                .sync_library
+                .as_deref()
+                .expect("checked just above");
+            (
+                SharedString::from(format!("Syncing {}", library_name(state, id))),
+                Some(SharedString::from("Looking for changes")),
+                None,
+                false,
+                None,
+            )
+        }
         None if state.media.serving_peer => (
             SharedString::from("Sending pictures"),
             Some(SharedString::from(
                 "A paired device is syncing your library",
             )),
+            None,
+            false,
             None,
         ),
         None => return None,
@@ -716,7 +794,14 @@ pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElem
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(Spinner::new().color(theme::c(theme::ACCENT)))
+                    .child(match failed {
+                        true => Icon::new(IconName::TriangleAlert)
+                            .text_color(style.text_danger)
+                            .into_any_element(),
+                        false => Spinner::new()
+                            .color(theme::c(theme::ACCENT))
+                            .into_any_element(),
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -737,13 +822,18 @@ pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElem
                     .text_color(style.text_muted)
                     .child(detail)
             }))
-            .child(
-                ProgressBar::new("library-sync")
-                    .color(theme::c(theme::ACCENT))
-                    .loading(!known)
-                    .value(percent)
-                    .xsmall(),
-            )
+            .children(note.map(|note| {
+                div().text_sm().text_color(style.text_faint).child(note)
+            }))
+            .when(!failed, |card| {
+                card.child(
+                    ProgressBar::new("library-sync")
+                        .color(theme::c(theme::ACCENT))
+                        .loading(!known)
+                        .value(percent)
+                        .xsmall(),
+                )
+            })
             .into_any_element(),
     )
 }
@@ -1160,6 +1250,7 @@ pub fn header(
         .active_library_entry()
         .map_or("Library".into(), |library| library.name.clone().into());
     let count = state.media.displayed.len();
+    let sync = sync_status(state);
     let opens = |menu| {
         let screen = screen.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -1208,7 +1299,18 @@ pub fn header(
                     .text_sm()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(gpui::white().opacity(0.85))
-                    .child(format!("{count} photos")),
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(format!("{count} photos"))
+                    .children(sync.map(|(status, failed)| {
+                        div()
+                            .text_color(match failed {
+                                true => theme::c(palette::AMBER),
+                                false => gpui::white().opacity(0.6),
+                            })
+                            .child(format!("· {status}"))
+                    })),
             ),
         )
         .when(has_actions, |header| {

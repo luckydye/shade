@@ -80,10 +80,27 @@ impl App {
             if index > 0 {
                 tokio::time::sleep(BETWEEN_LIBRARY_SYNC_DELAY).await;
             }
-            if let Err(error) = self.sync_library(library_id).await {
-                log::error!("failed to sync library {library_id}: {error}");
-                self.broadcast_sync_progress(library_id, 0, 0, None);
-                failed = true;
+            log::info!("syncing library {library_id}");
+            self.emit(AppEvent::LibrarySyncStarted {
+                library_id: library_id.clone(),
+            });
+            match self.sync_library(library_id).await {
+                Ok(()) => {
+                    log::info!("synced library {library_id}");
+                    self.emit(AppEvent::LibrarySyncFinished {
+                        library_id: library_id.clone(),
+                        error: None,
+                    });
+                }
+                Err(error) => {
+                    log::error!("failed to sync library {library_id}: {error}");
+                    self.broadcast_sync_progress(library_id, 0, 0, None);
+                    self.emit(AppEvent::LibrarySyncFinished {
+                        library_id: library_id.clone(),
+                        error: Some(error),
+                    });
+                    failed = true;
+                }
             }
         }
         failed

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     ClipboardEntry, ClipboardItem, Context, ImageFormat, Modifiers, PathPromptOptions, RenderImage,
@@ -176,6 +176,12 @@ pub struct MediaState {
     pub busy: bool,
     pub scan: Option<Progress>,
     pub sync: Option<Progress>,
+    /// The library being synced, including the phase before the first file.
+    pub sync_library: Option<String>,
+    /// Sync failures by library id, cleared by that library's next success.
+    pub sync_errors: HashMap<String, String>,
+    /// When a library last synced successfully.
+    pub last_sync_success: Option<Instant>,
     pub batch: Option<Progress>,
     pub upload: Option<Progress>,
     /// Number of external files hovering the grid.
@@ -229,6 +235,9 @@ impl Store {
                     self.load_images(cx);
                 }
             }
+            AppEvent::LibrarySyncStarted { library_id } => {
+                self.media.sync_library = Some(library_id);
+            }
             AppEvent::LibrarySyncProgress {
                 library_id,
                 total,
@@ -249,6 +258,31 @@ impl Store {
                     total,
                     current_name: current_name.map(Into::into),
                 });
+            }
+            AppEvent::LibrarySyncFinished { library_id, error } => {
+                if self.media.sync_library.as_deref() == Some(&library_id) {
+                    self.media.sync_library = None;
+                }
+                match error {
+                    Some(error) => {
+                        // The scheduler retries every 30 s: only tell the user
+                        // when this library's failure is new or changed.
+                        let is_new =
+                            self.media.sync_errors.get(&library_id) != Some(&error);
+                        self.media.sync_errors.insert(library_id, error.clone());
+                        if is_new {
+                            self.notify(
+                                NotificationType::Error,
+                                format!("Sync failed: {error}"),
+                                cx,
+                            );
+                        }
+                    }
+                    None => {
+                        self.media.sync_errors.remove(&library_id);
+                        self.media.last_sync_success = Some(Instant::now());
+                    }
+                }
             }
             AppEvent::PeerImageServed => {
                 self.media.serving_peer = true;

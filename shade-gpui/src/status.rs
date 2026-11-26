@@ -44,6 +44,15 @@ impl StatusProgress {
                     self.scan = None;
                 }
             }
+            AppEvent::LibrarySyncStarted { .. } => {
+                // Listing the remote side can take a while before the first
+                // file reports progress; show the sync from the start.
+                self.sync = Some(Progress {
+                    completed: 0,
+                    total: 0,
+                    current_name: None,
+                });
+            }
             AppEvent::LibrarySyncProgress {
                 total,
                 completed,
@@ -56,6 +65,7 @@ impl StatusProgress {
                     current_name: current_name.clone(),
                 });
             }
+            AppEvent::LibrarySyncFinished { .. } => self.sync = None,
             AppEvent::ThumbnailProgress {
                 completed,
                 total,
