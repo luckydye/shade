@@ -534,13 +534,13 @@ impl Store {
     /// The sync state shown in a status line: a failure, the running sync, or
     /// when the last sync succeeded. The second value marks a failure.
     pub fn sync_status(&self) -> Option<(SharedString, bool)> {
-        // Keep a failure visible while the scheduler retries, rather than
-        // flickering to "Syncing…" every 30 s.
-        if !self.media.sync_errors.is_empty() {
-            return Some((SharedString::from("Sync failed"), true));
-        }
+        // The current attempt wins over an error from the previous one; a
+        // failure is shown between attempts, not while retrying.
         if self.media.sync.is_some() || self.media.sync_library.is_some() {
             return Some((SharedString::from("Syncing…"), false));
+        }
+        if !self.media.sync_errors.is_empty() {
+            return Some((SharedString::from("Sync failed"), true));
         }
         let last = self.media.last_sync_success?;
         Some((

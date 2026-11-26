@@ -12,8 +12,10 @@ use shade_gpui::theme::{radius, spacing, Style};
 
 pub fn render(state: &Store, cx: &App) -> Option<impl IntoElement> {
     let panels = state.progress.panels();
-    let failure = state
-        .sync_failure()
+    let syncing = state.media.sync.is_some() || state.media.sync_library.is_some();
+    let failure = (!syncing)
+        .then(|| state.sync_failure())
+        .flatten()
         .map(|(library, error)| (state.library_name(library), error.clone()));
     if panels.is_empty() && failure.is_none() {
         return None;

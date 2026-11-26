@@ -674,52 +674,58 @@ pub fn row_height(state: &Store, row: usize) -> f32 {
 /// syncing, the file being transferred and a progress bar. A paired device
 /// pulling this phone's pictures has no file progress, so its bar slides.
 pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElement> {
-    let (title, detail, counts, failed, note) = match &state.media.sync {
-        Some(progress) => (
-            progress.label.clone(),
-            progress.current_name.clone(),
-            Some((progress.completed, progress.total)),
-            false,
-            None,
-        ),
-        None if !state.media.sync_errors.is_empty() => {
-            let (id, error) = state.sync_failure().expect("errors are not empty");
-            (
-                SharedString::from("Sync failed"),
-                Some(SharedString::from(format!(
-                    "{}: {error}",
-                    state.library_name(id)
-                ))),
+    let (title, detail, counts, failed, note): (_, _, _, _, Option<String>) =
+        match &state.media.sync {
+            Some(progress) => (
+                progress.label.clone(),
+                progress.current_name.clone(),
+                Some((progress.completed, progress.total)),
+                false,
                 None,
-                true,
-                Some("Retrying automatically"),
-            )
-        }
-        None if state.media.sync_library.is_some() => {
-            let id = state
-                .media
-                .sync_library
-                .as_deref()
-                .expect("checked just above");
-            (
-                SharedString::from(format!("Syncing {}", state.library_name(id))),
-                Some(SharedString::from("Looking for changes")),
+            ),
+            None if state.media.sync_library.is_some() => {
+                let id = state
+                    .media
+                    .sync_library
+                    .as_deref()
+                    .expect("checked just above");
+                let name = state.library_name(id);
+                let last_error = state.media.sync_errors.get(id);
+                (
+                    SharedString::from(match last_error {
+                        Some(_) => format!("Retrying {name}"),
+                        None => format!("Syncing {name}"),
+                    }),
+                    Some(SharedString::from("Looking for changes")),
+                    None,
+                    false,
+                    last_error.map(|error| format!("Last error: {error}")),
+                )
+            }
+            None if !state.media.sync_errors.is_empty() => {
+                let (id, error) = state.sync_failure().expect("errors are not empty");
+                (
+                    SharedString::from("Sync failed"),
+                    Some(SharedString::from(format!(
+                        "{}: {error}",
+                        state.library_name(id)
+                    ))),
+                    None,
+                    true,
+                    Some("Retrying automatically".to_string()),
+                )
+            }
+            None if state.media.serving_peer => (
+                SharedString::from("Sending pictures"),
+                Some(SharedString::from(
+                    "A paired device is syncing your library",
+                )),
                 None,
                 false,
                 None,
-            )
-        }
-        None if state.media.serving_peer => (
-            SharedString::from("Sending pictures"),
-            Some(SharedString::from(
-                "A paired device is syncing your library",
-            )),
-            None,
-            false,
-            None,
-        ),
-        None => return None,
-    };
+            ),
+            None => return None,
+        };
     let known = counts.is_some_and(|(_, total)| total > 0);
     let percent = counts.map_or(0., |(completed, total)| {
         completed as f32 / total as f32 * 100.
@@ -776,7 +782,11 @@ pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElem
                     .child(detail)
             }))
             .children(note.map(|note| {
-                div().text_sm().text_color(style.text_faint).child(note)
+                div()
+                    .truncate()
+                    .text_sm()
+                    .text_color(style.text_faint)
+                    .child(note)
             }))
             .when(!failed, |card| {
                 card.child(
