@@ -126,6 +126,22 @@ pub fn library_icon(library: &MediaLibrary) -> gpui_component::IconName {
     }
 }
 
+/// Collection id prefix of the automatic rating filters in the sidebar.
+pub const RATING_COLLECTION_PREFIX: &str = "rating:";
+
+/// Collection id of the automatic filter for `rating`; `0` is unrated.
+pub fn rating_collection_id(rating: u8) -> String {
+    format!("{RATING_COLLECTION_PREFIX}{rating}")
+}
+
+/// The rating an automatic collection id filters for, if it is one.
+pub fn rating_collection_rating(id: &str) -> Option<u8> {
+    id.strip_prefix(RATING_COLLECTION_PREFIX)?
+        .parse()
+        .ok()
+        .filter(|rating| *rating <= 5)
+}
+
 /// "just now", "12s ago", "3m ago" or "2h ago".
 pub fn synced_ago(elapsed: Duration) -> String {
     let seconds = elapsed.as_secs();
@@ -523,6 +539,27 @@ impl Store {
             .map_or_else(|| id.to_string(), |library| library.name.clone())
     }
 
+    /// Item counts for the automatic rating filters, `0` being unrated.
+    pub fn rating_counts(&self) -> [usize; 6] {
+        let mut counts = [0; 6];
+        for item in &self.images {
+            match item.rating {
+                Some(rating @ 1..=5) => counts[rating as usize] += 1,
+                _ => counts[0] += 1,
+            }
+        }
+        counts
+    }
+
+    /// Whether a real (user-made) collection is selected, rather than a
+    /// built-in rating filter.
+    pub fn user_collection_selected(&self) -> bool {
+        self.media
+            .selected_collection
+            .as_deref()
+            .is_some_and(|id| rating_collection_rating(id).is_none())
+    }
+
     /// The sync failure to show, preferring the active library's.
     pub fn sync_failure(&self) -> Option<(&String, &String)> {
         self.active_library
@@ -821,15 +858,22 @@ impl Store {
     pub fn refresh_display(&mut self) {
         let members = self.media.collection_members.as_ref();
         let filters = &self.media.filters;
+        let rating = self
+            .media
+            .selected_collection
+            .as_deref()
+            .and_then(rating_collection_rating);
         self.media.displayed = self
             .images
             .iter()
             .enumerate()
-            .filter(|(_, item)| {
-                members.is_none_or(|members| {
+            .filter(|(_, item)| match rating {
+                Some(0) => item.rating.is_none(),
+                Some(rating) => item.rating == Some(rating),
+                None => members.is_none_or(|members| {
                     item.collection_fingerprint()
                         .is_some_and(|fp| members.contains(fp))
-                })
+                }),
             })
             .filter(|(_, item)| item.matches_filters(filters))
             .map(|(index, _)| index)
@@ -1421,7 +1465,11 @@ impl Store {
         self.media.selected_collection = collection_id;
         self.media.collection_members = None;
         self.refresh_display();
-        self.load_collection_members(cx);
+        // Rating filters read the item ratings directly; only real
+        // collections need their members loaded.
+        if self.user_collection_selected() {
+            self.load_collection_members(cx);
+        }
         cx.notify();
     }
 
@@ -1429,6 +1477,9 @@ impl Store {
         let Some(id) = self.media.selected_collection.clone() else {
             return;
         };
+        if rating_collection_rating(&id).is_some() {
+            return;
+        }
         self.media_job(
             false,
             {

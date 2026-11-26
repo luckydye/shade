@@ -1,7 +1,7 @@
 //! Collection sidebar (`CollectionSidebar.tsx`) and the batch-action
 //! selection bar (`SelectionBar.tsx`).
 
-use gpui::{div, prelude::*, px, Context, Entity, FontWeight, SharedString};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, FontWeight, SharedString};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Input;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
@@ -12,7 +12,7 @@ use gpui_component::{h_flex, v_flex, Disableable, IconName, Sizable};
 use crate::views::library::{
     act, library_select, theme_hex, DragBadge, LibraryView, AMBER,
 };
-use shade_gpui::media::{DraggedCollection, DraggedMedia};
+use shade_gpui::media::{rating_collection_id, DraggedCollection, DraggedMedia};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{
     radius, spacing, Style, CONTROL_HEIGHT, FONT_SIZE_SM, FONT_SIZE_XS,
@@ -55,6 +55,48 @@ pub fn sidebar_item(
                     .hover(|item| item.bg(style.surface_hover).text_color(style.text))
             }
         })
+}
+
+/// The automatic rating filters: 5 to 1 stars, then unrated.
+fn rating_collections(
+    store: &Entity<Store>,
+    state: &Store,
+    style: &Style,
+) -> Vec<AnyElement> {
+    let counts = state.rating_counts();
+    [5u8, 4, 3, 2, 1, 0]
+        .into_iter()
+        .map(|rating| {
+            let id = rating_collection_id(rating);
+            let selected = state.media.selected_collection.as_deref() == Some(id.as_str());
+            let label = if rating == 0 {
+                div().child("Unrated").into_any_element()
+            } else {
+                Rating::new(SharedString::from(format!(
+                    "rating-filter-{rating}"
+                )))
+                .value(rating as usize)
+                .small()
+                .disabled(true)
+                .color(gpui::white())
+                .into_any_element()
+            };
+            let click_store = store.clone();
+            sidebar_item(
+                SharedString::from(format!("rating-collection-{rating}")),
+                selected,
+                style,
+            )
+            .child(label)
+            .child(count_label(counts[rating as usize], style))
+            .on_click(move |_, _, cx| {
+                click_store.update(cx, |s, cx| {
+                    s.select_collection(Some(id.clone()), cx)
+                })
+            })
+            .into_any_element()
+        })
+        .collect()
 }
 
 pub fn collection_sidebar(
@@ -202,6 +244,16 @@ pub fn collection_sidebar(
                             .child(count_label(state.images.len(), &style))
                             .on_click(act(store, |s, cx| s.select_collection(None, cx))),
                     )
+                    .child(
+                        h_flex()
+                            .mt(spacing::XS3)
+                            .pl(spacing::XS3)
+                            .text_size(FONT_SIZE_XS)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(style.text_faint)
+                            .child("RATINGS"),
+                    )
+                    .children(rating_collections(store, state, &style))
                     .child(
                         h_flex()
                             .mt(spacing::XS3)
@@ -366,7 +418,7 @@ pub fn selection_bar(
                                 menu
                             }))
                         })
-                        .when(state.media.selected_collection.is_some(), |bar| {
+                        .when(state.user_collection_selected(), |bar| {
                             bar.child(
                                 bar_button("remove-from-collection", "Remove from Collection", style)
                                     .danger()
