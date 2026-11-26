@@ -670,53 +670,6 @@ pub fn row_height(state: &Store, row: usize) -> f32 {
     }
 }
 
-/// The library `id`'s display name, or the id itself when it is not listed.
-pub fn library_name(state: &Store, id: &str) -> String {
-    state
-        .libraries
-        .iter()
-        .find(|library| library.id == id)
-        .map_or_else(|| id.to_string(), |library| library.name.clone())
-}
-
-/// "just now", "12s ago", "3m ago" or "2h ago".
-pub fn synced_ago(elapsed: Duration) -> String {
-    let seconds = elapsed.as_secs();
-    match seconds {
-        0..=9 => "just now".to_string(),
-        10..=59 => format!("{seconds}s ago"),
-        60..=3599 => format!("{}m ago", seconds / 60),
-        _ => format!("{}h ago", seconds / 3600),
-    }
-}
-
-/// What to show next to the photo count: the running sync, a failure, or when
-/// the last sync succeeded. The second value marks a failure.
-pub fn sync_status(state: &Store) -> Option<(SharedString, bool)> {
-    // Keep a failure visible while the scheduler retries, rather than
-    // flickering to "Syncing…" every 30 s.
-    if !state.media.sync_errors.is_empty() {
-        return Some((SharedString::from("Sync failed"), true));
-    }
-    if state.media.sync.is_some() || state.media.sync_library.is_some() {
-        return Some((SharedString::from("Syncing…"), false));
-    }
-    let last = state.media.last_sync_success?;
-    Some((
-        SharedString::from(format!("Synced {}", synced_ago(last.elapsed()))),
-        false,
-    ))
-}
-
-/// The failure to show: the active library's, else any library's.
-fn sync_failure(state: &Store) -> Option<(&String, &String)> {
-    state
-        .active_library
-        .as_deref()
-        .and_then(|id| state.media.sync_errors.get_key_value(id))
-        .or_else(|| state.media.sync_errors.iter().next())
-}
-
 /// A floating card at `bottom` while a library syncs or fails: what is
 /// syncing, the file being transferred and a progress bar. A paired device
 /// pulling this phone's pictures has no file progress, so its bar slides.
@@ -730,12 +683,12 @@ pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElem
             None,
         ),
         None if !state.media.sync_errors.is_empty() => {
-            let (id, error) = sync_failure(state).expect("errors are not empty");
+            let (id, error) = state.sync_failure().expect("errors are not empty");
             (
                 SharedString::from("Sync failed"),
                 Some(SharedString::from(format!(
                     "{}: {error}",
-                    library_name(state, id)
+                    state.library_name(id)
                 ))),
                 None,
                 true,
@@ -749,7 +702,7 @@ pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElem
                 .as_deref()
                 .expect("checked just above");
             (
-                SharedString::from(format!("Syncing {}", library_name(state, id))),
+                SharedString::from(format!("Syncing {}", state.library_name(id))),
                 Some(SharedString::from("Looking for changes")),
                 None,
                 false,
@@ -1250,7 +1203,7 @@ pub fn header(
         .active_library_entry()
         .map_or("Library".into(), |library| library.name.clone().into());
     let count = state.media.displayed.len();
-    let sync = sync_status(state);
+    let sync = state.sync_status();
     let opens = |menu| {
         let screen = screen.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {

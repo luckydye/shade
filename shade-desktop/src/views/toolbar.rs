@@ -2,7 +2,8 @@
 //! the transparent macOS titlebar via gpui-component's `TitleBar`.
 
 use gpui::{
-    div, point, prelude::*, px, Action, App, Entity, FontWeight, Pixels, Point, SharedString,
+    div, point, prelude::*, px, Action, AnyElement, App, Entity, FontWeight, Pixels, Point,
+    SharedString,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::spinner::Spinner;
@@ -28,7 +29,7 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
     let style = cx.global::<Style>();
     // Show a reindex or sync in the title bar, where the library view is
     // looked at; the status panel alone is easy to miss.
-    let background: Option<SharedString> = if state.view == View::Library {
+    let progress: Option<SharedString> = if state.view == View::Library {
         state
             .progress
             .sync
@@ -51,6 +52,34 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
     } else {
         None
     };
+    let sync = (state.view == View::Library)
+        .then(|| state.sync_status())
+        .flatten();
+    let center: AnyElement = match (progress, sync) {
+        (Some(text), _) => div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(Spinner::new().xsmall().color(style.text_muted))
+            .child(text)
+            .into_any_element(),
+        (None, Some((text, failed))) => div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(
+                failed.then(|| {
+                    Icon::new(IconName::TriangleAlert).text_color(style.text_danger)
+                }),
+            )
+            .child(
+                div()
+                    .when(failed, |text| text.text_color(style.text_danger))
+                    .child(text),
+            )
+            .into_any_element(),
+        (None, None) => div().child(state.status_text()).into_any_element(),
+    };
 
     TitleBar::new()
         .h(TOOLBAR_HEIGHT)
@@ -68,15 +97,9 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap_2()
                 .truncate()
                 .text_color(style.text_muted)
-                .children(
-                    background
-                        .is_some()
-                        .then(|| Spinner::new().xsmall().color(style.text_muted)),
-                )
-                .child(background.unwrap_or_else(|| state.status_text())),
+                .child(center),
         )
         .child(
             h_flex()

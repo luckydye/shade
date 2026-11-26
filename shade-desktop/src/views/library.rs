@@ -197,7 +197,7 @@ pub fn dot(color: Hsla) -> impl IntoElement {
 pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl IntoElement {
     let store = &view.store;
     let zoom = state.tile_size_index;
-    let progress = [
+    let active = [
         &state.media.upload,
         &state.media.batch,
         &state.media.sync,
@@ -210,7 +210,11 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
         0 => format!("{} ({})", p.label, p.completed),
         total => format!("{} ({}/{total})", p.label, p.completed),
     });
-    let running = progress.is_some();
+    let sync = state.sync_status();
+    let failed = active.is_none() && sync.as_ref().is_some_and(|(_, failed)| *failed);
+    let spinning = active.is_some() || state.media.sync_library.is_some();
+    let status = active.or_else(|| sync.map(|(text, _)| text.to_string()));
+    let show_spinner = !failed && spinning && status.is_some();
     h_flex()
         .w_full()
         .h(LIBRARY_HEADER_HEIGHT)
@@ -236,8 +240,17 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
                 .gap(spacing::XS4)
                 .truncate()
                 .text_color(style.text_faint)
-                .children(running.then(|| Spinner::new().xsmall().color(style.text_faint)))
-                .children(progress),
+                .when(failed, |bar| {
+                    bar.child(Icon::new(IconName::TriangleAlert).text_color(style.text_danger))
+                })
+                .when(show_spinner, |bar| {
+                    bar.child(Spinner::new().xsmall().color(style.text_faint))
+                })
+                .children(status.map(|text| {
+                    div()
+                        .when(failed, |text| text.text_color(style.text_danger))
+                        .child(text)
+                })),
         )
         .child(
             h_flex()

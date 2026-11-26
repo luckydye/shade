@@ -126,6 +126,17 @@ pub fn library_icon(library: &MediaLibrary) -> gpui_component::IconName {
     }
 }
 
+/// "just now", "12s ago", "3m ago" or "2h ago".
+pub fn synced_ago(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    match seconds {
+        0..=9 => "just now".to_string(),
+        10..=59 => format!("{seconds}s ago"),
+        60..=3599 => format!("{}m ago", seconds / 60),
+        _ => format!("{}h ago", seconds / 3600),
+    }
+}
+
 /// Library state as a status dot color: refreshing, offline or remote.
 pub fn library_indicator(library: &MediaLibrary) -> Option<gpui::Hsla> {
     use crate::theme::{c, palette};
@@ -502,6 +513,40 @@ impl Store {
     pub fn active_library_entry(&self) -> Option<&MediaLibrary> {
         let id = self.active_library.as_ref()?;
         self.libraries.iter().find(|library| &library.id == id)
+    }
+
+    /// The display name of library `id`, or the id itself.
+    pub fn library_name(&self, id: &str) -> String {
+        self.libraries
+            .iter()
+            .find(|library| library.id == id)
+            .map_or_else(|| id.to_string(), |library| library.name.clone())
+    }
+
+    /// The sync failure to show, preferring the active library's.
+    pub fn sync_failure(&self) -> Option<(&String, &String)> {
+        self.active_library
+            .as_deref()
+            .and_then(|id| self.media.sync_errors.get_key_value(id))
+            .or_else(|| self.media.sync_errors.iter().next())
+    }
+
+    /// The sync state shown in a status line: a failure, the running sync, or
+    /// when the last sync succeeded. The second value marks a failure.
+    pub fn sync_status(&self) -> Option<(SharedString, bool)> {
+        // Keep a failure visible while the scheduler retries, rather than
+        // flickering to "Syncing…" every 30 s.
+        if !self.media.sync_errors.is_empty() {
+            return Some((SharedString::from("Sync failed"), true));
+        }
+        if self.media.sync.is_some() || self.media.sync_library.is_some() {
+            return Some((SharedString::from("Syncing…"), false));
+        }
+        let last = self.media.last_sync_success?;
+        Some((
+            SharedString::from(format!("Synced {}", synced_ago(last.elapsed()))),
+            false,
+        ))
     }
 
     pub fn can_write_active_library(&self) -> bool {

@@ -4,7 +4,7 @@
 
 use gpui::{div, prelude::*, px, App};
 use gpui_component::progress::Progress;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{h_flex, v_flex, Icon, IconName};
 
 use shade_gpui::status::Progress as ProgressState;
 use shade_gpui::store::Store;
@@ -12,7 +12,10 @@ use shade_gpui::theme::{radius, spacing, Style};
 
 pub fn render(state: &Store, cx: &App) -> Option<impl IntoElement> {
     let panels = state.progress.panels();
-    if panels.is_empty() {
+    let failure = state
+        .sync_failure()
+        .map(|(library, error)| (state.library_name(library), error.clone()));
+    if panels.is_empty() && failure.is_none() {
         return None;
     }
     let style = cx.global::<Style>();
@@ -24,11 +27,54 @@ pub fn render(state: &Store, cx: &App) -> Option<impl IntoElement> {
             .w(px(320.))
             .gap(spacing::XS4)
             .children(
+                failure.map(|(library, error)| failure_panel(library, error, style)),
+            )
+            .children(
                 panels
                     .into_iter()
                     .map(|(title, progress)| panel(title, progress, style)),
             ),
     )
+}
+
+/// A sync that keeps failing: the library, the error and the retry policy.
+fn failure_panel(library: String, error: String, style: &Style) -> impl IntoElement {
+    v_flex()
+        .gap(spacing::XS5)
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(style.border_danger)
+        .bg(style.surface_header.opacity(0.92))
+        .shadow_lg()
+        .px(spacing::XS3)
+        .py(spacing::XS4)
+        .child(
+            h_flex()
+                .justify_between()
+                .gap(spacing::XS3)
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(spacing::XS5)
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .text_color(style.text_danger),
+                        )
+                        .child(div().text_color(style.text_danger).child("Sync Failed")),
+                )
+                .child(div().text_color(style.text_faint).child(library)),
+        )
+        .child(
+            div()
+                .text_color(style.text_muted)
+                .line_clamp(3)
+                .child(error),
+        )
+        .child(
+            div()
+                .text_color(style.text_faint)
+                .child("Retrying automatically"),
+        )
 }
 
 pub fn panel(
