@@ -57,15 +57,16 @@ pub fn sidebar_item(
         })
 }
 
-/// The automatic rating filters: 5 to 1 stars, then unrated.
+/// The automatic rating filters that have images: 5 to 1 stars, then unrated.
 fn rating_collections(
     store: &Entity<Store>,
     state: &Store,
     style: &Style,
+    counts: &[usize; 6],
 ) -> Vec<AnyElement> {
-    let counts = state.rating_counts();
     [5u8, 4, 3, 2, 1, 0]
         .into_iter()
+        .filter(|rating| counts[*rating as usize] > 0)
         .map(|rating| {
             let id = rating_collection_id(rating);
             let selected = state.media.selected_collection.as_deref() == Some(id.as_str());
@@ -108,6 +109,7 @@ pub fn collection_sidebar(
     let style = *style;
     let store = &view.store;
     let selected = state.media.selected_collection.as_ref();
+    let rating_counts = state.rating_counts();
     let collections =
         state
             .media
@@ -244,16 +246,23 @@ pub fn collection_sidebar(
                             .child(count_label(state.images.len(), &style))
                             .on_click(act(store, |s, cx| s.select_collection(None, cx))),
                     )
-                    .child(
-                        h_flex()
-                            .mt(spacing::XS3)
-                            .pl(spacing::XS3)
-                            .text_size(FONT_SIZE_XS)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(style.text_faint)
-                            .child("RATINGS"),
-                    )
-                    .children(rating_collections(store, state, &style))
+                    .when(rating_counts.iter().any(|count| *count > 0), |list| {
+                        list.child(
+                            h_flex()
+                                .mt(spacing::XS3)
+                                .pl(spacing::XS3)
+                                .text_size(FONT_SIZE_XS)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(style.text_faint)
+                                .child("RATINGS"),
+                        )
+                        .children(rating_collections(
+                            store,
+                            state,
+                            &style,
+                            &rating_counts,
+                        ))
+                    })
                     .child(
                         h_flex()
                             .mt(spacing::XS3)
