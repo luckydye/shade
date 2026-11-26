@@ -75,7 +75,10 @@ pub fn panel(
         .child(
             Progress::new(title)
                 .color(style.border_active)
-                .loading(!known)
+                // Nothing is done yet, and a large S3 scan may spend a while
+                // listing (or waiting for its first HEAD): keep it moving
+                // rather than showing a bar frozen at 0%.
+                .loading(!known || progress.completed == 0)
                 .value(percent),
         )
 }

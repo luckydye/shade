@@ -21,6 +21,7 @@ use gpui::{
     Window,
 };
 use gpui_component::input::{Input, InputState};
+use gpui_component::progress::Progress as ProgressBar;
 use gpui_component::rating::Rating;
 use gpui_component::spinner::Spinner;
 use gpui_component::Sizable;
@@ -669,6 +670,84 @@ pub fn row_height(state: &Store, row: usize) -> f32 {
     }
 }
 
+/// A floating card at `bottom` while a library syncs: what is syncing, the
+/// file being transferred and a progress bar. A paired device pulling this
+/// phone's pictures has no file progress, so its bar slides.
+pub fn sync_card(state: &Store, bottom: Pixels, style: &Style) -> Option<AnyElement> {
+    let (title, detail, counts) = match &state.media.sync {
+        Some(progress) => (
+            progress.label.clone(),
+            progress.current_name.clone(),
+            Some((progress.completed, progress.total)),
+        ),
+        None if state.media.serving_peer => (
+            SharedString::from("Sending pictures"),
+            Some(SharedString::from(
+                "A paired device is syncing your library",
+            )),
+            None,
+        ),
+        None => return None,
+    };
+    let known = counts.is_some_and(|(_, total)| total > 0);
+    let percent = counts.map_or(0., |(completed, total)| {
+        completed as f32 / total as f32 * 100.
+    });
+    let count = counts.map(|(completed, total)| format!("{completed} of {total}"));
+    Some(
+        div()
+            .absolute()
+            .left(px(MINIMIZED_MARGIN))
+            .right(px(MINIMIZED_MARGIN))
+            .bottom(bottom)
+            .occlude()
+            .rounded(px(MINIMIZED_RADIUS))
+            .border_1()
+            .border_color(gpui::white().opacity(0.08))
+            .bg(style.panel)
+            .shadow_lg()
+            .px_4()
+            .py_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(Spinner::new().color(theme::c(theme::ACCENT)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(style.text)
+                            .child(title),
+                    )
+                    .children(count.map(|count| {
+                        div().text_sm().text_color(style.text_faint).child(count)
+                    })),
+            )
+            .children(detail.map(|detail| {
+                div()
+                    .truncate()
+                    .text_sm()
+                    .text_color(style.text_muted)
+                    .child(detail)
+            }))
+            .child(
+                ProgressBar::new("library-sync")
+                    .color(theme::c(theme::ACCENT))
+                    .loading(!known)
+                    .value(percent)
+                    .xsmall(),
+            )
+            .into_any_element(),
+    )
+}
+
 impl Render for LibraryScreen {
     fn render(
         &mut self,
@@ -706,6 +785,12 @@ impl Render for LibraryScreen {
                     + px(MINIMIZED_MARGIN)
             }
             None => insets.bottom,
+        };
+        // The sync card floats above the minimized editor, or just above the
+        // bottom edge.
+        let sync_bottom = match state.document {
+            Some(_) => grid_bottom,
+            None => insets.bottom.max(px(MINIMIZED_MARGIN)) + px(MINIMIZED_MARGIN),
         };
         div()
             .relative()
@@ -814,6 +899,7 @@ impl Render for LibraryScreen {
                 let bounds = minimized_bounds(window.viewport_size(), insets);
                 minimized_bar(&cx.entity(), document, state, bounds, &style)
             }))
+            .children(sync_card(state, sync_bottom, &style))
             .children(self.menu.map(|menu| {
                 let rows = match menu {
                     HeaderMenu::Libraries => library_rows(state),

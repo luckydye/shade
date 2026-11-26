@@ -10,6 +10,7 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::PopupMenuItem;
 use crate::views::menu::AnimatedDropdownMenu;
+use gpui_component::spinner::Spinner;
 use gpui_component::{
     h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
     VirtualListScrollHandle,
@@ -204,7 +205,12 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
     ]
     .into_iter()
     .find_map(|progress| progress.as_ref())
-    .map(|p| format!("{} ({}/{})", p.label, p.completed, p.total));
+    .map(|p| match p.total {
+        // An unknown total (a scan counting as it goes) shows its count only.
+        0 => format!("{} ({})", p.label, p.completed),
+        total => format!("{} ({}/{total})", p.label, p.completed),
+    });
+    let running = progress.is_some();
     h_flex()
         .w_full()
         .h(LIBRARY_HEADER_HEIGHT)
@@ -225,8 +231,12 @@ pub fn library_bar(view: &LibraryView, state: &Store, style: &Style) -> impl Int
             div()
                 .flex_1()
                 .min_w_0()
+                .flex()
+                .items_center()
+                .gap(spacing::XS4)
                 .truncate()
                 .text_color(style.text_faint)
+                .children(running.then(|| Spinner::new().xsmall().color(style.text_faint)))
                 .children(progress),
         )
         .child(

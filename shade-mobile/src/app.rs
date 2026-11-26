@@ -83,9 +83,9 @@ impl MobileApp {
             }),
         ];
         #[cfg(target_os = "android")]
-        subscriptions.push(crate::android::watch_photos_access(&store, window, cx));
+        subscriptions.push(crate::android::watch_permissions(&store, window, cx));
         #[cfg(target_os = "android")]
-        subscriptions.extend(crate::android::keep_serving_peers(&store, window, cx));
+        subscriptions.extend(crate::android::keep_sync_alive(&store, window, cx));
         #[allow(unused_mut)]
         let mut platform_tasks = Vec::new();
         #[cfg(target_os = "ios")]

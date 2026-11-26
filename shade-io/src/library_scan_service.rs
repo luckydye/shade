@@ -176,12 +176,9 @@ impl LibraryScanService {
         root: PathBuf,
     ) -> Result<(), String> {
         self.watch_library(library_id, root.clone())?;
-        if self.request_refresh(library_id, root).await? {
-            return Ok(());
-        }
-        Err(format!(
-            "library index refresh already running: {library_id}"
-        ))
+        // A scan already under way covers this request too.
+        self.request_refresh(library_id, root).await?;
+        Ok(())
     }
 
     /// Remove a single item from the in-memory snapshot and persisted index.

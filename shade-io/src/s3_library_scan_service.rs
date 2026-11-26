@@ -132,13 +132,9 @@ impl S3LibraryScanService {
         self: &Arc<Self>,
         config: &S3LibraryConfig,
     ) -> Result<(), String> {
-        if self.request_refresh(config).await? {
-            return Ok(());
-        }
-        Err(format!(
-            "library index refresh already running: {}",
-            s3_library_id(&config.id)
-        ))
+        // A scan already under way covers this request too.
+        self.request_refresh(config).await?;
+        Ok(())
     }
 
     pub async fn remove_item(&self, library_id: &str, path: &str) -> Result<(), String> {
@@ -199,6 +195,9 @@ pub fn start_s3_library_scan(
     std::thread::Builder::new()
         .name("shade-s3-library-scan".into())
         .spawn(move || {
+            // Show the scan at once: listing a large bucket can take a while
+            // before the first page reports a count.
+            on_progress(&library_id, 0, 0);
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()

@@ -1,9 +1,14 @@
 //! Window toolbar (port of `shade-web/src/ui/components/Toolbar.tsx`), drawn in
 //! the transparent macOS titlebar via gpui-component's `TitleBar`.
 
-use gpui::{div, point, prelude::*, px, Action, App, Entity, FontWeight, Pixels, Point};
+use gpui::{
+    div, point, prelude::*, px, Action, App, Entity, FontWeight, Pixels, Point, SharedString,
+};
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{h_flex, ActiveTheme, Disableable, Icon, IconName, TitleBar};
+use gpui_component::spinner::Spinner;
+use gpui_component::{
+    h_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, TitleBar,
+};
 
 use crate::actions::{Export, Open};
 use shade_gpui::icons::{ICON_EXPORT, ICON_OPEN};
@@ -21,6 +26,31 @@ pub const TRAFFIC_LIGHT_POSITION: Point<Pixels> = point(px(18.), px(13.));
 
 pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElement {
     let style = cx.global::<Style>();
+    // Show a reindex or sync in the title bar, where the library view is
+    // looked at; the status panel alone is easy to miss.
+    let background: Option<SharedString> = if state.view == View::Library {
+        state
+            .progress
+            .sync
+            .as_ref()
+            .map(|progress| ("Syncing Library", progress))
+            .or_else(|| {
+                state
+                    .progress
+                    .scan
+                    .as_ref()
+                    .map(|(_, progress)| ("Indexing Library", progress))
+            })
+            .map(|(title, progress)| {
+                let count = match progress.total {
+                    0 => progress.completed.to_string(),
+                    total => format!("{}/{}", progress.completed, total),
+                };
+                format!("{title} · {count}").into()
+            })
+    } else {
+        None
+    };
 
     TitleBar::new()
         .h(TOOLBAR_HEIGHT)
@@ -36,10 +66,17 @@ pub fn render(state: &Store, store: &Entity<Store>, cx: &App) -> impl IntoElemen
                 .flex_1()
                 .min_w_0()
                 .flex()
+                .items_center()
                 .justify_center()
+                .gap_2()
                 .truncate()
                 .text_color(style.text_muted)
-                .child(state.status_text()),
+                .children(
+                    background
+                        .is_some()
+                        .then(|| Spinner::new().xsmall().color(style.text_muted)),
+                )
+                .child(background.unwrap_or_else(|| state.status_text())),
         )
         .child(
             h_flex()

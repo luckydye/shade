@@ -89,10 +89,12 @@ cat > "$WORK/AndroidManifest.xml" <<EOF
   <!-- Reading the phone's photos (the pictures library is DCIM/ in shared storage). -->
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-  <!-- Syncing to paired devices while the phone is locked (PeerSyncService). -->
+  <!-- Syncing while the phone is locked, with its progress in a notification
+       (PeerSyncService). -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
   <!-- Back reaches the app as a key event (GPUI's escape) rather than
        predictive back, which would finish the activity. -->

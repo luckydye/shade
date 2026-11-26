@@ -64,6 +64,8 @@ pub struct Progress {
     pub label: SharedString,
     pub completed: u64,
     pub total: u64,
+    /// The file being worked on, when the operation reports one.
+    pub current_name: Option<SharedString>,
 }
 
 #[derive(Clone)]
@@ -213,9 +215,10 @@ impl Store {
             } => {
                 if active(self, &library_id) {
                     self.media.scan = Some(Progress {
-                        label: "Scanning library".into(),
+                        label: "Indexing library".into(),
                         completed: scanned,
                         total,
+                        current_name: None,
                     });
                     self.load_images(cx);
                 }
@@ -227,17 +230,24 @@ impl Store {
                 }
             }
             AppEvent::LibrarySyncProgress {
+                library_id,
                 total,
                 completed,
                 current_name,
-                ..
             } => {
+                let label: SharedString = self
+                    .libraries
+                    .iter()
+                    .find(|library| library.id == library_id)
+                    .map_or_else(
+                        || SharedString::from("Syncing library"),
+                        |library| SharedString::from(format!("Syncing {}", library.name)),
+                    );
                 self.media.sync = (completed < total).then(|| Progress {
-                    label: current_name.map_or("Syncing".into(), |name| {
-                        format!("Syncing {name}").into()
-                    }),
+                    label,
                     completed,
                     total,
+                    current_name: current_name.map(Into::into),
                 });
             }
             AppEvent::PeerImageServed => {
@@ -262,6 +272,7 @@ impl Store {
                     label: format!("Exporting {name}").into(),
                     completed: u64::from(current),
                     total: u64::from(total),
+                    current_name: None,
                 });
             }
             AppEvent::MediaMetadataChanged { .. }
@@ -1532,6 +1543,7 @@ impl Store {
             label: "Uploading".into(),
             completed: 0,
             total: paths.len() as u64,
+            current_name: None,
         });
         self.media_job(
             true,

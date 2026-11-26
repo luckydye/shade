@@ -2,7 +2,7 @@
 //! `android_main` on its native thread, which runs the app until the
 //! activity is destroyed.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -13,7 +13,10 @@ use futures::channel::oneshot;
 use gpui::{App, Context, Entity, Subscription, Window};
 use gpui_android::android::jni as platform;
 use gpui_android::android_activity::AndroidApp;
-use jni::{jni_sig, jni_str, objects::JValue};
+use jni::{
+    jni_sig, jni_str,
+    objects::{JObject, JValue},
+};
 use shade_gpui::store::Store;
 
 /// Set once the app runs in this process (see `android_main`).
@@ -169,54 +172,92 @@ fn acquire_multicast_lock() {
     .expect("failed to acquire the Wi-Fi multicast lock");
 }
 
+/// The Android API level the app runs on.
+fn sdk_int(env: &mut jni::Env) -> Result<i32, String> {
+    env.get_static_field(
+        jni_str!("android/os/Build$VERSION"),
+        jni_str!("SDK_INT"),
+        jni_sig!("I"),
+    )
+    .and_then(|v| v.i())
+    .map_err(|e| e.to_string())
+}
+
 /// The permission to read photos in shared storage: `READ_MEDIA_IMAGES` from
 /// Android 13, `READ_EXTERNAL_STORAGE` before.
 fn photos_permission(env: &mut jni::Env) -> Result<&'static str, String> {
-    let sdk = env
-        .get_static_field(
-            jni_str!("android/os/Build$VERSION"),
-            jni_str!("SDK_INT"),
-            jni_sig!("I"),
-        )
-        .and_then(|v| v.i())
-        .map_err(|e| e.to_string())?;
-    Ok(match sdk >= 33 {
+    Ok(match sdk_int(env)? >= 33 {
         true => "android.permission.READ_MEDIA_IMAGES",
         false => "android.permission.READ_EXTERNAL_STORAGE",
     })
 }
 
+/// Whether the app holds `name`.
+fn check_permission(env: &mut jni::Env, name: &str) -> Result<bool, String> {
+    let activity = platform::activity(env)?;
+    let permission = env.new_string(name).map_err(|e| e.to_string())?;
+    let status = env
+        .call_method(
+            &activity,
+            jni_str!("checkSelfPermission"),
+            jni_sig!("(Ljava/lang/String;)I"),
+            &[JValue::Object(&permission)],
+        )
+        .and_then(|v| v.i())
+        .map_err(|e| e.to_string())?;
+    // `PackageManager.PERMISSION_GRANTED`.
+    Ok(status == 0)
+}
+
 /// Whether the app may read the photos in shared storage.
 pub fn has_photos_access() -> bool {
     platform::with_env(|env| {
-        let activity = platform::activity(env)?;
         let name = photos_permission(env)?;
-        let permission = env.new_string(name).map_err(|e| e.to_string())?;
-        let status = env
-            .call_method(
-                &activity,
-                jni_str!("checkSelfPermission"),
-                jni_sig!("(Ljava/lang/String;)I"),
-                &[JValue::Object(&permission)],
-            )
-            .and_then(|v| v.i())
-            .map_err(|e| e.to_string())?;
-        // `PackageManager.PERMISSION_GRANTED`.
-        Ok(status == 0)
+        check_permission(env, name)
     })
     .expect("failed to check the photos permission")
 }
 
-/// Ask for [`has_photos_access`]. Android shows its dialog over the app, which
-/// pauses it; the answer is read when the window is active again.
-pub fn request_photos_access() {
+/// Whether the app may post notifications (always true before Android 13).
+pub fn has_notifications_access() -> bool {
+    platform::with_env(|env| match sdk_int(env)? >= 33 {
+        false => Ok(true),
+        true => check_permission(env, "android.permission.POST_NOTIFICATIONS"),
+    })
+    .expect("failed to check the notification permission")
+}
+
+/// Ask for the permissions the app lacks (photos, notifications). Android
+/// shows its dialog over the app, which pauses it; the answer is read when the
+/// window is active again.
+pub fn request_missing_permissions() {
     platform::with_env(|env| {
         let activity = platform::activity(env)?;
-        let name = photos_permission(env)?;
-        let permission = env.new_string(name).map_err(|e| e.to_string())?;
+        let mut missing = Vec::new();
+        let photos = photos_permission(env)?;
+        if !check_permission(env, photos)? {
+            missing.push(photos);
+        }
+        let notifications = "android.permission.POST_NOTIFICATIONS";
+        if sdk_int(env)? >= 33 && !check_permission(env, notifications)? {
+            missing.push(notifications);
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
         let permissions = env
-            .new_object_array(1, jni_str!("java/lang/String"), &permission)
+            .new_object_array(
+                missing.len() as i32,
+                jni_str!("java/lang/String"),
+                JObject::null(),
+            )
             .map_err(|e| e.to_string())?;
+        for (index, permission) in missing.iter().enumerate() {
+            let permission = env.new_string(permission).map_err(|e| e.to_string())?;
+            permissions
+                .set_element(env, index, &permission)
+                .map_err(|e| e.to_string())?;
+        }
         env.call_method(
             &activity,
             jni_str!("requestPermissions"),
@@ -226,7 +267,7 @@ pub fn request_photos_access() {
         .map_err(|e| e.to_string())?;
         Ok(())
     })
-    .expect("failed to request the photos permission");
+    .expect("failed to request permissions");
 }
 
 /// Shared storage (`/storage/emulated/0` on most devices), where the camera
@@ -287,17 +328,17 @@ fn shared_storage_dir() -> std::path::PathBuf {
     .expect("failed to resolve shared storage")
 }
 
-/// Ask for the photos permission if the app lacks it, and rescan the pictures
-/// library once it is granted (seen when the app is active again after the
-/// permission dialog).
-pub fn watch_photos_access(
+/// Ask for the permissions the app lacks (photos, notifications), and rescan
+/// the pictures library once photo access is granted (seen when the app is
+/// active again after the permission dialog).
+pub fn watch_permissions(
     store: &Entity<Store>,
     window: &mut Window,
     cx: &mut Context<crate::app::MobileApp>,
 ) -> Subscription {
     let mut granted = has_photos_access();
-    if !granted {
-        request_photos_access();
+    if !granted || !has_notifications_access() {
+        request_missing_permissions();
     }
     let store = store.clone();
     cx.observe_window_activation(window, move |_, window, cx| {
@@ -311,26 +352,93 @@ pub fn watch_photos_access(
     })
 }
 
-/// Run `PeerSyncService.java` while a paired device syncs from this phone, so
-/// the sync goes on when the phone locks. Android only lets the app start it
-/// in the foreground: when serving begins in the background, it starts once
-/// the app is back.
-pub fn keep_serving_peers(
+/// What the device-sync notification shows while the app transfers files.
+#[derive(Clone, PartialEq, Debug)]
+pub enum SyncNotice {
+    /// One of this phone's libraries is syncing, `file` being transferred.
+    Syncing {
+        title: String,
+        file: Option<String>,
+        completed: u64,
+        total: u64,
+    },
+    /// A paired device is downloading this phone's pictures.
+    Serving,
+}
+
+impl SyncNotice {
+    /// Title, text, done and total for the notification; `total == 0` makes
+    /// its progress bar indeterminate.
+    fn notification(&self) -> (String, String, i32, i32) {
+        match self {
+            SyncNotice::Syncing {
+                title,
+                file,
+                completed,
+                total,
+            } => (
+                title.clone(),
+                file.clone().unwrap_or_else(|| "Updating your library".into()),
+                *completed as i32,
+                *total as i32,
+            ),
+            SyncNotice::Serving => (
+                "Sending pictures".into(),
+                "A paired device is syncing your library".into(),
+                0,
+                0,
+            ),
+        }
+    }
+}
+
+/// Run `PeerSyncService.java` while this phone syncs or a paired device syncs
+/// from it, with the progress in its notification, so the sync goes on when
+/// the phone locks. Android only lets the app start it in the foreground:
+/// when a sync begins in the background, it starts once the app is back.
+pub fn keep_sync_alive(
     store: &Entity<Store>,
     window: &mut Window,
     cx: &mut Context<crate::app::MobileApp>,
 ) -> [Subscription; 2] {
     let running = Rc::new(Cell::new(false));
+    let shown: Rc<RefCell<Option<SyncNotice>>> = Rc::new(RefCell::new(None));
     let update = {
         let store = store.clone();
+        let running = running.clone();
+        let shown = shown.clone();
         move |window: &Window, cx: &App| {
-            let serving = store.read(cx).media.serving_peer;
-            if serving && !running.get() && window.is_window_active() {
-                call_peer_sync_service("start");
+            let notice = sync_notice(&store, cx);
+            let changed = shown.borrow().as_ref() != notice.as_ref();
+            if running.get() {
+                match &notice {
+                    None => {
+                        call_peer_sync_service("stop", None);
+                        running.set(false);
+                    }
+                    Some(notice) if changed => {
+                        if call_peer_sync_service("update", Some(notice)) {
+                            *shown.borrow_mut() = Some(notice.clone());
+                        } else {
+                            // The service ended (Android's daily data-sync
+                            // limit); try to start it again below.
+                            running.set(false);
+                        }
+                    }
+                    Some(_) => {}
+                }
+                if running.get() {
+                    return;
+                }
+                *shown.borrow_mut() = None;
+            }
+            let Some(notice) = notice else { return };
+            if !window.is_window_active() {
+                return;
+            }
+            if call_peer_sync_service("start", Some(&notice)) {
                 running.set(true);
-            } else if !serving && running.get() {
-                call_peer_sync_service("stop");
-                running.set(false);
+                *shown.borrow_mut() = Some(notice);
             }
         }
     };
@@ -343,22 +451,63 @@ pub fn keep_serving_peers(
     ]
 }
 
-/// Call `PeerSyncService.start` or `.stop`.
-fn call_peer_sync_service(method: &'static str) {
+/// The sync the app is doing now, if any: its own libraries first.
+fn sync_notice(store: &Entity<Store>, cx: &App) -> Option<SyncNotice> {
+    let state = store.read(cx);
+    match &state.media.sync {
+        Some(progress) => Some(SyncNotice::Syncing {
+            title: progress.label.to_string(),
+            file: progress.current_name.as_ref().map(ToString::to_string),
+            completed: progress.completed,
+            total: progress.total,
+        }),
+        None if state.media.serving_peer => Some(SyncNotice::Serving),
+        None => None,
+    }
+}
+
+/// Call `PeerSyncService.start`, `.update` or `.stop`. `start` and `update`
+/// return whether the notification is now shown by a running service.
+fn call_peer_sync_service(method: &'static str, notice: Option<&SyncNotice>) -> bool {
     platform::with_env(|env| {
         let activity = platform::activity(env)?;
         let class = platform::find_app_class(env, "com.tihav.shade.PeerSyncService")?;
         let method = jni::strings::JNIString::new(method);
-        env.call_static_method(
-            &class,
-            &method,
-            jni_sig!("(Landroid/content/Context;)V"),
-            &[JValue::Object(&activity)],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        match notice {
+            Some(notice) => {
+                let (title, text, completed, total) = notice.notification();
+                let title = env.new_string(title).map_err(|e| e.to_string())?;
+                let text = env.new_string(text).map_err(|e| e.to_string())?;
+                env.call_static_method(
+                    &class,
+                    &method,
+                    jni_sig!(
+                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;II)Z"
+                    ),
+                    &[
+                        JValue::Object(&activity),
+                        JValue::Object(&title),
+                        JValue::Object(&text),
+                        JValue::Int(completed),
+                        JValue::Int(total),
+                    ],
+                )
+                .and_then(|value| value.z())
+                .map_err(|e| e.to_string())
+            }
+            None => {
+                env.call_static_method(
+                    &class,
+                    &method,
+                    jni_sig!("(Landroid/content/Context;)V"),
+                    &[JValue::Object(&activity)],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+        }
     })
-    .expect("failed to call the peer sync service");
+    .expect("failed to call the device sync service")
 }
 
 /// Open the system share sheet for the photo at `path` (in shared storage),
