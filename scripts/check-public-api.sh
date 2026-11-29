@@ -19,8 +19,16 @@ current=$(jq -r '
   # Signatures without rustdoc ids, which change with unrelated code.
   def plain: walk(if type == "object" then del(.id) else . end) | tojson;
   def sig($item): $item.inner.function | (.sig // .decl) | plain;
+  # A variant with its field ids replaced by the types of the fields.
+  def variant($doc):
+    def field: if . == null then null else $doc.index[tostring].inner.struct_field end;
+    .kind |= (if type == "object" and .tuple then .tuple |= map(field)
+              elif type == "object" and .struct then .struct.fields |= map(field)
+              else . end)
+    | plain;
   . as $doc
-  | [ .paths | to_entries[] | select(.value.crate_id == 0) | .key as $id
+  | [ .paths | to_entries[] | select(.value.crate_id == 0)
+      | select(.value.kind != "variant" and .value.kind != "struct_field") | .key as $id
       | (.value.path | join("::")) as $path
       | .value.kind as $kind
       | ($doc.index[$id]) as $item
@@ -34,7 +42,7 @@ current=$(jq -r '
             | "\($path)::\(.name) field \(.inner.struct_field | plain)" ),
           ( $item.inner.enum.variants // []
             | .[] | $doc.index[tostring]
-            | "\($path)::\(.name) variant \(.inner.variant | plain)" ),
+            | "\($path)::\(.name) variant \(.inner.variant | variant($doc))" ),
           ( ($item.inner.struct.impls // $item.inner.enum.impls // [])
             | .[] | $doc.index[tostring]
             | select(.inner.impl.trait == null)
@@ -43,7 +51,7 @@ current=$(jq -r '
             | if .inner.function then "\($path)::\(.name) fn \(sig(.))"
               else "\($path)::\(.name) \(.inner | keys[0])" end )
         end
-    ] | sort | .[]' "$json")
+    ] | unique | .[]' "$json")
 
 if [[ "${1:-}" == "--update" ]]; then
   printf '%s\n' "$current" > "$snapshot"

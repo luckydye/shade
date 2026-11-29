@@ -128,7 +128,7 @@ impl TextStyle {
 /// the document (base64) so projects round-trip without external dependencies.
 /// `system` fonts (the bundled Inter / Noto, marked at registration time) are
 /// **not** persisted — their blob is stripped on serialize and re-hydrated from
-/// the embedded/fetched bytes on load (see [`crate::LayerStack::rehydrate_system_fonts`]),
+/// the embedded/fetched bytes on load,
 /// so a multi-MB default font never bloats every saved document.
 #[derive(Debug, Clone)]
 pub struct FontEntry {
@@ -210,7 +210,7 @@ impl<'de> Deserialize<'de> for FontEntry {
 /// Small enough to ship on every target (including the wasm bundle), so a
 /// `Layer::Text` that references a missing or not-yet-loaded font always renders
 /// *something*. The `wght` axis is applied at outline-extraction time.
-/// See [`crate::LayerStack::ensure_fallback_font`].
+/// Registered by [`crate::document::Document::ensure_system_fonts`].
 pub const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../assets/InterVariable.ttf");
 
 /// Family label registered for [`FALLBACK_FONT_BYTES`].
@@ -220,7 +220,7 @@ pub const FALLBACK_FONT_FAMILY: &str = "Inter";
 /// Noto Sans KR (SIL OFL), which covers Latin + Hangul + CJK ideographs in one
 /// face. On native its bytes are embedded ([`DEFAULT_FONT_BYTES`]); on the wasm
 /// web build the ~10 MB blob is fetched lazily at runtime and registered via
-/// [`crate::LayerStack::register_system_font`], so it never enters the bundle.
+/// [`crate::document::Document::register_system_font`], so it never enters the bundle.
 pub const DEFAULT_FONT_FAMILY: &str = "Noto Sans KR";
 
 /// Embedded Noto Sans KR — native builds only. Too large for the wasm bundle,

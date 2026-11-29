@@ -1,0 +1,531 @@
+shade_lib module
+shade_lib::AdjustmentOp enum
+shade_lib::AdjustmentOp::Color variant {"kind":{"tuple":[{"resolved_path":{"path":"ColorParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Curves variant {"kind":{"tuple":[{"resolved_path":{"path":"CurveParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Denoise variant {"kind":{"tuple":[{"resolved_path":{"path":"DenoiseParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Glow variant {"kind":{"tuple":[{"resolved_path":{"path":"GlowParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Grain variant {"kind":{"tuple":[{"resolved_path":{"path":"GrainParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Hsl variant {"kind":{"tuple":[{"resolved_path":{"path":"HslParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::LsCurve variant {"kind":{"tuple":[{"resolved_path":{"path":"CurveParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Sharpen variant {"kind":{"tuple":[{"resolved_path":{"path":"SharpenParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Tone variant {"kind":{"tuple":[{"resolved_path":{"path":"ToneParams","args":null}}]},"discriminant":null}
+shade_lib::AdjustmentOp::Vignette variant {"kind":{"tuple":[{"resolved_path":{"path":"VignetteParams","args":null}}]},"discriminant":null}
+shade_lib::AffineTransform struct
+shade_lib::AffineTransform::identity fn {"inputs":[],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::AffineTransform::rotation field {"primitive":"f32"}
+shade_lib::AffineTransform::scale_x field {"primitive":"f32"}
+shade_lib::AffineTransform::scale_y field {"primitive":"f32"}
+shade_lib::AffineTransform::tx field {"primitive":"f32"}
+shade_lib::AffineTransform::ty field {"primitive":"f32"}
+shade_lib::ArtboardBackgroundColor type_alias
+shade_lib::BlendMode enum
+shade_lib::BlendMode::Luminosity variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::Multiply variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::Normal variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::Overlay variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::Screen variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::SoftLight variant {"kind":"plain","discriminant":null}
+shade_lib::BlendMode::to_u32 fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"u32"},"is_c_variadic":false}
+shade_lib::ColorMatrix3x3 struct
+shade_lib::ColorMatrix3x3::ADOBE_RGB_TO_AP1 assoc_const
+shade_lib::ColorMatrix3x3::ADOBE_RGB_TO_LINEAR_SRGB assoc_const
+shade_lib::ColorMatrix3x3::AP1_TO_DISPLAY_P3 assoc_const
+shade_lib::ColorMatrix3x3::AP1_TO_LINEAR_SRGB assoc_const
+shade_lib::ColorMatrix3x3::DISPLAY_P3_TO_AP1 assoc_const
+shade_lib::ColorMatrix3x3::DISPLAY_P3_TO_LINEAR_SRGB assoc_const
+shade_lib::ColorMatrix3x3::IDENTITY assoc_const
+shade_lib::ColorMatrix3x3::LINEAR_SRGB_TO_AP1 assoc_const
+shade_lib::ColorMatrix3x3::LINEAR_SRGB_TO_DISPLAY_P3 assoc_const
+shade_lib::ColorMatrix3x3::PROPHOTO_TO_AP1 assoc_const
+shade_lib::ColorMatrix3x3::PROPHOTO_TO_LINEAR_SRGB assoc_const
+shade_lib::ColorMatrix3x3::apply fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["r",{"primitive":"f32"}],["g",{"primitive":"f32"}],["b",{"primitive":"f32"}]],"output":{"tuple":[{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"}]},"is_c_variadic":false}
+shade_lib::ColorMatrix3x3::const_mul fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["rhs",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::ColorMatrix3x3::m field {"array":{"type":{"array":{"type":{"primitive":"f32"},"len":"3"}},"len":"3"}}
+shade_lib::ColorMatrix3x3::mul fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["rhs",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::ColorParams struct
+shade_lib::ColorParams::NEUTRAL assoc_const
+shade_lib::ColorParams::gain field {"resolved_path":{"path":"ColorWheel","args":null}}
+shade_lib::ColorParams::gamma field {"resolved_path":{"path":"ColorWheel","args":null}}
+shade_lib::ColorParams::is_neutral fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::ColorParams::lift field {"resolved_path":{"path":"ColorWheel","args":null}}
+shade_lib::ColorParams::saturation field {"primitive":"f32"}
+shade_lib::ColorParams::temperature field {"primitive":"f32"}
+shade_lib::ColorParams::tint field {"primitive":"f32"}
+shade_lib::ColorParams::vibrancy field {"primitive":"f32"}
+shade_lib::ColorSpace enum
+shade_lib::ColorSpace::AcesCct variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::AdobeRgb variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::DisplayP3 variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::LinearSrgb variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::ProPhotoRgb variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::Srgb variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::Unknown variant {"kind":"plain","discriminant":null}
+shade_lib::ColorSpace::is_gamma_encoded fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::ColorSpace::name fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"primitive":"str"}}},"is_c_variadic":false}
+shade_lib::ColorWheel struct
+shade_lib::ColorWheel::NEUTRAL assoc_const
+shade_lib::ColorWheel::exposure field {"primitive":"f32"}
+shade_lib::ColorWheel::saturation field {"primitive":"f32"}
+shade_lib::ColorWheel::x field {"primitive":"f32"}
+shade_lib::ColorWheel::y field {"primitive":"f32"}
+shade_lib::CurveControlPoint struct
+shade_lib::CurveControlPoint::x field {"primitive":"f32"}
+shade_lib::CurveControlPoint::y field {"primitive":"f32"}
+shade_lib::CurveParams struct
+shade_lib::CurveParams::control_points field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"CurveControlPoint","args":null}}}],"constraints":[]}}}}
+shade_lib::CurveParams::is_identity fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::CurveParams::lut fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f32"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::DenoiseMode enum
+shade_lib::DenoiseMode::Bilateral variant {"kind":"plain","discriminant":null}
+shade_lib::DenoiseMode::NonLocalMeans variant {"kind":"plain","discriminant":null}
+shade_lib::DenoiseParams struct
+shade_lib::DenoiseParams::chroma_strength field {"primitive":"f32"}
+shade_lib::DenoiseParams::luma_strength field {"primitive":"f32"}
+shade_lib::DenoiseParams::mode field {"resolved_path":{"path":"DenoiseMode","args":null}}
+shade_lib::FloatImage struct
+shade_lib::FloatImage::height field {"primitive":"u32"}
+shade_lib::FloatImage::pixels field {"resolved_path":{"path":"std::sync::Arc","args":{"angle_bracketed":{"args":[{"type":{"slice":{"primitive":"f32"}}}],"constraints":[]}}}}
+shade_lib::FloatImage::width field {"primitive":"u32"}
+shade_lib::Frame struct
+shade_lib::Frame::height field {"primitive":"f32"}
+shade_lib::Frame::width field {"primitive":"f32"}
+shade_lib::Frame::x field {"primitive":"f32"}
+shade_lib::Frame::y field {"primitive":"f32"}
+shade_lib::GlowParams struct
+shade_lib::GlowParams::amount field {"primitive":"f32"}
+shade_lib::GrainParams struct
+shade_lib::GrainParams::amount field {"primitive":"f32"}
+shade_lib::GrainParams::roughness field {"primitive":"f32"}
+shade_lib::GrainParams::seed field {"primitive":"f32"}
+shade_lib::GrainParams::size field {"primitive":"f32"}
+shade_lib::HslParams struct
+shade_lib::HslParams::blue_hue field {"primitive":"f32"}
+shade_lib::HslParams::blue_lum field {"primitive":"f32"}
+shade_lib::HslParams::blue_sat field {"primitive":"f32"}
+shade_lib::HslParams::green_hue field {"primitive":"f32"}
+shade_lib::HslParams::green_lum field {"primitive":"f32"}
+shade_lib::HslParams::green_sat field {"primitive":"f32"}
+shade_lib::HslParams::red_hue field {"primitive":"f32"}
+shade_lib::HslParams::red_lum field {"primitive":"f32"}
+shade_lib::HslParams::red_sat field {"primitive":"f32"}
+shade_lib::Layer enum
+shade_lib::Layer::Adjustment variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"AdjustmentOp","args":null}}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::Layer::Group variant {"kind":{"struct":{"fields":[{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::Layer::Image variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"TextureId","args":null}},{"resolved_path":{"path":"AffineTransform","args":null}},{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::Layer::Text variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"TextContent","args":null}},{"resolved_path":{"path":"TextStyle","args":null}},{"resolved_path":{"path":"AffineTransform","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::Layer::is_base_image fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::LayerEntry struct
+shade_lib::LayerEntry::blend_mode field {"resolved_path":{"path":"BlendMode","args":null}}
+shade_lib::LayerEntry::grouped field {"primitive":"bool"}
+shade_lib::LayerEntry::id field {"resolved_path":{"path":"LayerId","args":null}}
+shade_lib::LayerEntry::layer field {"resolved_path":{"path":"Layer","args":null}}
+shade_lib::LayerEntry::mask field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskId","args":null}}}],"constraints":[]}}}}
+shade_lib::LayerEntry::mask_inverted field {"primitive":"bool"}
+shade_lib::LayerEntry::name field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}
+shade_lib::LayerEntry::new fn {"inputs":[["id",{"resolved_path":{"path":"LayerId","args":null}}],["layer",{"resolved_path":{"path":"Layer","args":null}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::LayerEntry::opacity field {"primitive":"f32"}
+shade_lib::LayerEntry::precision field {"resolved_path":{"path":"LayerPrecision","args":null}}
+shade_lib::LayerEntry::visible field {"primitive":"bool"}
+shade_lib::LayerId struct
+shade_lib::LayerPrecision enum
+shade_lib::LayerPrecision::Full variant {"kind":"plain","discriminant":null}
+shade_lib::LayerPrecision::Half variant {"kind":"plain","discriminant":null}
+shade_lib::LayerStack struct
+shade_lib::LayerStack::background_color fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"ArtboardBackgroundColor","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::base_image_transform fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"AffineTransform","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::block fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["idx",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"std::ops::Range","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::edit_data fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"EditData","args":null}},"is_c_variadic":false}
+shade_lib::LayerStack::fonts fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"FontId","args":null}}},{"type":{"resolved_path":{"path":"FontEntry","args":null}}}],"constraints":[]}}}}}},"is_c_variadic":false}
+shade_lib::LayerStack::frame fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Frame","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::frame_or_full fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["canvas_width",{"primitive":"u32"}],["canvas_height",{"primitive":"u32"}]],"output":{"resolved_path":{"path":"Frame","args":null}},"is_c_variadic":false}
+shade_lib::LayerStack::generation fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"u64"},"is_c_variadic":false}
+shade_lib::LayerStack::get_mask_params fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["layer_idx",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"MaskParams","args":null}}}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::group_of fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["idx",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::is_group fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["idx",{"primitive":"usize"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::LayerStack::isolated_group_of fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["idx",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::isolates fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["header",{"primitive":"usize"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::LayerStack::layer_index fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["id",{"resolved_path":{"path":"LayerId","args":null}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::layers fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"LayerEntry","args":null}}}}},"is_c_variadic":false}
+shade_lib::LayerStack::mask_params fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskId","args":null}}},{"type":{"resolved_path":{"path":"MaskParams","args":null}}}],"constraints":[]}}}}}},"is_c_variadic":false}
+shade_lib::LayerStack::masks fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskId","args":null}}},{"type":{"resolved_path":{"path":"MaskData","args":null}}}],"constraints":[]}}}}}},"is_c_variadic":false}
+shade_lib::LayerStack::new fn {"inputs":[],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::LayerStack::renders fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["idx",{"primitive":"usize"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::LayerStack::synced_mask_params fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["id",{"resolved_path":{"path":"MaskId","args":null}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskParams","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::LayerStack::with_adjustments_hidden fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::LayerStack::without_frame fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::MIN_DETERMINISTIC_FONT_ID constant
+shade_lib::MaskData struct
+shade_lib::MaskData::decode_png fn {"inputs":[["png",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"primitive":"u8"}}}}],["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"Error","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::MaskData::encode_png fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::MaskData::fill_linear_gradient fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["x1",{"primitive":"f32"}],["y1",{"primitive":"f32"}],["x2",{"primitive":"f32"}],["y2",{"primitive":"f32"}]],"output":null,"is_c_variadic":false}
+shade_lib::MaskData::fill_radial_gradient fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["cx",{"primitive":"f32"}],["cy",{"primitive":"f32"}],["radius",{"primitive":"f32"}]],"output":null,"is_c_variadic":false}
+shade_lib::MaskData::from_r8 fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}],["pixels",{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"Error","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::MaskData::get_thumbnail fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["max_w",{"primitive":"u32"}],["max_h",{"primitive":"u32"}]],"output":{"tuple":[{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}},{"primitive":"u32"},{"primitive":"u32"}]},"is_c_variadic":false}
+shade_lib::MaskData::height field {"primitive":"u32"}
+shade_lib::MaskData::new_empty fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::MaskData::new_full fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::MaskData::pixels field {"resolved_path":{"path":"std::sync::Arc","args":{"angle_bracketed":{"args":[{"type":{"slice":{"primitive":"u8"}}}],"constraints":[]}}}}
+shade_lib::MaskData::stamp_brush fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["cx",{"primitive":"f32"}],["cy",{"primitive":"f32"}],["radius",{"primitive":"f32"}],["softness",{"primitive":"f32"}],["erase",{"primitive":"bool"}]],"output":null,"is_c_variadic":false}
+shade_lib::MaskData::width field {"primitive":"u32"}
+shade_lib::MaskId type_alias
+shade_lib::MaskParams enum
+shade_lib::MaskParams::Brush variant {"kind":{"struct":{"fields":[{"primitive":"u32"},{"primitive":"u32"},{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::MaskParams::Linear variant {"kind":{"struct":{"fields":[{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::MaskParams::Radial variant {"kind":{"struct":{"fields":[{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::MaskParams::Subject variant {"kind":{"struct":{"fields":[{"primitive":"u32"},{"primitive":"u32"},{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::SharpenParams struct
+shade_lib::SharpenParams::amount field {"primitive":"f32"}
+shade_lib::SharpenParams::threshold field {"primitive":"f32"}
+shade_lib::TextureId type_alias
+shade_lib::ToneParams struct
+shade_lib::ToneParams::NEUTRAL assoc_const
+shade_lib::ToneParams::blacks field {"primitive":"f32"}
+shade_lib::ToneParams::contrast field {"primitive":"f32"}
+shade_lib::ToneParams::exposure field {"primitive":"f32"}
+shade_lib::ToneParams::gamma field {"primitive":"f32"}
+shade_lib::ToneParams::highlights field {"primitive":"f32"}
+shade_lib::ToneParams::is_neutral fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::ToneParams::shadows field {"primitive":"f32"}
+shade_lib::ToneParams::whites field {"primitive":"f32"}
+shade_lib::VignetteParams struct
+shade_lib::VignetteParams::amount field {"primitive":"f32"}
+shade_lib::VignetteParams::feather field {"primitive":"f32"}
+shade_lib::VignetteParams::midpoint field {"primitive":"f32"}
+shade_lib::VignetteParams::roundness field {"primitive":"f32"}
+shade_lib::build_curve_lut_from_points fn {"inputs":[["points",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"CurveControlPoint","args":null}}}}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f32"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::color module
+shade_lib::color::acescct_to_linear_channel fn {"inputs":[["v",{"primitive":"f32"}]],"output":{"primitive":"f32"},"is_c_variadic":false}
+shade_lib::color::from_acescct_f32 fn {"inputs":[["pixels",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"slice":{"primitive":"f32"}}}}],["color_space",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::ColorSpace","args":null}}}}]],"output":null,"is_c_variadic":false}
+shade_lib::color::from_linear_srgb_f32 fn {"inputs":[["pixels",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"slice":{"primitive":"f32"}}}}],["color_space",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::ColorSpace","args":null}}}}]],"output":null,"is_c_variadic":false}
+shade_lib::color::linear_srgb_lut_u16 fn {"inputs":[],"output":{"borrowed_ref":{"lifetime":"'static","is_mutable":false,"type":{"array":{"type":{"primitive":"f32"},"len":"65536"}}}},"is_c_variadic":false}
+shade_lib::color::linear_srgb_lut_u8 fn {"inputs":[],"output":{"borrowed_ref":{"lifetime":"'static","is_mutable":false,"type":{"array":{"type":{"primitive":"f32"},"len":"256"}}}},"is_c_variadic":false}
+shade_lib::color::linear_to_acescct_channel fn {"inputs":[["v",{"primitive":"f32"}]],"output":{"primitive":"f32"},"is_c_variadic":false}
+shade_lib::color::linear_to_srgb fn {"inputs":[["v",{"primitive":"f32"}]],"output":{"primitive":"f32"},"is_c_variadic":false}
+shade_lib::color::quantize_rgba_f32 fn {"inputs":[["pixels",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"primitive":"f32"}}}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::color::srgb_to_linear fn {"inputs":[["v",{"primitive":"f32"}]],"output":{"primitive":"f32"},"is_c_variadic":false}
+shade_lib::color::to_acescct_f32 fn {"inputs":[["pixels",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"slice":{"primitive":"f32"}}}}],["color_space",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::ColorSpace","args":null}}}}]],"output":null,"is_c_variadic":false}
+shade_lib::color::to_linear_srgb_f32 fn {"inputs":[["pixels",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"slice":{"primitive":"f32"}}}}],["color_space",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::ColorSpace","args":null}}}}]],"output":null,"is_c_variadic":false}
+shade_lib::crop module
+shade_lib::crop::CROP_ASPECT_RATIO_OPTIONS constant
+shade_lib::crop::CropAspectRatioPreset enum
+shade_lib::crop::CropAspectRatioPreset::Cinema variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::FiveToFour variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::FourToFive variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::Free variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::NineToSixteen variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::OneToTwo variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::Original variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::SixteenToNine variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::Square variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::ThreeToTwo variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::TwoToOne variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::TwoToThree variant {"kind":"plain","discriminant":null}
+shade_lib::crop::CropAspectRatioPreset::rotated fn {"inputs":[["self",{"generic":"Self"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::crop::FrameResizeHandle enum
+shade_lib::crop::FrameResizeHandle::ALL assoc_const
+shade_lib::crop::FrameResizeHandle::Bottom variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::BottomLeft variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::BottomRight variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::Left variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::Right variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::Top variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::TopLeft variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::TopRight variant {"kind":"plain","discriminant":null}
+shade_lib::crop::FrameResizeHandle::moves_bottom_edge fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::crop::FrameResizeHandle::moves_left_edge fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::crop::FrameResizeHandle::moves_right_edge fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::crop::FrameResizeHandle::moves_top_edge fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::crop::FrameResizeHandle::point fn {"inputs":[["self",{"generic":"Self"}],["frame",{"resolved_path":{"path":"FrameRect","args":null}}]],"output":{"resolved_path":{"path":"Point","args":null}},"is_c_variadic":false}
+shade_lib::crop::constrain_frame_to_aspect_ratio fn {"inputs":[["start",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}],["handle",{"resolved_path":{"path":"FrameResizeHandle","args":null}}],["delta_x",{"primitive":"f64"}],["delta_y",{"primitive":"f64"}],["ratio",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::drag_frame_handle fn {"inputs":[["start",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}],["handle",{"resolved_path":{"path":"FrameResizeHandle","args":null}}],["delta_x",{"primitive":"f64"}],["delta_y",{"primitive":"f64"}],["ratio",{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f64"}}],"constraints":[]}}}}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::fit_frame_to_aspect_ratio fn {"inputs":[["frame",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}],["ratio",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::frame_from_edges fn {"inputs":[["left",{"primitive":"f64"}],["top",{"primitive":"f64"}],["right",{"primitive":"f64"}],["bottom",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::full_canvas_frame fn {"inputs":[["width",{"primitive":"f64"}],["height",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::normalize_frame_rect fn {"inputs":[["rect",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::resize_frame_from_handle fn {"inputs":[["start",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}],["handle",{"resolved_path":{"path":"FrameResizeHandle","args":null}}],["delta_x",{"primitive":"f64"}],["delta_y",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::crop::resolve_crop_aspect_ratio fn {"inputs":[["preset",{"resolved_path":{"path":"CropAspectRatioPreset","args":null}}],["canvas_width",{"primitive":"f64"}],["canvas_height",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f64"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::crop::rotate_frame_quarter fn {"inputs":[["frame",{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}}]],"output":{"resolved_path":{"path":"crate::geometry::FrameRect","args":null}},"is_c_variadic":false}
+shade_lib::curve module
+shade_lib::curve::CURVE_MAX_X constant
+shade_lib::curve::CURVE_MIN_X constant
+shade_lib::curve::CURVE_SAMPLE_INDICES constant
+shade_lib::curve::ControlPoint struct
+shade_lib::curve::ControlPoint::x field {"primitive":"f64"}
+shade_lib::curve::ControlPoint::y field {"primitive":"f64"}
+shade_lib::curve::CurveRange enum
+shade_lib::curve::CurveRange::Ls variant {"kind":"plain","discriminant":null}
+shade_lib::curve::CurveRange::Tone variant {"kind":"plain","discriminant":null}
+shade_lib::curve::CurveRange::identity_lut fn {"inputs":[["self",{"generic":"Self"}]],"output":{"array":{"type":{"primitive":"f64"},"len":"256"}},"is_c_variadic":false}
+shade_lib::curve::CurveRange::left_default_y fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"f64"},"is_c_variadic":false}
+shade_lib::curve::CurveRange::max_y fn {"inputs":[["self",{"generic":"Self"}]],"output":{"primitive":"f64"},"is_c_variadic":false}
+shade_lib::curve::DEFAULT_HISTOGRAM_BIN_COUNT constant
+shade_lib::curve::DEFAULT_HISTOGRAM_SAMPLE_BUDGET constant
+shade_lib::curve::HISTOGRAM_CLIPPING_EPSILON constant
+shade_lib::curve::HISTOGRAM_SCALE_CLIP_MIN_BINS constant
+shade_lib::curve::HISTOGRAM_SCALE_CLIP_PERCENTILE constant
+shade_lib::curve::LuminanceHistogram struct
+shade_lib::curve::LuminanceHistogram::bins field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f64"}}],"constraints":[]}}}}
+shade_lib::curve::LuminanceHistogram::highlights_clipping field {"primitive":"bool"}
+shade_lib::curve::LuminanceHistogram::shadows_clipping field {"primitive":"bool"}
+shade_lib::curve::TONE_THRESHOLD_BOUNDARIES constant
+shade_lib::curve::build_luminance_histogram fn {"inputs":[["width",{"primitive":"usize"}],["height",{"primitive":"usize"}],["rgba",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"generic":"T"}}}}],["channel_scale",{"primitive":"f64"}],["bin_count",{"primitive":"usize"}],["sample_budget",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"LuminanceHistogram","args":null}},"is_c_variadic":false}
+shade_lib::curve::build_lut fn {"inputs":[["points",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"ControlPoint","args":null}}}}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"array":{"type":{"primitive":"f64"},"len":"256"}},"is_c_variadic":false}
+shade_lib::curve::clamp fn {"inputs":[["value",{"primitive":"f64"}],["min",{"primitive":"f64"}],["max",{"primitive":"f64"}]],"output":{"primitive":"f64"},"is_c_variadic":false}
+shade_lib::curve::is_endpoint_point fn {"inputs":[["point",{"resolved_path":{"path":"ControlPoint","args":null}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::curve::normalize_interior_point fn {"inputs":[["point",{"resolved_path":{"path":"ControlPoint","args":null}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"resolved_path":{"path":"ControlPoint","args":null}},"is_c_variadic":false}
+shade_lib::curve::normalize_point fn {"inputs":[["point",{"resolved_path":{"path":"ControlPoint","args":null}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"resolved_path":{"path":"ControlPoint","args":null}},"is_c_variadic":false}
+shade_lib::curve::normalize_points fn {"inputs":[["points",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"ControlPoint","args":null}}}}}],["range",{"resolved_path":{"path":"CurveRange","args":null}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"ControlPoint","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::curve::sample_curve_value fn {"inputs":[["lut",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"array":{"type":{"primitive":"f64"},"len":"256"}}}}],["x",{"primitive":"f64"}]],"output":{"primitive":"f64"},"is_c_variadic":false}
+shade_lib::curve::value_label fn {"inputs":[["value",{"primitive":"f64"}],["scale",{"primitive":"f64"}]],"output":{"resolved_path":{"path":"String","args":null}},"is_c_variadic":false}
+shade_lib::document module
+shade_lib::document::Document struct
+shade_lib::document::Document::add_font fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["family",{"impl_trait":[{"trait_bound":{"trait":{"path":"Into","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}},"generic_params":[],"modifier":"none"}}]}],["blob",{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}]],"output":{"resolved_path":{"path":"FontId","args":null}},"is_c_variadic":false}
+shade_lib::document::Document::apply fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["edit",{"resolved_path":{"path":"Edit","args":null}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"LayerId","args":null}}}],"constraints":[]}}}}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::Document::apply_preset fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["preset",{"resolved_path":{"path":"Preset","args":null}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskRestoreError","args":null}}}],"constraints":[]}}}}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::Document::can_redo fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::document::Document::can_undo fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::document::Document::edit_data fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"EditData","args":null}},"is_c_variadic":false}
+shade_lib::document::Document::ensure_system_fonts fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"FontId","args":null}},"is_c_variadic":false}
+shade_lib::document::Document::from_stack fn {"inputs":[["stack",{"resolved_path":{"path":"LayerStack","args":null}}],["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::Document::height fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"u32"},"is_c_variadic":false}
+shade_lib::document::Document::layer_id fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["index",{"primitive":"usize"}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"LayerId","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::Document::layer_index fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["id",{"resolved_path":{"path":"LayerId","args":null}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::Document::new fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::Document::record fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["now_ms",{"primitive":"f64"}]],"output":null,"is_c_variadic":false}
+shade_lib::document::Document::record_step fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["now_ms",{"primitive":"f64"}]],"output":null,"is_c_variadic":false}
+shade_lib::document::Document::redo fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::document::Document::register_system_font fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["family",{"impl_trait":[{"trait_bound":{"trait":{"path":"Into","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}},"generic_params":[],"modifier":"none"}}]}],["blob",{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}]],"output":null,"is_c_variadic":false}
+shade_lib::document::Document::remove_unused_fonts fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}]],"output":{"primitive":"usize"},"is_c_variadic":false}
+shade_lib::document::Document::replace_edits fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["data",{"resolved_path":{"path":"EditData","args":null}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskRestoreError","args":null}}}],"constraints":[]}}}}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::Document::reset_history fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}]],"output":null,"is_c_variadic":false}
+shade_lib::document::Document::revision fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"u64"},"is_c_variadic":false}
+shade_lib::document::Document::stack fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"LayerStack","args":null}}}},"is_c_variadic":false}
+shade_lib::document::Document::undo fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}]],"output":{"primitive":"bool"},"is_c_variadic":false}
+shade_lib::document::Document::width fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"u32"},"is_c_variadic":false}
+shade_lib::document::Document::with_base_image fn {"inputs":[["base",{"resolved_path":{"path":"TextureId","args":null}}],["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::DocumentError enum
+shade_lib::document::DocumentError::AlreadyGrouped variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::LayerId","args":null}}]},"discriminant":null}
+shade_lib::document::DocumentError::BaseImageInEdits variant {"kind":"plain","discriminant":null}
+shade_lib::document::DocumentError::EmptyCanvas variant {"kind":"plain","discriminant":null}
+shade_lib::document::DocumentError::Json variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
+shade_lib::document::DocumentError::MaskSize variant {"kind":{"struct":{"fields":[{"primitive":"u32"},{"primitive":"u32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::DocumentError::Masks variant {"kind":{"tuple":[{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"MaskRestoreError","args":null}}}],"constraints":[]}}}}]},"discriminant":null}
+shade_lib::document::DocumentError::NoBaseImage variant {"kind":"plain","discriminant":null}
+shade_lib::document::DocumentError::NoMask variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::LayerId","args":null}}]},"discriminant":null}
+shade_lib::document::DocumentError::NotGroupable variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::LayerId","args":null}}]},"discriminant":null}
+shade_lib::document::DocumentError::PresetVersion variant {"kind":{"tuple":[{"primitive":"u32"}]},"discriminant":null}
+shade_lib::document::DocumentError::UnknownLayer variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::LayerId","args":null}}]},"discriminant":null}
+shade_lib::document::DocumentError::WrongLayerKind variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"LayerKind","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit enum
+shade_lib::document::Edit::AddAdjustmentLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::AdjustmentOp","args":null}}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::AddImageLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::TextureId","args":null}},{"resolved_path":{"path":"String","args":null}},{"primitive":"u32"},{"primitive":"u32"},{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::AddTextLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"String","args":null}},{"resolved_path":{"path":"crate::FontId","args":null}},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::DeleteLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::GroupLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::MoveLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"usize"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::RemoveMask variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::RenameLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetAdjustment variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::AdjustmentOp","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetBackground variant {"kind":{"tuple":[{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"array":{"type":{"primitive":"f32"},"len":"4"}}}],"constraints":[]}}}}]},"discriminant":null}
+shade_lib::document::Edit::SetBlendMode variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::BlendMode","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetFrame variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::Frame","args":null}}]},"discriminant":null}
+shade_lib::document::Edit::SetGroupCollapsed variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetImageTransform variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::AffineTransform","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetLayerOpacity variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetLayerVisible variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetMask variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"NewMask","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetMaskInverted variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetTextContent variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"String","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetTextStyle variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::TextStyle","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::SetTextTransform variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::AffineTransform","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::StampBrush variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::StepLayer variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::TransferMask variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}},{"resolved_path":{"path":"crate::LayerId","args":null}},{"primitive":"bool"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::Edit::Ungroup variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"crate::LayerId","args":null}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::LayerKind enum
+shade_lib::document::LayerKind::Adjustment variant {"kind":"plain","discriminant":null}
+shade_lib::document::LayerKind::Group variant {"kind":"plain","discriminant":null}
+shade_lib::document::LayerKind::Image variant {"kind":"plain","discriminant":null}
+shade_lib::document::LayerKind::Text variant {"kind":"plain","discriminant":null}
+shade_lib::document::LayerKind::of fn {"inputs":[["layer",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"Layer","args":null}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::NewMask enum
+shade_lib::document::NewMask::Brush variant {"kind":"plain","discriminant":null}
+shade_lib::document::NewMask::Linear variant {"kind":{"struct":{"fields":[{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::NewMask::Radial variant {"kind":{"struct":{"fields":[{"primitive":"f32"},{"primitive":"f32"},{"primitive":"f32"}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::NewMask::Subject variant {"kind":{"struct":{"fields":[{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}],"has_stripped_fields":false}},"discriminant":null}
+shade_lib::document::data::EditData struct
+shade_lib::document::data::EditData::background_color field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"array":{"type":{"primitive":"f32"},"len":"4"}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::build_stack fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["base",{"resolved_path":{"path":"TextureId","args":null}}],["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"LayerStack","args":null}}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::data::EditData::ensure_no_base_image fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"tuple":[]}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::data::EditData::font_assets field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::FontId","args":null}}},{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::fonts field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::FontId","args":null}}},{"type":{"resolved_path":{"path":"crate::FontEntry","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::frame field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::Frame","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::from_layers fn {"inputs":[["layers",{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"LayerEntry","args":null}}}],"constraints":[]}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::data::EditData::image_layer_assets fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"tuple":[{"resolved_path":{"path":"TextureId","args":null}},{"resolved_path":{"path":"String","args":null}}]}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::data::EditData::image_transform field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::AffineTransform","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::layers field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::LayerEntry","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::mask_assets field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::MaskId","args":null}}},{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::mask_params field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::MaskId","args":null}}},{"type":{"resolved_path":{"path":"crate::MaskParams","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::MaskRestoreError struct
+shade_lib::document::data::MaskRestoreError::error field {"resolved_path":{"path":"crate::Error","args":null}}
+shade_lib::document::data::MaskRestoreError::layer field {"resolved_path":{"path":"crate::LayerId","args":null}}
+shade_lib::document::data::Preset struct
+shade_lib::document::data::Preset::fonts field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::FontId","args":null}}},{"type":{"resolved_path":{"path":"crate::FontEntry","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::Preset::from_edit_data fn {"inputs":[["data",{"resolved_path":{"path":"EditData","args":null}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::document::data::Preset::layers field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::LayerEntry","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::Preset::mask_params field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::MaskId","args":null}}},{"type":{"resolved_path":{"path":"crate::MaskParams","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::Preset::parse fn {"inputs":[["json",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"primitive":"str"}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::data::Preset::to_edit_data fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"EditData","args":null}},"is_c_variadic":false}
+shade_lib::document::data::Preset::version field {"primitive":"u32"}
+shade_lib::document::history::HISTORY_LIMIT constant
+shade_lib::document::history::HISTORY_MERGE_MS constant
+shade_lib::error module
+shade_lib::error::Error enum
+shade_lib::error::Error::Font variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
+shade_lib::error::Error::InvalidMask variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
+shade_lib::error::Error::MissingFont variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::FontId","args":null}}]},"discriminant":null}
+shade_lib::error::Error::MissingSource variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::TextureId","args":null}}]},"discriminant":null}
+shade_lib::error::Error::NoAdapter variant {"kind":"plain","discriminant":null}
+shade_lib::error::Error::Readback variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::BufferAsyncError","args":null}}]},"discriminant":null}
+shade_lib::error::Error::RequestDevice variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::RequestDeviceError","args":null}}]},"discriminant":null}
+shade_lib::error::Result type_alias
+shade_lib::font_id_for_family fn {"inputs":[["family",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"primitive":"str"}}}]],"output":{"resolved_path":{"path":"FontId","args":null}},"is_c_variadic":false}
+shade_lib::geometry module
+shade_lib::geometry::Color type_alias
+shade_lib::geometry::FrameRect type_alias
+shade_lib::geometry::Point struct
+shade_lib::geometry::Point::x field {"primitive":"f64"}
+shade_lib::geometry::Point::y field {"primitive":"f64"}
+shade_lib::geometry::Rect struct
+shade_lib::geometry::Rect::height field {"primitive":"f64"}
+shade_lib::geometry::Rect::width field {"primitive":"f64"}
+shade_lib::geometry::Rect::x field {"primitive":"f64"}
+shade_lib::geometry::Rect::y field {"primitive":"f64"}
+shade_lib::geometry::Size struct
+shade_lib::geometry::Size::height field {"primitive":"f64"}
+shade_lib::geometry::Size::width field {"primitive":"f64"}
+shade_lib::js_round fn {"inputs":[["value",{"primitive":"f64"}]],"output":{"primitive":"f64"},"is_c_variadic":false}
+shade_lib::preview::OutputFormat enum
+shade_lib::preview::OutputFormat::Bgra8Display variant {"kind":{"tuple":[{"resolved_path":{"path":"shade_lib::ColorSpace","args":null}}]},"discriminant":null}
+shade_lib::preview::OutputFormat::Rgba8Srgb variant {"kind":"plain","discriminant":null}
+shade_lib::preview::OutputFormat::RgbaF16Linear variant {"kind":{"tuple":[{"resolved_path":{"path":"shade_lib::ColorMatrix3x3","args":null}}]},"discriminant":null}
+shade_lib::preview::OutputFormat::RgbaF32AcesCct variant {"kind":"plain","discriminant":null}
+shade_lib::preview::OutputFormat::bytes_per_pixel fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"primitive":"u32"},"is_c_variadic":false}
+shade_lib::preview::PixelRect struct
+shade_lib::preview::PixelRect::full fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::preview::PixelRect::height field {"primitive":"u32"}
+shade_lib::preview::PixelRect::snap_to_tiles fn {"inputs":[["self",{"generic":"Self"}],["width",{"primitive":"u32"}],["height",{"primitive":"u32"}]],"output":{"resolved_path":{"path":"PixelRect","args":null}},"is_c_variadic":false}
+shade_lib::preview::PixelRect::union fn {"inputs":[["self",{"generic":"Self"}],["other",{"generic":"Self"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::preview::PixelRect::width field {"primitive":"u32"}
+shade_lib::preview::PixelRect::x field {"primitive":"u32"}
+shade_lib::preview::PixelRect::y field {"primitive":"u32"}
+shade_lib::preview::PreviewQuality enum
+shade_lib::preview::PreviewQuality::Final variant {"kind":"plain","discriminant":null}
+shade_lib::preview::PreviewQuality::Interactive variant {"kind":"plain","discriminant":null}
+shade_lib::preview::Region struct
+shade_lib::preview::Region::height field {"primitive":"f32"}
+shade_lib::preview::Region::width field {"primitive":"f32"}
+shade_lib::preview::Region::x field {"primitive":"f32"}
+shade_lib::preview::Region::y field {"primitive":"f32"}
+shade_lib::preview::RenderOutput struct
+shade_lib::preview::RenderOutput::pixels field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}
+shade_lib::preview::RenderOutput::rect field {"resolved_path":{"path":"PixelRect","args":null}}
+shade_lib::preview::RenderRequest struct
+shade_lib::preview::RenderRequest::canvas_height field {"primitive":"u32"}
+shade_lib::preview::RenderRequest::canvas_width field {"primitive":"u32"}
+shade_lib::preview::RenderRequest::dirty field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"PixelRect","args":null}}}],"constraints":[]}}}}
+shade_lib::preview::RenderRequest::format field {"resolved_path":{"path":"OutputFormat","args":null}}
+shade_lib::preview::RenderRequest::full fn {"inputs":[["canvas_width",{"primitive":"u32"}],["canvas_height",{"primitive":"u32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::preview::RenderRequest::height field {"primitive":"u32"}
+shade_lib::preview::RenderRequest::quality field {"resolved_path":{"path":"PreviewQuality","args":null}}
+shade_lib::preview::RenderRequest::region field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Region","args":null}}}],"constraints":[]}}}}
+shade_lib::preview::RenderRequest::width field {"primitive":"u32"}
+shade_lib::renderer::Renderer struct
+shade_lib::renderer::Renderer::memory_stats fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":{"resolved_path":{"path":"RendererMemoryStats","args":null}},"is_c_variadic":false}
+shade_lib::renderer::Renderer::new fn {"inputs":[],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::renderer::Renderer::render fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["stack",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"LayerStack","args":null}}}}],["sources",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextureId","args":null}}},{"type":{"resolved_path":{"path":"FloatImage","args":null}}}],"constraints":[]}}}}}}],["request",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"RenderRequest","args":null}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"RenderOutput","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::renderer::Renderer::render_to_texture fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}],["stack",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"LayerStack","args":null}}}}],["sources",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextureId","args":null}}},{"type":{"resolved_path":{"path":"FloatImage","args":null}}}],"constraints":[]}}}}}}],["request",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"RenderRequest","args":null}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"wgpu::Texture","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::renderer::Renderer::trim_memory fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"generic":"Self"}}}]],"output":null,"is_c_variadic":false}
+shade_lib::renderer::Renderer::with_device fn {"inputs":[["adapter",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"wgpu::Adapter","args":null}}}}],["device",{"resolved_path":{"path":"Arc","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"wgpu::Device","args":null}}}],"constraints":[]}}}}],["queue",{"resolved_path":{"path":"Arc","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"wgpu::Queue","args":null}}}],"constraints":[]}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::renderer::RendererMemoryStats struct
+shade_lib::renderer::RendererMemoryStats::readback_buffer_pool_buffers field {"primitive":"usize"}
+shade_lib::renderer::RendererMemoryStats::readback_buffer_pool_bytes field {"primitive":"u64"}
+shade_lib::renderer::RendererMemoryStats::texture_cache_bytes field {"primitive":"u64"}
+shade_lib::renderer::RendererMemoryStats::texture_cache_textures field {"primitive":"usize"}
+shade_lib::renderer::RendererMemoryStats::work_texture_pool_bytes field {"primitive":"u64"}
+shade_lib::renderer::RendererMemoryStats::work_texture_pool_textures field {"primitive":"usize"}
+shade_lib::text::DEFAULT_FONT_BYTES constant
+shade_lib::text::DEFAULT_FONT_FAMILY constant
+shade_lib::text::FALLBACK_FONT_BYTES constant
+shade_lib::text::FALLBACK_FONT_FAMILY constant
+shade_lib::text::FontEntry struct
+shade_lib::text::FontEntry::blob field {"resolved_path":{"path":"std::sync::Arc","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}}],"constraints":[]}}}}
+shade_lib::text::FontEntry::blob_hash field {"primitive":"u64"}
+shade_lib::text::FontEntry::family field {"resolved_path":{"path":"String","args":null}}
+shade_lib::text::FontEntry::new fn {"inputs":[["family",{"impl_trait":[{"trait_bound":{"trait":{"path":"Into","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}},"generic_params":[],"modifier":"none"}}]}],["blob",{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u8"}}],"constraints":[]}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::text::FontEntry::system field {"primitive":"bool"}
+shade_lib::text::FontId type_alias
+shade_lib::text::TextAlign enum
+shade_lib::text::TextAlign::Center variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAlign::Justify variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAlign::Left variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAlign::Right variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor enum
+shade_lib::text::TextAnchor::BaselineCenter variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::BaselineLeft variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::BaselineRight variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::BottomCenter variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::BottomLeft variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::BottomRight variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::Center variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::CenterLeft variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::CenterRight variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::TopCenter variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::TopLeft variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextAnchor::TopRight variant {"kind":"plain","discriminant":null}
+shade_lib::text::TextContent struct
+shade_lib::text::TextContent::new fn {"inputs":[["text",{"impl_trait":[{"trait_bound":{"trait":{"path":"Into","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}},"generic_params":[],"modifier":"none"}}]}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::text::TextContent::spans field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextSpan","args":null}}}],"constraints":[]}}}}
+shade_lib::text::TextContent::text field {"resolved_path":{"path":"String","args":null}}
+shade_lib::text::TextSpan struct
+shade_lib::text::TextSpan::override_color field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"array":{"type":{"primitive":"f32"},"len":"4"}}}],"constraints":[]}}}}
+shade_lib::text::TextSpan::override_font field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"FontId","args":null}}}],"constraints":[]}}}}
+shade_lib::text::TextSpan::override_italic field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"bool"}}],"constraints":[]}}}}
+shade_lib::text::TextSpan::override_size_px field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f32"}}],"constraints":[]}}}}
+shade_lib::text::TextSpan::override_weight field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"u16"}}],"constraints":[]}}}}
+shade_lib::text::TextSpan::range field {"resolved_path":{"path":"std::ops::Range","args":{"angle_bracketed":{"args":[{"type":{"primitive":"usize"}}],"constraints":[]}}}}
+shade_lib::text::TextStyle struct
+shade_lib::text::TextStyle::align field {"resolved_path":{"path":"TextAlign","args":null}}
+shade_lib::text::TextStyle::anchor field {"resolved_path":{"path":"TextAnchor","args":null}}
+shade_lib::text::TextStyle::color field {"array":{"type":{"primitive":"f32"},"len":"4"}}
+shade_lib::text::TextStyle::font_id field {"resolved_path":{"path":"FontId","args":null}}
+shade_lib::text::TextStyle::italic field {"primitive":"bool"}
+shade_lib::text::TextStyle::letter_spacing field {"primitive":"f32"}
+shade_lib::text::TextStyle::line_height field {"primitive":"f32"}
+shade_lib::text::TextStyle::max_width field {"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"primitive":"f32"}}],"constraints":[]}}}}
+shade_lib::text::TextStyle::new fn {"inputs":[["font_id",{"resolved_path":{"path":"FontId","args":null}}],["size_px",{"primitive":"f32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::text::TextStyle::size_px field {"primitive":"f32"}
+shade_lib::text::TextStyle::weight field {"primitive":"u16"}
+shade_lib::text_buffer::PlacedGlyph struct
+shade_lib::text_buffer::PlacedGlyph::advance field {"primitive":"f32"}
+shade_lib::text_buffer::PlacedGlyph::color field {"array":{"type":{"primitive":"f32"},"len":"4"}}
+shade_lib::text_buffer::PlacedGlyph::font_id field {"resolved_path":{"path":"crate::text::FontId","args":null}}
+shade_lib::text_buffer::PlacedGlyph::glyph_id field {"primitive":"u16"}
+shade_lib::text_buffer::PlacedGlyph::line_height field {"primitive":"f32"}
+shade_lib::text_buffer::PlacedGlyph::line_top field {"primitive":"f32"}
+shade_lib::text_buffer::PlacedGlyph::size_px field {"primitive":"f32"}
+shade_lib::text_buffer::PlacedGlyph::text_end field {"primitive":"usize"}
+shade_lib::text_buffer::PlacedGlyph::text_start field {"primitive":"usize"}
+shade_lib::text_buffer::PlacedGlyph::weight field {"primitive":"u16"}
+shade_lib::text_buffer::PlacedGlyph::x field {"primitive":"f32"}
+shade_lib::text_buffer::PlacedGlyph::y field {"primitive":"f32"}
+shade_lib::text_layout::TextBounds struct
+shade_lib::text_layout::TextBounds::height field {"primitive":"f32"}
+shade_lib::text_layout::TextBounds::width field {"primitive":"f32"}
+shade_lib::text_layout::TextBounds::x field {"primitive":"f32"}
+shade_lib::text_layout::TextBounds::y field {"primitive":"f32"}
+shade_lib::text_layout::TextLayoutEngine struct
+shade_lib::text_layout::TextLayoutEngine::layout fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["content",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"TextContent","args":null}}}}],["style",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"TextStyle","args":null}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"PlacedGlyph","args":null}}}],"constraints":[]}}}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::text_layout::TextLayoutEngine::new fn {"inputs":[["fonts",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"FontId","args":null}}},{"type":{"resolved_path":{"path":"FontEntry","args":null}}}],"constraints":[]}}}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
+shade_lib::text_layout::compute_text_aabb fn {"inputs":[["placed",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"crate::text_buffer::PlacedGlyph","args":null}}}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextBounds","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::text_layout::layout_text fn {"inputs":[["content",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextContent","args":null}}}}],["style",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextStyle","args":null}}}}],["fonts",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::text::FontId","args":null}}},{"type":{"resolved_path":{"path":"crate::text::FontEntry","args":null}}}],"constraints":[]}}}}}}]],"output":{"resolved_path":{"path":"crate::error::Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::text_buffer::PlacedGlyph","args":null}}}],"constraints":[]}}}}}],"constraints":[]}}}},"is_c_variadic":false}
