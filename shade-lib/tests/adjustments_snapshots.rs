@@ -1,7 +1,7 @@
 use shade_lib::{
-    AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseParams,
-    FloatImage, GlowParams, GrainParams, HslParams, LayerStack, RenderRequest, Renderer,
-    SharpenParams, ToneParams, VignetteParams,
+    AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseMode,
+    DenoiseParams, FloatImage, GlowParams, GrainParams, HslParams, LayerStack, RenderRequest,
+    Renderer, SharpenParams, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -175,7 +175,7 @@ fn adjustment_cases() -> Vec<SnapshotCase> {
             ops: vec![AdjustmentOp::Denoise(DenoiseParams {
                 luma_strength: 0.2,
                 chroma_strength: 0.2,
-                mode: 0,
+                mode: DenoiseMode::Bilateral,
             })],
             compare_to_original: false,
         },

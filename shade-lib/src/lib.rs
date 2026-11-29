@@ -350,18 +350,46 @@ pub fn build_curve_lut_from_points(
 }
 
 /// Denoiser parameters.
-///
-/// Two algorithms are available:
-/// - mode 0 (bilateral): fast joint bilateral filter, suitable for interactive preview
-/// - mode 1 (NLM): non-local means with shared-memory tile caching, higher quality for export
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DenoiseParams {
     /// Luminance noise reduction strength (0.0 = off, 1.0 = maximum).
     pub luma_strength: f32,
     /// Chroma (colour) noise reduction strength (0.0 = off, 1.0 = maximum).
     pub chroma_strength: f32,
-    /// Algorithm: 0 = bilateral (fast), 1 = NLM (quality).
-    pub mode: u32,
+    pub mode: DenoiseMode,
+}
+
+/// Denoising algorithm. Saved as its number: 0 bilateral, 1 NLM.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub enum DenoiseMode {
+    /// Fast joint bilateral filter, for interactive previews.
+    #[default]
+    Bilateral,
+    /// Non-local means with shared-memory tile caching: higher quality, for
+    /// export.
+    NonLocalMeans,
+}
+
+impl TryFrom<u32> for DenoiseMode {
+    type Error = String;
+
+    fn try_from(mode: u32) -> std::result::Result<Self, String> {
+        match mode {
+            0 => Ok(Self::Bilateral),
+            1 => Ok(Self::NonLocalMeans),
+            other => Err(format!("unknown denoise mode {other}")),
+        }
+    }
+}
+
+impl From<DenoiseMode> for u32 {
+    fn from(mode: DenoiseMode) -> u32 {
+        match mode {
+            DenoiseMode::Bilateral => 0,
+            DenoiseMode::NonLocalMeans => 1,
+        }
+    }
 }
 
 /// Per-color HSL adjustment parameters (red, green, blue ranges).

@@ -2,8 +2,8 @@ use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::document::Edit;
 use shade_lib::{
-    AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseParams,
-    GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
+    AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseMode,
+    DenoiseParams, GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
 };
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -118,7 +118,7 @@ impl EditorState {
             "denoise" => AdjustmentOp::Denoise(DenoiseParams {
                 luma_strength: params.denoise_luma_strength.unwrap_or(0.0),
                 chroma_strength: params.denoise_chroma_strength.unwrap_or(0.0),
-                mode: params.denoise_mode.unwrap_or(0),
+                mode: DenoiseMode::try_from(params.denoise_mode.unwrap_or(0))?,
             }),
             _ => return Err(format!("unknown op: {}", params.op)),
         };

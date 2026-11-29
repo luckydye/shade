@@ -2750,7 +2750,7 @@ mod tests {
             shade_lib::DenoiseParams {
                 luma_strength: 0.8,
                 chroma_strength: 0.6,
-                mode: 0,
+                mode: shade_lib::DenoiseMode::Bilateral,
             },
         )]);
 

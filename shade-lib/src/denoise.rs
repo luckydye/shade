@@ -315,7 +315,7 @@ impl DenoisePipeline {
             BufferUsages::UNIFORM,
         );
 
-        if params.mode == 1 {
+        if params.mode == shade_lib::DenoiseMode::NonLocalMeans {
             return self.run_nlm(ctx, input_tex, w, h, &params_buf);
         }
 

@@ -1,6 +1,6 @@
 use shade_lib::{
-    AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams, GrainParams,
-    HslParams, LayerStack, Region, RenderRequest, Renderer, RendererMemoryStats,
+    AdjustmentOp, ColorParams, DenoiseMode, DenoiseParams, FloatImage, Frame, GlowParams,
+    GrainParams, HslParams, LayerStack, Region, RenderRequest, Renderer, RendererMemoryStats,
     SharpenParams, TextureId, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
@@ -181,7 +181,7 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
         AdjustmentOp::Denoise(DenoiseParams {
             luma_strength: 0.18,
             chroma_strength: 0.12,
-            mode: 0,
+            mode: DenoiseMode::Bilateral,
         }),
     ]);
     stack
@@ -255,7 +255,7 @@ fn export_stack(texture_id: TextureId) -> LayerStack {
         AdjustmentOp::Denoise(DenoiseParams {
             luma_strength: 0.35,
             chroma_strength: 0.22,
-            mode: 0,
+            mode: DenoiseMode::Bilateral,
         }),
         AdjustmentOp::Glow(GlowParams {
             amount: 0.25,
