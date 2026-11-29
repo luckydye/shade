@@ -267,7 +267,7 @@ impl App {
 mod tests {
     use super::*;
     use shade_lib::document::{Document, Edit, NewMask};
-    use shade_lib::LayerStack;
+    use shade_lib::{LayerStack, MaskData};
 
     fn stack_with_mask_and_font() -> LayerStack {
         let mut doc = Document::with_base_image(1, 4, 4);

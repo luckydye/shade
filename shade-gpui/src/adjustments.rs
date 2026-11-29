@@ -405,7 +405,7 @@ pub fn op_params(
             op: "denoise".into(),
             denoise_luma_strength: Some(AdjustmentField::DenoiseLuma.value(values)),
             denoise_chroma_strength: Some(AdjustmentField::DenoiseChroma.value(values)),
-            denoise_mode: Some(values.denoise.as_ref().map_or(0, |d| d.mode)),
+            denoise_mode: Some(values.denoise.as_ref().map_or(0, |d| d.mode.into())),
             ..base
         },
         AdjustmentOp::Hsl => {
