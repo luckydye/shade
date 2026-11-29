@@ -43,7 +43,7 @@ impl ColorTransformUniform {
                 // linear sRGB → AP1 linear → ACEScct (matrix + OETF, no gamma decode)
                 Self::with_matrix(9, 1.0, &ColorMatrix3x3::LINEAR_SRGB_TO_AP1)
             }
-            ColorSpace::Srgb | ColorSpace::Unknown | ColorSpace::Custom(_) => {
+            ColorSpace::Srgb | ColorSpace::Unknown => {
                 // sRGB EOTF → AP1 matrix → ACEScct OETF
                 Self::with_matrix(6, 1.0, &ColorMatrix3x3::LINEAR_SRGB_TO_AP1)
             }

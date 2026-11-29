@@ -109,19 +109,6 @@ pub fn to_acescct_f32(pixels: &mut [f32], color_space: &ColorSpace) {
                 chunk[2] = linear_to_acescct_channel(b);
             }
         }
-        ColorSpace::Custom(_) => {
-            // Treat as sRGB
-            for chunk in pixels.chunks_exact_mut(4) {
-                let (r, g, b) = ColorMatrix3x3::LINEAR_SRGB_TO_AP1.apply(
-                    srgb_to_linear(chunk[0]),
-                    srgb_to_linear(chunk[1]),
-                    srgb_to_linear(chunk[2]),
-                );
-                chunk[0] = linear_to_acescct_channel(r);
-                chunk[1] = linear_to_acescct_channel(g);
-                chunk[2] = linear_to_acescct_channel(b);
-            }
-        }
     }
 }
 
@@ -196,13 +183,6 @@ pub fn to_linear_srgb_f32(pixels: &mut [f32], color_space: &ColorSpace) {
             &ColorMatrix3x3::PROPHOTO_TO_LINEAR_SRGB,
         ),
         ColorSpace::AcesCct => { /* already in working space */ }
-        ColorSpace::Custom(_) => {
-            for chunk in pixels.chunks_exact_mut(4) {
-                chunk[0] = srgb_to_linear(chunk[0]);
-                chunk[1] = srgb_to_linear(chunk[1]);
-                chunk[2] = srgb_to_linear(chunk[2]);
-            }
-        }
     }
 }
 

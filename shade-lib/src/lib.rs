@@ -1376,7 +1376,7 @@ fn clamp_finite_unit(value: f32) -> f32 {
 }
 
 /// Known colour spaces with their chromaticities.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColorSpace {
     /// Standard sRGB (IEC 61966-2-1). Gamma ≈ 2.2 (piecewise).
     Srgb,
@@ -1391,9 +1391,7 @@ pub enum ColorSpace {
     DisplayP3,
     /// ProPhoto RGB. Very wide gamut, gamma 1.8.
     ProPhotoRgb,
-    /// Custom ICC profile stored as raw bytes.
-    Custom(Vec<u8>),
-    /// Untagged — treat as sRGB.
+    /// Untagged or an unrecognised profile — treated as sRGB.
     Unknown,
 }
 
@@ -1413,7 +1411,6 @@ impl ColorSpace {
             ColorSpace::AdobeRgb => "Adobe RGB (1998)",
             ColorSpace::DisplayP3 => "Display P3",
             ColorSpace::ProPhotoRgb => "ProPhoto RGB",
-            ColorSpace::Custom(_) => "Custom ICC",
             ColorSpace::Unknown => "Unknown (sRGB)",
         }
     }

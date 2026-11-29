@@ -572,11 +572,11 @@ fn into_linear_float_image(
     match (color_type, color_space) {
         (
             ColorType::L8 | ColorType::La8 | ColorType::Rgb8 | ColorType::Rgba8,
-            ColorSpace::Srgb | ColorSpace::Unknown | ColorSpace::Custom(_),
+            ColorSpace::Srgb | ColorSpace::Unknown,
         ) => rgba8_to_linear_float_image(image.into_rgba8()),
         (
             ColorType::L16 | ColorType::La16 | ColorType::Rgb16 | ColorType::Rgba16,
-            ColorSpace::Srgb | ColorSpace::Unknown | ColorSpace::Custom(_),
+            ColorSpace::Srgb | ColorSpace::Unknown,
         ) => rgba16_to_linear_float_image(image.into_rgba16(), color_space),
         _ => {
             let rgba = image.into_rgba32f();
@@ -666,7 +666,7 @@ fn rgba16_to_linear_float_image(
 ) -> FloatImage {
     let (width, height) = image.dimensions();
     let mut pixels = match color_space {
-        ColorSpace::Srgb | ColorSpace::Unknown | ColorSpace::Custom(_) => {
+        ColorSpace::Srgb | ColorSpace::Unknown => {
             let linear_lut = linear_srgb_lut_u16();
             image
                 .into_raw()
@@ -700,7 +700,7 @@ fn rgba16_to_linear_float_image(
     };
     if matches!(
         color_space,
-        ColorSpace::Srgb | ColorSpace::Unknown | ColorSpace::Custom(_)
+        ColorSpace::Srgb | ColorSpace::Unknown
     ) {
         to_acescct_f32(&mut pixels, &ColorSpace::LinearSrgb);
     }
@@ -1018,7 +1018,7 @@ fn detect_png_colorspace(bytes: &[u8]) -> ColorSpace {
                         std::str::from_utf8(&data[..null_pos]).unwrap_or("");
                     return identify_icc_by_name(profile_name);
                 }
-                return ColorSpace::Custom(vec![]);
+                return ColorSpace::Unknown;
             }
             b"gAMA" => {
                 // Gamma chunk present but no sRGB/iCCP — treat as sRGB
@@ -1076,6 +1076,6 @@ fn identify_icc_by_name(name: &str) -> ColorSpace {
     } else if n.contains("srgb") {
         ColorSpace::Srgb
     } else {
-        ColorSpace::Custom(vec![])
+        ColorSpace::Unknown
     }
 }
