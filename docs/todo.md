@@ -27,8 +27,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [ ] GPUI layer selection and layer tools by `LayerId`
 
 ### API hardening
-- [ ] Private `LayerStack` fields: hosts read through accessors and change it only through `Document`
-- [ ] Public API check in tests, so changes to the API are deliberate
+- [ ] Generate and commit `shade-lib/public-api.txt` (`task lib:api -- --update`): the check exists but needs a build to write its first snapshot
 
 ### Precision
 - [ ] f32 accumulator (or fewer f16 round trips) if 8-bit-exact output matters: an sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16
@@ -53,6 +52,8 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] Public API check: `scripts/check-public-api.sh` (`task lib:api`) diffs public items, fields, variants and inherent methods with signatures, from rustdoc JSON, against `shade-lib/public-api.txt`. A script rather than `cargo test`, because cargo inside a cargo test contends for the build lock (`e1b3569`)
+- [x] Private `LayerStack` fields and mutators: hosts read through `layers()`, `masks()`, `mask_params()`, `fonts()`, `frame()`, `background_color()`, `generation()`, and change stacks only through `Document`; `without_frame()` / `with_adjustments_hidden()` cover render-time variations. CLI, shade-app, tests and benches build stacks with `Edit`s (`87c8284`)
 - [x] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` uses the GPU display encoder in RGBA order; the CPU decoder is gone. The two agreed within one code, so `adjustments_snapshots` may need regenerating (`1ca4ad4`)
 - [x] Remove `ColorSpace::Custom`: it never carried profile bytes and rendered as sRGB; unrecognised profiles are `Unknown`. ICC support would need a colour-management dependency. `ColorSpace` is `Copy` (`6f22405`)
 - [x] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`, saved and sent as the same number (`67cfa2f`)
