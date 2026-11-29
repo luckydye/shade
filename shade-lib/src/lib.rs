@@ -15,6 +15,9 @@
 //!   ([`Renderer::with_device`]) and take textures
 //!   ([`Renderer::render_to_texture`]) instead of pixels.
 //!
+//! `examples/embed.rs` walks through decoding, editing with undo, rendering,
+//! and saving and reloading the edits.
+//!
 //! ```no_run
 //! use shade_lib::{
 //!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, LayerStack, RenderRequest,
