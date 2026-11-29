@@ -23,7 +23,7 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-- [ ] `Renderer::with_device(device, queue)` and `render_to_texture` for hosts that run wgpu themselves
+- [ ] shade-lib is on wgpu 23, gpui on wgpu 30: upgrade so GPUI hosts can pass their device to `Renderer::with_device`
 - [ ] Embedding example `shade-lib/examples/embed.rs`: decode, build a `Document`, apply edits, render, save
 - [ ] GPUI layer selection and layer tools by `LayerId`
 
@@ -58,6 +58,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] `Renderer::with_device(adapter, device, queue)` and `render_to_texture` for hosts that run wgpu themselves: the texture is the linear premultiplied `Rgba16Float` that `render` reads back for `OutputFormat::RgbaF16Linear` (premultiplied on the GPU now); `shade_lib::wgpu` re-export; `tests/host_device.rs` (`a358aca`)
 - [x] One render API: `Renderer::render(stack, sources, &RenderRequest)` (region, size, quality, dirty rect, `OutputFormat`) replaces the six `render_*` methods; sources are always passed as a map and the renderer keeps their uploads by texture id and pixel buffer (`b2e3335`, `c58ab9f`)
 - [x] Clean up public types: curves as control points, plain params without GPU padding, typed `Error`, one `PreviewQuality` / `PixelRect` (`ce65e05`, `9bfb99b`)
 - [x] Narrow the public API to the document and the renderer; remove unused code (`6ee642b`)
