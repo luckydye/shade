@@ -27,13 +27,8 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [ ] GPUI layer selection and layer tools by `LayerId`
 
 ### API hardening
-- [ ] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` encodes on the CPU, `Bgra8Display` on the GPU (they agree within 1 code)
 - [ ] Private `LayerStack` fields: hosts read through accessors and change it only through `Document`
-- [ ] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`
-- [ ] Support `ColorSpace::Custom` (ICC) or remove it
-- [ ] Drop the unused `make_default` parameter of `LayerStack::register_system_font`
 - [ ] Public API check in tests, so changes to the API are deliberate
-- [ ] Font ids are capped below 2^53 so the web can hold them as JS numbers: a web concern inside the core; keep it a host-side mapping instead
 
 ### Precision
 - [ ] f32 accumulator (or fewer f16 round trips) if 8-bit-exact output matters: an sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16
@@ -48,6 +43,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [ ] Helpers to build a `FloatImage` from 8-bit sRGB / BGRA input
 
 ### Host integration
+- [ ] Renders above 2^25 output pixels (~33 MP) exceed wgpu's default buffer limits (256 MiB readback buffer at 8 bytes/pixel, 128 MiB storage binding at 4): read back in bands so full-resolution exports of large sensors work
 - [ ] Reusable render worker (`Renderer` is not `Sync`; shade-app, shade-wasm and shade-cli each have their own)
 
 ### App
@@ -57,6 +53,11 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` uses the GPU display encoder in RGBA order; the CPU decoder is gone. The two agreed within one code, so `adjustments_snapshots` may need regenerating (`1ca4ad4`)
+- [x] Remove `ColorSpace::Custom`: it never carried profile bytes and rendered as sRGB; unrecognised profiles are `Unknown`. ICC support would need a colour-management dependency. `ColorSpace` is `Copy` (`6f22405`)
+- [x] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`, saved and sent as the same number (`67cfa2f`)
+- [x] Drop the unused `make_default` parameter of `LayerStack::register_system_font` (`76821f1`)
+- [x] Not done, by decision: font ids capped below 2^53. The web worker `JSON.parse`s snapshots, presets and pasted edits that carry `style.font_id`, so the cap protects saved data the web reads, not just the wasm boundary; a host-side mapping would not cover it
 - [x] Embedding example `shade-lib/examples/embed.rs`: decode, edit a `Document` by `LayerId` with undo, render, save the edits and check they reload to the same pixels (`15fc744`)
 - [x] `Renderer::with_device(adapter, device, queue)` and `render_to_texture` for hosts that run wgpu themselves: the texture is the linear premultiplied `Rgba16Float` that `render` reads back for `OutputFormat::RgbaF16Linear` (premultiplied on the GPU now); `shade_lib::wgpu` re-export; `tests/host_device.rs` (`a358aca`)
 - [x] One render API: `Renderer::render(stack, sources, &RenderRequest)` (region, size, quality, dirty rect, `OutputFormat`) replaces the six `render_*` methods; sources are always passed as a map and the renderer keeps their uploads by texture id and pixel buffer (`b2e3335`, `c58ab9f`)
