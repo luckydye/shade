@@ -23,12 +23,12 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-- [ ] One render API: `Renderer::render(stack, &RenderRequest)` (region, size, quality, dirty rect, output format) instead of the five `render_*` methods; one way to supply sources
 - [ ] `Renderer::with_device(device, queue)` and `render_to_texture` for hosts that run wgpu themselves
 - [ ] Embedding example `shade-lib/examples/embed.rs`: decode, build a `Document`, apply edits, render, save
 - [ ] GPUI layer selection and layer tools by `LayerId`
 
 ### API hardening
+- [ ] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` encodes on the CPU, `Bgra8Display` on the GPU (they agree within 1 code)
 - [ ] Private `LayerStack` fields: hosts read through accessors and change it only through `Document`
 - [ ] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`
 - [ ] Support `ColorSpace::Custom` (ICC) or remove it
@@ -58,6 +58,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] One render API: `Renderer::render(stack, sources, &RenderRequest)` (region, size, quality, dirty rect, `OutputFormat`) replaces the six `render_*` methods; sources are always passed as a map and the renderer keeps their uploads by texture id and pixel buffer (`b2e3335`, `c58ab9f`)
 - [x] Clean up public types: curves as control points, plain params without GPU padding, typed `Error`, one `PreviewQuality` / `PixelRect` (`ce65e05`, `9bfb99b`)
 - [x] Narrow the public API to the document and the renderer; remove unused code (`6ee642b`)
 - [x] `shade_lib::document`: `Document`, `Edit`, `LayerId`, undo, `EditData`, `Preset` (`d7eb879`)
