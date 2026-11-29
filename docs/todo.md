@@ -25,12 +25,6 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-### Verify (written without building)
-- [ ] Build and test `b2e3335`..`e1b3569`: `cargo build --workspace --all-targets`, `cargo test -p shade-lib`, `cargo test --workspace`; none of it has been compiled
-- [ ] Regenerate `adjustments_snapshots` if only the GPU sRGB encoder (`1ca4ad4`) trips them
-- [ ] Generate and commit `shade-lib/public-api.txt` (`task lib:api -- --update`); the jq program was only tried on a hand-made sample of rustdoc JSON
-
-### Next
 - [ ] shade-lib is on wgpu 23, gpui on wgpu 30: upgrade so GPUI hosts can pass their device to `Renderer::with_device`
 - [ ] GPUI layer selection and layer tools by `LayerId`
 
@@ -57,6 +51,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] Verified `b2e3335`..`e1b3569`: the Shade crates build with all targets after two fixes (`ee92585`), shade-wasm checks for wasm32, and the tests of shade-lib (GPU tests included, snapshots unchanged), shade-io, shade-app, shade-cli and shade-gpui pass. `shade-lib/public-api.txt` is generated and `task lib:api` passes (`f939899`)
 - [x] Public API check: `scripts/check-public-api.sh` (`task lib:api`) diffs public items, fields, variants and inherent methods with signatures, from rustdoc JSON, against `shade-lib/public-api.txt`. A script rather than `cargo test`, because cargo inside a cargo test contends for the build lock (`e1b3569`)
 - [x] Private `LayerStack` fields and mutators: hosts read through `layers()`, `masks()`, `mask_params()`, `fonts()`, `frame()`, `background_color()`, `generation()`, and change stacks only through `Document`; `without_frame()` / `with_adjustments_hidden()` cover render-time variations. CLI, shade-app, tests and benches build stacks with `Edit`s (`87c8284`)
 - [x] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` uses the GPU display encoder in RGBA order; the CPU decoder is gone. The two agreed within one code, so `adjustments_snapshots` may need regenerating (`1ca4ad4`)
