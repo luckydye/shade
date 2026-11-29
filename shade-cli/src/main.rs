@@ -13,8 +13,8 @@ use shade_io::{
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
 use shade_lib::{
     from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, BlendMode,
-    ColorParams, ColorSpace, GrainParams, LayerStack, MaskData, MaskParams, PreviewCrop,
-    Renderer, SharpenParams, ToneParams, VignetteParams,
+    ColorParams, ColorSpace, GrainParams, LayerStack, MaskData, MaskParams, Region,
+    RenderRequest, Renderer, SharpenParams, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -449,14 +449,14 @@ fn preview_crop_from_args(
     crop_y: Option<f32>,
     crop_width: Option<f32>,
     crop_height: Option<f32>,
-) -> Result<Option<PreviewCrop>> {
+) -> Result<Option<Region>> {
     match (crop_x, crop_y, crop_width, crop_height) {
         (None, None, None, None) => Ok(None),
         (Some(x), Some(y), Some(width), Some(height)) => {
             if width <= 0.0 || height <= 0.0 {
                 anyhow::bail!("crop_width and crop_height must be > 0");
             }
-            Ok(Some(PreviewCrop {
+            Ok(Some(Region {
                 x,
                 y,
                 width,
@@ -472,7 +472,7 @@ fn preview_crop_from_args(
 fn preview_target_size(
     preview_width: Option<u32>,
     preview_height: Option<u32>,
-    crop: Option<&PreviewCrop>,
+    crop: Option<&Region>,
     canvas_width: u32,
     canvas_height: u32,
 ) -> Result<(u32, u32)> {
@@ -762,17 +762,13 @@ async fn main() -> Result<()> {
                 target_width,
                 target_height
             );
-            let result = renderer
-                .render_stack_preview(
-                    &stack,
-                    &image_sources,
-                    width,
-                    height,
-                    target_width,
-                    target_height,
-                    crop,
-                )
-                .await?;
+            let request = RenderRequest {
+                region: crop,
+                width: target_width,
+                height: target_height,
+                ..RenderRequest::full(width, height)
+            };
+            let result = renderer.render(&stack, &image_sources, &request).await?.pixels;
 
             log::info!("Saving output: {}", output.display());
             save_image(&output, &result, target_width, target_height)?;

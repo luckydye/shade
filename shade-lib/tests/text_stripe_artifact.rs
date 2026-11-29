@@ -12,7 +12,7 @@
 //! without round-tripping through them each time.
 
 use shade_lib::{
-    FloatImage, LayerStack, PreviewCrop, Renderer, TextContent, TextStyle,
+    FloatImage, LayerStack, RenderRequest, Renderer, TextContent, TextStyle,
     FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
 };
 use std::collections::HashMap;
@@ -96,17 +96,10 @@ async fn inter_xkma_has_no_internal_stroke_dropouts() {
     sources.insert(texture_id, solid_image(canvas_w, canvas_h, 1.0));
 
     let pixels = renderer
-        .render_stack_preview(
-            &stack,
-            &sources,
-            canvas_w,
-            canvas_h,
-            canvas_w,
-            canvas_h,
-            None as Option<PreviewCrop>,
-        )
+        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
-        .expect("render failed");
+        .expect("render failed")
+        .pixels;
 
     // Scan only the row range where letters live (rough vertical band around
     // the baseline). Dump a PPM beside any failure so we can eyeball it.

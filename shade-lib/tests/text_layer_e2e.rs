@@ -8,7 +8,9 @@
 //! Skips gracefully when no GPU adapter or no system font is available,
 //! mirroring the pattern in `crop_rotation_e2e.rs`.
 
-use shade_lib::{FloatImage, LayerStack, PreviewCrop, Renderer, TextContent, TextStyle};
+use shade_lib::{
+    FloatImage, LayerStack, RenderRequest, Renderer, TextContent, TextStyle,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -87,17 +89,10 @@ async fn text_layer_renders_some_dark_pixels_over_white_background() {
     sources.insert(texture_id, white_image(canvas_w, canvas_h));
 
     let pixels = renderer
-        .render_stack_preview(
-            &stack,
-            &sources,
-            canvas_w,
-            canvas_h,
-            canvas_w,
-            canvas_h,
-            None as Option<PreviewCrop>,
-        )
+        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
-        .expect("render failed");
+        .expect("render failed")
+        .pixels;
 
     assert_eq!(pixels.len(), (canvas_w * canvas_h * 4) as usize);
 
@@ -136,17 +131,10 @@ async fn empty_text_layer_is_a_no_op_and_preserves_the_base() {
     sources.insert(texture_id, white_image(canvas_w, canvas_h));
 
     let pixels = renderer
-        .render_stack_preview(
-            &stack,
-            &sources,
-            canvas_w,
-            canvas_h,
-            canvas_w,
-            canvas_h,
-            None as Option<PreviewCrop>,
-        )
+        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
-        .expect("render failed");
+        .expect("render failed")
+        .pixels;
 
     // Every pixel should still be near-white.
     let mismatched = pixels

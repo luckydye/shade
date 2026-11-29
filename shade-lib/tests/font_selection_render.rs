@@ -3,7 +3,7 @@
 //! still shape with THAT font. cosmic-text's default_font_match_key only
 //! considers weight_diff==0 faces, so without passing each face's own weight as
 //! Attrs::weight, picking Noto silently rendered Inter (same pixels).
-use shade_lib::{FloatImage, LayerStack, PreviewCrop, Renderer, TextContent, TextStyle,
+use shade_lib::{FloatImage, LayerStack, RenderRequest, Renderer, TextContent, TextStyle,
     DEFAULT_FONT_BYTES, DEFAULT_FONT_FAMILY, FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY};
 use std::collections::HashMap;
 
@@ -21,7 +21,7 @@ async fn dark_for(select_noto: bool) -> Option<usize> {
     s.add_text_layer(TextContent::new("Ag"), st);
     if let shade_lib::Layer::Text{transform,..}=&mut s.layers[1].layer { transform.tx=50.0; transform.ty=250.0; }
     let mut src=HashMap::new(); src.insert(1u64, solid(w,h));
-    let px=r.render_stack_preview(&s,&src,w,h,w,h,None as Option<PreviewCrop>).await.unwrap();
+    let px=r.render(&s,&src,&RenderRequest::full(w,h)).await.unwrap().pixels;
     Some(px.chunks_exact(4).filter(|c| c[0]<128).count())
 }
 

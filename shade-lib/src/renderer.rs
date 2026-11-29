@@ -29,12 +29,12 @@ use crate::{
         GrainPipeline, HslPipeline, LutPipeline, VignettePipeline,
     },
     preview::{
-        PixelRect, PreviewEncodePipeline, PreviewPixels, PreviewQuality, PreviewReadback,
-        PreviewViewport,
+        OutputFormat, PixelRect, PreviewEncodePipeline, PreviewQuality, PreviewReadback,
+        Region, RenderOutput, RenderRequest,
     },
     sharpen2::SharpenTwoPassPipeline,
     text_pipeline::TextPipeline,
-    texture_cache::{TextureCache, TextureCacheKey},
+    texture_cache::TextureCache,
     GpuContext, TonePipeline, INTERNAL_TEXTURE_FORMAT,
 };
 
@@ -68,15 +68,6 @@ pub struct RendererMemoryStats {
     pub readback_buffer_pool_buffers: usize,
 }
 
-/// A region of the canvas, in source-image pixel coordinates.
-#[derive(Clone, Debug)]
-pub struct PreviewCrop {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
 /// Renders a [`LayerStack`] on the GPU. Owns its own wgpu device.
 ///
 /// Not `Sync`: keep it on one thread (e.g. a render worker) and send it jobs.
@@ -94,12 +85,11 @@ pub struct Renderer {
     pub(crate) composite_pipeline: CompositePipeline,
     pub(crate) sharpen2_pipeline: SharpenTwoPassPipeline,
     pub(crate) denoise_pipeline: Option<DenoisePipeline>,
+    /// Uploaded layer sources, by texture id.
     pub(crate) texture_cache: TextureCache,
     pub(crate) color_transform_pipeline: ColorTransformPipeline,
     pub(crate) text_pipeline: TextPipeline,
     pub(crate) preview_encode_pipeline: PreviewEncodePipeline,
-    /// GPU-resident source textures for `render_preview`, keyed by layer texture id.
-    pub(crate) preview_sources: RefCell<HashMap<TextureId, Arc<wgpu::Texture>>>,
     pub(crate) preview_readback: RefCell<Option<PreviewReadback>>,
     /// GPU mask textures keyed by mask id, with the pixel buffer each was
     /// uploaded from. Holding the `Arc` makes every later `Arc::make_mut` on
@@ -155,7 +145,6 @@ impl Renderer {
             color_transform_pipeline,
             text_pipeline,
             preview_encode_pipeline,
-            preview_sources: RefCell::new(HashMap::new()),
             preview_readback: RefCell::new(None),
             mask_textures: RefCell::new(HashMap::new()),
             combined_mask_textures: RefCell::new(HashMap::new()),
@@ -163,12 +152,8 @@ impl Renderer {
         })
     }
 
-    /// Drop the cached source textures of [`Self::render_stack_preview`].
-    pub fn clear_image_cache(&self) {
-        self.texture_cache.clear();
-    }
-
-    /// Release all pooled and cached GPU memory, e.g. when the app goes idle.
+    /// Release all pooled and cached GPU memory, including the uploaded
+    /// sources, e.g. when the app goes idle.
     pub fn trim_memory(&self) {
         self.texture_cache.clear();
         self.preview_readback.replace(None);
@@ -364,201 +349,104 @@ impl Renderer {
         })
     }
 
-    /// Render the whole canvas at full size to sRGB RGBA8. `image_sources`
-    /// holds the pixels of every image layer by texture id.
-    pub async fn render_stack(
-        &self,
-        stack: &LayerStack,
-        image_sources: &HashMap<TextureId, FloatImage>,
-        canvas_width: u32,
-        canvas_height: u32,
-    ) -> Result<Vec<u8>> {
-        self.render_stack_preview(
-            stack,
-            image_sources,
-            canvas_width,
-            canvas_height,
-            canvas_width,
-            canvas_height,
-            None,
-        )
-        .await
-    }
-
-    /// Render `crop` of the canvas (the whole canvas when `None`) at
-    /// `target_width`×`target_height` to sRGB RGBA8. Sources are uploaded and
-    /// cached per call; for interactive previews prefer [`Self::render_preview`].
-    pub async fn render_stack_preview(
-        &self,
-        stack: &LayerStack,
-        image_sources: &HashMap<TextureId, FloatImage>,
-        canvas_width: u32,
-        canvas_height: u32,
-        target_width: u32,
-        target_height: u32,
-        crop: Option<PreviewCrop>,
-    ) -> Result<Vec<u8>> {
-        let final_accum = self.render_stack_preview_texture(
-            stack,
-            image_sources,
-            canvas_width,
-            canvas_height,
-            target_width,
-            target_height,
-            crop,
-        )?;
-        let result = self
-            .readback_work_texture_to_preview_u8(
-                &final_accum,
-                target_width,
-                target_height,
-            )
-            .await;
-        self.ctx.release_work_texture(final_accum);
-        result
-    }
-
-    /// Render `stack` from GPU-resident sources ([`Self::set_preview_source`]) to
-    /// premultiplied RGBA half floats (`f16` bits) in linear light, unclamped.
-    /// `crop` is the region of the document frame to render (`None`: all of it);
-    /// `primaries` takes linear AP1 to the output primaries, e.g.
-    /// [`ColorMatrix3x3::AP1_TO_DISPLAY_P3`].
-    pub async fn render_stack_linear_f16(
-        &self,
-        stack: &LayerStack,
-        canvas_width: u32,
-        canvas_height: u32,
-        target_width: u32,
-        target_height: u32,
-        crop: Option<PreviewCrop>,
-        quality: PreviewQuality,
-        primaries: &ColorMatrix3x3,
-    ) -> Result<Vec<u16>> {
-        for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
-            if let Layer::Image { texture_id, .. } = &entry.layer {
-                if !self.preview_sources.borrow().contains_key(texture_id) {
-                    return Err(Error::MissingSource(*texture_id));
-                }
-            }
-        }
-        let accum = self.render_stack_texture(
-            stack,
-            &|id| self.preview_sources.borrow().get(&id).cloned(),
-            canvas_width,
-            canvas_height,
-            target_width,
-            target_height,
-            crop,
-            quality,
-        )?;
-        let linear = self.apply_color_transform(
-            &accum,
-            ColorTransformUniform::acescct_to_linear(primaries),
-        );
-        self.ctx.release_work_texture(accum);
-        self.readback_texture(
-            &linear,
-            target_width,
-            target_height,
-            target_width * 8,
-            "readback linear f16 encoder",
-            (target_width * target_height * 4) as usize,
-            |row, out| {
-                for pixel in row.chunks_exact(8) {
-                    let c = |i: usize| u16::from_ne_bytes([pixel[i], pixel[i + 1]]);
-                    let a = f16::from_bits(c(6)).to_f32();
-                    for i in [0, 2, 4] {
-                        out.push(if a == 1.0 {
-                            c(i)
-                        } else {
-                            f16::from_f32(f16::from_bits(c(i)).to_f32() * a).to_bits()
-                        });
-                    }
-                    out.push(c(6));
-                }
-            },
-        )
-        .await
-    }
-
-    /// Upload a layer source (ACEScct working space, as produced by shade-io) once
-    /// and keep it GPU-resident for `render_preview`. Replaces any previous source
-    /// with the same id.
-    pub fn set_preview_source(&self, id: TextureId, image: &FloatImage) {
-        let texture = self.upload_float_texture(
-            &image.pixels,
-            image.width,
-            image.height,
-            "preview source texture",
-        );
-        self.preview_sources
-            .borrow_mut()
-            .insert(id, Arc::new(texture));
-    }
-
-    /// Drop a source uploaded with [`Self::set_preview_source`].
-    pub fn remove_preview_source(&self, id: TextureId) {
-        self.preview_sources.borrow_mut().remove(&id);
-    }
-
-    /// Render `stack` for `viewport` from GPU-resident sources (`set_preview_source`)
-    /// and return display-encoded BGRA8 (`display`: `Srgb` or `DisplayP3`).
+    /// Render `stack` as `request` asks. `sources` holds the pixels of every
+    /// visible image layer by texture id (ACEScct, as produced by shade-io).
     ///
-    /// `dirty`: output-pixel rect that changed (e.g. brush stroke bounds). It is
-    /// snapped to the `PREVIEW_TILE_SIZE` grid and only that rect is encoded and read
-    /// back; `None` returns the full viewport.
-    pub async fn render_preview(
+    /// Uploads are kept by texture id and replaced when an id's pixel buffer
+    /// changes, so rendering the same sources again (an interactive preview)
+    /// uploads nothing. [`Self::trim_memory`] releases them.
+    pub async fn render(
         &self,
         stack: &LayerStack,
-        canvas_width: u32,
-        canvas_height: u32,
-        viewport: &PreviewViewport,
-        display: &ColorSpace,
-        quality: PreviewQuality,
-        dirty: Option<PixelRect>,
-    ) -> Result<PreviewPixels> {
-        for (_, entry) in stack.layers.iter().enumerate().filter(|(i, _)| stack.renders(*i)) {
-            if let Layer::Image { texture_id, .. } = &entry.layer {
-                if !self.preview_sources.borrow().contains_key(texture_id) {
-                    return Err(Error::MissingSource(*texture_id));
-                }
-            }
-        }
+        sources: &HashMap<TextureId, FloatImage>,
+        request: &RenderRequest,
+    ) -> Result<RenderOutput> {
+        let textures = self.source_textures(stack, sources)?;
         self.mask_textures
             .borrow_mut()
             .retain(|id, _| stack.masks.contains_key(id));
-        let rect = match dirty {
-            Some(rect) => rect.snap_to_tiles(viewport.width, viewport.height),
-            None => PixelRect {
-                x: 0,
-                y: 0,
-                width: viewport.width,
-                height: viewport.height,
-            },
+        let rect = match request.dirty {
+            Some(rect) => rect.snap_to_tiles(request.width, request.height),
+            None => PixelRect::full(request.width, request.height),
         };
-        let final_accum = self.render_stack_texture(
+        let accum = self.render_stack_texture(
             stack,
-            &|id| self.preview_sources.borrow().get(&id).cloned(),
-            canvas_width,
-            canvas_height,
-            viewport.width,
-            viewport.height,
-            Some(viewport.region.clone()),
-            quality,
+            &|id| textures.get(&id).cloned(),
+            request.canvas_width,
+            request.canvas_height,
+            request.width,
+            request.height,
+            request.region.clone(),
+            request.quality,
         )?;
+        let pixels = match &request.format {
+            OutputFormat::Rgba8Srgb => {
+                self.readback_work_texture_to_preview_u8(&accum, rect).await
+            }
+            OutputFormat::Bgra8Display(display) => {
+                self.encode_display(&accum, rect, display).await
+            }
+            OutputFormat::RgbaF16Linear(primaries) => {
+                let linear = self.apply_color_transform(
+                    &accum,
+                    ColorTransformUniform::acescct_to_linear(primaries),
+                );
+                self.readback_premultiplied_f16(&linear, rect).await
+            }
+            OutputFormat::RgbaF32AcesCct => self.readback_f32_bytes(&accum, rect).await,
+        };
+        self.ctx.release_work_texture(accum);
+        Ok(RenderOutput {
+            rect,
+            pixels: pixels?,
+        })
+    }
+
+    /// The textures of the image layers `stack` renders, uploading those not
+    /// cached yet.
+    fn source_textures(
+        &self,
+        stack: &LayerStack,
+        sources: &HashMap<TextureId, FloatImage>,
+    ) -> Result<HashMap<TextureId, Arc<wgpu::Texture>>> {
+        let mut textures = HashMap::new();
+        for (idx, entry) in stack.layers.iter().enumerate() {
+            let Layer::Image { texture_id, .. } = &entry.layer else {
+                continue;
+            };
+            if !stack.renders(idx) || textures.contains_key(texture_id) {
+                continue;
+            }
+            let image = sources
+                .get(texture_id)
+                .ok_or(Error::MissingSource(*texture_id))?;
+            let texture = self.texture_cache.get_or_upload(*texture_id, image, || {
+                self.upload_float_texture(
+                    &image.pixels,
+                    image.width,
+                    image.height,
+                    "source texture",
+                )
+            });
+            textures.insert(*texture_id, texture);
+        }
+        Ok(textures)
+    }
+
+    /// Encode `rect` of the ACEScct `accum` to display BGRA8 on the GPU.
+    async fn encode_display(
+        &self,
+        accum: &wgpu::Texture,
+        rect: PixelRect,
+        display: &ColorSpace,
+    ) -> Result<Vec<u8>> {
         let bytes = u64::from(rect.width) * u64::from(rect.height) * 4;
         let readback = match self.preview_readback.take() {
             Some(readback) if readback.capacity >= bytes => readback,
             _ => PreviewReadback::new(&self.ctx.device, bytes),
         };
-        self.preview_encode_pipeline.encode(
-            &self.ctx,
-            &final_accum,
-            rect,
-            display,
-            &readback,
-        );
-        self.ctx.release_work_texture(final_accum);
+        self.preview_encode_pipeline
+            .encode(&self.ctx, accum, rect, display, &readback);
         let slice = readback.map.slice(..bytes);
         let (tx, rx) = oneshot::channel();
         slice.map_async(MapMode::Read, move |result| {
@@ -571,7 +459,7 @@ impl Renderer {
         let bgra = slice.get_mapped_range().to_vec();
         readback.map.unmap();
         self.preview_readback.replace(Some(readback));
-        Ok(PreviewPixels { rect, bgra })
+        Ok(bgra)
     }
 
     /// Mask layer `idx` composites through: its own mask, its group's mask,
@@ -664,25 +552,8 @@ impl Renderer {
         texture
     }
 
-    fn cached_source_texture(
-        &self,
-        image_sources: &HashMap<TextureId, FloatImage>,
-        id: TextureId,
-    ) -> Option<Arc<wgpu::Texture>> {
-        let image = image_sources.get(&id)?;
-        Some(self.texture_cache.get_or_insert_with(
-            TextureCacheKey::from_image(id, image),
-            || {
-                self.upload_float_texture(
-                    &image.pixels,
-                    image.width,
-                    image.height,
-                    "cached image layer texture",
-                )
-            },
-        ))
-    }
-
+    /// The ACEScct accumulator [`Self::render`] reads back, at final quality.
+    #[cfg(test)]
     fn render_stack_preview_texture(
         &self,
         stack: &LayerStack,
@@ -691,11 +562,12 @@ impl Renderer {
         canvas_height: u32,
         target_width: u32,
         target_height: u32,
-        crop: Option<PreviewCrop>,
+        crop: Option<Region>,
     ) -> Result<wgpu::Texture> {
+        let textures = self.source_textures(stack, image_sources)?;
         self.render_stack_texture(
             stack,
-            &|id| self.cached_source_texture(image_sources, id),
+            &|id| textures.get(&id).cloned(),
             canvas_width,
             canvas_height,
             target_width,
@@ -713,7 +585,7 @@ impl Renderer {
         canvas_height: u32,
         target_width: u32,
         target_height: u32,
-        crop: Option<PreviewCrop>,
+        crop: Option<Region>,
         quality: PreviewQuality,
     ) -> Result<wgpu::Texture> {
         assert!(target_width > 0, "preview target_width must be > 0");
@@ -723,7 +595,7 @@ impl Renderer {
         // The output frame is the document's crop/canvas region (source-image
         // coordinates), independent of the viewport `crop` (the zoom window).
         let frame = stack.frame_or_full(canvas_width, canvas_height);
-        let post_crop_view = PreviewCrop {
+        let post_crop_view = Region {
             x: frame.x,
             y: frame.y,
             width: frame.width,
@@ -1032,8 +904,7 @@ impl Renderer {
                             Some((src_size, source_texture.clone(), preprocess_owned));
                         image_result
                     } else {
-                        // No source image: skip this layer.
-                        continue;
+                        unreachable!("source_textures resolves every rendered image layer");
                     }
                 }
                 (None, Layer::Adjustment { ops }) => {
@@ -1161,7 +1032,7 @@ impl Renderer {
         canvas_height: u32,
         target_width: u32,
         target_height: u32,
-        current_view: &PreviewCrop,
+        current_view: &Region,
     ) -> Result<Option<wgpu::Texture>> {
         // V1: build a fresh layout engine per call. Caching by `stack.generation`
         // is a follow-up; a poster with frequent edits will pay an FT/HB
@@ -1391,12 +1262,12 @@ impl Renderer {
         pool.bytes = 0;
     }
 
+    /// Read `rect` of an `INTERNAL_TEXTURE_FORMAT` texture back to the CPU,
+    /// decoding each row of texels with `decode_row`.
     async fn readback_texture<T, F>(
         &self,
         tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        unpadded_bytes_per_row: u32,
+        rect: PixelRect,
         label: &'static str,
         output_capacity: usize,
         mut decode_row: F,
@@ -1406,9 +1277,10 @@ impl Renderer {
     {
         let device = &self.ctx.device;
         let queue = &self.ctx.queue;
+        let unpadded_bytes_per_row = rect.width * 8;
         let padded_bytes_per_row =
             align_up(unpadded_bytes_per_row, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback_buffer_size = (padded_bytes_per_row * height) as u64;
+        let readback_buffer_size = (padded_bytes_per_row * rect.height) as u64;
         let readback_buffer = self.acquire_readback_buffer(readback_buffer_size, label);
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1418,7 +1290,11 @@ impl Renderer {
             ImageCopyTexture {
                 texture: tex,
                 mip_level: 0,
-                origin: Origin3d::ZERO,
+                origin: Origin3d {
+                    x: rect.x,
+                    y: rect.y,
+                    z: 0,
+                },
                 aspect: TextureAspect::All,
             },
             ImageCopyBuffer {
@@ -1426,12 +1302,12 @@ impl Renderer {
                 layout: ImageDataLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(height),
+                    rows_per_image: Some(rect.height),
                 },
             },
             Extent3d {
-                width,
-                height,
+                width: rect.width,
+                height: rect.height,
                 depth_or_array_layers: 1,
             },
         );
@@ -1447,7 +1323,7 @@ impl Renderer {
             .map_err(Error::Readback)?;
         let mapped = buffer_slice.get_mapped_range();
         let mut result = Vec::with_capacity(output_capacity);
-        for row in 0..height {
+        for row in 0..rect.height {
             let row_start = (row * padded_bytes_per_row) as usize;
             let row_end = row_start + unpadded_bytes_per_row as usize;
             decode_row(&mapped[row_start..row_end], &mut result);
@@ -1469,9 +1345,7 @@ impl Renderer {
         let alpha_lut = preview_alpha_u8_lut_from_f16();
         self.readback_texture(
             tex,
-            width,
-            height,
-            width * 8,
+            PixelRect::full(width, height),
             "readback f16 encoder",
             (width * height * 4) as usize,
             |row, rgba| {
@@ -1493,18 +1367,15 @@ impl Renderer {
     async fn readback_work_texture_to_preview_u8(
         &self,
         tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
+        rect: PixelRect,
     ) -> Result<Vec<u8>> {
         let srgb_lut = preview_srgb_lut();
         let alpha_lut = preview_alpha_u8_lut_from_f16();
         self.readback_texture(
             tex,
-            width,
-            height,
-            width * 8,
+            rect,
             "readback preview f16 encoder",
-            (width * height * 4) as usize,
+            (rect.width * rect.height * 4) as usize,
             |row, rgba| {
                 for pixel in row.chunks_exact(8) {
                     let r = u16::from_ne_bytes([pixel[0], pixel[1]]);
@@ -1527,27 +1398,70 @@ impl Renderer {
         .await
     }
 
+    /// Read back `rect` of a linear texture as premultiplied RGBA `f16` bytes.
+    async fn readback_premultiplied_f16(
+        &self,
+        tex: &wgpu::Texture,
+        rect: PixelRect,
+    ) -> Result<Vec<u8>> {
+        self.readback_texture(
+            tex,
+            rect,
+            "readback linear f16 encoder",
+            (rect.width * rect.height * 8) as usize,
+            |row, out| {
+                for pixel in row.chunks_exact(8) {
+                    let c = |i: usize| u16::from_ne_bytes([pixel[i], pixel[i + 1]]);
+                    let a = f16::from_bits(c(6)).to_f32();
+                    for i in [0, 2, 4] {
+                        let premultiplied = if a == 1.0 {
+                            c(i)
+                        } else {
+                            f16::from_f32(f16::from_bits(c(i)).to_f32() * a).to_bits()
+                        };
+                        out.extend_from_slice(&premultiplied.to_ne_bytes());
+                    }
+                    out.extend_from_slice(&c(6).to_ne_bytes());
+                }
+            },
+        )
+        .await
+    }
+
+    /// Read back `rect` of a work texture as RGBA `f32` bytes.
+    async fn readback_f32_bytes(
+        &self,
+        tex: &wgpu::Texture,
+        rect: PixelRect,
+    ) -> Result<Vec<u8>> {
+        self.readback_texture(
+            tex,
+            rect,
+            "readback float encoder",
+            (rect.width * rect.height * 16) as usize,
+            |row, out| {
+                for chunk in row.chunks_exact(2) {
+                    let bits = u16::from_ne_bytes([chunk[0], chunk[1]]);
+                    out.extend_from_slice(&f16::from_bits(bits).to_f32().to_ne_bytes());
+                }
+            },
+        )
+        .await
+    }
+
     async fn readback_work_texture_to_f32(
         &self,
         tex: &wgpu::Texture,
         width: u32,
         height: u32,
     ) -> Result<Vec<f32>> {
-        self.readback_texture(
-            tex,
-            width,
-            height,
-            width * 8,
-            "readback float encoder",
-            (width * height * 4) as usize,
-            |row, rgba| {
-                for chunk in row.chunks_exact(2) {
-                    let bits = u16::from_ne_bytes([chunk[0], chunk[1]]);
-                    rgba.push(f16::from_bits(bits).to_f32());
-                }
-            },
-        )
-        .await
+        let bytes = self
+            .readback_f32_bytes(tex, PixelRect::full(width, height))
+            .await?;
+        Ok(bytes
+            .chunks_exact(4)
+            .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+            .collect())
     }
 }
 
@@ -1571,15 +1485,15 @@ fn trim_readback_buffer_pool(pool: &mut ReadbackBufferPool) {
 }
 
 fn normalize_preview_crop(
-    crop: Option<PreviewCrop>,
+    crop: Option<Region>,
     canvas_width: u32,
     canvas_height: u32,
-) -> PreviewCrop {
+) -> Region {
     // The viewport window may extend beyond the source image (negative origin or
     // dimensions past the canvas) to support an expanded frame / canvas. Areas
     // outside the source are sampled as transparent, so only a positive extent is
     // enforced here — no clamping to canvas bounds.
-    let mut crop = crop.unwrap_or(PreviewCrop {
+    let mut crop = crop.unwrap_or(Region {
         x: 0.0,
         y: 0.0,
         width: canvas_width as f32,
@@ -1612,7 +1526,7 @@ fn texture_to_reference_effect_space(
 }
 
 fn preview_effect_space(
-    view: &PreviewCrop,
+    view: &Region,
     output_width: u32,
     output_height: u32,
     reference_width: u32,
@@ -1629,8 +1543,8 @@ fn preview_effect_space(
 }
 
 fn view_uv_mapping(
-    sampled_view: &PreviewCrop,
-    frame_view: &PreviewCrop,
+    sampled_view: &Region,
+    frame_view: &Region,
 ) -> ((f32, f32), (f32, f32)) {
     assert!(frame_view.width > 0.0, "frame_view.width must be > 0");
     assert!(frame_view.height > 0.0, "frame_view.height must be > 0");
@@ -1755,7 +1669,7 @@ fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
 mod tests {
     use super::{
         acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, normalize_preview_crop,
-        view_uv_mapping, FloatImage, PreviewCrop, Renderer,
+        view_uv_mapping, FloatImage, Region, Renderer,
     };
     use shade_lib::{
         AdjustmentOp, ColorSpace, Frame, GlowParams, LayerStack, MaskData, TextureId,
@@ -1767,7 +1681,7 @@ mod tests {
     #[test]
     fn normalize_preview_crop_allows_out_of_bounds() {
         let crop = normalize_preview_crop(
-            Some(PreviewCrop {
+            Some(Region {
                 x: -50.0,
                 y: 90.0,
                 width: 400.0,
@@ -1785,13 +1699,13 @@ mod tests {
 
     #[test]
     fn view_uv_mapping_uses_post_crop_frame_not_preview_tile() {
-        let sampled_view = PreviewCrop {
+        let sampled_view = Region {
             x: 3.0,
             y: 4.0,
             width: 2.0,
             height: 3.0,
         };
-        let frame_view = PreviewCrop {
+        let frame_view = Region {
             x: 2.0,
             y: 2.0,
             width: 8.0,
@@ -2005,7 +1919,7 @@ mod tests {
                 2,
                 2,
                 2,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 2.0,
                     y: 0.0,
                     width: 2.0,
@@ -2083,7 +1997,7 @@ mod tests {
                 4,
                 2,
                 4,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 2.0,
                     y: 0.0,
                     width: 2.0,
@@ -2130,7 +2044,7 @@ mod tests {
                 4,
                 2,
                 2,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 2.0,
                     y: 0.0,
                     width: 2.0,
@@ -2226,7 +2140,7 @@ mod tests {
                 4,
                 8,
                 8,
-                Some(PreviewCrop {
+                Some(Region {
                     x: -2.0,
                     y: -2.0,
                     width: 8.0,
@@ -2530,7 +2444,7 @@ mod tests {
             },
         );
 
-        let crop = PreviewCrop {
+        let crop = Region {
             x: 4.0,
             y: 3.0,
             width: 8.0,
@@ -2622,7 +2536,7 @@ mod tests {
             },
         );
 
-        let crop = PreviewCrop {
+        let crop = Region {
             x: 4.0,
             y: 3.0,
             width: 8.0,
@@ -2727,7 +2641,7 @@ mod tests {
                 16,
                 8,
                 6,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 4.0,
                     y: 3.0,
                     width: 8.0,
@@ -2748,7 +2662,7 @@ mod tests {
                 16,
                 4,
                 3,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 5.0,
                     y: 4.0,
                     width: 4.0,
@@ -2825,7 +2739,7 @@ mod tests {
                 8,
                 4,
                 4,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 2.0,
                     y: 2.0,
                     width: 4.0,
@@ -2846,7 +2760,7 @@ mod tests {
                 8,
                 2,
                 2,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 3.0,
                     y: 3.0,
                     width: 2.0,
@@ -2923,7 +2837,7 @@ mod tests {
             },
         );
 
-        let crop = PreviewCrop {
+        let crop = Region {
             x: 4.0,
             y: 3.0,
             width: 8.0,
@@ -3024,7 +2938,7 @@ mod tests {
                 2,
                 4,
                 2,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 4.0,
                     y: 0.0,
                     width: 4.0,
@@ -3047,7 +2961,7 @@ mod tests {
                 2,
                 2,
                 2,
-                Some(PreviewCrop {
+                Some(Region {
                     x: 4.0,
                     y: 0.0,
                     width: 4.0,

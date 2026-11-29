@@ -6,8 +6,8 @@ use crate::native::events::{
     AppHost, PreviewFrame,
 };
 use shade_lib::{
-    ColorSpace, FloatImage, LayerStack, PixelRect, PreviewCrop as GpuPreviewCrop,
-    PreviewQuality, PreviewViewport, Renderer,
+    ColorSpace, FloatImage, LayerStack, OutputFormat, PixelRect, PreviewQuality, Region,
+    RenderRequest, Renderer,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,51 +44,12 @@ pub struct ThumbnailRenderJob {
     pub response: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
 }
 
-/// Sources uploaded for `Renderer::render_preview`, keyed by texture id with
-/// the pixel buffer they were uploaded from.
-pub type ResidentSources = HashMap<shade_lib::TextureId, Arc<[f32]>>;
-
-/// Make the renderer's resident preview sources match `sources`: upload new or
-/// replaced images, evict ones no longer referenced.
-pub fn sync_resident_sources(
-    renderer: &Renderer,
-    resident: &mut ResidentSources,
-    sources: &HashMap<shade_lib::TextureId, FloatImage>,
-) {
-    resident.retain(|id, pixels| {
-        let keep = sources
-            .get(id)
-            .is_some_and(|image| Arc::ptr_eq(&image.pixels, pixels));
-        if !keep {
-            renderer.remove_preview_source(*id);
-        }
-        keep
-    });
-    for (id, image) in sources {
-        if !resident.contains_key(id) {
-            renderer.set_preview_source(*id, image);
-            resident.insert(*id, image.pixels.clone());
-        }
-    }
-}
-
-pub fn gpu_crop(crop: &PreviewCrop) -> GpuPreviewCrop {
-    GpuPreviewCrop {
-        x: crop.x,
-        y: crop.y,
-        width: crop.width,
-        height: crop.height,
-    }
-}
-
-/// Render one viewport preview to sRGB BGRA8 from the resident sources.
-/// Returns the pixels and, when only part of the output was rendered
-/// (`dirty`), the rect they cover.
+/// Render one viewport preview to sRGB BGRA8. Returns the pixels and, when
+/// only part of the output was rendered (`dirty`), the rect they cover.
 #[allow(clippy::too_many_arguments)]
 pub fn render_viewport_pixels(
     runtime: &tokio::runtime::Runtime,
     renderer: &Renderer,
-    resident: &mut ResidentSources,
     stack: &LayerStack,
     sources: &HashMap<shade_lib::TextureId, FloatImage>,
     canvas_width: u32,
@@ -97,34 +58,54 @@ pub fn render_viewport_pixels(
     request: &PreviewRenderRequest,
     dirty: Option<PixelRect>,
 ) -> Result<(Vec<u8>, Option<PixelRect>), String> {
-    let crop = gpu_crop(
-        request
-            .crop
-            .as_ref()
-            .expect("viewport preview jobs always carry a crop"),
-    );
+    let region = request
+        .crop
+        .clone()
+        .expect("viewport preview jobs always carry a crop");
     let (width, height) = (request.target_width, request.target_height);
-    sync_resident_sources(renderer, resident, sources);
     runtime
-        .block_on(renderer.render_preview(
+        .block_on(renderer.render(
             stack,
-            canvas_width,
-            canvas_height,
-            &PreviewViewport {
-                region: crop,
+            sources,
+            &RenderRequest {
+                canvas_width,
+                canvas_height,
+                region: Some(region),
                 width,
                 height,
+                quality,
+                dirty,
+                format: OutputFormat::Bgra8Display(ColorSpace::Srgb),
             },
-            &ColorSpace::Srgb,
-            quality,
-            dirty,
         ))
-        .map(|pixels| {
-            let rect = pixels.rect;
+        .map(|output| {
+            let rect = output.rect;
             let full = rect.width == width && rect.height == height;
             let dirty = (!full).then_some(rect);
-            (pixels.bgra, dirty)
+            (output.pixels, dirty)
         })
+        .map_err(|e| e.to_string())
+}
+
+/// Render an export or thumbnail to sRGB RGBA8.
+pub fn render_rgba8(
+    runtime: &tokio::runtime::Runtime,
+    renderer: &Renderer,
+    stack: &LayerStack,
+    sources: &HashMap<shade_lib::TextureId, FloatImage>,
+    canvas_width: u32,
+    canvas_height: u32,
+    request: &PreviewRenderRequest,
+) -> Result<Vec<u8>, String> {
+    let request = RenderRequest {
+        region: request.crop.clone(),
+        width: request.target_width,
+        height: request.target_height,
+        ..RenderRequest::full(canvas_width, canvas_height)
+    };
+    runtime
+        .block_on(renderer.render(stack, sources, &request))
+        .map(|output| output.pixels)
         .map_err(|e| e.to_string())
 }
 
@@ -185,7 +166,6 @@ pub fn spawn_render_worker(
             let renderer = runtime
                 .block_on(Renderer::new())
                 .expect("render worker: Renderer::new() failed");
-            let mut resident = ResidentSources::new();
             let mut deferred = std::collections::VecDeque::<RenderJob>::new();
             loop {
                 let job = match deferred.pop_front() {
@@ -233,7 +213,6 @@ pub fn spawn_render_worker(
                                 render_viewport_pixels(
                                     &runtime,
                                     &renderer,
-                                    &mut resident,
                                     &stack,
                                     sources.as_ref(),
                                     canvas_width,
@@ -278,17 +257,15 @@ pub fn spawn_render_worker(
                     } => {
                         let result =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                runtime
-                                    .block_on(renderer.render_stack_preview(
-                                        &stack,
-                                        sources.as_ref(),
-                                        canvas_width,
-                                        canvas_height,
-                                        request.target_width,
-                                        request.target_height,
-                                        request.crop.as_ref().map(gpu_crop),
-                                    ))
-                                    .map_err(|e| e.to_string())
+                                render_rgba8(
+                                    &runtime,
+                                    &renderer,
+                                    &stack,
+                                    sources.as_ref(),
+                                    canvas_width,
+                                    canvas_height,
+                                    &request,
+                                )
                             }))
                             .unwrap_or_else(|e| {
                                 Err(shade_io::image_loader::panic_payload_message(e))
@@ -316,22 +293,15 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
                 let result = match &renderer {
                     Ok(renderer) => {
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            runtime
-                                .block_on(renderer.render_stack_preview(
-                                    &job.stack,
-                                    job.sources.as_ref(),
-                                    job.canvas_width,
-                                    job.canvas_height,
-                                    job.request.target_width,
-                                    job.request.target_height,
-                                    job.request.crop.map(|crop| GpuPreviewCrop {
-                                        x: crop.x,
-                                        y: crop.y,
-                                        width: crop.width,
-                                        height: crop.height,
-                                    }),
-                                ))
-                                .map_err(|e| e.to_string())
+                            render_rgba8(
+                                &runtime,
+                                renderer,
+                                &job.stack,
+                                job.sources.as_ref(),
+                                job.canvas_width,
+                                job.canvas_height,
+                                &job.request,
+                            )
                                 .and_then(|pixels| {
                                     encode_jpeg_thumbnail(
                                         pixels,
@@ -348,25 +318,19 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
                 };
                 let _ = job.response.send(result);
                 if let Ok(renderer) = &renderer {
-                    renderer.clear_image_cache();
+                    // Each job renders other sources: release them.
+                    renderer.trim_memory();
                 }
             }
         })
         .expect("failed to spawn thumbnail render worker thread");
     sender
 }
-#[derive(Clone, PartialEq, Debug)]
-pub struct PreviewCrop {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-}
 #[derive(Clone, Debug)]
 pub struct PreviewRenderRequest {
     pub target_width: u32,
     pub target_height: u32,
-    pub crop: Option<PreviewCrop>,
+    pub crop: Option<Region>,
     pub ignore_frame: Option<bool>,
 }
 pub fn export_dimension(value: f32, axis: &str) -> Result<u32, String> {
@@ -384,7 +348,7 @@ pub fn export_render_request(
     canvas_width: u32,
     canvas_height: u32,
 ) -> Result<PreviewRenderRequest, String> {
-    let crop = stack.frame.map(|frame| PreviewCrop {
+    let crop = stack.frame.map(|frame| Region {
         x: frame.x,
         y: frame.y,
         width: frame.width,

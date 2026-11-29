@@ -1,7 +1,7 @@
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseParams,
-    FloatImage, GlowParams, GrainParams, HslParams, LayerStack, Renderer, SharpenParams,
-    ToneParams, VignetteParams,
+    FloatImage, GlowParams, GrainParams, HslParams, LayerStack, RenderRequest, Renderer,
+    SharpenParams, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -215,18 +215,16 @@ async fn render_case(
     let mut sources = HashMap::new();
     sources.insert(texture_id, image.clone());
 
+    let request = RenderRequest {
+        width: target_width,
+        height: target_height,
+        ..RenderRequest::full(image.width, image.height)
+    };
     let bytes = renderer
-        .render_stack_preview(
-            &stack,
-            &sources,
-            image.width,
-            image.height,
-            target_width,
-            target_height,
-            None,
-        )
+        .render(&stack, &sources, &request)
         .await
-        .expect("preview render failed");
+        .expect("preview render failed")
+        .pixels;
     (bytes, target_width, target_height)
 }
 

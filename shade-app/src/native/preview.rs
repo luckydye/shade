@@ -10,8 +10,8 @@
 //! work that hasn't started yet. Hosts discard stale frames by `generation`.
 
 use crate::native::app::App;
-use shade_lib::{PixelRect, PreviewQuality};
-use crate::native::render::{PreviewCrop, PreviewRenderRequest, RenderJob};
+use shade_lib::{PixelRect, PreviewQuality, Region};
+use crate::native::render::{PreviewRenderRequest, RenderJob};
 
 #[derive(Clone, Debug)]
 pub struct PreviewCropMessage {
@@ -54,7 +54,7 @@ impl App {
             let request = PreviewRenderRequest {
                 target_width: viewport.target_width.max(1),
                 target_height: viewport.target_height.max(1),
-                crop: Some(PreviewCrop {
+                crop: Some(Region {
                     x: viewport.crop.x as f32,
                     y: viewport.crop.y as f32,
                     width: viewport.crop.width as f32,

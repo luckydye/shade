@@ -1,7 +1,7 @@
 use shade_lib::{
     AdjustmentOp, ColorParams, DenoiseParams, FloatImage, Frame, GlowParams, GrainParams,
-    HslParams, LayerStack, PreviewCrop, Renderer, RendererMemoryStats, SharpenParams,
-    TextureId, ToneParams, VignetteParams,
+    HslParams, LayerStack, Region, RenderRequest, Renderer, RendererMemoryStats,
+    SharpenParams, TextureId, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -19,6 +19,16 @@ fn main() -> anyhow::Result<()> {
     runtime.block_on(run())
 }
 
+/// `region` of the source canvas at `width`×`height`, as sRGB RGBA8.
+fn preview_request(width: u32, height: u32, region: Option<Region>) -> RenderRequest {
+    RenderRequest {
+        region,
+        width,
+        height,
+        ..RenderRequest::full(SOURCE_WIDTH, SOURCE_HEIGHT)
+    }
+}
+
 async fn run() -> anyhow::Result<()> {
     let renderer = Renderer::new().await?;
     let sources = make_sources();
@@ -29,23 +39,16 @@ async fn run() -> anyhow::Result<()> {
     for i in 0..9u32 {
         let texture_id = 1 + u64::from(i % 3);
         let stack = image_edit_stack(texture_id, i as f32 * 0.17);
-        let crop = Some(PreviewCrop {
+        let crop = Some(Region {
             x: 80.0 * (i % 4) as f32,
             y: 45.0 * (i % 5) as f32,
             width: SOURCE_WIDTH as f32 - 260.0,
             height: SOURCE_HEIGHT as f32 - 160.0,
         });
         let pixels = renderer
-            .render_stack_preview(
-                &stack,
-                &sources,
-                SOURCE_WIDTH,
-                SOURCE_HEIGHT,
-                PREVIEW_WIDTH,
-                PREVIEW_HEIGHT,
-                crop,
-            )
-            .await?;
+            .render(&stack, &sources, &preview_request(PREVIEW_WIDTH, PREVIEW_HEIGHT, crop))
+            .await?
+            .pixels;
         checksum ^= black_box(pixels.len());
     }
     report(
@@ -59,16 +62,9 @@ async fn run() -> anyhow::Result<()> {
     for i in 0..24u32 {
         let stack = slider_stack(1, i as f32);
         let pixels = renderer
-            .render_stack_preview(
-                &stack,
-                &sources,
-                SOURCE_WIDTH,
-                SOURCE_HEIGHT,
-                PREVIEW_WIDTH,
-                PREVIEW_HEIGHT,
-                None,
-            )
-            .await?;
+            .render(&stack, &sources, &preview_request(PREVIEW_WIDTH, PREVIEW_HEIGHT, None))
+            .await?
+            .pixels;
         checksum ^= black_box(pixels[i as usize % pixels.len()] as usize);
     }
     report(
@@ -82,21 +78,22 @@ async fn run() -> anyhow::Result<()> {
     for i in 0..8u32 {
         let stack = crop_stack(2, i as f32);
         let pixels = renderer
-            .render_stack_preview(
+            .render(
                 &stack,
                 &sources,
-                SOURCE_WIDTH,
-                SOURCE_HEIGHT,
-                1400 - (i % 3) * 180,
-                900 - (i % 3) * 120,
-                Some(PreviewCrop {
-                    x: 120.0 + i as f32 * 17.0,
-                    y: 80.0 + i as f32 * 11.0,
-                    width: 1100.0,
-                    height: 760.0,
-                }),
+                &preview_request(
+                    1400 - (i % 3) * 180,
+                    900 - (i % 3) * 120,
+                    Some(Region {
+                        x: 120.0 + i as f32 * 17.0,
+                        y: 80.0 + i as f32 * 11.0,
+                        width: 1100.0,
+                        height: 760.0,
+                    }),
+                ),
             )
-            .await?;
+            .await?
+            .pixels;
         checksum ^= black_box(pixels.len());
     }
     report(
@@ -110,8 +107,9 @@ async fn run() -> anyhow::Result<()> {
     for texture_id in [1, 3] {
         let stack = export_stack(texture_id);
         let pixels = renderer
-            .render_stack(&stack, &sources, SOURCE_WIDTH, SOURCE_HEIGHT)
-            .await?;
+            .render(&stack, &sources, &RenderRequest::full(SOURCE_WIDTH, SOURCE_HEIGHT))
+            .await?
+            .pixels;
         checksum ^= black_box(pixels.len());
     }
     report(

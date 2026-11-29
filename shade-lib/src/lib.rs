@@ -7,14 +7,15 @@
 //!   [`document::Edit`]s, with undo, and saves it as [`document::EditData`].
 //! - **Pixels**: [`FloatImage`] is RGBA `f32` in the ACEScct working space.
 //!   Convert with [`to_acescct_f32`] / [`from_acescct_f32`].
-//! - **Rendering**: [`Renderer::render_stack`] renders the whole canvas;
-//!   [`Renderer::render_preview`] renders a viewport from GPU-resident sources
-//!   (see [`Renderer::set_preview_source`]) for interactive editing.
+//! - **Rendering**: [`Renderer::render`] renders a [`RenderRequest`]: a region
+//!   of the canvas, at an output size and quality, in an [`OutputFormat`].
+//!   The renderer keeps the sources it uploaded, so rendering the same
+//!   sources again (an interactive preview) uploads only what changed.
 //!
 //! ```no_run
 //! use shade_lib::{
-//!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, LayerStack, Renderer,
-//!     ToneParams,
+//!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, LayerStack, RenderRequest,
+//!     Renderer, ToneParams,
 //! };
 //! use std::collections::HashMap;
 //!
@@ -32,7 +33,10 @@
 //!
 //! let renderer = Renderer::new().await?;
 //! let sources = HashMap::from([(1, image)]);
-//! let srgb_rgba8 = renderer.render_stack(&stack, &sources, width, height).await?;
+//! let srgb_rgba8 = renderer
+//!     .render(&stack, &sources, &RenderRequest::full(width, height))
+//!     .await?
+//!     .pixels;
 //! # Ok(())
 //! # }
 //! ```
@@ -81,8 +85,10 @@ pub use color::{
 pub(crate) use context::GpuContext;
 pub use error::Error;
 pub(crate) use pipeline::TonePipeline;
-pub use preview::{PixelRect, PreviewPixels, PreviewQuality, PreviewViewport};
-pub use renderer::{PreviewCrop, Renderer, RendererMemoryStats};
+pub use preview::{
+    OutputFormat, PixelRect, PreviewQuality, Region, RenderOutput, RenderRequest,
+};
+pub use renderer::{Renderer, RendererMemoryStats};
 #[cfg(not(target_arch = "wasm32"))]
 pub use text::DEFAULT_FONT_BYTES;
 pub use text::{

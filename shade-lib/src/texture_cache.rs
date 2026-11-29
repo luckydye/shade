@@ -1,46 +1,30 @@
 use std::cell::RefCell;
-use std::collections::{hash_map::DefaultHasher, HashMap, VecDeque};
-use std::hash::Hasher;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use wgpu::Texture;
 
-use crate::{context::work_texture_bytes, FloatImage};
+use crate::{context::work_texture_bytes, FloatImage, TextureId};
 
 const TEXTURE_CACHE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct TextureCacheKey {
-    pub texture_id: u64,
-    pub width: u32,
-    pub height: u32,
-    pub pixels_hash: u64,
-    pub pixels_len: usize,
-}
-
-impl TextureCacheKey {
-    pub fn from_image(texture_id: u64, image: &FloatImage) -> Self {
-        Self {
-            texture_id,
-            width: image.width,
-            height: image.height,
-            pixels_hash: hash_f32_pixels(image.pixels.as_ref()),
-            pixels_len: image.pixels.len(),
-        }
-    }
-}
-
 pub struct TextureCacheEntry {
+    /// The pixels the texture was uploaded from. Holding the `Arc` makes every
+    /// later `Arc::make_mut` on them reallocate, so pointer identity is a
+    /// reliable version check (and the address cannot be reused).
+    pub pixels: Arc<[f32]>,
     pub texture: Arc<Texture>,
     pub bytes: u64,
 }
 
 pub struct TextureCacheState {
-    pub map: HashMap<TextureCacheKey, TextureCacheEntry>,
-    pub lru: VecDeque<TextureCacheKey>,
+    pub map: HashMap<TextureId, TextureCacheEntry>,
+    /// Least recently used first.
+    pub lru: VecDeque<TextureId>,
     pub bytes: u64,
 }
 
-/// Caches GPU textures keyed by image identity and pixel contents.
+/// GPU textures of layer sources by texture id, uploaded again only when the
+/// id's pixels change. Evicts the least recently used beyond a byte budget.
 pub struct TextureCache {
     pub state: RefCell<TextureCacheState>,
 }
@@ -56,33 +40,39 @@ impl TextureCache {
         }
     }
 
-    /// Returns a cached texture for `key`, or creates and caches it.
-    pub fn get_or_insert_with(
+    /// The texture of `image` under `id`, created with `upload` when the id is
+    /// new or its pixels changed.
+    pub fn get_or_upload(
         &self,
-        key: TextureCacheKey,
-        create: impl FnOnce() -> Texture,
+        id: TextureId,
+        image: &FloatImage,
+        upload: impl FnOnce() -> Texture,
     ) -> Arc<Texture> {
         let mut state = self.state.borrow_mut();
-        if let Some(entry) = state.map.get(&key) {
-            let texture = entry.texture.clone();
-            if let Some(position) =
-                state.lru.iter().position(|candidate| candidate == &key)
-            {
-                state.lru.remove(position);
-            }
-            state.lru.push_back(key);
-            return texture;
+        if let Some(position) = state.lru.iter().position(|&candidate| candidate == id) {
+            state.lru.remove(position);
         }
-        let texture = Arc::new(create());
-        let bytes = work_texture_bytes(key.width, key.height);
+        if let Some(entry) = state.map.get(&id) {
+            if Arc::ptr_eq(&entry.pixels, &image.pixels) {
+                let texture = entry.texture.clone();
+                state.lru.push_back(id);
+                return texture;
+            }
+        }
+        if let Some(stale) = state.map.remove(&id) {
+            state.bytes -= stale.bytes;
+        }
+        let texture = Arc::new(upload());
+        let bytes = work_texture_bytes(image.width, image.height);
         if bytes > TEXTURE_CACHE_BUDGET_BYTES {
             return texture;
         }
         state.bytes += bytes;
-        state.lru.push_back(key);
+        state.lru.push_back(id);
         state.map.insert(
-            key,
+            id,
             TextureCacheEntry {
+                pixels: image.pixels.clone(),
                 texture: texture.clone(),
                 bytes,
             },
@@ -100,27 +90,15 @@ impl TextureCache {
     }
 }
 
-impl Default for TextureCache {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-pub fn hash_f32_pixels(pixels: &[f32]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    hasher.write(bytemuck::cast_slice(pixels));
-    hasher.finish()
-}
-
 pub fn trim_texture_cache(state: &mut TextureCacheState) {
     while state.bytes > TEXTURE_CACHE_BUDGET_BYTES {
-        let key = state
+        let id = state
             .lru
             .pop_front()
             .expect("texture cache lru must contain evictable texture");
         let entry = state
             .map
-            .remove(&key)
+            .remove(&id)
             .expect("texture cache lru entry must exist in map");
         state.bytes -= entry.bytes;
     }

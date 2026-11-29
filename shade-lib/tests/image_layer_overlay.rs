@@ -3,7 +3,8 @@
 //! below: the added image and the base image around it.
 
 use shade_lib::{
-    AdjustmentOp, AffineTransform, FloatImage, LayerStack, Renderer, TextureId, ToneParams,
+    AdjustmentOp, AffineTransform, FloatImage, LayerStack, RenderRequest, Renderer,
+    TextureId, ToneParams,
 };
 use std::collections::HashMap;
 
@@ -72,9 +73,10 @@ async fn render(
     sources: &HashMap<TextureId, FloatImage>,
 ) -> Vec<u8> {
     renderer
-        .render_stack_preview(stack, sources, SIZE, SIZE, SIZE, SIZE, None)
+        .render(stack, sources, &RenderRequest::full(SIZE, SIZE))
         .await
         .expect("render image layers")
+        .pixels
 }
 
 const INSIDE: (u32, u32) = (8, 8);
@@ -140,9 +142,10 @@ async fn adjustment_above_an_added_image_applies_to_both_images() {
         let renderer = &renderer;
         async move {
             renderer
-                .render_stack_preview(&stack, &sources, SIZE, SIZE, SIZE, SIZE, None)
+                .render(&stack, &sources, &RenderRequest::full(SIZE, SIZE))
                 .await
                 .expect("render image layers")
+                .pixels
         }
     };
 

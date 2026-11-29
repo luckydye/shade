@@ -1,7 +1,7 @@
 use crate::{
     color_transform::ColorTransformUniform, context::create_upload_buffer, GpuContext,
 };
-use shade_lib::ColorSpace;
+use shade_lib::{ColorMatrix3x3, ColorSpace};
 use wgpu::*;
 
 const SHADER: &str = include_str!("../shaders/preview_encode.wgsl");
@@ -9,13 +9,86 @@ const SHADER: &str = include_str!("../shaders/preview_encode.wgsl");
 /// Edge length of the tile grid dirty rects are snapped to.
 pub const PREVIEW_TILE_SIZE: u32 = 512;
 
-/// What the interactive preview shows: a region of the canvas (source-image
-/// coordinates) rendered at `width`×`height` device pixels.
-#[derive(Clone, Debug)]
-pub struct PreviewViewport {
-    pub region: crate::PreviewCrop,
+/// A region of the canvas, in source-image pixel coordinates. May extend
+/// beyond the canvas; the area outside renders transparent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// What [`crate::Renderer::render`] renders: `region` of the canvas at
+/// `width`×`height` output pixels, in `format`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderRequest {
+    /// Size of the canvas (the base image) the stack's coordinates refer to.
+    pub canvas_width: u32,
+    pub canvas_height: u32,
+    /// The part of the canvas to render. `None`: the whole canvas.
+    pub region: Option<Region>,
+    /// Output size in pixels.
     pub width: u32,
     pub height: u32,
+    pub quality: PreviewQuality,
+    /// Output rect that changed (e.g. brush stroke bounds). It is snapped to
+    /// the `PREVIEW_TILE_SIZE` grid and only that rect is returned. `None`:
+    /// the whole output.
+    pub dirty: Option<PixelRect>,
+    pub format: OutputFormat,
+}
+
+impl RenderRequest {
+    /// The whole canvas at its own size, at final quality, as sRGB RGBA8.
+    pub fn full(canvas_width: u32, canvas_height: u32) -> Self {
+        Self {
+            canvas_width,
+            canvas_height,
+            region: None,
+            width: canvas_width,
+            height: canvas_height,
+            quality: PreviewQuality::Final,
+            dirty: None,
+            format: OutputFormat::Rgba8Srgb,
+        }
+    }
+}
+
+/// Pixel format of a [`RenderOutput`]. Every format is tightly packed, in
+/// native byte order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OutputFormat {
+    /// RGBA8, sRGB-encoded, straight alpha.
+    Rgba8Srgb,
+    /// BGRA8 encoded for display in `ColorSpace::Srgb` or
+    /// `ColorSpace::DisplayP3`, straight alpha. Encoded on the GPU; the
+    /// format for interactive previews.
+    Bgra8Display(ColorSpace),
+    /// RGBA half floats (`f16` bits) in linear light, premultiplied alpha,
+    /// unclamped. The matrix takes linear AP1 to the output primaries, e.g.
+    /// [`ColorMatrix3x3::AP1_TO_DISPLAY_P3`].
+    RgbaF16Linear(ColorMatrix3x3),
+    /// RGBA `f32` in the ACEScct working space, straight alpha. Convert with
+    /// [`crate::from_acescct_f32`].
+    RgbaF32AcesCct,
+}
+
+impl OutputFormat {
+    pub fn bytes_per_pixel(&self) -> u32 {
+        match self {
+            OutputFormat::Rgba8Srgb | OutputFormat::Bgra8Display(_) => 4,
+            OutputFormat::RgbaF16Linear(_) => 8,
+            OutputFormat::RgbaF32AcesCct => 16,
+        }
+    }
+}
+
+/// Rendered pixels of `rect` of the output, in the requested
+/// [`OutputFormat`], with a stride of `rect.width * bytes_per_pixel`.
+pub struct RenderOutput {
+    pub rect: PixelRect,
+    pub pixels: Vec<u8>,
 }
 
 /// `Interactive` runs every op at output resolution. `Final` pre-applies the
@@ -37,6 +110,16 @@ pub struct PixelRect {
 }
 
 impl PixelRect {
+    /// All of a `width`×`height` output.
+    pub fn full(width: u32, height: u32) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
     /// The smallest rect containing both.
     pub fn union(self, other: Self) -> Self {
         let x = self.x.min(other.x);
@@ -77,13 +160,6 @@ impl PixelRect {
             height: y1 - y0,
         }
     }
-}
-
-/// Display-encoded preview pixels for `rect` of the viewport output.
-/// `bgra` is tightly packed BGRA8 (straight alpha), stride `rect.width * 4`.
-pub struct PreviewPixels {
-    pub rect: PixelRect,
-    pub bgra: Vec<u8>,
 }
 
 #[repr(C)]

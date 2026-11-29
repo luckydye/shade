@@ -2,8 +2,8 @@
 //! applied region. Exercises the composite shader's mask flags end to end.
 
 use shade_lib::{
-    AdjustmentOp, FloatImage, LayerStack, MaskData, MaskParams, Renderer, TextureId,
-    ToneParams,
+    AdjustmentOp, FloatImage, LayerStack, MaskData, MaskParams, RenderRequest, Renderer,
+    TextureId, ToneParams,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -66,9 +66,10 @@ async fn inverted_mask_flips_the_adjusted_region() {
         let stack = stack.clone();
         async move {
             renderer
-                .render_stack_preview(&stack, &sources, SIZE, SIZE, SIZE, SIZE, None)
+                .render(&stack, &sources, &RenderRequest::full(SIZE, SIZE))
                 .await
                 .expect("render masked adjustment")
+                .pixels
         }
     };
 

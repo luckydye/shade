@@ -12,8 +12,8 @@ pub enum Error {
     RequestDevice(wgpu::RequestDeviceError),
     /// Reading rendered pixels back from the GPU failed.
     Readback(wgpu::BufferAsyncError),
-    /// An image layer's source was not uploaded with
-    /// [`crate::Renderer::set_preview_source`].
+    /// A visible image layer's texture id is not among the sources passed to
+    /// [`crate::Renderer::render`].
     MissingSource(TextureId),
     /// A text layer references a font that is not registered on the stack.
     MissingFont(FontId),
@@ -32,7 +32,7 @@ impl fmt::Display for Error {
             Error::NoAdapter => write!(f, "no suitable GPU adapter found"),
             Error::RequestDevice(e) => write!(f, "GPU device request failed: {e}"),
             Error::Readback(e) => write!(f, "GPU readback failed: {e}"),
-            Error::MissingSource(id) => write!(f, "image source {id} was not uploaded"),
+            Error::MissingSource(id) => write!(f, "image source {id} is missing"),
             Error::MissingFont(id) => write!(f, "font {id} is not registered"),
             Error::Font(reason) => write!(f, "font error: {reason}"),
             Error::InvalidMask(reason) => write!(f, "invalid mask: {reason}"),

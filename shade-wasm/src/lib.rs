@@ -9,7 +9,7 @@ use shade_io::{fingerprint_from_bytes, load_image_bytes_f32_with_info};
 use shade_lib::crop::{self, CropAspectRatioPreset, FrameResizeHandle};
 use shade_lib::curve::{self, ControlPoint, CurveRange};
 use shade_lib::geometry::FrameRect;
-use shade_lib::{PreviewCrop, Renderer};
+use shade_lib::{Region, RenderRequest, Renderer};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -204,7 +204,7 @@ pub fn load_image_encoded(
         load_image_bytes_f32_with_info(bytes, file_name.as_deref()).map_err(js_err)?;
     RENDERER.with(|slot| {
         if let Some(renderer) = slot.borrow().as_ref() {
-            renderer.clear_image_cache();
+            renderer.trim_memory();
         }
     });
     let mut response = EDITOR.with(|editor| {
@@ -341,24 +341,22 @@ pub async fn render_preview_rgba(request: JsValue) -> Result<JsValue, JsValue> {
     if request.ignore_frame {
         stack.frame = None;
     }
-    let pixels = renderer
-        .render_stack_preview(
-            &stack,
-            &sources,
-            canvas_width,
-            canvas_height,
-            request.target_width,
-            request.target_height,
-            request.crop.map(|crop| PreviewCrop {
-                x: crop.x as f32,
-                y: crop.y as f32,
-                width: crop.width as f32,
-                height: crop.height as f32,
-            }),
-        )
+    let render_request = RenderRequest {
+        region: request.crop.map(|crop| Region {
+            x: crop.x as f32,
+            y: crop.y as f32,
+            width: crop.width as f32,
+            height: crop.height as f32,
+        }),
+        width: request.target_width,
+        height: request.target_height,
+        ..RenderRequest::full(canvas_width, canvas_height)
+    };
+    let output = renderer
+        .render(&stack, &sources, &render_request)
         .await
         .map_err(js_err)?;
-    rendered_frame(&pixels, request.target_width, request.target_height)
+    rendered_frame(&output.pixels, request.target_width, request.target_height)
 }
 
 // ── Pure canvas math for the main-thread UI (`CoreMath` in shade-web) ────────

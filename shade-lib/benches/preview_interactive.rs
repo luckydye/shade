@@ -1,7 +1,6 @@
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerStack, MaskData,
-    PixelRect, PreviewCrop, PreviewQuality, PreviewViewport, Renderer, TextureId,
-    ToneParams,
+    OutputFormat, PixelRect, PreviewQuality, RenderRequest, Renderer, TextureId, ToneParams,
 };
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -22,37 +21,24 @@ fn main() -> anyhow::Result<()> {
 
 fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
     let renderer = rt.block_on(Renderer::new())?;
-    let image = make_image(WIDTH, HEIGHT);
-    let sources = HashMap::from([(TEXTURE_ID, image.clone())]);
-    renderer.set_preview_source(TEXTURE_ID, &image);
-    let viewport = PreviewViewport {
-        region: PreviewCrop {
-            x: 0.0,
-            y: 0.0,
-            width: WIDTH as f32,
-            height: HEIGHT as f32,
-        },
-        width: WIDTH,
-        height: HEIGHT,
+    let sources = HashMap::from([(TEXTURE_ID, make_image(WIDTH, HEIGHT))]);
+    let rgba = RenderRequest::full(WIDTH, HEIGHT);
+    let bgra = RenderRequest {
+        format: OutputFormat::Bgra8Display(ColorSpace::Srgb),
+        ..rgba.clone()
+    };
+    let interactive = RenderRequest {
+        quality: PreviewQuality::Interactive,
+        ..bgra.clone()
     };
 
     let stack = slider_stack(1.0);
-    let old = rt
-        .block_on(renderer.render_stack_preview(
-            &stack, &sources, WIDTH, HEIGHT, WIDTH, HEIGHT, None,
-        ))?;
-    let new = rt.block_on(renderer.render_preview(
-        &stack,
-        WIDTH,
-        HEIGHT,
-        &viewport,
-        &ColorSpace::Srgb,
-        PreviewQuality::Final,
-        None,
-    ))?;
-    let max_diff = old
+    let cpu = rt.block_on(renderer.render(&stack, &sources, &rgba))?;
+    let gpu = rt.block_on(renderer.render(&stack, &sources, &bgra))?;
+    let max_diff = cpu
+        .pixels
         .chunks_exact(4)
-        .zip(new.bgra.chunks_exact(4))
+        .zip(gpu.pixels.chunks_exact(4))
         .flat_map(|(rgba, bgra)| {
             [
                 (rgba[0], bgra[2]),
@@ -66,90 +52,47 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
         .expect("non-empty frame");
     assert!(
         max_diff <= 1,
-        "GPU encode differs from CPU preview by {max_diff}"
+        "GPU encode differs from CPU encode by {max_diff}"
     );
     println!("{{\"phase\":\"color_parity\",\"max_channel_diff\":{max_diff}}}");
 
     let mut checksum = 0usize;
-    bench("old_render_stack_preview", |i| {
-        let stack = slider_stack(i as f32);
-        let pixels = rt
-            .block_on(renderer.render_stack_preview(
-                &stack, &sources, WIDTH, HEIGHT, WIDTH, HEIGHT, None,
-            ))
-            .unwrap();
-        checksum ^= black_box(pixels[i as usize % pixels.len()] as usize);
+    let mut render = |stack: &LayerStack, request: &RenderRequest, i: u32| {
+        let frame = rt.block_on(renderer.render(stack, &sources, request)).unwrap();
+        checksum ^= black_box(frame.pixels[i as usize % frame.pixels.len()] as usize);
+    };
+    bench("render_rgba8_cpu_encode", |i| {
+        render(&slider_stack(i as f32), &rgba, i)
     });
-    bench("new_render_preview_full", |i| {
-        let stack = slider_stack(i as f32);
-        let frame = rt
-            .block_on(renderer.render_preview(
-                &stack,
-                WIDTH,
-                HEIGHT,
-                &viewport,
-                &ColorSpace::Srgb,
-                PreviewQuality::Interactive,
-                None,
-            ))
-            .unwrap();
-        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+    bench("render_bgra8_full", |i| {
+        render(&slider_stack(i as f32), &interactive, i)
     });
     let mut stack = slider_stack(0.0);
     let masked = stack.add_adjustment_layer(vec![tone(0.8, 0.1)]);
     stack.set_mask(masked, MaskData::new_empty(WIDTH, HEIGHT));
-    bench("new_render_preview_brush_tile", |i| {
+    bench("render_bgra8_brush_tile", |i| {
         let (x, y) = (300 + i * 40, 400 + i * 10);
         paint_dab(&mut stack, x, y);
-        let frame = rt
-            .block_on(renderer.render_preview(
-                &stack,
-                WIDTH,
-                HEIGHT,
-                &viewport,
-                &ColorSpace::Srgb,
-                PreviewQuality::Interactive,
-                Some(PixelRect {
-                    x: x - 32,
-                    y: y - 32,
-                    width: 64,
-                    height: 64,
-                }),
-            ))
-            .unwrap();
-        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+        let dirty = RenderRequest {
+            dirty: Some(PixelRect {
+                x: x - 32,
+                y: y - 32,
+                width: 64,
+                height: 64,
+            }),
+            ..interactive.clone()
+        };
+        render(&stack, &dirty, i)
     });
-    bench("new_render_preview_brush_full_readback", |i| {
+    bench("render_bgra8_brush_full_readback", |i| {
         let (x, y) = (300 + i * 40, 400 + i * 10);
         paint_dab(&mut stack, x, y);
-        let frame = rt
-            .block_on(renderer.render_preview(
-                &stack,
-                WIDTH,
-                HEIGHT,
-                &viewport,
-                &ColorSpace::Srgb,
-                PreviewQuality::Interactive,
-                None,
-            ))
-            .unwrap();
-        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+        render(&stack, &interactive, i)
     });
     // A masked layer whose mask is unchanged between frames (slider drag on
     // a masked layer): the mask texture is reused instead of re-uploaded.
-    bench("new_render_preview_masked_unchanged", |i| {
-        let frame = rt
-            .block_on(renderer.render_preview(
-                &stack,
-                WIDTH,
-                HEIGHT,
-                &viewport,
-                &ColorSpace::Srgb,
-                PreviewQuality::Interactive,
-                None,
-            ))
-            .unwrap();
-        checksum ^= black_box(frame.bgra[i as usize % frame.bgra.len()] as usize);
+    bench("render_bgra8_masked_unchanged", |i| {
+        render(&stack, &interactive, i)
     });
     println!("{{\"checksum\":{checksum}}}");
     Ok(())
