@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use wgpu::{Adapter, Buffer, BufferDescriptor, BufferUsages, Device, Instance, Queue};
 
 const WORK_TEXTURE_POOL_BUDGET_BYTES: u64 = 384 * 1024 * 1024;
@@ -22,11 +22,11 @@ impl WorkTexturePool {
     }
 }
 
-/// Owns the core wgpu objects needed for headless GPU compute.
+/// The wgpu device the renderer runs on (its own or a host's), and its
+/// pool of work textures.
 pub struct GpuContext {
-    pub adapter: Adapter,
-    pub device: Device,
-    pub queue: Queue,
+    pub device: Arc<Device>,
+    pub queue: Arc<Queue>,
     pub work_texture_pool: Mutex<WorkTexturePool>,
 }
 
@@ -141,11 +141,17 @@ impl GpuContext {
         pool.bytes = 0;
     }
 
-    /// Create a headless wgpu context (no surface / window required).
-    ///
-    /// Requests the high-performance adapter and enables the features needed
-    /// for compute shaders with storage-texture writes (rgba8unorm).
-    pub async fn new_headless() -> Result<Self> {
+    pub fn new(device: Arc<Device>, queue: Arc<Queue>) -> Self {
+        Self {
+            device,
+            queue,
+            work_texture_pool: Mutex::new(WorkTexturePool::new()),
+        }
+    }
+
+    /// Request a headless device (no surface / window required) from the
+    /// high-performance adapter, with default limits and no extra features.
+    pub async fn request_headless_device() -> Result<(Adapter, Device, Queue)> {
         let instance = Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..Default::default()
@@ -179,12 +185,7 @@ impl GpuContext {
             .await
             .map_err(Error::RequestDevice)?;
 
-        Ok(Self {
-            adapter,
-            device,
-            queue,
-            work_texture_pool: Mutex::new(WorkTexturePool::new()),
-        })
+        Ok((adapter, device, queue))
     }
 }
 

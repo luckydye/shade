@@ -190,8 +190,9 @@ fn dispatch(
 // ─── DenoisePipeline ──────────────────────────────────────────────────────────
 
 impl DenoisePipeline {
-    pub fn new(ctx: &GpuContext) -> Option<Self> {
-        let adapter_info = ctx.adapter.get_info();
+    /// `None` where `adapter` cannot run it.
+    pub fn new(ctx: &GpuContext, adapter: &wgpu::Adapter) -> Option<Self> {
+        let adapter_info = adapter.get_info();
         log::info!(
             "denoise: adapter={} backend={:?}",
             adapter_info.name,
@@ -208,9 +209,8 @@ impl DenoisePipeline {
             return None;
         }
 
-        let format_features = ctx
-            .adapter
-            .get_texture_format_features(crate::INTERNAL_TEXTURE_FORMAT);
+        let format_features =
+            adapter.get_texture_format_features(crate::INTERNAL_TEXTURE_FORMAT);
         if !format_features
             .allowed_usages
             .contains(TextureUsages::STORAGE_BINDING)

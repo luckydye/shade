@@ -78,9 +78,10 @@ impl ColorTransformUniform {
         }
     }
 
-    /// ACEScct working space → linear light, through `ap1_to_linear` (no output transfer).
-    pub fn acescct_to_linear(ap1_to_linear: &ColorMatrix3x3) -> Self {
-        Self::with_matrix(10, 1.0, ap1_to_linear)
+    /// ACEScct working space → linear light through `ap1_to_linear`, with
+    /// premultiplied alpha.
+    pub fn acescct_to_premultiplied_linear(ap1_to_linear: &ColorMatrix3x3) -> Self {
+        Self::with_matrix(11, 1.0, ap1_to_linear)
     }
 
     fn with_matrix(mode: u32, gamma: f32, m: &ColorMatrix3x3) -> Self {

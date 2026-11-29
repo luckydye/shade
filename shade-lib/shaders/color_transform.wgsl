@@ -15,6 +15,7 @@ struct ColorTransformParams {
     //   8 = power-law gamma EOTF → matrix → ACEScct OETF  (AdobeRGB/ProPhoto → ACEScct)
     //   9 = matrix → ACEScct OETF  (linear → ACEScct, no gamma decode)
     //  10 = ACEScct EOTF → matrix  (ACEScct → linear, no output encode)
+    //  11 = ACEScct EOTF → matrix → premultiply by alpha
     mode: u32,
     gamma: f32,        // source gamma for modes 4/8 (e.g. 2.2, 1.8)
     _pad0: f32,
@@ -128,6 +129,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             // ACEScct EOTF → matrix  (ACEScct → linear, no output encoding)
             rgb = vec3<f32>(acescct_to_linear(rgb.r), acescct_to_linear(rgb.g), acescct_to_linear(rgb.b));
             rgb = apply_matrix(rgb, params);
+        }
+        case 11u: {
+            // ACEScct EOTF → matrix → premultiplied alpha  (output for hosts)
+            rgb = vec3<f32>(acescct_to_linear(rgb.r), acescct_to_linear(rgb.g), acescct_to_linear(rgb.b));
+            rgb = apply_matrix(rgb, params) * c.a;
         }
         default: {}
     }

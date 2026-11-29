@@ -68,7 +68,8 @@ pub struct RendererMemoryStats {
     pub readback_buffer_pool_buffers: usize,
 }
 
-/// Renders a [`LayerStack`] on the GPU. Owns its own wgpu device.
+/// Renders a [`LayerStack`] on the GPU, on a wgpu device of its own
+/// ([`Self::new`]) or the host's ([`Self::with_device`]).
 ///
 /// Not `Sync`: keep it on one thread (e.g. a render worker) and send it jobs.
 pub struct Renderer {
@@ -108,9 +109,23 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Create a headless renderer: request a GPU device and compile all shaders.
+    /// Create a headless renderer on a GPU device of its own.
     pub async fn new() -> Result<Self> {
-        let ctx = GpuContext::new_headless().await?;
+        let (adapter, device, queue) = GpuContext::request_headless_device().await?;
+        Ok(Self::with_device(&adapter, Arc::new(device), Arc::new(queue)))
+    }
+
+    /// Create a renderer on a host's wgpu device, so rendered textures
+    /// ([`Self::render_to_texture`]) can be used by the host directly.
+    /// `adapter` is the one `device` was requested from; the device needs at
+    /// least `wgpu::Limits::default()`. The renderer submits its work on
+    /// `queue`. Compiles all shaders.
+    pub fn with_device(
+        adapter: &wgpu::Adapter,
+        device: Arc<wgpu::Device>,
+        queue: Arc<wgpu::Queue>,
+    ) -> Self {
+        let ctx = GpuContext::new(device, queue);
         let tone_pipeline = TonePipeline::new(&ctx);
         let curves_pipeline = LutPipeline::curves(&ctx);
         let ls_curve_pipeline = LutPipeline::ls_curve(&ctx);
@@ -122,12 +137,12 @@ impl Renderer {
         let crop_pipeline = CropPipeline::new(&ctx);
         let composite_pipeline = CompositePipeline::new(&ctx);
         let sharpen2_pipeline = SharpenTwoPassPipeline::new(&ctx);
-        let denoise_pipeline = DenoisePipeline::new(&ctx);
+        let denoise_pipeline = DenoisePipeline::new(&ctx, adapter);
         let texture_cache = TextureCache::new();
         let color_transform_pipeline = ColorTransformPipeline::new(&ctx);
         let text_pipeline = TextPipeline::new(&ctx);
         let preview_encode_pipeline = PreviewEncodePipeline::new(&ctx);
-        Ok(Self {
+        Self {
             ctx,
             tone_pipeline,
             curves_pipeline,
@@ -149,7 +164,7 @@ impl Renderer {
             mask_textures: RefCell::new(HashMap::new()),
             combined_mask_textures: RefCell::new(HashMap::new()),
             readback_buffer_pool: Mutex::new(ReadbackBufferPool::new()),
-        })
+        }
     }
 
     /// Release all pooled and cached GPU memory, including the uploaded
@@ -296,24 +311,11 @@ impl Renderer {
         sources: &HashMap<TextureId, FloatImage>,
         request: &RenderRequest,
     ) -> Result<RenderOutput> {
-        let textures = self.source_textures(stack, sources)?;
-        self.mask_textures
-            .borrow_mut()
-            .retain(|id, _| stack.masks.contains_key(id));
         let rect = match request.dirty {
             Some(rect) => rect.snap_to_tiles(request.width, request.height),
             None => PixelRect::full(request.width, request.height),
         };
-        let accum = self.render_stack_texture(
-            stack,
-            &|id| textures.get(&id).cloned(),
-            request.canvas_width,
-            request.canvas_height,
-            request.width,
-            request.height,
-            request.region.clone(),
-            request.quality,
-        )?;
+        let accum = self.render_accum(stack, sources, request)?;
         let pixels = match &request.format {
             OutputFormat::Rgba8Srgb => {
                 self.readback_work_texture_to_preview_u8(&accum, rect).await
@@ -324,9 +326,9 @@ impl Renderer {
             OutputFormat::RgbaF16Linear(primaries) => {
                 let linear = self.apply_color_transform(
                     &accum,
-                    ColorTransformUniform::acescct_to_linear(primaries),
+                    ColorTransformUniform::acescct_to_premultiplied_linear(primaries),
                 );
-                self.readback_premultiplied_f16(&linear, rect).await
+                self.readback_f16_bytes(&linear, rect).await
             }
             OutputFormat::RgbaF32AcesCct => self.readback_f32_bytes(&accum, rect).await,
         };
@@ -335,6 +337,61 @@ impl Renderer {
             rect,
             pixels: pixels?,
         })
+    }
+
+    /// Render `stack` into a texture on the renderer's device, for hosts that
+    /// draw with wgpu themselves ([`Self::with_device`]). `request.format` must
+    /// be [`OutputFormat::RgbaF16Linear`] and `request.dirty` `None`: the
+    /// texture is `Rgba16Float`, linear light, premultiplied alpha, unclamped,
+    /// usable as `TEXTURE_BINDING` and `COPY_SRC`. The work is submitted on
+    /// the renderer's queue, so the host's later submissions on it see it.
+    pub fn render_to_texture(
+        &self,
+        stack: &LayerStack,
+        sources: &HashMap<TextureId, FloatImage>,
+        request: &RenderRequest,
+    ) -> Result<wgpu::Texture> {
+        let OutputFormat::RgbaF16Linear(primaries) = &request.format else {
+            panic!(
+                "render_to_texture renders OutputFormat::RgbaF16Linear, got {:?}",
+                request.format
+            );
+        };
+        assert!(
+            request.dirty.is_none(),
+            "render_to_texture renders the whole output"
+        );
+        let accum = self.render_accum(stack, sources, request)?;
+        let linear = self.apply_color_transform(
+            &accum,
+            ColorTransformUniform::acescct_to_premultiplied_linear(primaries),
+        );
+        self.ctx.release_work_texture(accum);
+        Ok(linear)
+    }
+
+    /// The ACEScct accumulator of `request`: the composited layers at output
+    /// size, a work texture to release.
+    fn render_accum(
+        &self,
+        stack: &LayerStack,
+        sources: &HashMap<TextureId, FloatImage>,
+        request: &RenderRequest,
+    ) -> Result<wgpu::Texture> {
+        let textures = self.source_textures(stack, sources)?;
+        self.mask_textures
+            .borrow_mut()
+            .retain(|id, _| stack.masks.contains_key(id));
+        self.render_stack_texture(
+            stack,
+            &|id| textures.get(&id).cloned(),
+            request.canvas_width,
+            request.canvas_height,
+            request.width,
+            request.height,
+            request.region.clone(),
+            request.quality,
+        )
     }
 
     /// The textures of the image layers `stack` renders, uploading those not
@@ -1302,8 +1359,8 @@ impl Renderer {
         .await
     }
 
-    /// Read back `rect` of a linear texture as premultiplied RGBA `f16` bytes.
-    async fn readback_premultiplied_f16(
+    /// Read back `rect` of a work texture as RGBA `f16` bytes.
+    async fn readback_f16_bytes(
         &self,
         tex: &wgpu::Texture,
         rect: PixelRect,
@@ -1311,23 +1368,9 @@ impl Renderer {
         self.readback_texture(
             tex,
             rect,
-            "readback linear f16 encoder",
+            "readback f16 encoder",
             (rect.width * rect.height * 8) as usize,
-            |row, out| {
-                for pixel in row.chunks_exact(8) {
-                    let c = |i: usize| u16::from_ne_bytes([pixel[i], pixel[i + 1]]);
-                    let a = f16::from_bits(c(6)).to_f32();
-                    for i in [0, 2, 4] {
-                        let premultiplied = if a == 1.0 {
-                            c(i)
-                        } else {
-                            f16::from_f32(f16::from_bits(c(i)).to_f32() * a).to_bits()
-                        };
-                        out.extend_from_slice(&premultiplied.to_ne_bytes());
-                    }
-                    out.extend_from_slice(&c(6).to_ne_bytes());
-                }
-            },
+            |row, out| out.extend_from_slice(row),
         )
         .await
     }

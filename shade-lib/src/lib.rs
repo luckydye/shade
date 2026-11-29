@@ -10,7 +10,10 @@
 //! - **Rendering**: [`Renderer::render`] renders a [`RenderRequest`]: a region
 //!   of the canvas, at an output size and quality, in an [`OutputFormat`].
 //!   The renderer keeps the sources it uploaded, so rendering the same
-//!   sources again (an interactive preview) uploads only what changed.
+//!   sources again (an interactive preview) uploads only what changed. Hosts
+//!   that run wgpu themselves create it on their device
+//!   ([`Renderer::with_device`]) and take textures
+//!   ([`Renderer::render_to_texture`]) instead of pixels.
 //!
 //! ```no_run
 //! use shade_lib::{
@@ -84,6 +87,9 @@ pub use color::{
 };
 pub(crate) use context::GpuContext;
 pub use error::Error;
+/// The wgpu version [`Renderer::with_device`] and
+/// [`Renderer::render_to_texture`] use.
+pub use wgpu;
 pub(crate) use pipeline::TonePipeline;
 pub use preview::{
     OutputFormat, PixelRect, PreviewQuality, Region, RenderOutput, RenderRequest,

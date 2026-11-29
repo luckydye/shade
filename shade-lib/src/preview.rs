@@ -67,7 +67,8 @@ pub enum OutputFormat {
     Bgra8Display(ColorSpace),
     /// RGBA half floats (`f16` bits) in linear light, premultiplied alpha,
     /// unclamped. The matrix takes linear AP1 to the output primaries, e.g.
-    /// [`ColorMatrix3x3::AP1_TO_DISPLAY_P3`].
+    /// [`ColorMatrix3x3::AP1_TO_DISPLAY_P3`]. The format of
+    /// [`crate::Renderer::render_to_texture`].
     RgbaF16Linear(ColorMatrix3x3),
     /// RGBA `f32` in the ACEScct working space, straight alpha. Convert with
     /// [`crate::from_acescct_f32`].
