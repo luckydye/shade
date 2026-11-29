@@ -30,6 +30,10 @@ tasks:
       - bun run build
       - mv ../shade-web/dist/shade dist/app
 
+  lib:api:
+    desc: Check shade-lib's public API against shade-lib/public-api.txt (`-- --update` after a deliberate change)
+    cmd: bash scripts/check-public-api.sh {{.CLI_ARGS}}
+
   dev:
     desc: Run the desktop app (shade-desktop)
     cmd: cargo run -p shade-desktop
