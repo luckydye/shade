@@ -1053,13 +1053,12 @@ impl LayerStack {
 
     /// Register a bundled/platform system font (e.g. the embedded Noto on native
     /// or the runtime-fetched Noto on web), mark it a system font, and return its
-    /// deterministic [`FontId`]. `make_default` is retained for the external API;
-    /// the built-in default is Noto when present, otherwise Inter.
+    /// deterministic [`FontId`]. The default font is Noto when present,
+    /// otherwise Inter.
     pub fn register_system_font(
         &mut self,
         family: impl Into<String>,
         blob: Vec<u8>,
-        _make_default: bool,
     ) -> FontId {
         let mut entry = FontEntry::new(family, blob);
         entry.system = true;
@@ -1080,7 +1079,6 @@ impl LayerStack {
             self.register_system_font(
                 text::DEFAULT_FONT_FAMILY,
                 text::DEFAULT_FONT_BYTES.to_vec(),
-                true,
             );
         }
         self.default_font_id()
@@ -1819,7 +1817,7 @@ mod tests {
         use base64::Engine as _;
         let mut stack = LayerStack::new();
         let bytes = b"PRETEND-SYSTEM-FONT-BYTES".to_vec();
-        let id = stack.register_system_font("TestSystem", bytes.clone(), true);
+        let id = stack.register_system_font("TestSystem", bytes.clone());
         // A text layer references it so it is meaningful and survives pruning.
         stack.add_text_layer(TextContent::new("hi"), TextStyle::new(id, 32.0));
 
@@ -1841,7 +1839,7 @@ mod tests {
 
         // A same-family source (mirroring the web's runtime-fetched Noto) lets
         // re-hydration refill the stripped bytes without a document carrying them.
-        loaded.register_system_font("TestSystem", bytes.clone(), true);
+        loaded.register_system_font("TestSystem", bytes.clone());
         loaded.rehydrate_system_fonts();
         let entry = loaded.fonts.get(&id).expect("font entry");
         assert_eq!(
@@ -1857,9 +1855,9 @@ mod tests {
         // fonts now use deterministic name ids. The old text reference must be
         // rewritten to Noto's deterministic id without dropping live bytes.
         let mut stack = LayerStack::new();
-        let inter = stack.register_system_font("Inter", b"inter-bytes".to_vec(), false);
+        let inter = stack.register_system_font("Inter", b"inter-bytes".to_vec());
         let noto =
-            stack.register_system_font("Noto Sans KR", b"noto-bytes".to_vec(), true);
+            stack.register_system_font("Noto Sans KR", b"noto-bytes".to_vec());
         assert!(inter >= MIN_DETERMINISTIC_FONT_ID);
         assert!(noto >= MIN_DETERMINISTIC_FONT_ID);
         assert_ne!(inter, noto);
@@ -1955,7 +1953,7 @@ mod tests {
     #[test]
     fn remove_unused_fonts_keeps_system_fonts_even_when_unreferenced() {
         let mut stack = LayerStack::new();
-        let sys = stack.register_system_font("TestSystem", b"sys-bytes".to_vec(), true);
+        let sys = stack.register_system_font("TestSystem", b"sys-bytes".to_vec());
         let uploaded = stack.add_font("Upload", b"upload-bytes".to_vec());
         // Neither is referenced by a text layer.
         let removed = stack.remove_unused_fonts();

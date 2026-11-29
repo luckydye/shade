@@ -479,7 +479,7 @@ impl Document {
     /// Register a font the host provides (e.g. one fetched at runtime) as a
     /// system font: kept across documents, stripped from saved data.
     pub fn register_system_font(&mut self, family: impl Into<String>, blob: Vec<u8>) {
-        self.stack.register_system_font(family, blob, true);
+        self.stack.register_system_font(family, blob);
         self.stack.rehydrate_system_fonts();
     }
 
