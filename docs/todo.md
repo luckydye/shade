@@ -9,8 +9,10 @@ frames). Embedders need a small, concrete, documented interface:
 - **Document**: `shade_lib::document::Document` holds the layers; it changes
   only through `Edit`s addressed by stable `LayerId`s, has undo, and saves as
   `EditData` / `Preset`.
-- **Renderer**: `Renderer` renders a `LayerStack` to pixels. Everything else
-  (GPU pipelines, uniforms, caches) stays crate-private.
+- **Renderer**: `Renderer::render` renders a `LayerStack` (read-only to hosts)
+  as a `RenderRequest` asks, on its own wgpu device or the host's
+  (`with_device`, `render_to_texture`). Everything else (GPU pipelines,
+  uniforms, caches) stays crate-private.
 
 The Shade apps are consumers like any embedder. `shade-app`'s `EditorState`
 adapts the `Document` to the hosts' index-based protocols (web worker, GPUI)
@@ -23,11 +25,14 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
+### Verify (written without building)
+- [ ] Build and test `b2e3335`..`e1b3569`: `cargo build --workspace --all-targets`, `cargo test -p shade-lib`, `cargo test --workspace`; none of it has been compiled
+- [ ] Regenerate `adjustments_snapshots` if only the GPU sRGB encoder (`1ca4ad4`) trips them
+- [ ] Generate and commit `shade-lib/public-api.txt` (`task lib:api -- --update`); the jq program was only tried on a hand-made sample of rustdoc JSON
+
+### Next
 - [ ] shade-lib is on wgpu 23, gpui on wgpu 30: upgrade so GPUI hosts can pass their device to `Renderer::with_device`
 - [ ] GPUI layer selection and layer tools by `LayerId`
-
-### API hardening
-- [ ] Generate and commit `shade-lib/public-api.txt` (`task lib:api -- --update`): the check exists but needs a build to write its first snapshot
 
 ### Precision
 - [ ] f32 accumulator (or fewer f16 round trips) if 8-bit-exact output matters: an sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16
@@ -56,12 +61,12 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [x] Private `LayerStack` fields and mutators: hosts read through `layers()`, `masks()`, `mask_params()`, `fonts()`, `frame()`, `background_color()`, `generation()`, and change stacks only through `Document`; `without_frame()` / `with_adjustments_hidden()` cover render-time variations. CLI, shade-app, tests and benches build stacks with `Edit`s (`87c8284`)
 - [x] One sRGB 8-bit encoder: `OutputFormat::Rgba8Srgb` uses the GPU display encoder in RGBA order; the CPU decoder is gone. The two agreed within one code, so `adjustments_snapshots` may need regenerating (`1ca4ad4`)
 - [x] Remove `ColorSpace::Custom`: it never carried profile bytes and rendered as sRGB; unrecognised profiles are `Unknown`. ICC support would need a colour-management dependency. `ColorSpace` is `Copy` (`6f22405`)
-- [x] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`, saved and sent as the same number (`67cfa2f`)
+- [x] `DenoiseMode` enum instead of `DenoiseParams.mode: u32`, saved and sent as the same number; an unknown mode is now an error instead of bilateral (`67cfa2f`)
 - [x] Drop the unused `make_default` parameter of `LayerStack::register_system_font` (`76821f1`)
 - [x] Not done, by decision: font ids capped below 2^53. The web worker `JSON.parse`s snapshots, presets and pasted edits that carry `style.font_id`, so the cap protects saved data the web reads, not just the wasm boundary; a host-side mapping would not cover it
 - [x] Embedding example `shade-lib/examples/embed.rs`: decode, edit a `Document` by `LayerId` with undo, render, save the edits and check they reload to the same pixels (`15fc744`)
 - [x] `Renderer::with_device(adapter, device, queue)` and `render_to_texture` for hosts that run wgpu themselves: the texture is the linear premultiplied `Rgba16Float` that `render` reads back for `OutputFormat::RgbaF16Linear` (premultiplied on the GPU now); `shade_lib::wgpu` re-export; `tests/host_device.rs` (`a358aca`)
-- [x] One render API: `Renderer::render(stack, sources, &RenderRequest)` (region, size, quality, dirty rect, `OutputFormat`) replaces the six `render_*` methods; sources are always passed as a map and the renderer keeps their uploads by texture id and pixel buffer (`b2e3335`, `c58ab9f`)
+- [x] One render API: `Renderer::render(stack, sources, &RenderRequest)` (region, size, quality, dirty rect, `OutputFormat`) replaces the six `render_*` methods; sources are always passed as a map and the renderer keeps their uploads by texture id and pixel buffer. Behaviour changes: a missing source is an error for every format (exports used to skip the layer); CLI video frames encode sRGB exactly instead of through a LUT that skipped the gamut matrix; the thumbnail worker and wasm image load call `trim_memory()` (also frees pooled work textures) instead of `clear_image_cache()` (`b2e3335`, `c58ab9f`)
 - [x] Clean up public types: curves as control points, plain params without GPU padding, typed `Error`, one `PreviewQuality` / `PixelRect` (`ce65e05`, `9bfb99b`)
 - [x] Narrow the public API to the document and the renderer; remove unused code (`6ee642b`)
 - [x] `shade_lib::document`: `Document`, `Edit`, `LayerId`, undo, `EditData`, `Preset` (`d7eb879`)
