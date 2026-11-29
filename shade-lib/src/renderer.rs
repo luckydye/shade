@@ -187,61 +187,6 @@ impl Renderer {
         }
     }
 
-    /// Apply `ops` to one RGBA ACEScct image and return the result, same format.
-    pub async fn render_with_ops_f32(
-        &self,
-        input_data: &[f32],
-        width: u32,
-        height: u32,
-        ops: &[AdjustmentOp],
-    ) -> Result<Vec<f32>> {
-        let input_tex =
-            self.upload_float_texture(input_data, width, height, "input texture");
-        let final_tex = self.render_texture_with_ops(
-            &input_tex,
-            ops,
-            (0.0, 0.0),
-            (1.0, 1.0),
-            full_texture_effect_space(&input_tex),
-            None,
-        );
-        let result = self
-            .readback_work_texture_to_f32(&final_tex, width, height)
-            .await;
-        self.ctx.release_work_texture(final_tex);
-        result
-    }
-
-    /// Process a single video frame through the adjustment pipeline.
-    ///
-    /// `frame_index` is used to seed per-frame grain variation so that film grain
-    /// is temporally animated rather than frozen across all frames.
-    /// Returns RGBA8 (u8) pixels ready for a video encoder.
-    pub async fn render_frame(
-        &self,
-        input_data: &[f32],
-        width: u32,
-        height: u32,
-        ops: &[AdjustmentOp],
-        frame_index: u64,
-    ) -> Result<Vec<u8>> {
-        let input_tex =
-            self.upload_float_texture(input_data, width, height, "frame input");
-        let final_tex = self.render_texture_with_ops(
-            &input_tex,
-            ops,
-            (0.0, 0.0),
-            (1.0, 1.0),
-            full_texture_effect_space(&input_tex),
-            Some(frame_index),
-        );
-        let result = self
-            .readback_work_texture_to_u8(&final_tex, width, height)
-            .await;
-        self.ctx.release_work_texture(final_tex);
-        result
-    }
-
     fn render_texture_with_ops(
         &self,
         input_tex: &wgpu::Texture,
@@ -250,8 +195,6 @@ impl Renderer {
         vignette_uv_offset: (f32, f32),
         vignette_uv_scale: (f32, f32),
         effect_space: EffectSpace,
-        // Video frame index for temporal grain variation. None for single-image rendering.
-        frame_index: Option<u64>,
     ) -> wgpu::Texture {
         let mut current_tex: &wgpu::Texture = input_tex;
         let mut owned_textures: Vec<wgpu::Texture> = Vec::new();
@@ -288,20 +231,12 @@ impl Renderer {
                     *params,
                     effect_space,
                 ),
-                AdjustmentOp::Grain(params) => {
-                    let mut grain = *params;
-                    // Modulate seed per-frame so grain varies temporally in video.
-                    // Without this every frame would share identical noise (frozen grain).
-                    if let Some(fi) = frame_index {
-                        grain.seed += fi as f32 * 0.12345678;
-                    }
-                    self.grain_pipeline.process(
-                        &self.ctx,
-                        current_tex,
-                        grain,
-                        effect_space,
-                    )
-                }
+                AdjustmentOp::Grain(params) => self.grain_pipeline.process(
+                    &self.ctx,
+                    current_tex,
+                    *params,
+                    effect_space,
+                ),
                 AdjustmentOp::Glow(params) => self.glow_pipeline.process(
                     &self.ctx,
                     current_tex,
@@ -929,7 +864,6 @@ impl Renderer {
                         vignette_uv_offset,
                         vignette_uv_scale,
                         effect_space,
-                        None,
                     )
                 }
                 (None, Layer::Text {
@@ -1334,36 +1268,6 @@ impl Renderer {
         Ok(result)
     }
 
-    /// Read back the pixels of a float work texture to CPU memory and quantize to preview RGBA8.
-    async fn readback_work_texture_to_u8(
-        &self,
-        tex: &wgpu::Texture,
-        width: u32,
-        height: u32,
-    ) -> Result<Vec<u8>> {
-        let rgb_lut = acescct_to_srgb_u8_lut_from_f16();
-        let alpha_lut = preview_alpha_u8_lut_from_f16();
-        self.readback_texture(
-            tex,
-            PixelRect::full(width, height),
-            "readback f16 encoder",
-            (width * height * 4) as usize,
-            |row, rgba| {
-                for pixel in row.chunks_exact(8) {
-                    let r = u16::from_ne_bytes([pixel[0], pixel[1]]);
-                    let g = u16::from_ne_bytes([pixel[2], pixel[3]]);
-                    let b = u16::from_ne_bytes([pixel[4], pixel[5]]);
-                    let a = u16::from_ne_bytes([pixel[6], pixel[7]]);
-                    rgba.push(rgb_lut[r as usize]);
-                    rgba.push(rgb_lut[g as usize]);
-                    rgba.push(rgb_lut[b as usize]);
-                    rgba.push(alpha_lut[a as usize]);
-                }
-            },
-        )
-        .await
-    }
-
     async fn readback_work_texture_to_preview_u8(
         &self,
         tex: &wgpu::Texture,
@@ -1449,6 +1353,7 @@ impl Renderer {
         .await
     }
 
+    #[cfg(test)]
     async fn readback_work_texture_to_f32(
         &self,
         tex: &wgpu::Texture,
@@ -1502,11 +1407,6 @@ fn normalize_preview_crop(
     crop.width = crop.width.max(1.0);
     crop.height = crop.height.max(1.0);
     crop
-}
-
-fn full_texture_effect_space(texture: &wgpu::Texture) -> EffectSpace {
-    let size = texture.size();
-    texture_to_reference_effect_space(size.width, size.height, size.width, size.height)
 }
 
 fn texture_to_reference_effect_space(
@@ -1639,22 +1539,6 @@ fn preview_srgb_lut() -> &'static [f32; PREVIEW_SRGB_LUT_SIZE + 1] {
     })
 }
 
-/// LUT from f16 bit-pattern → sRGB u8, treating input as ACEScct working-space.
-/// Decodes ACEScct → linear then applies the sRGB OETF. The AP1→sRGB gamut matrix
-/// is skipped for per-channel speed; neutral greys are exact, saturated wide-gamut
-/// colours have a small hue shift which is acceptable for live preview.
-fn acescct_to_srgb_u8_lut_from_f16() -> &'static [u8; 65536] {
-    static LUT: OnceLock<Box<[u8; 65536]>> = OnceLock::new();
-    LUT.get_or_init(|| {
-        let srgb_lut = preview_srgb_lut();
-        Box::new(std::array::from_fn(|bits| {
-            let acescct = f16::from_bits(bits as u16).to_f32();
-            let linear = acescct_to_linear_f32(acescct).max(0.0);
-            linear_to_srgb_u8(linear, srgb_lut)
-        }))
-    })
-}
-
 fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
     static LUT: OnceLock<Box<[u8; 65536]>> = OnceLock::new();
     LUT.get_or_init(|| {
@@ -1668,7 +1552,7 @@ fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
 #[cfg(test)]
 mod tests {
     use super::{
-        acescct_to_linear_f32, acescct_to_srgb_u8_lut_from_f16, normalize_preview_crop,
+        acescct_to_linear_f32, normalize_preview_crop,
         view_uv_mapping, FloatImage, Region, Renderer,
     };
     use shade_lib::{
@@ -2993,48 +2877,6 @@ mod tests {
     }
 
     // ── Color pipeline correctness tests ─────────────────────────────────────
-
-    /// The fast readback LUT must decode ACEScct before applying the sRGB OETF.
-    /// Checks three anchor points and monotonicity across the visible range.
-    #[test]
-    fn acescct_display_lut_maps_key_luminances_to_correct_bytes() {
-        use half::f16;
-        let lut = acescct_to_srgb_u8_lut_from_f16();
-        let lookup = |v: f32| lut[f16::from_f32(v).to_bits() as usize];
-
-        // Linear 0 (ACEScct ≈ 0.073, the toe zero) → sRGB u8 0.
-        assert_eq!(lookup(0.0), 0, "ACEScct 0.0 should map to u8 0");
-
-        // ACEScct 0.4136 = 18% grey (linear 0.18) → sRGB ~0.461 → u8 ~118.
-        let mid = lookup(0.4136);
-        assert!(
-            (mid as i32 - 118).abs() <= 3,
-            "ACEScct midgrey (0.4136) → expected u8 ~118, got {mid}"
-        );
-
-        // ACEScct for linear 1.0 = (log2(1)+9.72)/17.52 ≈ 0.5548 → sRGB 1.0 → u8 255.
-        let white_acescct = 9.72_f32 / 17.52; // ≈ 0.5548
-        assert_eq!(
-            lookup(white_acescct),
-            255,
-            "diffuse white (ACEScct {white_acescct:.4}) should be u8 255"
-        );
-
-        // Values well above diffuse white should still clip to 255.
-        assert_eq!(lookup(0.80), 255, "over-white should clip to u8 255");
-
-        // Monotonically non-decreasing through the normal display range.
-        let mut prev = 0u8;
-        for i in 0..=60 {
-            let v = i as f32 * 0.01; // 0.00 … 0.60
-            let byte = lookup(v);
-            assert!(
-                byte >= prev,
-                "LUT dropped at v={v:.2}: {prev} → {byte} (must be non-decreasing)"
-            );
-            prev = byte;
-        }
-    }
 
     /// GPU color-transform pipeline converts linear sRGB neutral grey to ACEScct.
     /// Exercises mode 9 (linear → AP1 matrix → ACEScct OETF) in color_transform.wgsl.

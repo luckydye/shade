@@ -13,8 +13,9 @@ use shade_io::{
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
 use shade_lib::{
     from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, BlendMode,
-    ColorParams, ColorSpace, GrainParams, LayerStack, MaskData, MaskParams, Region,
-    RenderRequest, Renderer, SharpenParams, ToneParams, VignetteParams,
+    ColorParams, ColorSpace, FloatImage, GrainParams, LayerStack, MaskData, MaskParams,
+    OutputFormat, Region, RenderRequest, Renderer, SharpenParams, TextureId, ToneParams,
+    VignetteParams,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -444,6 +445,25 @@ pub async fn run_serve_command() -> Result<()> {
     Ok(())
 }
 
+/// One ACEScct image with `ops` above it, and its source map.
+fn single_image_stack(
+    pixels: Vec<f32>,
+    width: u32,
+    height: u32,
+    ops: Vec<AdjustmentOp>,
+) -> (LayerStack, HashMap<TextureId, FloatImage>) {
+    const IMAGE: TextureId = 0;
+    let mut stack = LayerStack::new();
+    stack.add_image_layer(IMAGE);
+    stack.add_adjustment_layer(ops);
+    let image = FloatImage {
+        pixels: pixels.into(),
+        width,
+        height,
+    };
+    (stack, HashMap::from([(IMAGE, image)]))
+}
+
 fn preview_crop_from_args(
     crop_x: Option<f32>,
     crop_y: Option<f32>,
@@ -634,9 +654,17 @@ async fn main() -> Result<()> {
             let renderer = Renderer::new().await?;
 
             log::info!("Running {} pipeline op(s)…", ops.len());
-            let mut result = renderer
-                .render_with_ops_f32(&pixels, width, height, &ops)
-                .await?;
+            let (stack, sources) = single_image_stack(pixels, width, height, ops);
+            let request = RenderRequest {
+                format: OutputFormat::RgbaF32AcesCct,
+                ..RenderRequest::full(width, height)
+            };
+            let rendered = renderer.render(&stack, &sources, &request).await?;
+            let mut result: Vec<f32> = rendered
+                .pixels
+                .chunks_exact(4)
+                .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+                .collect();
 
             // Apply display/export colour space transform (ACEScct → display_cs).
             from_acescct_f32(&mut result, &display_cs);
@@ -905,11 +933,23 @@ async fn main() -> Result<()> {
                 let mut pixels = frame.data.clone();
                 to_acescct_f32(&mut pixels, &ColorSpace::Srgb);
 
-                // Render through the adjustment pipeline (sRGB RGBA8 out).
-                // frame.index seeds temporal grain.
+                // Seed the grain per frame: the same noise on every frame
+                // looks frozen.
+                let frame_ops = ops
+                    .iter()
+                    .map(|op| match op {
+                        AdjustmentOp::Grain(grain) => AdjustmentOp::Grain(GrainParams {
+                            seed: grain.seed + frame.index as f32 * 0.12345678,
+                            ..*grain
+                        }),
+                        op => op.clone(),
+                    })
+                    .collect();
+                let (stack, sources) = single_image_stack(pixels, width, height, frame_ops);
                 let rgba8 = renderer
-                    .render_frame(&pixels, width, height, &ops, frame.index)
-                    .await?;
+                    .render(&stack, &sources, &RenderRequest::full(width, height))
+                    .await?
+                    .pixels;
 
                 encoder.push_frame(&rgba8, frame.index)?;
                 frames_written += 1;
