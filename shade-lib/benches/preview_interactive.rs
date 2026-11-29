@@ -32,36 +32,12 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
         ..bgra.clone()
     };
 
-    let stack = slider_stack(1.0);
-    let cpu = rt.block_on(renderer.render(&stack, &sources, &rgba))?;
-    let gpu = rt.block_on(renderer.render(&stack, &sources, &bgra))?;
-    let max_diff = cpu
-        .pixels
-        .chunks_exact(4)
-        .zip(gpu.pixels.chunks_exact(4))
-        .flat_map(|(rgba, bgra)| {
-            [
-                (rgba[0], bgra[2]),
-                (rgba[1], bgra[1]),
-                (rgba[2], bgra[0]),
-                (rgba[3], bgra[3]),
-            ]
-        })
-        .map(|(a, b)| a.abs_diff(b))
-        .max()
-        .expect("non-empty frame");
-    assert!(
-        max_diff <= 1,
-        "GPU encode differs from CPU encode by {max_diff}"
-    );
-    println!("{{\"phase\":\"color_parity\",\"max_channel_diff\":{max_diff}}}");
-
     let mut checksum = 0usize;
     let mut render = |stack: &LayerStack, request: &RenderRequest, i: u32| {
         let frame = rt.block_on(renderer.render(stack, &sources, request)).unwrap();
         checksum ^= black_box(frame.pixels[i as usize % frame.pixels.len()] as usize);
     };
-    bench("render_rgba8_cpu_encode", |i| {
+    bench("render_rgba8_full", |i| {
         render(&slider_stack(i as f32), &rgba, i)
     });
     bench("render_bgra8_full", |i| {

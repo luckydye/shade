@@ -1,4 +1,4 @@
-// ACEScct working space → display (sRGB / Display P3) BGRA8, packed into a
+// ACEScct working space → display (sRGB / Display P3) BGRA8 or RGBA8, packed into a
 // tightly-strided storage buffer so readback needs no per-pixel CPU work.
 
 struct PreviewEncodeParams {
@@ -10,6 +10,8 @@ struct PreviewEncodeParams {
     row0: vec4<f32>,
     row1: vec4<f32>,
     row2: vec4<f32>,
+    // 1: B, G, R, A byte order; 0: R, G, B, A.
+    bgra: u32,
 };
 
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
@@ -40,7 +42,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r = linear_to_srgb(dot(params.row0.xyz, linear));
     let g = linear_to_srgb(dot(params.row1.xyz, linear));
     let b = linear_to_srgb(dot(params.row2.xyz, linear));
-    // pack4x8unorm puts the first component in the lowest byte, so memory
-    // order on little-endian is B, G, R, A.
-    output[gid.y * params.size.x + gid.x] = pack4x8unorm(vec4<f32>(b, g, r, c.a));
+    // pack4x8unorm puts the first component in the lowest byte, which comes
+    // first in memory on little-endian.
+    let pixel = select(vec4<f32>(r, g, b, c.a), vec4<f32>(b, g, r, c.a), params.bgra == 1u);
+    output[gid.y * params.size.x + gid.x] = pack4x8unorm(pixel);
 }

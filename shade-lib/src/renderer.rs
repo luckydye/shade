@@ -10,7 +10,7 @@ use shade_lib::{
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use wgpu::{
     BufferDescriptor, BufferUsages, Extent3d, ImageCopyBuffer, ImageCopyTexture,
     ImageDataLayout, MapMode, Origin3d, TextureAspect, TextureDescriptor,
@@ -38,7 +38,6 @@ use crate::{
     GpuContext, TonePipeline, INTERNAL_TEXTURE_FORMAT,
 };
 
-const PREVIEW_SRGB_LUT_SIZE: usize = 8192;
 const READBACK_BUFFER_POOL_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
 
 pub struct ReadbackBufferPool {
@@ -318,10 +317,10 @@ impl Renderer {
         let accum = self.render_accum(stack, sources, request)?;
         let pixels = match &request.format {
             OutputFormat::Rgba8Srgb => {
-                self.readback_work_texture_to_preview_u8(&accum, rect).await
+                self.encode_8bit(&accum, rect, &ColorSpace::Srgb, false).await
             }
             OutputFormat::Bgra8Display(display) => {
-                self.encode_display(&accum, rect, display).await
+                self.encode_8bit(&accum, rect, display, true).await
             }
             OutputFormat::RgbaF16Linear(primaries) => {
                 let linear = self.apply_color_transform(
@@ -425,12 +424,14 @@ impl Renderer {
         Ok(textures)
     }
 
-    /// Encode `rect` of the ACEScct `accum` to display BGRA8 on the GPU.
-    async fn encode_display(
+    /// Encode `rect` of the ACEScct `accum` to `display` BGRA8 (`bgra`) or
+    /// RGBA8 on the GPU.
+    async fn encode_8bit(
         &self,
         accum: &wgpu::Texture,
         rect: PixelRect,
         display: &ColorSpace,
+        bgra: bool,
     ) -> Result<Vec<u8>> {
         let bytes = u64::from(rect.width) * u64::from(rect.height) * 4;
         let readback = match self.preview_readback.take() {
@@ -438,7 +439,7 @@ impl Renderer {
             _ => PreviewReadback::new(&self.ctx.device, bytes),
         };
         self.preview_encode_pipeline
-            .encode(&self.ctx, accum, rect, display, &readback);
+            .encode(&self.ctx, accum, rect, display, bgra, &readback);
         let slice = readback.map.slice(..bytes);
         let (tx, rx) = oneshot::channel();
         slice.map_async(MapMode::Read, move |result| {
@@ -1325,40 +1326,6 @@ impl Renderer {
         Ok(result)
     }
 
-    async fn readback_work_texture_to_preview_u8(
-        &self,
-        tex: &wgpu::Texture,
-        rect: PixelRect,
-    ) -> Result<Vec<u8>> {
-        let srgb_lut = preview_srgb_lut();
-        let alpha_lut = preview_alpha_u8_lut_from_f16();
-        self.readback_texture(
-            tex,
-            rect,
-            "readback preview f16 encoder",
-            (rect.width * rect.height * 4) as usize,
-            |row, rgba| {
-                for pixel in row.chunks_exact(8) {
-                    let r = u16::from_ne_bytes([pixel[0], pixel[1]]);
-                    let g = u16::from_ne_bytes([pixel[2], pixel[3]]);
-                    let b = u16::from_ne_bytes([pixel[4], pixel[5]]);
-                    let a = u16::from_ne_bytes([pixel[6], pixel[7]]);
-                    let (linear_r, linear_g, linear_b) =
-                        ColorMatrix3x3::AP1_TO_LINEAR_SRGB.apply(
-                            acescct_to_linear_f32(f16::from_bits(r).to_f32()),
-                            acescct_to_linear_f32(f16::from_bits(g).to_f32()),
-                            acescct_to_linear_f32(f16::from_bits(b).to_f32()),
-                        );
-                    rgba.push(linear_to_srgb_u8(linear_r.max(0.0), srgb_lut));
-                    rgba.push(linear_to_srgb_u8(linear_g.max(0.0), srgb_lut));
-                    rgba.push(linear_to_srgb_u8(linear_b.max(0.0), srgb_lut));
-                    rgba.push(alpha_lut[a as usize]);
-                }
-            },
-        )
-        .await
-    }
-
     /// Read back `rect` of a work texture as RGBA `f16` bytes.
     async fn readback_f16_bytes(
         &self,
@@ -1546,50 +1513,13 @@ fn stack_background_clear_color(color: Option<[f32; 4]>) -> wgpu::Color {
     }
 }
 
+#[cfg(test)]
 fn acescct_to_linear_f32(v: f32) -> f32 {
     if v < 0.155_251_141_6 {
         (v - 0.072_905_534_2) / 10.540_237_74
     } else {
         f32::powf(2.0, v * 17.52 - 9.72)
     }
-}
-
-fn linear_to_srgb_display(value: f32) -> f32 {
-    let positive = value.max(0.0);
-    if positive <= 0.0031308 {
-        positive * 12.92
-    } else {
-        1.055 * positive.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-fn linear_to_srgb_u8(value: f32, lut: &[f32; PREVIEW_SRGB_LUT_SIZE + 1]) -> u8 {
-    let clamped = value.clamp(0.0, 1.0);
-    let scaled = clamped * PREVIEW_SRGB_LUT_SIZE as f32;
-    let index = scaled as usize;
-    let fraction = scaled - index as f32;
-    let lower = lut[index];
-    let upper = lut[index.min(PREVIEW_SRGB_LUT_SIZE - 1) + 1];
-    ((lower + (upper - lower) * fraction) * 255.0).round() as u8
-}
-
-fn preview_srgb_lut() -> &'static [f32; PREVIEW_SRGB_LUT_SIZE + 1] {
-    static LUT: OnceLock<[f32; PREVIEW_SRGB_LUT_SIZE + 1]> = OnceLock::new();
-    LUT.get_or_init(|| {
-        std::array::from_fn(|index| {
-            linear_to_srgb_display(index as f32 / PREVIEW_SRGB_LUT_SIZE as f32)
-        })
-    })
-}
-
-fn preview_alpha_u8_lut_from_f16() -> &'static [u8; 65536] {
-    static LUT: OnceLock<Box<[u8; 65536]>> = OnceLock::new();
-    LUT.get_or_init(|| {
-        Box::new(std::array::from_fn(|bits| {
-            let value = f16::from_bits(bits as u16).to_f32();
-            (value.clamp(0.0, 1.0) * 255.0).round() as u8
-        }))
-    })
 }
 
 #[cfg(test)]

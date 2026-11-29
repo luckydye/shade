@@ -171,6 +171,8 @@ pub struct PreviewEncodeUniform {
     pub row0: [f32; 4],
     pub row1: [f32; 4],
     pub row2: [f32; 4],
+    pub bgra: u32,
+    pub _pad: [u32; 3],
 }
 
 /// Persistent GPU buffers for preview readback; grown on demand, never shrunk.
@@ -263,14 +265,16 @@ impl PreviewEncodePipeline {
         Self { pipeline, bgl }
     }
 
-    /// Encode `rect` of the ACEScct `input_tex` to display BGRA8 in
-    /// `readback.storage` and copy it into `readback.map`, in one submission.
+    /// Encode `rect` of the ACEScct `input_tex` to display BGRA8 (`bgra`) or
+    /// RGBA8 in `readback.storage` and copy it into `readback.map`, in one
+    /// submission.
     pub fn encode(
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
         rect: PixelRect,
         display: &ColorSpace,
+        bgra: bool,
         readback: &PreviewReadback,
     ) {
         assert!(
@@ -294,6 +298,8 @@ impl PreviewEncodePipeline {
             row0: matrix.row0,
             row1: matrix.row1,
             row2: matrix.row2,
+            bgra: u32::from(bgra),
+            _pad: [0; 3],
         };
         let device = &ctx.device;
         let ubuf = create_upload_buffer(
