@@ -130,7 +130,7 @@ impl EditorState {
         params: UpdateTextStyleParams,
     ) -> Result<(), String> {
         let layer = self.layer_id(params.layer_idx)?;
-        let shade_lib::Layer::Text { style, .. } = &self.doc.stack().layers[params.layer_idx].layer
+        let shade_lib::Layer::Text { style, .. } = &self.doc.stack().layers()[params.layer_idx].layer
         else {
             return Err("target layer is not a text layer".into());
         };
@@ -195,7 +195,7 @@ impl EditorState {
         let mut out: Vec<FontInfo> = self
             .doc
             .stack()
-            .fonts
+            .fonts()
             .iter()
             .map(|(id, e)| FontInfo {
                 font_id: *id,

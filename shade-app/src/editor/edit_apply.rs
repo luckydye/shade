@@ -50,7 +50,7 @@ impl EditorState {
     /// for grain, which keeps the current ones.
     pub fn apply_edit(&mut self, params: EditParams) -> Result<(), String> {
         let layer = self.layer_id(params.layer_idx)?;
-        let shade_lib::Layer::Adjustment { ops } = &self.doc.stack().layers[params.layer_idx].layer
+        let shade_lib::Layer::Adjustment { ops } = &self.doc.stack().layers()[params.layer_idx].layer
         else {
             return Err("target layer is not editable by apply_edit".into());
         };

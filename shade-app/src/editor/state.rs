@@ -189,25 +189,23 @@ impl EditorState {
         self.next_texture_id += 1;
         // System fonts are host-registered (the web fetches its default font at
         // runtime), not document data: they survive opening another image.
-        let mut stack = LayerStack::new();
-        stack.fonts = self
-            .doc
-            .stack()
-            .fonts
-            .iter()
-            .filter(|(_, font)| font.system)
-            .map(|(id, font)| (*id, font.clone()))
-            .collect();
-        stack.add_image_layer(texture_id);
-        stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams::NEUTRAL)]);
-        self.doc = Document::from_stack(stack, width, height);
+        let mut doc = Document::with_base_image(texture_id, width, height);
+        for font in self.doc.stack().fonts().values().filter(|font| font.system) {
+            doc.register_system_font(font.family.clone(), font.blob.to_vec());
+        }
+        doc.apply(Edit::AddAdjustmentLayer {
+            ops: vec![AdjustmentOp::Tone(ToneParams::NEUTRAL)],
+        })
+        .expect("a new document takes an adjustment layer");
+        doc.reset_history();
+        self.doc = doc;
         self.image_sources = Arc::new(HashMap::from([(texture_id, image)]));
         self.source_bit_depth = source_bit_depth.clone();
         self.current_image_hash = None;
         self.current_image_source = None;
         self.current_snapshot_id = None;
         LayerInfoResponse {
-            layer_count: self.doc.stack().layers.len(),
+            layer_count: self.doc.stack().layers().len(),
             canvas_width: width,
             canvas_height: height,
             source_bit_depth,
@@ -290,13 +288,13 @@ impl EditorState {
         // cosmic-text/fontdb init dominates per-call cost (~ms), so amortizing it
         // matters when a document has several text layers.
         let has_text = stack
-            .layers
+            .layers()
             .iter()
             .any(|l| matches!(l.layer, shade_lib::Layer::Text { .. }));
         let mut layout_engine =
-            has_text.then(|| shade_lib::TextLayoutEngine::new(&stack.fonts));
+            has_text.then(|| shade_lib::TextLayoutEngine::new(stack.fonts()));
         let layers = stack
-            .layers
+            .layers()
             .iter()
             .map(|l| LayerEntryInfo {
                 id: l.id,
@@ -317,7 +315,7 @@ impl EditorState {
                 mask_inverted: l.mask_inverted,
                 mask_params: l
                     .mask
-                    .and_then(|id| stack.mask_params.get(&id))
+                    .and_then(|id| stack.mask_params().get(&id))
                     .map(MaskParamsInfo::from),
                 transform: match &l.layer {
                     shade_lib::Layer::Image {
@@ -413,13 +411,13 @@ impl EditorState {
             layers,
             canvas_width: self.doc.width(),
             canvas_height: self.doc.height(),
-            frame: stack.frame.map(|f| FrameValues {
+            frame: stack.frame().map(|f| FrameValues {
                 x: f.x,
                 y: f.y,
                 width: f.width,
                 height: f.height,
             }),
-            background_color: stack.background_color,
+            background_color: stack.background_color(),
             generation: self.doc.revision(),
             can_undo: self.doc.can_undo(),
             can_redo: self.doc.can_redo(),

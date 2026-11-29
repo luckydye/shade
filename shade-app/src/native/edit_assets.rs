@@ -266,30 +266,37 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_lib::{LayerStack, MaskData};
+    use shade_lib::document::{Document, Edit, NewMask};
+    use shade_lib::LayerStack;
 
     fn stack_with_mask_and_font() -> LayerStack {
-        let mut stack = LayerStack::new();
-        stack.add_image_layer(1);
-        let idx = stack.add_adjustment_layer(Vec::new());
-        let mut mask = MaskData::new_empty(4, 4);
-        mask.fill_radial_gradient(2.0, 2.0, 1.0);
-        let png = mask.encode_png();
-        stack.set_mask_with_params(
-            idx,
-            mask,
-            MaskParams::Brush {
-                width: 4,
-                height: 4,
-                pixels: png,
-            },
-        );
-        let font = stack.add_font("Uploaded", b"font-bytes".to_vec());
-        stack.add_text_layer(
-            shade_lib::TextContent::new("hi"),
-            shade_lib::TextStyle::new(font, 12.0),
-        );
-        stack
+        let mut doc = Document::with_base_image(1, 4, 4);
+        let adjustment = doc
+            .apply(Edit::AddAdjustmentLayer { ops: Vec::new() })
+            .unwrap()
+            .expect("adding a layer returns its id");
+        doc.apply(Edit::SetMask {
+            layer: adjustment,
+            mask: NewMask::Brush,
+        })
+        .unwrap();
+        doc.apply(Edit::StampBrush {
+            layer: adjustment,
+            cx: 2.0,
+            cy: 2.0,
+            radius: 1.0,
+            softness: 0.5,
+            erase: false,
+        })
+        .unwrap();
+        let font = doc.add_font("Uploaded", b"font-bytes".to_vec());
+        doc.apply(Edit::AddTextLayer {
+            content: "hi".into(),
+            font_id: font,
+            size_px: 12.0,
+        })
+        .unwrap();
+        doc.stack().clone()
     }
 
     #[test]

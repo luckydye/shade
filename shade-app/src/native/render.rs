@@ -348,7 +348,7 @@ pub fn export_render_request(
     canvas_width: u32,
     canvas_height: u32,
 ) -> Result<PreviewRenderRequest, String> {
-    let crop = stack.frame.map(|frame| Region {
+    let crop = stack.frame().map(|frame| Region {
         x: frame.x,
         y: frame.y,
         width: frame.width,

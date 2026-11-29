@@ -1,12 +1,11 @@
 //! A layer mask limits where its adjustment applies; inverting it flips the
 //! applied region. Exercises the composite shader's mask flags end to end.
 
+use shade_lib::document::{Document, Edit, NewMask};
 use shade_lib::{
-    AdjustmentOp, FloatImage, LayerStack, MaskData, MaskParams, RenderRequest, Renderer,
-    TextureId, ToneParams,
+    AdjustmentOp, FloatImage, LayerStack, RenderRequest, Renderer, TextureId, ToneParams,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
 
 const SIZE: u32 = 64;
 
@@ -32,27 +31,24 @@ async fn inverted_mask_flips_the_adjusted_region() {
         Err(error) => panic!("renderer init failed: {error}"),
     };
 
-    let mut stack = LayerStack::new();
     let texture: TextureId = 1;
-    stack.add_image_layer(texture);
-    let adjustment = stack.add_adjustment_layer(vec![tone(4.0)]);
+    let mut doc = Document::with_base_image(texture, SIZE, SIZE);
+    let adjustment = doc
+        .apply(Edit::AddAdjustmentLayer {
+            ops: vec![tone(4.0)],
+        })
+        .unwrap()
+        .expect("adding a layer returns its id");
 
-    let mut mask = MaskData::new_empty(SIZE, SIZE);
-    for y in 0..SIZE {
-        for x in 0..SIZE / 2 {
-            Arc::make_mut(&mut mask.pixels)[(y * SIZE + x) as usize] = 255;
-        }
-    }
-    stack.set_mask_with_params(
-        adjustment,
-        mask,
-        MaskParams::Linear {
-            x1: 0.0,
-            y1: 0.0,
-            x2: SIZE as f32 / 2.0,
-            y2: 0.0,
-        },
-    );
+    // The left half masked in.
+    let pixels = (0..SIZE * SIZE)
+        .map(|i| if i % SIZE < SIZE / 2 { 255 } else { 0 })
+        .collect();
+    doc.apply(Edit::SetMask {
+        layer: adjustment,
+        mask: NewMask::Subject { pixels },
+    })
+    .unwrap();
 
     let source = FloatImage {
         pixels: vec![0.5_f32; (SIZE * SIZE * 4) as usize].into(),
@@ -74,14 +70,18 @@ async fn inverted_mask_flips_the_adjusted_region() {
     };
 
     // Left half masked in: only the left half is brightened.
-    let pixels = render(&stack).await;
+    let pixels = render(doc.stack()).await;
     assert!(
         red(&pixels, 8, SIZE / 2) > red(&pixels, SIZE - 8, SIZE / 2) + 10,
         "masked half is brighter before inversion"
     );
 
-    stack.layers[adjustment].mask_inverted = true;
-    let pixels = render(&stack).await;
+    doc.apply(Edit::SetMaskInverted {
+        layer: adjustment,
+        inverted: true,
+    })
+    .unwrap();
+    let pixels = render(doc.stack()).await;
     assert!(
         red(&pixels, SIZE - 8, SIZE / 2) > red(&pixels, 8, SIZE / 2) + 10,
         "inverted mask brightens the other half"

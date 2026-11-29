@@ -11,9 +11,10 @@
 //! pattern the user sees in the app, so I can iterate on a shader fix
 //! without round-tripping through them each time.
 
+use shade_lib::document::{Document, Edit};
 use shade_lib::{
-    FloatImage, LayerStack, RenderRequest, Renderer, TextContent, TextStyle,
-    FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
+    AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle, FALLBACK_FONT_BYTES,
+    FALLBACK_FONT_FAMILY,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -78,25 +79,35 @@ async fn inter_xkma_has_no_internal_stroke_dropouts() {
     let canvas_w = 1600u32;
     let canvas_h = 1000u32;
 
-    let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id);
-
-    let font_id = stack.add_font(FALLBACK_FONT_FAMILY, FALLBACK_FONT_BYTES.to_vec());
+    let mut doc = Document::with_base_image(texture_id, canvas_w, canvas_h);
+    let font_id = doc.add_font(FALLBACK_FONT_FAMILY, FALLBACK_FONT_BYTES.to_vec());
     let mut style = TextStyle::new(font_id, 154.0);
     style.color = [0.0, 0.0, 0.0, 1.0];
-    stack.add_text_layer(TextContent::new("XKMA"), style);
-
-    if let shade_lib::Layer::Text { transform, .. } = &mut stack.layers[1].layer {
-        transform.tx = 100.0;
-        transform.ty = 700.0;
-    }
+    let text = doc
+        .apply(Edit::AddTextLayer {
+            content: "XKMA".into(),
+            font_id,
+            size_px: 154.0,
+        })
+        .unwrap()
+        .expect("adding a layer returns its id");
+    doc.apply(Edit::SetTextStyle { layer: text, style }).unwrap();
+    doc.apply(Edit::SetTextTransform {
+        layer: text,
+        transform: AffineTransform {
+            tx: 100.0,
+            ty: 700.0,
+            ..AffineTransform::default()
+        },
+    })
+    .unwrap();
 
     let mut sources = HashMap::new();
     sources.insert(texture_id, solid_image(canvas_w, canvas_h, 1.0));
 
     let pixels = renderer
-        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
+        .render(doc.stack(), &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
         .expect("render failed")
         .pixels;

@@ -193,7 +193,7 @@ impl App {
         let (stack, sources, canvas_width, canvas_height, open_request_id) = {
             let editor = self.editor();
             let (stack, sources, width, height) = editor.render_state()?;
-            if editor.doc.stack().layers.get(layer_idx).is_none() {
+            if editor.doc.stack().layers().get(layer_idx).is_none() {
                 return Err(format!("layer {layer_idx} does not exist"));
             }
             (stack, sources, width, height, editor.active_open_request_id)
@@ -201,7 +201,7 @@ impl App {
         let key = SessionKey {
             open_request_id,
             frame: stack
-                .frame
+                .frame()
                 .map(|frame| (frame.x, frame.y, frame.width, frame.height)),
             canvas_width,
             canvas_height,
@@ -227,7 +227,7 @@ impl App {
             .await
             .map_err(|error| error.to_string())??;
         }
-        let rect = match stack.frame {
+        let rect = match stack.frame() {
             Some(frame) => frame_rect(frame, canvas_width, canvas_height)?,
             None => (0, 0, canvas_width, canvas_height),
         };

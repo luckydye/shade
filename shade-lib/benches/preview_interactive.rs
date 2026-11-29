@@ -1,5 +1,6 @@
+use shade_lib::document::{Document, Edit, NewMask};
 use shade_lib::{
-    AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerStack, MaskData,
+    AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerId, LayerStack,
     OutputFormat, PixelRect, PreviewQuality, RenderRequest, Renderer, TextureId, ToneParams,
 };
 use std::collections::HashMap;
@@ -38,17 +39,26 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
         checksum ^= black_box(frame.pixels[i as usize % frame.pixels.len()] as usize);
     };
     bench("render_rgba8_full", |i| {
-        render(&slider_stack(i as f32), &rgba, i)
+        render(slider_doc(i as f32).stack(), &rgba, i)
     });
     bench("render_bgra8_full", |i| {
-        render(&slider_stack(i as f32), &interactive, i)
+        render(slider_doc(i as f32).stack(), &interactive, i)
     });
-    let mut stack = slider_stack(0.0);
-    let masked = stack.add_adjustment_layer(vec![tone(0.8, 0.1)]);
-    stack.set_mask(masked, MaskData::new_empty(WIDTH, HEIGHT));
+    let mut doc = slider_doc(0.0);
+    let masked = doc
+        .apply(Edit::AddAdjustmentLayer {
+            ops: vec![tone(0.8, 0.1)],
+        })
+        .unwrap()
+        .expect("adding a layer returns its id");
+    doc.apply(Edit::SetMask {
+        layer: masked,
+        mask: NewMask::Brush,
+    })
+    .unwrap();
     bench("render_bgra8_brush_tile", |i| {
         let (x, y) = (300 + i * 40, 400 + i * 10);
-        paint_dab(&mut stack, x, y);
+        paint_dab(&mut doc, masked, x, y);
         let dirty = RenderRequest {
             dirty: Some(PixelRect {
                 x: x - 32,
@@ -58,17 +68,17 @@ fn run(rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
             }),
             ..interactive.clone()
         };
-        render(&stack, &dirty, i)
+        render(doc.stack(), &dirty, i)
     });
     bench("render_bgra8_brush_full_readback", |i| {
         let (x, y) = (300 + i * 40, 400 + i * 10);
-        paint_dab(&mut stack, x, y);
-        render(&stack, &interactive, i)
+        paint_dab(&mut doc, masked, x, y);
+        render(doc.stack(), &interactive, i)
     });
     // A masked layer whose mask is unchanged between frames (slider drag on
     // a masked layer): the mask texture is reused instead of re-uploaded.
     bench("render_bgra8_masked_unchanged", |i| {
-        render(&stack, &interactive, i)
+        render(doc.stack(), &interactive, i)
     });
     println!("{{\"checksum\":{checksum}}}");
     Ok(())
@@ -95,15 +105,16 @@ fn bench(phase: &str, mut frame: impl FnMut(u32)) {
     );
 }
 
-fn paint_dab(stack: &mut LayerStack, cx: u32, cy: u32) {
-    let mask = stack.masks.values_mut().next().expect("mask");
-    let mut pixels = mask.pixels.to_vec();
-    for y in cy - 24..cy + 24 {
-        for x in cx - 24..cx + 24 {
-            pixels[(y * WIDTH + x) as usize] = 255;
-        }
-    }
-    mask.pixels = pixels.into();
+fn paint_dab(doc: &mut Document, layer: LayerId, cx: u32, cy: u32) {
+    doc.apply(Edit::StampBrush {
+        layer,
+        cx: cx as f32,
+        cy: cy as f32,
+        radius: 24.0,
+        softness: 0.0,
+        erase: false,
+    })
+    .unwrap();
 }
 
 fn slider_ops(step: f32) -> Vec<AdjustmentOp> {
@@ -125,11 +136,13 @@ fn slider_ops(step: f32) -> Vec<AdjustmentOp> {
     ]
 }
 
-fn slider_stack(step: f32) -> LayerStack {
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(TEXTURE_ID);
-    stack.add_adjustment_layer(slider_ops(step));
-    stack
+fn slider_doc(step: f32) -> Document {
+    let mut doc = Document::with_base_image(TEXTURE_ID, WIDTH, HEIGHT);
+    doc.apply(Edit::AddAdjustmentLayer {
+        ops: slider_ops(step),
+    })
+    .unwrap();
+    doc
 }
 
 fn tone(exposure: f32, contrast: f32) -> AdjustmentOp {

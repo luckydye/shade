@@ -3,8 +3,9 @@
 //!
 //! - **Document**: [`LayerStack`] holds [`Layer`]s — images, adjustment layers
 //!   ([`AdjustmentOp`]), text and groups — with masks, blend modes and an
-//!   output [`Frame`]. [`document::Document`] changes it through
-//!   [`document::Edit`]s, with undo, and saves it as [`document::EditData`].
+//!   output [`Frame`]. Hosts read it; [`document::Document`] changes it
+//!   through [`document::Edit`]s, with undo, and saves it as
+//!   [`document::EditData`].
 //! - **Pixels**: [`FloatImage`] is RGBA `f32` in the ACEScct working space.
 //!   Convert with [`to_acescct_f32`] / [`from_acescct_f32`].
 //! - **Rendering**: [`Renderer::render`] renders a [`RenderRequest`]: a region
@@ -19,28 +20,30 @@
 //! and saving and reloading the edits.
 //!
 //! ```no_run
+//! use shade_lib::document::{Document, Edit};
 //! use shade_lib::{
-//!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, LayerStack, RenderRequest,
-//!     Renderer, ToneParams,
+//!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, RenderRequest, Renderer,
+//!     ToneParams,
 //! };
 //! use std::collections::HashMap;
 //!
-//! # async fn run(mut pixels: Vec<f32>, width: u32, height: u32) -> Result<(), shade_lib::Error> {
+//! # async fn run(mut pixels: Vec<f32>, width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
 //! // `pixels`: decoded RGBA f32 in sRGB.
 //! to_acescct_f32(&mut pixels, &ColorSpace::Srgb);
 //! let image = FloatImage { pixels: pixels.into(), width, height };
 //!
-//! let mut stack = LayerStack::new();
-//! stack.add_image_layer(1);
-//! stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
-//!     exposure: 0.5,
-//!     ..ToneParams::NEUTRAL
-//! })]);
+//! let mut doc = Document::with_base_image(1, width, height);
+//! doc.apply(Edit::AddAdjustmentLayer {
+//!     ops: vec![AdjustmentOp::Tone(ToneParams {
+//!         exposure: 0.5,
+//!         ..ToneParams::NEUTRAL
+//!     })],
+//! })?;
 //!
 //! let renderer = Renderer::new().await?;
 //! let sources = HashMap::from([(1, image)]);
 //! let srgb_rgba8 = renderer
-//!     .render(&stack, &sources, &RenderRequest::full(width, height))
+//!     .render(doc.stack(), &sources, &RenderRequest::full(width, height))
 //!     .await?
 //!     .pixels;
 //! # Ok(())
@@ -873,23 +876,27 @@ pub fn font_id_for_family(family: &str) -> FontId {
 }
 
 /// An ordered stack of layers with mask storage and a generation counter.
+///
+/// Hosts read it through accessors and change it only through
+/// [`document::Document`], which keeps layer ids, masks and the generation
+/// consistent.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LayerStack {
-    pub layers: Vec<LayerEntry>,
-    pub masks: HashMap<MaskId, MaskData>,
-    pub mask_params: HashMap<MaskId, MaskParams>,
+    pub(crate) layers: Vec<LayerEntry>,
+    pub(crate) masks: HashMap<MaskId, MaskData>,
+    pub(crate) mask_params: HashMap<MaskId, MaskParams>,
     next_mask_id: u64,
     /// The output region (crop / canvas bounds) in source-image coordinates.
     /// `None` means the full source image.
-    pub frame: Option<Frame>,
+    pub(crate) frame: Option<Frame>,
     /// UI-space encoded sRGB RGBA fill behind all layers. `None` is transparent.
     #[serde(default)]
-    pub background_color: Option<ArtboardBackgroundColor>,
-    pub generation: u64,
+    pub(crate) background_color: Option<ArtboardBackgroundColor>,
+    pub(crate) generation: u64,
     /// Fonts referenced by `Layer::Text` entries. Defaulted for backward
     /// compatibility with documents serialized before text layers existed.
     #[serde(default)]
-    pub fonts: HashMap<FontId, FontEntry>,
+    pub(crate) fonts: HashMap<FontId, FontEntry>,
     /// The last [`LayerId`] handed out.
     #[serde(default)]
     next_layer_id: u64,
@@ -901,8 +908,66 @@ impl LayerStack {
         Self::default()
     }
 
+    /// The layers, bottom first.
+    pub fn layers(&self) -> &[LayerEntry] {
+        &self.layers
+    }
+
+    /// The mask pixels, by the id layers refer to them with.
+    pub fn masks(&self) -> &HashMap<MaskId, MaskData> {
+        &self.masks
+    }
+
+    /// How each mask was made, by mask id.
+    pub fn mask_params(&self) -> &HashMap<MaskId, MaskParams> {
+        &self.mask_params
+    }
+
+    /// The output region (crop / canvas bounds) in source-image coordinates.
+    /// `None` is the full source image.
+    pub fn frame(&self) -> Option<Frame> {
+        self.frame
+    }
+
+    /// UI-space encoded sRGB RGBA fill behind all layers. `None` is
+    /// transparent.
+    pub fn background_color(&self) -> Option<ArtboardBackgroundColor> {
+        self.background_color
+    }
+
+    /// Increases with every change, so hosts can tell a stack changed.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The registered fonts text layers refer to.
+    pub fn fonts(&self) -> &HashMap<FontId, FontEntry> {
+        &self.fonts
+    }
+
+    /// A copy that renders the full source image, ignoring the frame (e.g.
+    /// while the frame is being edited).
+    pub fn without_frame(&self) -> Self {
+        Self {
+            frame: None,
+            ..self.clone()
+        }
+    }
+
+    /// A copy with every adjustment layer hidden (a before / after view).
+    /// Hidden rather than removed: indices and groups stay intact.
+    pub fn with_adjustments_hidden(&self) -> Self {
+        let mut stack = self.clone();
+        for entry in &mut stack.layers {
+            if matches!(entry.layer, Layer::Adjustment { .. }) {
+                entry.visible = false;
+            }
+        }
+        stack
+    }
+
     /// A fresh id for a new layer of this stack.
-    pub fn new_layer_id(&mut self) -> LayerId {
+    pub(crate) fn new_layer_id(&mut self) -> LayerId {
         self.next_layer_id += 1;
         LayerId(self.next_layer_id)
     }
@@ -915,7 +980,7 @@ impl LayerStack {
     /// Give every layer without an id, or with one an earlier layer already
     /// has, a fresh id. Call after adding layers from elsewhere (a saved
     /// document, a preset).
-    pub fn assign_layer_ids(&mut self) {
+    pub(crate) fn assign_layer_ids(&mut self) {
         let max = self.layers.iter().map(|entry| entry.id.0).max().unwrap_or(0);
         self.next_layer_id = self.next_layer_id.max(max);
         let mut seen = std::collections::HashSet::new();
@@ -939,13 +1004,13 @@ impl LayerStack {
     }
 
     /// Append an adjustment layer applying `ops` in order. Returns the layer index.
-    pub fn add_adjustment_layer(&mut self, ops: Vec<AdjustmentOp>) -> usize {
+    pub(crate) fn add_adjustment_layer(&mut self, ops: Vec<AdjustmentOp>) -> usize {
         self.push_layer(Layer::Adjustment { ops }, None)
     }
 
     /// Append an image layer showing the source registered under `texture_id`.
     /// Returns the layer index.
-    pub fn add_image_layer(&mut self, texture_id: TextureId) -> usize {
+    pub(crate) fn add_image_layer(&mut self, texture_id: TextureId) -> usize {
         let layer = Layer::Image {
             texture_id,
             transform: AffineTransform::identity(),
@@ -955,7 +1020,7 @@ impl LayerStack {
     }
 
     /// Add an image layer backed by edit asset `asset` on top of the stack.
-    pub fn add_asset_image_layer(
+    pub(crate) fn add_asset_image_layer(
         &mut self,
         texture_id: TextureId,
         asset: String,
@@ -982,7 +1047,7 @@ impl LayerStack {
     }
 
     /// Set the output region (crop / expanded canvas).
-    pub fn set_frame(&mut self, frame: Frame) {
+    pub(crate) fn set_frame(&mut self, frame: Frame) {
         self.frame = Some(frame);
         self.generation += 1;
     }
@@ -1041,7 +1106,7 @@ impl LayerStack {
 
     /// Set the fill behind all layers (`None` is transparent). Components are
     /// clamped to `0..=1`.
-    pub fn set_background_color(&mut self, color: Option<ArtboardBackgroundColor>) {
+    pub(crate) fn set_background_color(&mut self, color: Option<ArtboardBackgroundColor>) {
         self.background_color = color.map(|rgba| {
             [
                 clamp_finite_unit(rgba[0]),
@@ -1055,7 +1120,7 @@ impl LayerStack {
 
     /// Add a text layer referencing a font already registered via [`Self::add_font`].
     /// Returns the layer index.
-    pub fn add_text_layer(&mut self, content: TextContent, style: TextStyle) -> usize {
+    pub(crate) fn add_text_layer(&mut self, content: TextContent, style: TextStyle) -> usize {
         let layer = Layer::Text {
             content,
             style,
@@ -1070,7 +1135,7 @@ impl LayerStack {
     /// hasn't uploaded (or that hasn't finished loading), so something always
     /// renders. It is the preferred default only until a richer one (Noto) is
     /// registered.
-    pub fn ensure_fallback_font(&mut self) -> FontId {
+    pub(crate) fn ensure_fallback_font(&mut self) -> FontId {
         let mut entry = FontEntry::new(
             text::FALLBACK_FONT_FAMILY,
             text::FALLBACK_FONT_BYTES.to_vec(),
@@ -1083,7 +1148,7 @@ impl LayerStack {
     /// or the runtime-fetched Noto on web), mark it a system font, and return its
     /// deterministic [`FontId`]. The default font is Noto when present,
     /// otherwise Inter.
-    pub fn register_system_font(
+    pub(crate) fn register_system_font(
         &mut self,
         family: impl Into<String>,
         blob: Vec<u8>,
@@ -1099,7 +1164,7 @@ impl LayerStack {
     /// wasm the default (Noto) is registered later from a runtime-fetched blob
     /// via [`Self::register_system_font`]. Re-hydrates any stripped system
     /// blobs first. Returns the preferred default id. Idempotent.
-    pub fn ensure_system_fonts(&mut self) -> FontId {
+    pub(crate) fn ensure_system_fonts(&mut self) -> FontId {
         self.rehydrate_system_fonts();
         self.ensure_fallback_font();
         #[cfg(not(target_arch = "wasm32"))]
@@ -1114,7 +1179,7 @@ impl LayerStack {
 
     /// The preferred default font id for new text: Noto when it has been
     /// registered, else the (re-registered) Inter fallback.
-    pub fn default_font_id(&mut self) -> FontId {
+    pub(crate) fn default_font_id(&mut self) -> FontId {
         let default_id = font_id_for_family(text::DEFAULT_FONT_FAMILY);
         if self.fonts.contains_key(&default_id) {
             return default_id;
@@ -1129,7 +1194,7 @@ impl LayerStack {
     /// (this is how the web build refills the runtime-fetched Noto after a
     /// document load). Stripped entries with no available source are left empty
     /// — the renderer skips them until the source arrives, then this runs again.
-    pub fn rehydrate_system_fonts(&mut self) {
+    pub(crate) fn rehydrate_system_fonts(&mut self) {
         if !self.fonts.values().any(|e| e.system && e.blob.is_empty()) {
             return;
         }
@@ -1165,7 +1230,7 @@ impl LayerStack {
     /// its family/name. The UI derives uploaded families from filenames, so a
     /// re-upload of the same filename replaces/refills the same registry entry
     /// instead of depending on registration order.
-    pub fn add_font(&mut self, family: impl Into<String>, blob: Vec<u8>) -> FontId {
+    pub(crate) fn add_font(&mut self, family: impl Into<String>, blob: Vec<u8>) -> FontId {
         self.insert_font_entry(FontEntry::new(family, blob))
     }
 
@@ -1174,7 +1239,7 @@ impl LayerStack {
     /// fonts arrive with their blobs stripped (see [`FontEntry`]); re-hydration
     /// refills them from embedded/registered sources so the restored references
     /// render without the document carrying the bytes.
-    pub fn restore_fonts(
+    pub(crate) fn restore_fonts(
         &mut self,
         fonts: &std::collections::HashMap<FontId, FontEntry>,
     ) {
@@ -1258,7 +1323,7 @@ impl LayerStack {
     /// layer entirely ("font_id N is not registered with the engine"). With
     /// deterministic ids there is no meaningful font to create at that arbitrary
     /// legacy id, so references are moved to a real default id instead.
-    pub fn backfill_missing_text_fonts(&mut self) {
+    pub(crate) fn backfill_missing_text_fonts(&mut self) {
         let registered: std::collections::HashSet<FontId> =
             self.fonts.keys().copied().collect();
         let mut changed = false;
@@ -1303,7 +1368,7 @@ impl LayerStack {
     /// number of fonts evicted. Bundled system fonts (Inter + Noto) are never
     /// evicted — they must stay selectable, and on the web build the runtime-
     /// fetched default would not be re-registered until the next page load.
-    pub fn remove_unused_fonts(&mut self) -> usize {
+    pub(crate) fn remove_unused_fonts(&mut self) -> usize {
         let mut referenced: std::collections::HashSet<FontId> =
             std::collections::HashSet::new();
         for entry in &self.layers {
@@ -1328,7 +1393,7 @@ impl LayerStack {
 
     /// Attach `mask` to layer `layer_idx`, replacing its mask reference.
     /// Returns the new mask id.
-    pub fn set_mask(&mut self, layer_idx: usize, mask: MaskData) -> MaskId {
+    pub(crate) fn set_mask(&mut self, layer_idx: usize, mask: MaskData) -> MaskId {
         let id = self.next_mask_id;
         self.next_mask_id += 1;
         self.masks.insert(id, mask);
@@ -1339,7 +1404,7 @@ impl LayerStack {
 
     /// Like [`Self::set_mask`], also storing how the mask was made, so it can
     /// be edited (gradient handles) and persisted.
-    pub fn set_mask_with_params(
+    pub(crate) fn set_mask_with_params(
         &mut self,
         layer_idx: usize,
         mask: MaskData,
@@ -1357,7 +1422,7 @@ impl LayerStack {
     }
 
     /// Remove layer `layer_idx`'s mask and its params, and reset its inversion.
-    pub fn remove_mask(&mut self, layer_idx: usize) {
+    pub(crate) fn remove_mask(&mut self, layer_idx: usize) {
         if let Some(id) = self.layers[layer_idx].mask.take() {
             self.masks.remove(&id);
             self.mask_params.remove(&id);

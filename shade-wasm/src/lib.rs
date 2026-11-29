@@ -339,7 +339,7 @@ pub async fn render_preview_rgba(request: JsValue) -> Result<JsValue, JsValue> {
         from_js(request)?
     };
     if request.ignore_frame {
-        stack.frame = None;
+        stack = stack.without_frame();
     }
     let render_request = RenderRequest {
         region: request.crop.map(|crop| Region {

@@ -8,9 +8,8 @@
 //! Skips gracefully when no GPU adapter or no system font is available,
 //! mirroring the pattern in `crop_rotation_e2e.rs`.
 
-use shade_lib::{
-    FloatImage, LayerStack, RenderRequest, Renderer, TextContent, TextStyle,
-};
+use shade_lib::document::{Document, Edit};
+use shade_lib::{AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,6 +22,28 @@ async fn renderer_or_skip() -> Option<Renderer> {
         }
         Err(e) => panic!("renderer init failed: {e}"),
     }
+}
+
+/// Add a text layer reading `content` in `style`, placed at (`tx`, `ty`).
+fn add_text(doc: &mut Document, content: &str, style: TextStyle, tx: f32, ty: f32) {
+    let text = doc
+        .apply(Edit::AddTextLayer {
+            content: content.into(),
+            font_id: style.font_id,
+            size_px: style.size_px,
+        })
+        .unwrap()
+        .expect("adding a layer returns its id");
+    doc.apply(Edit::SetTextStyle { layer: text, style }).unwrap();
+    doc.apply(Edit::SetTextTransform {
+        layer: text,
+        transform: AffineTransform {
+            tx,
+            ty,
+            ..AffineTransform::default()
+        },
+    })
+    .unwrap();
 }
 
 fn try_load_test_font() -> Option<Vec<u8>> {
@@ -67,29 +88,19 @@ async fn text_layer_renders_some_dark_pixels_over_white_background() {
     let canvas_h = 128u32;
 
     // Stack: image (white) underneath, text on top.
-    let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id);
-
-    let font_id = stack.add_font("test", font_bytes);
+    let mut doc = Document::with_base_image(texture_id, canvas_w, canvas_h);
+    let font_id = doc.add_font("test", font_bytes);
+    // Black text in linear sRGB straight alpha, roughly mid-canvas.
     let mut style = TextStyle::new(font_id, 48.0);
-    // Black text in linear sRGB straight alpha.
     style.color = [0.0, 0.0, 0.0, 1.0];
-    stack.add_text_layer(TextContent::new("Hi"), style);
-
-    // Position the text roughly mid-canvas via the layer's transform.
-    if let shade_lib::Layer::Text { transform, .. } = &mut stack.layers[1].layer {
-        transform.tx = 60.0;
-        transform.ty = 80.0;
-    } else {
-        panic!("layer 1 is not a text layer");
-    }
+    add_text(&mut doc, "Hi", style, 60.0, 80.0);
 
     let mut sources = HashMap::new();
     sources.insert(texture_id, white_image(canvas_w, canvas_h));
 
     let pixels = renderer
-        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
+        .render(doc.stack(), &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
         .expect("render failed")
         .pixels;
@@ -119,19 +130,23 @@ async fn empty_text_layer_is_a_no_op_and_preserves_the_base() {
     let canvas_w = 64u32;
     let canvas_h = 32u32;
 
-    let mut stack = LayerStack::new();
     let texture_id: u64 = 1;
-    stack.add_image_layer(texture_id);
+    let mut doc = Document::with_base_image(texture_id, canvas_w, canvas_h);
 
-    // Empty text content with no font registered → render_text_layer returns
-    // None and the composite is skipped.
-    stack.add_text_layer(TextContent::new(""), TextStyle::new(0, 16.0));
+    // Empty text content → render_text_layer returns None and the composite
+    // is skipped.
+    doc.apply(Edit::AddTextLayer {
+        content: String::new(),
+        font_id: 0,
+        size_px: 16.0,
+    })
+    .unwrap();
 
     let mut sources = HashMap::new();
     sources.insert(texture_id, white_image(canvas_w, canvas_h));
 
     let pixels = renderer
-        .render(&stack, &sources, &RenderRequest::full(canvas_w, canvas_h))
+        .render(doc.stack(), &sources, &RenderRequest::full(canvas_w, canvas_h))
         .await
         .expect("render failed")
         .pixels;

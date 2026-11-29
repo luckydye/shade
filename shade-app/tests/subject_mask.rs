@@ -62,12 +62,12 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
 
     let mask = |app: &App| {
         let editor = app.editor();
-        let layer = &editor.doc.stack().layers[adjustment];
+        let layer = &editor.doc.stack().layers()[adjustment];
         let mask_id = layer.mask.expect("subject mask is attached");
-        let data = &editor.doc.stack().masks[&mask_id];
+        let data = &editor.doc.stack().masks()[&mask_id];
         assert_eq!((data.width, data.height), (width, height));
         assert!(matches!(
-            editor.doc.stack().mask_params[&mask_id],
+            editor.doc.stack().mask_params()[&mask_id],
             shade_lib::MaskParams::Subject { .. }
         ));
         data.pixels.to_vec()
@@ -113,11 +113,11 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
         .await
         .expect("reopen image");
     let editor = app.editor();
-    let layer = &editor.doc.stack().layers[adjustment];
+    let layer = &editor.doc.stack().layers()[adjustment];
     let mask_id = layer.mask.expect("subject mask survives reload");
     assert!(layer.mask_inverted, "inversion survives reload");
     assert!(matches!(
-        editor.doc.stack().mask_params[&mask_id],
+        editor.doc.stack().mask_params()[&mask_id],
         shade_lib::MaskParams::Subject { .. }
     ));
 }

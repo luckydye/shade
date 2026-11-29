@@ -477,7 +477,7 @@ impl App {
                     st.delete_layer(DeleteLayerParams { layer_idx })
                 })
                 .await?;
-                Ok(json!({ "layerCount": self.editor().doc.stack().layers.len() }))
+                Ok(json!({ "layerCount": self.editor().doc.stack().layers().len() }))
             }
             "move_layer" => {
                 let params = MoveLayerParams {
@@ -548,7 +548,7 @@ impl App {
             }
             "set_frame" | "set_crop_rect" => {
                 let frame = self.edit(|st| {
-                    let current = st.doc.stack().frame.unwrap_or(shade_lib::Frame {
+                    let current = st.doc.stack().frame().unwrap_or(shade_lib::Frame {
                         x: 0.0,
                         y: 0.0,
                         width: st.doc.width() as f32,
@@ -623,9 +623,9 @@ impl App {
                 };
                 self.edit(|st| {
                     require_adjustment_layer(st, layer_idx)?;
-                    let mask = st.doc.stack().layers[layer_idx].mask;
+                    let mask = st.doc.stack().layers()[layer_idx].mask;
                     let is_brush = mask
-                        .and_then(|id| st.doc.stack().mask_params.get(&id))
+                        .and_then(|id| st.doc.stack().mask_params().get(&id))
                         .is_some_and(|params| matches!(params, shade_lib::MaskParams::Brush { .. }));
                     if !is_brush {
                         return Err("target layer does not have a brush mask".into());
@@ -664,7 +664,7 @@ pub fn layer_kind(
     layer_idx: usize,
 ) -> Result<&shade_lib::Layer, String> {
     st.doc.stack()
-        .layers
+        .layers()
         .get(layer_idx)
         .map(|entry| &entry.layer)
         .ok_or_else(|| "layer index is out of bounds".to_string())

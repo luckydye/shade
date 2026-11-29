@@ -1,9 +1,10 @@
 //! A host that runs wgpu itself: the renderer works on the host's device and
 //! hands over a texture holding what `render` reads back for the same request.
 
+use shade_lib::document::{Document, Edit};
 use shade_lib::wgpu;
 use shade_lib::{
-    AdjustmentOp, ColorMatrix3x3, FloatImage, LayerStack, OutputFormat, RenderRequest,
+    AdjustmentOp, ColorMatrix3x3, FloatImage, OutputFormat, RenderRequest,
     Renderer, ToneParams,
 };
 use std::collections::HashMap;
@@ -86,12 +87,15 @@ async fn render_to_texture_on_the_host_device_matches_render() {
     };
     let renderer = Renderer::with_device(&adapter, device.clone(), queue.clone());
 
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(1);
-    stack.add_adjustment_layer(vec![AdjustmentOp::Tone(ToneParams {
-        exposure: 0.5,
-        ..ToneParams::NEUTRAL
-    })]);
+    let mut doc = Document::with_base_image(1, WIDTH, HEIGHT);
+    doc.apply(Edit::AddAdjustmentLayer {
+        ops: vec![AdjustmentOp::Tone(ToneParams {
+            exposure: 0.5,
+            ..ToneParams::NEUTRAL
+        })],
+    })
+    .unwrap();
+    let stack = doc.stack();
     let sources = HashMap::from([(1, image())]);
     let request = RenderRequest {
         format: OutputFormat::RgbaF16Linear(ColorMatrix3x3::AP1_TO_DISPLAY_P3),
@@ -99,14 +103,14 @@ async fn render_to_texture_on_the_host_device_matches_render() {
     };
 
     let texture = renderer
-        .render_to_texture(&stack, &sources, &request)
+        .render_to_texture(stack, &sources, &request)
         .expect("render to texture");
     assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float);
     assert_eq!((texture.width(), texture.height()), (WIDTH, HEIGHT));
     let from_texture = read_texture(&device, &queue, &texture);
 
     let rendered = renderer
-        .render(&stack, &sources, &request)
+        .render(stack, &sources, &request)
         .await
         .expect("render");
     assert_eq!(rendered.pixels.len(), (WIDTH * HEIGHT * 8) as usize);

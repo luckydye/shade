@@ -14,7 +14,7 @@
 //! doc.apply(Edit::SetLayerOpacity { layer, opacity: 0.5 }).unwrap();
 //! doc.record(1_000.0);
 //! assert!(doc.undo());
-//! assert_eq!(doc.stack().layers[1].opacity, 1.0);
+//! assert_eq!(doc.stack().layers()[1].opacity, 1.0);
 //! ```
 
 mod data;

@@ -1373,7 +1373,7 @@ impl Store {
         let new: Vec<Cow<'static, [u8]>> = editor
             .doc
             .stack()
-            .fonts
+            .fonts()
             .values()
             .filter(|font| {
                 !font.blob.is_empty() && loaded.insert(font.blob_hash.to_string())

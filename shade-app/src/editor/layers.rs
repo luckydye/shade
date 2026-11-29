@@ -207,7 +207,7 @@ impl EditorState {
         params: MoveLayerParams,
     ) -> Result<Option<usize>, String> {
         let layer = self.layer_id(params.from_idx)?;
-        if params.to_idx > self.doc.stack().layers.len() {
+        if params.to_idx > self.doc.stack().layers().len() {
             return Err("target index out of bounds".into());
         }
         self.moved(layer, Edit::MoveLayer { layer, to: params.to_idx })

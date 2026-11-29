@@ -1,3 +1,4 @@
+use shade_lib::document::{Document, Edit};
 use shade_lib::{
     AdjustmentOp, ColorParams, DenoiseMode, DenoiseParams, FloatImage, Frame, GlowParams,
     GrainParams, HslParams, LayerStack, Region, RenderRequest, Renderer, RendererMemoryStats,
@@ -159,10 +160,23 @@ fn make_image(seed: u32, width: u32, height: u32) -> FloatImage {
     }
 }
 
+/// The base image `texture_id` with one adjustment layer of `ops`, cropped to
+/// `frame`.
+fn stack_with(
+    texture_id: TextureId,
+    frame: Option<Frame>,
+    ops: Vec<AdjustmentOp>,
+) -> LayerStack {
+    let mut doc = Document::with_base_image(texture_id, SOURCE_WIDTH, SOURCE_HEIGHT);
+    if let Some(frame) = frame {
+        doc.apply(Edit::SetFrame(frame)).unwrap();
+    }
+    doc.apply(Edit::AddAdjustmentLayer { ops }).unwrap();
+    doc.stack().clone()
+}
+
 fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id);
-    stack.add_adjustment_layer(vec![
+    stack_with(texture_id, None, vec![
         tone(phase.sin() * 0.4, 0.18),
         AdjustmentOp::Color(ColorParams {
             saturation: 0.12,
@@ -183,14 +197,11 @@ fn image_edit_stack(texture_id: TextureId, phase: f32) -> LayerStack {
             chroma_strength: 0.12,
             mode: DenoiseMode::Bilateral,
         }),
-    ]);
-    stack
+    ])
 }
 
 fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id);
-    stack.add_adjustment_layer(vec![
+    stack_with(texture_id, None, vec![
         tone((step * 0.23).sin() * 1.2, (step * 0.17).cos() * 0.25),
         AdjustmentOp::Color(ColorParams {
             saturation: (step * 0.11).sin() * 0.25,
@@ -211,20 +222,17 @@ fn slider_stack(texture_id: TextureId, step: f32) -> LayerStack {
             roughness: 0.55,
             seed: step,
         }),
-    ]);
-    stack
+    ])
 }
 
 fn crop_stack(texture_id: TextureId, step: f32) -> LayerStack {
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id);
-    stack.set_frame(Frame {
+    let frame = Frame {
         x: 160.0 + step * 12.0,
         y: 80.0 + step * 9.0,
         width: 1320.0,
         height: 920.0,
-    });
-    stack.add_adjustment_layer(vec![
+    };
+    stack_with(texture_id, Some(frame), vec![
         tone(0.15, 0.12),
         AdjustmentOp::Vignette(VignetteParams {
             amount: 0.45,
@@ -236,14 +244,11 @@ fn crop_stack(texture_id: TextureId, step: f32) -> LayerStack {
             amount: 0.25,
             threshold: 0.0,
         }),
-    ]);
-    stack
+    ])
 }
 
 fn export_stack(texture_id: TextureId) -> LayerStack {
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id);
-    stack.add_adjustment_layer(vec![
+    stack_with(texture_id, None, vec![
         tone(0.35, 0.22),
         AdjustmentOp::Color(ColorParams {
             saturation: 0.15,
@@ -264,8 +269,7 @@ fn export_stack(texture_id: TextureId) -> LayerStack {
             amount: 0.45,
             threshold: 0.01,
         }),
-    ]);
-    stack
+    ])
 }
 
 fn tone(exposure: f32, contrast: f32) -> AdjustmentOp {

@@ -2,8 +2,9 @@
 //! transform places it, and an adjustment above it applies to everything
 //! below: the added image and the base image around it.
 
+use shade_lib::document::{Document, Edit};
 use shade_lib::{
-    AdjustmentOp, AffineTransform, FloatImage, LayerStack, RenderRequest, Renderer,
+    AdjustmentOp, AffineTransform, FloatImage, LayerId, LayerStack, RenderRequest, Renderer,
     TextureId, ToneParams,
 };
 use std::collections::HashMap;
@@ -45,26 +46,37 @@ async fn renderer() -> Option<Renderer> {
     }
 }
 
-/// Base image, then the 32px overlay in the top-left quarter.
-fn base_and_overlay() -> (LayerStack, HashMap<TextureId, FloatImage>) {
+/// Base image, then the 32px overlay in the top-left quarter (identity
+/// transform).
+fn base_and_overlay() -> (Document, LayerId, HashMap<TextureId, FloatImage>) {
     let (base, overlay): (TextureId, TextureId) = (1, 2);
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(base);
-    stack.add_asset_image_layer(overlay, "asset".into(), AffineTransform::identity(), None);
+    let mut doc = Document::with_base_image(base, SIZE, SIZE);
+    let layer = doc
+        .apply(Edit::AddImageLayer {
+            texture_id: overlay,
+            asset: "asset".into(),
+            width: OVERLAY,
+            height: OVERLAY,
+            name: None,
+        })
+        .unwrap()
+        .expect("adding a layer returns its id");
+    doc.apply(Edit::SetImageTransform {
+        layer,
+        transform: AffineTransform::identity(),
+    })
+    .unwrap();
+    // ACEScct values: both mid-dark, so brightening never clips.
     let sources = HashMap::from([(base, flat(SIZE, 0.3)), (overlay, flat(OVERLAY, 0.4))]);
-    (stack, sources)
+    (doc, layer, sources)
 }
 
-/// Wrap the layers from `first` up in one group, header on top.
-fn group_from(stack: &mut LayerStack, first: usize) {
-    for entry in &mut stack.layers[first..] {
-        entry.grouped = true;
-    }
-    let id = stack.new_layer_id();
-    stack.layers.push(shade_lib::LayerEntry::new(
-        id,
-        shade_lib::Layer::Group { collapsed: false },
-    ));
+fn add_adjustment(doc: &mut Document) -> LayerId {
+    doc.apply(Edit::AddAdjustmentLayer {
+        ops: vec![tone(1.0)],
+    })
+    .unwrap()
+    .expect("adding a layer returns its id")
 }
 
 async fn render(
@@ -87,11 +99,18 @@ async fn adjustment_in_a_group_with_an_image_adjusts_only_that_image() {
     let Some(renderer) = renderer().await else {
         return;
     };
-    let (mut stack, sources) = base_and_overlay();
-    let plain = render(&renderer, &stack, &sources).await;
-    stack.add_adjustment_layer(vec![tone(1.0)]);
-    group_from(&mut stack, 1);
-    let grouped = render(&renderer, &stack, &sources).await;
+    let (mut doc, overlay, sources) = base_and_overlay();
+    let plain = render(&renderer, doc.stack(), &sources).await;
+    let adjustment = add_adjustment(&mut doc);
+    // Group the overlay, then step the adjustment down into the group.
+    doc.apply(Edit::GroupLayer { layer: overlay }).unwrap();
+    doc.apply(Edit::StepLayer {
+        layer: adjustment,
+        up: false,
+    })
+    .unwrap();
+    assert!(doc.stack().layers().iter().filter(|entry| entry.grouped).count() == 2);
+    let grouped = render(&renderer, doc.stack(), &sources).await;
     assert!(
         red(&grouped, INSIDE.0, INSIDE.1) > red(&plain, INSIDE.0, INSIDE.1) + 10,
         "the group's image is brightened"
@@ -107,11 +126,11 @@ async fn a_group_of_only_adjustments_still_adjusts_everything_below() {
     let Some(renderer) = renderer().await else {
         return;
     };
-    let (mut stack, sources) = base_and_overlay();
-    let plain = render(&renderer, &stack, &sources).await;
-    let adjustment = stack.add_adjustment_layer(vec![tone(1.0)]);
-    group_from(&mut stack, adjustment);
-    let grouped = render(&renderer, &stack, &sources).await;
+    let (mut doc, _, sources) = base_and_overlay();
+    let plain = render(&renderer, doc.stack(), &sources).await;
+    let adjustment = add_adjustment(&mut doc);
+    doc.apply(Edit::GroupLayer { layer: adjustment }).unwrap();
+    let grouped = render(&renderer, doc.stack(), &sources).await;
     for (x, y) in [INSIDE, OUTSIDE] {
         assert!(
             red(&grouped, x, y) > red(&plain, x, y) + 10,
@@ -125,39 +144,16 @@ async fn adjustment_above_an_added_image_applies_to_both_images() {
     let Some(renderer) = renderer().await else {
         return;
     };
-    let (base, overlay): (TextureId, TextureId) = (1, 2);
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(base);
-    // Identity transform: the 32px overlay covers the canvas' top-left quarter.
-    stack.add_asset_image_layer(
-        overlay,
-        "asset".into(),
-        AffineTransform::identity(),
-        None,
-    );
-    // ACEScct values: both mid-dark, so brightening never clips.
-    let sources = HashMap::from([(base, flat(SIZE, 0.3)), (overlay, flat(OVERLAY, 0.4))]);
-    let render = |stack: LayerStack| {
-        let sources = sources.clone();
-        let renderer = &renderer;
-        async move {
-            renderer
-                .render(&stack, &sources, &RenderRequest::full(SIZE, SIZE))
-                .await
-                .expect("render image layers")
-                .pixels
-        }
-    };
-
-    let plain = render(stack.clone()).await;
+    let (mut doc, _, sources) = base_and_overlay();
+    let plain = render(&renderer, doc.stack(), &sources).await;
     let (inside, outside) = ((8, 8), (SIZE - 8, SIZE - 8));
     assert!(
         red(&plain, inside.0, inside.1) > red(&plain, outside.0, outside.1) + 20,
         "the brighter overlay shows in the top-left quarter only"
     );
 
-    stack.add_adjustment_layer(vec![tone(1.0)]);
-    let adjusted = render(stack).await;
+    add_adjustment(&mut doc);
+    let adjusted = render(&renderer, doc.stack(), &sources).await;
     for (x, y) in [inside, outside] {
         assert!(
             red(&adjusted, x, y) > red(&plain, x, y) + 10,

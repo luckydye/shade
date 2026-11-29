@@ -11,11 +11,11 @@ use shade_io::{
 };
 #[cfg(feature = "video")]
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
+use shade_lib::document::{Document, Edit, NewMask};
 use shade_lib::{
-    from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, BlendMode,
-    ColorParams, ColorSpace, FloatImage, GrainParams, LayerStack, MaskData, MaskParams,
-    OutputFormat, Region, RenderRequest, Renderer, SharpenParams, TextureId, ToneParams,
-    VignetteParams,
+    from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, ColorParams,
+    ColorSpace, FloatImage, GrainParams, LayerStack, OutputFormat, Region, RenderRequest,
+    Renderer, SharpenParams, TextureId, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -453,15 +453,15 @@ fn single_image_stack(
     ops: Vec<AdjustmentOp>,
 ) -> (LayerStack, HashMap<TextureId, FloatImage>) {
     const IMAGE: TextureId = 0;
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(IMAGE);
-    stack.add_adjustment_layer(ops);
+    let mut doc = Document::with_base_image(IMAGE, width, height);
+    doc.apply(Edit::AddAdjustmentLayer { ops })
+        .expect("a new document takes an adjustment layer");
     let image = FloatImage {
         pixels: pixels.into(),
         width,
         height,
     };
-    (stack, HashMap::from([(IMAGE, image)]))
+    (doc.stack().clone(), HashMap::from([(IMAGE, image)]))
 }
 
 fn preview_crop_from_args(
@@ -705,11 +705,8 @@ async fn main() -> Result<()> {
             // Build a 2-layer stack:
             //   Layer 0: Image layer (base image)
             //   Layer 1: Adjustment layer (tone + optional vignette + color)
-            let mut stack = LayerStack::new();
-
-            // Image layer — texture_id = 0.
-            let base_texture_id: shade_lib::TextureId = 0;
-            stack.add_image_layer(base_texture_id);
+            let base_texture_id: TextureId = 0;
+            let mut doc = Document::with_base_image(base_texture_id, width, height);
 
             // Adjustment layer ops.
             let mut adj_ops: Vec<AdjustmentOp> = Vec::new();
@@ -736,38 +733,34 @@ async fn main() -> Result<()> {
                 }));
             }
 
-            let adj_idx = stack.add_adjustment_layer(adj_ops);
+            let adjustment = doc
+                .apply(Edit::AddAdjustmentLayer { ops: adj_ops })?
+                .context("adding a layer returns its id")?;
 
             // Apply gradient mask to the adjustment layer if requested.
             if let Some(ref mask_kind) = mask {
-                let mut mask_data = MaskData::new_empty(width, height);
-                let mp = match mask_kind.as_str() {
+                let new_mask = match mask_kind.as_str() {
                     "linear" => {
                         let x1 = mask_x1.unwrap_or(0.0);
                         let y1 = mask_y1.unwrap_or(0.0);
                         let x2 = mask_x2.unwrap_or(0.0);
                         let y2 = mask_y2.unwrap_or(height as f32);
-                        mask_data.fill_linear_gradient(x1, y1, x2, y2);
-                        MaskParams::Linear { x1, y1, x2, y2 }
+                        NewMask::Linear { x1, y1, x2, y2 }
                     }
                     "radial" => {
                         let cx = mask_cx.unwrap_or(width as f32 / 2.0);
                         let cy = mask_cy.unwrap_or(height as f32 / 2.0);
                         let r = mask_radius.unwrap_or(width.min(height) as f32 / 2.0);
-                        mask_data.fill_radial_gradient(cx, cy, r);
-                        MaskParams::Radial { cx, cy, radius: r }
+                        NewMask::Radial { cx, cy, radius: r }
                     }
                     other => anyhow::bail!("unknown mask kind: {other}"),
                 };
-                stack.set_mask_with_params(adj_idx, mask_data, mp);
+                doc.apply(Edit::SetMask {
+                    layer: adjustment,
+                    mask: new_mask,
+                })?;
                 log::info!("Applied {mask_kind} gradient mask to adjustment layer");
             }
-
-            // Set blend modes (Normal = 0, full opacity).
-            stack.layers[0].blend_mode = BlendMode::Normal;
-            stack.layers[0].opacity = 1.0;
-            stack.layers[1].blend_mode = BlendMode::Normal;
-            stack.layers[1].opacity = 1.0;
 
             // Image sources map.
             let image_sources = HashMap::from([(base_texture_id, image)]);
@@ -786,7 +779,7 @@ async fn main() -> Result<()> {
 
             log::info!(
                 "Compositing layer stack ({} layers) to {}×{}…",
-                stack.layers.len(),
+                doc.stack().layers().len(),
                 target_width,
                 target_height
             );
@@ -796,7 +789,10 @@ async fn main() -> Result<()> {
                 height: target_height,
                 ..RenderRequest::full(width, height)
             };
-            let result = renderer.render(&stack, &image_sources, &request).await?.pixels;
+            let result = renderer
+                .render(doc.stack(), &image_sources, &request)
+                .await?
+                .pixels;
 
             log::info!("Saving output: {}", output.display());
             save_image(&output, &result, target_width, target_height)?;

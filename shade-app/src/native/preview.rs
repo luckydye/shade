@@ -62,19 +62,12 @@ impl App {
                 }),
                 ignore_frame: Some(viewport.ignore_frame),
             };
-            // Apply ignore_frame by clearing the document frame on the cloned
-            // stack so `frame_or_full` resolves to the full source image.
             let mut job_stack = stack.clone();
             if viewport.ignore_frame {
-                job_stack.frame = None;
+                job_stack = job_stack.without_frame();
             }
             if viewport.bypass {
-                // Hidden rather than removed: indices and groups stay intact.
-                for entry in &mut job_stack.layers {
-                    if matches!(entry.layer, shade_lib::Layer::Adjustment { .. }) {
-                        entry.visible = false;
-                    }
-                }
+                job_stack = job_stack.with_adjustments_hidden();
             }
             self.render_sender
                 .send(RenderJob::ViewportPreview {

@@ -1,6 +1,7 @@
+use shade_lib::document::{Document, Edit};
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseMode,
-    DenoiseParams, FloatImage, GlowParams, GrainParams, HslParams, LayerStack, RenderRequest,
+    DenoiseParams, FloatImage, GlowParams, GrainParams, HslParams, RenderRequest,
     Renderer, SharpenParams, ToneParams, VignetteParams,
 };
 use std::collections::HashMap;
@@ -206,10 +207,9 @@ async fn render_case(
             .max(1.0) as u32;
         (TARGET_WIDTH, target_height)
     };
-    let mut stack = LayerStack::new();
-    stack.add_image_layer(texture_id);
+    let mut doc = Document::with_base_image(texture_id, image.width, image.height);
     if !ops.is_empty() {
-        stack.add_adjustment_layer(ops);
+        doc.apply(Edit::AddAdjustmentLayer { ops }).unwrap();
     }
 
     let mut sources = HashMap::new();
@@ -221,7 +221,7 @@ async fn render_case(
         ..RenderRequest::full(image.width, image.height)
     };
     let bytes = renderer
-        .render(&stack, &sources, &request)
+        .render(doc.stack(), &sources, &request)
         .await
         .expect("preview render failed")
         .pixels;

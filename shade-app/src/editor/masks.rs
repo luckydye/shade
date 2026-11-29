@@ -177,12 +177,12 @@ impl EditorState {
     ) -> Result<MaskThumbnail, String> {
         let stack = self.doc.stack();
         let mask_id = stack
-            .layers
+            .layers()
             .get(params.layer_idx)
             .ok_or("index out of bounds")?
             .mask
             .ok_or("layer has no mask")?;
-        let data = stack.masks.get(&mask_id).ok_or("mask data missing")?;
+        let data = stack.masks().get(&mask_id).ok_or("mask data missing")?;
         let (pixels, width, height) = data.get_thumbnail(params.max_w, params.max_h);
         Ok(MaskThumbnail {
             pixels,

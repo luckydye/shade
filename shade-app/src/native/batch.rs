@@ -3,7 +3,7 @@ use crate::native::app::App;
 use crate::native::peer_sync::delete_edit_version;
 use crate::native::events::AppEvent;
 use serde::{Deserialize, Serialize};
-use shade_lib::LayerStack;
+use shade_lib::document::Document;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
@@ -110,11 +110,9 @@ impl App {
                     .data
                     .build_stack(texture_id, canvas_width, canvas_height)
                     .map_err(|e| e.to_string())?,
-                None => {
-                    let mut stack = LayerStack::new();
-                    stack.add_image_layer(texture_id);
-                    stack
-                }
+                None => Document::with_base_image(texture_id, canvas_width, canvas_height)
+                    .stack()
+                    .clone(),
             };
             let sources = persisted_sources(texture_id, opened.image, persisted.as_ref());
             let (pixels, width, height) = self
