@@ -25,13 +25,11 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-### App
-- [ ] Web UI layer selection by `LayerId`, and GPUI layer tools calling `EditorState` by `LayerId` (they pass an index taken from the current stack at click time); then remove the index adapter in `EditorState`
-- [ ] Typed errors in shade-app instead of `Result<_, String>` (wrap `DocumentError` and `shade_lib::Error`)
-- [ ] Typed host protocol: `LayerEntryInfo.kind` / `blend_mode` and `EditParams.op` are strings; use enums
-
 ## Done
 
+- [x] Typed errors in shade-app: `shade_app::Error` keeps `DocumentError`, `shade_lib::Error`, I/O, JSON, database, shade-io, image and task errors typed; `Invalid` holds messages about bad requests, `Internal` failures of the app's own machinery, and `Superseded` replaces the sentinel string the GPUI app compared against. The GPUI hosts use `shade_app::Result` and make text only where they show errors (`e81c9bc`)
+- [x] Hosts address layers by `LayerId`: `EditorState` takes ids (`layer`, `group`, `from` / `to`) and returns the ids of new layers; the index adapter is gone. GPUI resolves ids from the current stack at click time; the web UI selects by id (`selectedLayerId`) and sends ids, with `LayerId` a branded TypeScript type so an index cannot pass as an id. The remote-control tool API keeps its documented indices and converts at its boundary. Browser preset restore no longer sends index -1 (`8219fd1`)
+- [x] Typed host protocol: `LayerEntryInfo.kind` is `LayerKind`, `blend_mode` `BlendMode`, `EditParams.op` `AdjustmentKind`, plus `NewLayerKind`, `MaskKind`, `GradientKind`; same JSON, matching TypeScript unions (`21a43ec`)
 - [x] Not done, by decision: a reusable render worker. Only shade-app has workers (previews and thumbnails), and its preview worker's queue coalesces jobs per artboard, which a generic queue would not; shade-wasm runs in a browser web worker without threads, and shade-cli renders sequentially without a worker. The shared part would be a few lines of thread setup, so embedders write their own loop around `Renderer`
 - [x] `gpu` feature (default): the `Renderer`, wgpu, bytemuck and futures-channel. Without it shade-lib is the document, saved formats and text layout (`cargo check -p shade-lib --no-default-features`); shade-io and the GPUI crates use it that way, so image decoding builds without wgpu. `image` is narrowed to PNG (mask PNGs); `cosmic-text` stays, since text layers are part of documents, but drops the unused `swash`. `FloatImage::from_srgb8_rgba` / `from_srgb8_bgra` take 8-bit input (`814fec9`)
 - [x] Versioned saves: `EditData` carries `version` 1, `Preset` moves to 2. Saves without a version (including bare layer arrays) and version 1 presets are migrated on the JSON in `document/migrate.rs` before strict parsing; the `serde(default)` shims for old saves are gone. `EditData::parse` / `Preset::parse` read saved edits. Fixtures of each older shape, plus the two presets bundled with the web build, load in `tests/saved_formats.rs` (`d1a48fb`)
