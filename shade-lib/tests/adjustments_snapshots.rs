@@ -386,17 +386,16 @@ async fn adjustments_match_snapshots() {
                     (width, height),
                     "noop render dimensions must match original fixture dimensions"
                 );
-                // The image is stored as f16 several times on the way
-                // through (source, crop, composite); near white, the AP1 ->
-                // sRGB matrix amplifies that rounding for saturated colors
-                // to up to 3 codes in a handful of pixels.
+                // Working textures are f32, so an unedited sRGB image renders
+                // exactly. The HDR fixture goes through the scene-referred
+                // conversion in shade-io; its 8-bit reference rounds once more.
                 let allowed_max_diff = if matches!(
                     source_color_space,
                     ColorSpace::Srgb | ColorSpace::Unknown
                 ) {
-                    3
+                    0
                 } else {
-                    8
+                    1
                 };
                 assert_image_original_match(
                     &actual,

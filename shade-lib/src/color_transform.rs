@@ -1,11 +1,12 @@
-use crate::{
-    context::{create_upload_buffer, GpuContext},
-    INTERNAL_TEXTURE_FORMAT,
-};
+use crate::context::{create_upload_buffer, GpuContext};
 use shade_lib::{ColorMatrix3x3, ColorSpace};
 use wgpu::*;
 
 const SHADER: &str = include_str!("../shaders/color_transform.wgsl");
+
+/// Output format: the f16 linear texture hosts receive from
+/// `Renderer::render_to_texture`, filterable on every device.
+const OUTPUT_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// GPU parameters matching the WGSL ColorTransformParams struct.
 #[repr(C)]
@@ -127,7 +128,7 @@ impl ColorTransformPipeline {
                     visibility: ShaderStages::COMPUTE,
                     ty: BindingType::StorageTexture {
                         access: StorageTextureAccess::WriteOnly,
-                        format: INTERNAL_TEXTURE_FORMAT,
+                        format: OUTPUT_FORMAT,
                         view_dimension: TextureViewDimension::D2,
                     },
                     count: None,
@@ -181,7 +182,7 @@ impl ColorTransformPipeline {
             mip_level_count: 1,
             sample_count: 1,
             dimension: TextureDimension::D2,
-            format: INTERNAL_TEXTURE_FORMAT,
+            format: OUTPUT_FORMAT,
             usage: TextureUsages::STORAGE_BINDING
                 | TextureUsages::COPY_SRC
                 | TextureUsages::TEXTURE_BINDING,

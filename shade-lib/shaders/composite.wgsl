@@ -13,7 +13,7 @@ struct CompositeParams {
 @group(0) @binding(0) var base_tex: texture_2d<f32>;
 @group(0) @binding(1) var layer_tex: texture_2d<f32>;
 @group(0) @binding(2) var mask_tex: texture_2d<f32>;
-@group(0) @binding(3) var output_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var output_tex: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(4) var<uniform> params: CompositeParams;
 @group(0) @binding(5) var mask_samp: sampler;
 

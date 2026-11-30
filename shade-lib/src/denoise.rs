@@ -216,7 +216,7 @@ impl DenoisePipeline {
             .contains(TextureUsages::STORAGE_BINDING)
         {
             log::warn!(
-                "denoise: Rgba16Float storage textures not supported, skipping denoise pipeline"
+                "denoise: Rgba32Float storage textures not supported, skipping denoise pipeline"
             );
             return None;
         }

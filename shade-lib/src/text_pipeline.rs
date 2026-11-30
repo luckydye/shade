@@ -17,13 +17,17 @@ use wgpu::{
     CommandEncoderDescriptor, Face, FragmentState, LoadOp, MultisampleState, Operations,
     PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
     RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
-    RenderPipelineDescriptor, ShaderStages, StoreOp, Texture, TextureViewDescriptor,
-    VertexState,
+    RenderPipelineDescriptor, ShaderStages, StoreOp, Extent3d, Texture, TextureDescriptor,
+    TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor, VertexState,
 };
 
 use crate::context::create_upload_buffer;
 use crate::text_buffer::{GlyphBufferLayout, GpuPlacedGlyph};
-use crate::{GpuContext, INTERNAL_TEXTURE_FORMAT};
+use crate::GpuContext;
+
+/// Format of the text layer texture. f16, because blending into f32 targets
+/// needs an optional device feature; coverage and colour fit f16.
+const TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 const TEXT_GLYPH_WGSL: &str = include_str!("../shaders/text_glyph.wgsl");
 
@@ -107,7 +111,7 @@ impl TextPipeline {
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
                 targets: &[Some(ColorTargetState {
-                    format: INTERNAL_TEXTURE_FORMAT,
+                    format: TARGET_FORMAT,
                     // Src-over into a cleared target: with the shader emitting
                     // straight (R,G,B,coverage*A), SrcAlpha/OneMinusSrcAlpha
                     // accumulates coverage-weighted RGB across overlapping
@@ -139,8 +143,8 @@ impl TextPipeline {
         }
     }
 
-    /// Render `instances` into a fresh Rgba16Float texture sized
-    /// `target_width × target_height`. The texture is cleared to transparent
+    /// Render `instances` into a fresh `TARGET_FORMAT` texture sized
+    /// `target_width × target_height`, outside the work texture pool. The texture is cleared to transparent
     /// before drawing; on empty input it is returned cleared without invoking
     /// the pipeline.
     pub fn process(
@@ -158,7 +162,20 @@ impl TextPipeline {
 
         let device = &ctx.device;
         let queue = &ctx.queue;
-        let target = ctx.acquire_work_texture(target_width, target_height, "text layer");
+        let target = device.create_texture(&TextureDescriptor {
+            label: Some("text layer"),
+            size: Extent3d {
+                width: target_width,
+                height: target_height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TARGET_FORMAT,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
         let view = target.create_view(&TextureViewDescriptor::default());
 
         // Upload all storage data, padding empty buffers so the bind group

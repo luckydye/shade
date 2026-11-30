@@ -78,8 +78,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// Format of the working textures. f32, so an unedited image renders 8-bit
+/// exact; f16 lost up to 3 codes in saturated highlights.
 pub(crate) const INTERNAL_TEXTURE_FORMAT: wgpu::TextureFormat =
-    wgpu::TextureFormat::Rgba16Float;
+    wgpu::TextureFormat::Rgba32Float;
 pub(crate) const WORK_TEXTURE_USAGE: wgpu::TextureUsages =
     wgpu::TextureUsages::TEXTURE_BINDING
         .union(wgpu::TextureUsages::STORAGE_BINDING)

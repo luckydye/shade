@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use wgpu::{Adapter, Buffer, BufferDescriptor, BufferUsages, Device, Instance, Queue};
 
 const WORK_TEXTURE_POOL_BUDGET_BYTES: u64 = 384 * 1024 * 1024;
-const INTERNAL_TEXTURE_BYTES_PER_PIXEL: u64 = 8;
+const INTERNAL_TEXTURE_BYTES_PER_PIXEL: u64 = 16;
 
 pub struct WorkTexturePool {
     pub textures: HashMap<(u32, u32), Vec<wgpu::Texture>>,
@@ -152,7 +152,7 @@ impl GpuContext {
     }
 
     /// Request a headless device (no surface / window required) from the
-    /// high-performance adapter, with default limits and no extra features.
+    /// high-performance adapter, with its full limits and no extra features.
     pub async fn request_headless_device() -> Result<(Adapter, Device, Queue)> {
         let instance = Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
@@ -178,7 +178,9 @@ impl GpuContext {
                 &wgpu::DeviceDescriptor {
                     label: Some("shade-lib device"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default(),
+                    // The adapter's own limits: the defaults cap textures at
+                    // 8192 px per side, too small for large sensors.
+                    required_limits: adapter.limits(),
                     ..Default::default()
                 },
             )

@@ -1,5 +1,5 @@
 // Tone curve: a 256-entry LUT applied to each channel.
-// Input: float texture, Output: rgba16float storage texture
+// Input: float texture, Output: rgba32float storage texture
 // Bindings: input_tex, output_tex, lut (array<f32,256>)
 //
 // Like a Lightroom / Resolve tone curve, the LUT works on display-encoded
@@ -8,7 +8,7 @@
 // past white continue along the curve's end slope.
 
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
-@group(0) @binding(1) var output_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(1) var output_tex: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(2) var<storage, read> lut: array<f32, 256>;
 
 fn acescct_to_linear(v: f32) -> f32 {

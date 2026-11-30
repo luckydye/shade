@@ -4,7 +4,7 @@ struct GlowParams {
 };
 
 @group(0) @binding(0) var input_tex: texture_2d<f32>;
-@group(0) @binding(1) var output_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(1) var output_tex: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(2) var<uniform> params: GlowParams;
 
 fn luminance(rgb: vec3<f32>) -> f32 {

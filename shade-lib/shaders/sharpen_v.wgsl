@@ -8,7 +8,7 @@ struct SharpenParams {
 
 @group(0) @binding(0) var original_tex: texture_2d<f32>;
 @group(0) @binding(1) var blurred_h_tex: texture_2d<f32>;
-@group(0) @binding(2) var output_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(2) var output_tex: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(3) var<uniform> params: SharpenParams;
 
 const KERNEL: array<f32, 7> = array<f32, 7>(

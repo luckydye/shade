@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
 use futures_channel::oneshot;
+#[cfg(test)]
 use half::f16;
 use shade_lib::{
     compute_text_aabb, outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3,
@@ -327,9 +328,11 @@ impl Renderer {
                     &accum,
                     ColorTransformUniform::acescct_to_premultiplied_linear(primaries),
                 );
-                self.readback_f16_bytes(&linear, rect).await
+                self.readback_texture(&linear, rect, 8, "readback linear f16").await
             }
-            OutputFormat::RgbaF32AcesCct => self.readback_f32_bytes(&accum, rect).await,
+            OutputFormat::RgbaF32AcesCct => {
+                self.readback_texture(&accum, rect, 16, "readback f32").await
+            }
         };
         self.ctx.release_work_texture(accum);
         Ok(RenderOutput {
@@ -433,31 +436,41 @@ impl Renderer {
         display: &ColorSpace,
         bgra: bool,
     ) -> Result<Vec<u8>> {
-        let bytes = u64::from(rect.width) * u64::from(rect.height) * 4;
-        let readback = match self.preview_readback.take() {
-            Some(readback) if readback.capacity >= bytes => readback,
-            _ => PreviewReadback::new(&self.ctx.device, bytes),
-        };
-        self.preview_encode_pipeline
-            .encode(&self.ctx, accum, rect, display, bgra, &readback);
-        let slice = readback.map.slice(..bytes);
-        let (tx, rx) = oneshot::channel();
-        slice.map_async(MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        self.ctx.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(Error::Poll)?;
-        rx.await
-            .expect("map_async callback always runs after poll(Wait)")
-            .map_err(Error::Readback)?;
-        let bgra = slice
-            .get_mapped_range()
-            .expect("the readback buffer is mapped")
-            .to_vec();
-        readback.map.unmap();
-        self.preview_readback.replace(Some(readback));
-        Ok(bgra)
+        let mut out = Vec::with_capacity((rect.width * rect.height * 4) as usize);
+        for (y, rows) in row_bands(rect.height, rect.width * 4) {
+            let band = PixelRect {
+                y: rect.y + y,
+                height: rows,
+                ..rect
+            };
+            let bytes = u64::from(band.width) * u64::from(band.height) * 4;
+            let readback = match self.preview_readback.take() {
+                Some(readback) if readback.capacity >= bytes => readback,
+                _ => PreviewReadback::new(&self.ctx.device, bytes),
+            };
+            self.preview_encode_pipeline
+                .encode(&self.ctx, accum, band, display, bgra, &readback);
+            let slice = readback.map.slice(..bytes);
+            let (tx, rx) = oneshot::channel();
+            slice.map_async(MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
+            self.ctx
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(Error::Poll)?;
+            rx.await
+                .expect("map_async callback always runs after poll(Wait)")
+                .map_err(Error::Readback)?;
+            out.extend_from_slice(
+                &slice
+                    .get_mapped_range()
+                    .expect("the readback buffer is mapped"),
+            );
+            readback.map.unmap();
+            self.preview_readback.replace(Some(readback));
+        }
+        Ok(out)
     }
 
     /// Mask layer `idx` composites through: its own mask, its group's mask,
@@ -1017,8 +1030,8 @@ impl Renderer {
     /// Returns `None` when there is nothing renderable (empty content,
     /// all-whitespace, or no font registered) so the caller can skip the
     /// composite pass entirely. Otherwise returns the `target_width × target_height`
-    /// Rgba16Float texture produced by [`TextPipeline::process`], suitable for
-    /// the existing [`CompositePipeline`] input contract.
+    /// work texture the text is placed in, suitable for the existing
+    /// [`CompositePipeline`] input contract.
     fn render_text_layer(
         &self,
         stack: &LayerStack,
@@ -1149,7 +1162,6 @@ impl Renderer {
                 sin_r: transform.rotation.sin(),
             },
         );
-        self.ctx.release_work_texture(canvas_tex);
         Ok(Some(positioned))
     }
 
@@ -1190,26 +1202,31 @@ impl Renderer {
                 | TextureUsages::STORAGE_BINDING,
             view_formats: &[],
         });
-        let data = rgba_f32_to_f16_bytes(pixels);
-        self.ctx.queue.write_texture(
-            TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: Origin3d::ZERO,
-                aspect: TextureAspect::All,
-            },
-            &data,
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 8),
-                rows_per_image: Some(height),
-            },
-            Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        let bytes: &[u8] = bytemuck::cast_slice(pixels);
+        let bytes_per_row = width * 16;
+        for (y, rows) in row_bands(height, bytes_per_row) {
+            let start = (y * bytes_per_row) as usize;
+            let end = start + (rows * bytes_per_row) as usize;
+            self.ctx.queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: Origin3d { x: 0, y, z: 0 },
+                    aspect: TextureAspect::All,
+                },
+                &bytes[start..end],
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(rows),
+                },
+                Extent3d {
+                    width,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         texture
     }
 
@@ -1259,117 +1276,75 @@ impl Renderer {
         pool.bytes = 0;
     }
 
-    /// Read `rect` of an `INTERNAL_TEXTURE_FORMAT` texture back to the CPU,
-    /// decoding each row of texels with `decode_row`.
-    async fn readback_texture<T, F>(
+    /// Read `rect` of `tex` (`bytes_per_pixel` per texel) back to the CPU,
+    /// tightly packed, in row bands that fit the readback buffer budget.
+    async fn readback_texture(
         &self,
         tex: &wgpu::Texture,
         rect: PixelRect,
+        bytes_per_pixel: u32,
         label: &'static str,
-        output_capacity: usize,
-        mut decode_row: F,
-    ) -> Result<Vec<T>>
-    where
-        F: FnMut(&[u8], &mut Vec<T>),
-    {
+    ) -> Result<Vec<u8>> {
         let device = &self.ctx.device;
-        let queue = &self.ctx.queue;
-        let unpadded_bytes_per_row = rect.width * 8;
+        let unpadded_bytes_per_row = rect.width * bytes_per_pixel;
         let padded_bytes_per_row =
             align_up(unpadded_bytes_per_row, wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback_buffer_size = (padded_bytes_per_row * rect.height) as u64;
-        let readback_buffer = self.acquire_readback_buffer(readback_buffer_size, label);
-        let mut encoder =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some(label),
+        let mut out = Vec::with_capacity((unpadded_bytes_per_row * rect.height) as usize);
+        for (y, rows) in row_bands(rect.height, padded_bytes_per_row) {
+            let size = u64::from(padded_bytes_per_row) * u64::from(rows);
+            let buffer = self.acquire_readback_buffer(size, label);
+            let mut encoder =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some(label),
+                });
+            encoder.copy_texture_to_buffer(
+                TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: Origin3d {
+                        x: rect.x,
+                        y: rect.y + y,
+                        z: 0,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded_bytes_per_row),
+                        rows_per_image: Some(rows),
+                    },
+                },
+                Extent3d {
+                    width: rect.width,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.ctx.queue.submit(std::iter::once(encoder.finish()));
+            let slice = buffer.slice(..);
+            let (tx, rx) = oneshot::channel();
+            slice.map_async(MapMode::Read, move |result| {
+                let _ = tx.send(result);
             });
-        encoder.copy_texture_to_buffer(
-            TexelCopyTextureInfo {
-                texture: tex,
-                mip_level: 0,
-                origin: Origin3d {
-                    x: rect.x,
-                    y: rect.y,
-                    z: 0,
-                },
-                aspect: TextureAspect::All,
-            },
-            TexelCopyBufferInfo {
-                buffer: &readback_buffer,
-                layout: TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(rect.height),
-                },
-            },
-            Extent3d {
-                width: rect.width,
-                height: rect.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit(std::iter::once(encoder.finish()));
-        let buffer_slice = readback_buffer.slice(..);
-        let (tx, rx) = oneshot::channel();
-        buffer_slice.map_async(MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(Error::Poll)?;
-        rx.await
-            .expect("map_async callback always runs after poll(Wait)")
-            .map_err(Error::Readback)?;
-        let mapped = buffer_slice
-            .get_mapped_range()
-            .expect("the readback buffer is mapped");
-        let mut result = Vec::with_capacity(output_capacity);
-        for row in 0..rect.height {
-            let row_start = (row * padded_bytes_per_row) as usize;
-            let row_end = row_start + unpadded_bytes_per_row as usize;
-            decode_row(&mapped[row_start..row_end], &mut result);
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(Error::Poll)?;
+            rx.await
+                .expect("map_async callback always runs after poll(Wait)")
+                .map_err(Error::Readback)?;
+            let mapped = slice
+                .get_mapped_range()
+                .expect("the readback buffer is mapped");
+            for row in mapped.chunks_exact(padded_bytes_per_row as usize) {
+                out.extend_from_slice(&row[..unpadded_bytes_per_row as usize]);
+            }
+            drop(mapped);
+            buffer.unmap();
+            self.release_readback_buffer(size, buffer);
         }
-        drop(mapped);
-        readback_buffer.unmap();
-        self.release_readback_buffer(readback_buffer_size, readback_buffer);
-        Ok(result)
-    }
-
-    /// Read back `rect` of a work texture as RGBA `f16` bytes.
-    async fn readback_f16_bytes(
-        &self,
-        tex: &wgpu::Texture,
-        rect: PixelRect,
-    ) -> Result<Vec<u8>> {
-        self.readback_texture(
-            tex,
-            rect,
-            "readback f16 encoder",
-            (rect.width * rect.height * 8) as usize,
-            |row, out| out.extend_from_slice(row),
-        )
-        .await
-    }
-
-    /// Read back `rect` of a work texture as RGBA `f32` bytes.
-    async fn readback_f32_bytes(
-        &self,
-        tex: &wgpu::Texture,
-        rect: PixelRect,
-    ) -> Result<Vec<u8>> {
-        self.readback_texture(
-            tex,
-            rect,
-            "readback float encoder",
-            (rect.width * rect.height * 16) as usize,
-            |row, out| {
-                for chunk in row.chunks_exact(2) {
-                    let bits = u16::from_ne_bytes([chunk[0], chunk[1]]);
-                    out.extend_from_slice(&f16::from_bits(bits).to_f32().to_ne_bytes());
-                }
-            },
-        )
-        .await
+        Ok(out)
     }
 
     #[cfg(test)]
@@ -1379,13 +1354,19 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> Result<Vec<f32>> {
-        let bytes = self
-            .readback_f32_bytes(tex, PixelRect::full(width, height))
-            .await?;
-        Ok(bytes
-            .chunks_exact(4)
-            .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
-            .collect())
+        let rect = PixelRect::full(width, height);
+        Ok(match tex.format() {
+            wgpu::TextureFormat::Rgba32Float => bytemuck::pod_collect_to_vec(
+                &self.readback_texture(tex, rect, 16, "readback f32").await?,
+            ),
+            wgpu::TextureFormat::Rgba16Float => self
+                .readback_texture(tex, rect, 8, "readback f16")
+                .await?
+                .chunks_exact(2)
+                .map(|b| f16::from_ne_bytes([b[0], b[1]]).to_f32())
+                .collect(),
+            other => panic!("no f32 readback for {other:?}"),
+        })
     }
 }
 
@@ -1497,12 +1478,22 @@ fn is_noop_adjustment_op(op: &AdjustmentOp) -> bool {
     }
 }
 
-fn rgba_f32_to_f16_bytes(pixels: &[f32]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(pixels.len() * 2);
-    for channel in pixels {
-        bytes.extend_from_slice(&f16::from_f32(*channel).to_bits().to_ne_bytes());
-    }
-    bytes
+/// Bytes moved between CPU and GPU per transfer. Large images go in row
+/// bands, so no buffer exceeds wgpu's default limits (256 MiB buffers,
+/// 128 MiB storage bindings).
+const TRANSFER_BAND_BYTES: u32 = 64 * 1024 * 1024;
+
+/// `(first row, row count)` bands of `height` rows of `row_bytes` each, every
+/// band within [`TRANSFER_BAND_BYTES`].
+fn row_bands(height: u32, row_bytes: u32) -> impl Iterator<Item = (u32, u32)> {
+    assert!(
+        row_bytes <= TRANSFER_BAND_BYTES,
+        "a {row_bytes}-byte row exceeds the transfer band"
+    );
+    let rows_per_band = TRANSFER_BAND_BYTES / row_bytes;
+    (0..height)
+        .step_by(rows_per_band as usize)
+        .map(move |y| (y, rows_per_band.min(height - y)))
 }
 
 fn stack_background_clear_color(color: Option<[f32; 4]>) -> wgpu::Color {
