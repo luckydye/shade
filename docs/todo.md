@@ -25,11 +25,8 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-- [ ] shade-lib is on wgpu 23, gpui on wgpu 30: upgrade so GPUI hosts can pass their device to `Renderer::with_device`
-- [ ] GPUI layer selection and layer tools by `LayerId`
-
 ### Precision
-- [ ] f32 accumulator (or fewer f16 round trips) if 8-bit-exact output matters: an sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16
+- [ ] f32 working textures (decided: f32 everywhere). An sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16. Plan: `INTERNAL_TEXTURE_FORMAT` becomes `Rgba32Float` and the compute shaders store `rgba32float`; the text pipeline keeps its own `Rgba16Float` target (blending into `Rgba32Float` needs the optional `FLOAT32_BLENDABLE` feature); the colour transform keeps `Rgba16Float` output so `render_to_texture` stays filterable for hosts; sources upload and readbacks decode f32. Doubles GPU memory and bandwidth: measure with `benches/preview_interactive.rs` before and after. Needs the banded readback below, or exports above ~16 MP stop fitting the 256 MiB readback buffer
 
 ### Saved format
 - [ ] Versioned `EditData` with explicit migrations instead of `serde(default)` shims
@@ -45,12 +42,14 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [ ] Reusable render worker (`Renderer` is not `Sync`; shade-app, shade-wasm and shade-cli each have their own)
 
 ### App
-- [ ] Web UI layer selection by `LayerId`; then remove the index adapter in `EditorState`
+- [ ] Web UI layer selection by `LayerId`, and GPUI layer tools calling `EditorState` by `LayerId` (they pass an index taken from the current stack at click time); then remove the index adapter in `EditorState`
 - [ ] Typed errors in shade-app instead of `Result<_, String>` (wrap `DocumentError` and `shade_lib::Error`)
 - [ ] Typed host protocol: `LayerEntryInfo.kind` / `blend_mode` and `EditParams.op` are strings; use enums
 
 ## Done
 
+- [x] GPUI selects layers by `LayerId`: the selection and the edited text layer are ids, resolved against the current stack, so they survive moves and deletes; adding, grouping and the text tool select the new layer by the id the editor returns (`f531bf2`)
+- [x] Upgrade shade-lib to wgpu 30, the version gpui uses: one wgpu in the build. On Android, gpui_wgpu's `WgpuContext` (adapter, `Arc<Device>`, `Arc<Queue>`) fits `Renderer::with_device` directly; on macOS gpui renders through Metal, so there is no device to share. `Error::NoAdapter(cause)` and `Error::Poll` are new (`c4b277c`)
 - [x] Verified `b2e3335`..`e1b3569`: the Shade crates build with all targets after two fixes (`ee92585`), shade-wasm checks for wasm32, and the tests of shade-lib (GPU tests included, snapshots unchanged), shade-io, shade-app, shade-cli and shade-gpui pass. `shade-lib/public-api.txt` is generated and `task lib:api` passes (`f939899`)
 - [x] Public API check: `scripts/check-public-api.sh` (`task lib:api`) diffs public items, fields, variants and inherent methods with signatures, from rustdoc JSON, against `shade-lib/public-api.txt`. A script rather than `cargo test`, because cargo inside a cargo test contends for the build lock (`e1b3569`)
 - [x] Private `LayerStack` fields and mutators: hosts read through `layers()`, `masks()`, `mask_params()`, `fonts()`, `frame()`, `background_color()`, `generation()`, and change stacks only through `Document`; `without_frame()` / `with_adjustments_hidden()` cover render-time variations. CLI, shade-app, tests and benches build stacks with `Edit`s (`87c8284`)
