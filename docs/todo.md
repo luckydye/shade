@@ -25,9 +25,6 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-### Precision
-- [ ] f32 working textures (decided: f32 everywhere). An sRGB image rendered without edits is off by up to 3 codes in saturated highlights, because source, crop and composite each store it as f16. Plan: `INTERNAL_TEXTURE_FORMAT` becomes `Rgba32Float` and the compute shaders store `rgba32float`; the text pipeline keeps its own `Rgba16Float` target (blending into `Rgba32Float` needs the optional `FLOAT32_BLENDABLE` feature); the colour transform keeps `Rgba16Float` output so `render_to_texture` stays filterable for hosts; sources upload and readbacks decode f32. Doubles GPU memory and bandwidth: measure with `benches/preview_interactive.rs` before and after. Needs the banded readback below, or exports above ~16 MP stop fitting the 256 MiB readback buffer
-
 ### Saved format
 - [ ] Versioned `EditData` with explicit migrations instead of `serde(default)` shims
 - [ ] Fixture files of old saves, loaded in tests
@@ -38,7 +35,6 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 - [ ] Helpers to build a `FloatImage` from 8-bit sRGB / BGRA input
 
 ### Host integration
-- [ ] Renders above 2^25 output pixels (~33 MP) exceed wgpu's default buffer limits (256 MiB readback buffer at 8 bytes/pixel, 128 MiB storage binding at 4): read back in bands so full-resolution exports of large sensors work
 - [ ] Reusable render worker (`Renderer` is not `Sync`; shade-app, shade-wasm and shade-cli each have their own)
 
 ### App
@@ -48,6 +44,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] f32 working textures: unedited sRGB renders bit-exact (was up to 3 codes off), the HDR fixture within one code (was 8); text layer and host output textures stay `Rgba16Float`. About twice the GPU time: a 2560x1600 preview takes 4.6 ms instead of 2.3 ms. Uploads and readbacks go in 64 MiB row bands, so exports of any size fit wgpu's buffer limits, and the renderer's own device requests the adapter's limits instead of the 8192 px default (`b66243a`)
 - [x] GPUI selects layers by `LayerId`: the selection and the edited text layer are ids, resolved against the current stack, so they survive moves and deletes; adding, grouping and the text tool select the new layer by the id the editor returns (`f531bf2`)
 - [x] Upgrade shade-lib to wgpu 30, the version gpui uses: one wgpu in the build. On Android, gpui_wgpu's `WgpuContext` (adapter, `Arc<Device>`, `Arc<Queue>`) fits `Renderer::with_device` directly; on macOS gpui renders through Metal, so there is no device to share. `Error::NoAdapter(cause)` and `Error::Poll` are new (`c4b277c`)
 - [x] Verified `b2e3335`..`e1b3569`: the Shade crates build with all targets after two fixes (`ee92585`), shade-wasm checks for wasm32, and the tests of shade-lib (GPU tests included, snapshots unchanged), shade-io, shade-app, shade-cli and shade-gpui pass. `shade-lib/public-api.txt` is generated and `task lib:api` passes (`f939899`)
