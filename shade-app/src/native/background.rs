@@ -32,7 +32,7 @@ impl App {
 
     /// Watch every available local library and build any library index that
     /// has never been persisted (local and S3).
-    pub async fn prime_missing_library_indexes(&self) -> Result<(), String> {
+    pub async fn prime_missing_library_indexes(&self) -> crate::Result<()> {
         for (library_id, root) in self.local_library_roots()? {
             if !local_library_is_available(&root) {
                 continue;

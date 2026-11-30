@@ -43,7 +43,7 @@ impl App {
         generation: u64,
         quality: PreviewQuality,
         mut viewports: Vec<ArtboardViewport>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         viewports.sort_by_key(|v| v.priority);
         let Ok((stack, sources, canvas_width, canvas_height)) =
             self.editor().render_state()

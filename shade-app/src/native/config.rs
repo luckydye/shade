@@ -3,24 +3,24 @@ use crate::native::events::AppEvent;
 use crate::native::media_libraries::MediaLibrary;
 
 impl App {
-    pub fn load_app_config(&self) -> Result<shade_io::AppConfig, String> {
-        shade_io::load_app_config(&self.paths.config_dir)
+    pub fn load_app_config(&self) -> crate::Result<shade_io::AppConfig> {
+        Ok(shade_io::load_app_config(&self.paths.config_dir)?)
     }
-    pub fn save_app_config(&self, config: &shade_io::AppConfig) -> Result<(), String> {
-        shade_io::save_app_config(&self.paths.config_dir, config)
+    pub fn save_app_config(&self, config: &shade_io::AppConfig) -> crate::Result<()> {
+        Ok(shade_io::save_app_config(&self.paths.config_dir, config)?)
     }
-    pub fn load_p2p_secret_key(&self) -> Result<Option<iroh::SecretKey>, String> {
+    pub fn load_p2p_secret_key(&self) -> crate::Result<Option<iroh::SecretKey>> {
         Ok(self
             .load_app_config()?
             .p2p_secret_key
             .map(|bytes| iroh::SecretKey::from_bytes(&bytes)))
     }
-    pub fn save_p2p_secret_key(&self, secret_key: [u8; 32]) -> Result<(), String> {
+    pub fn save_p2p_secret_key(&self, secret_key: [u8; 32]) -> crate::Result<()> {
         let mut config = self.load_app_config()?;
         config.p2p_secret_key = Some(secret_key);
         self.save_app_config(&config)
     }
-    pub fn is_peer_paired(&self, peer_endpoint_id: &str) -> Result<bool, String> {
+    pub fn is_peer_paired(&self, peer_endpoint_id: &str) -> crate::Result<bool> {
         Ok(shade_io::is_peer_paired(
             &self.load_app_config()?,
             peer_endpoint_id,
@@ -31,7 +31,7 @@ impl App {
         &self,
         peer_endpoint_id: &str,
         peer_name: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let mut config = self.load_app_config()?;
         if shade_io::pair_peer(&mut config, peer_endpoint_id, peer_name) {
             self.save_app_config(&config)?;
@@ -46,7 +46,7 @@ impl App {
     pub fn set_media_library_order(
         &self,
         library_order: Vec<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let mut config = self.load_app_config()?;
         shade_io::set_library_order(&mut config, library_order)?;
         self.save_app_config(&config)?;

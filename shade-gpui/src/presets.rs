@@ -36,7 +36,7 @@ impl Store {
         cx: &mut Context<Self>,
     ) where
         F: FnOnce(Arc<shade_app::App>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = shade_app::Result<T>> + Send + 'static,
         T: Send + 'static,
     {
         let result = self.core.run_ordered(job);
@@ -44,7 +44,7 @@ impl Store {
             let result = result.await;
             this.update(cx, |s, cx| match result {
                 Ok(value) => done(s, value, cx),
-                Err(error) => s.notify(NotificationType::Error, error, cx),
+                Err(error) => s.notify(NotificationType::Error, error.to_string(), cx),
             })
             .ok();
         })

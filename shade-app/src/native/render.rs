@@ -32,7 +32,7 @@ pub enum RenderJob {
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
-        response: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+        response: tokio::sync::oneshot::Sender<crate::Result<Vec<u8>>>,
     },
 }
 pub struct ThumbnailRenderJob {
@@ -41,7 +41,7 @@ pub struct ThumbnailRenderJob {
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub request: PreviewRenderRequest,
-    pub response: tokio::sync::oneshot::Sender<Result<Vec<u8>, String>>,
+    pub response: tokio::sync::oneshot::Sender<crate::Result<Vec<u8>>>,
 }
 
 /// Render one viewport preview to sRGB BGRA8. Returns the pixels and, when
@@ -57,7 +57,7 @@ pub fn render_viewport_pixels(
     quality: PreviewQuality,
     request: &PreviewRenderRequest,
     dirty: Option<PixelRect>,
-) -> Result<(Vec<u8>, Option<PixelRect>), String> {
+) -> crate::Result<(Vec<u8>, Option<PixelRect>)> {
     let region = request
         .crop
         .clone()
@@ -84,7 +84,7 @@ pub fn render_viewport_pixels(
             let dirty = (!full).then_some(rect);
             (output.pixels, dirty)
         })
-        .map_err(|e| e.to_string())
+        .map_err(crate::Error::from)
 }
 
 /// Render an export or thumbnail to sRGB RGBA8.
@@ -96,7 +96,7 @@ pub fn render_rgba8(
     canvas_width: u32,
     canvas_height: u32,
     request: &PreviewRenderRequest,
-) -> Result<Vec<u8>, String> {
+) -> crate::Result<Vec<u8>> {
     let request = RenderRequest {
         region: request.crop.clone(),
         width: request.target_width,
@@ -106,7 +106,7 @@ pub fn render_rgba8(
     runtime
         .block_on(renderer.render(stack, sources, &request))
         .map(|output| output.pixels)
-        .map_err(|e| e.to_string())
+        .map_err(crate::Error::from)
 }
 
 /// Keep only the newest preview job per artboard (jobs arrive in generation
@@ -223,7 +223,7 @@ pub fn spawn_render_worker(
                                 )
                             }))
                             .unwrap_or_else(|e| {
-                                Err(shade_io::image_loader::panic_payload_message(e))
+                                Err(crate::Error::Internal(shade_io::image_loader::panic_payload_message(e)))
                             });
                         let (pixels, dirty) = match result {
                             Ok(rendered) => rendered,
@@ -268,7 +268,7 @@ pub fn spawn_render_worker(
                                 )
                             }))
                             .unwrap_or_else(|e| {
-                                Err(shade_io::image_loader::panic_payload_message(e))
+                                Err(crate::Error::Internal(shade_io::image_loader::panic_payload_message(e)))
                             });
                         // The requester may have gone away; nobody to deliver to.
                         let _ = response.send(result);
@@ -288,7 +288,7 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
                 .enable_all()
                 .build()
                 .expect("failed to create thumbnail render runtime");
-            let renderer = runtime.block_on(Renderer::new()).map_err(|e| e.to_string());
+            let renderer = runtime.block_on(Renderer::new()).map_err(crate::Error::from);
             while let Ok(job) = receiver.recv() {
                 let result = match &renderer {
                     Ok(renderer) => {
@@ -311,10 +311,12 @@ pub fn spawn_thumbnail_render_worker() -> crossbeam_channel::Sender<ThumbnailRen
                                 })
                         }))
                         .unwrap_or_else(|e| {
-                            Err(shade_io::image_loader::panic_payload_message(e))
+                            Err(crate::Error::Internal(shade_io::image_loader::panic_payload_message(e)))
                         })
                     }
-                    Err(error) => Err(error.clone()),
+                    Err(error) => Err(crate::Error::Internal(format!(
+                        "no thumbnail renderer: {error}"
+                    ))),
                 };
                 let _ = job.response.send(result);
                 if let Ok(renderer) = &renderer {
@@ -333,13 +335,13 @@ pub struct PreviewRenderRequest {
     pub crop: Option<Region>,
     pub ignore_frame: Option<bool>,
 }
-pub fn export_dimension(value: f32, axis: &str) -> Result<u32, String> {
+pub fn export_dimension(value: f32, axis: &str) -> crate::Result<u32> {
     if !value.is_finite() {
-        return Err(format!("crop {axis} must be finite"));
+        return Err(format!("crop {axis} must be finite").into());
     }
     let rounded = value.round();
     if rounded < 1.0 || rounded > u32::MAX as f32 {
-        return Err(format!("crop {axis} is out of range"));
+        return Err(format!("crop {axis} is out of range").into());
     }
     Ok(rounded as u32)
 }
@@ -347,7 +349,7 @@ pub fn export_render_request(
     stack: &LayerStack,
     canvas_width: u32,
     canvas_height: u32,
-) -> Result<PreviewRenderRequest, String> {
+) -> crate::Result<PreviewRenderRequest> {
     let crop = stack.frame().map(|frame| Region {
         x: frame.x,
         y: frame.y,
@@ -373,7 +375,7 @@ pub fn thumbnail_render_request(
     stack: &LayerStack,
     canvas_width: u32,
     canvas_height: u32,
-) -> Result<PreviewRenderRequest, String> {
+) -> crate::Result<PreviewRenderRequest> {
     let request = export_render_request(stack, canvas_width, canvas_height)?;
     let longest_edge = request.target_width.max(request.target_height);
     if longest_edge <= 320 {
@@ -396,7 +398,7 @@ pub fn encode_jpeg_thumbnail(
     pixels: Vec<u8>,
     width: u32,
     height: u32,
-) -> Result<Vec<u8>, String> {
+) -> crate::Result<Vec<u8>> {
     let image = image::RgbaImage::from_raw(width, height, pixels)
         .ok_or("failed to wrap rendered thumbnail pixels")?;
     let mut jpeg = Vec::new();
@@ -405,7 +407,7 @@ pub fn encode_jpeg_thumbnail(
             &mut std::io::Cursor::new(&mut jpeg),
             image::ImageFormat::Jpeg,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(crate::Error::from)?;
     Ok(jpeg)
 }
 impl App {
@@ -414,7 +416,7 @@ impl App {
     pub async fn render_snapshot_thumbnail_bytes(
         &self,
         picture_id: &str,
-    ) -> Result<Option<(Vec<u8>, String)>, String> {
+    ) -> crate::Result<Option<(Vec<u8>, String)>> {
         if !self.has_snapshot_for_source(picture_id).await? {
             return Ok(None);
         }
@@ -422,7 +424,7 @@ impl App {
             .thumbnail_decode_semaphore
             .acquire()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| crate::Error::Internal(e.to_string()))?;
         let opened = self.open_source_image(picture_id, false).await?;
         let Some(persisted) = self
             .load_latest_edit_version_for(&opened.fingerprint, Some(picture_id))
@@ -436,7 +438,7 @@ impl App {
         let stack = persisted
             .data
             .build_stack(texture_id, canvas_width, canvas_height)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let request = thumbnail_render_request(&stack, canvas_width, canvas_height)?;
         let sources = persisted_sources(texture_id, opened.image, Some(&persisted));
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
@@ -449,8 +451,8 @@ impl App {
                 request,
                 response: response_tx,
             })
-            .map_err(|e| e.to_string())?;
-        let bytes = response_rx.await.map_err(|error| error.to_string())??;
+            .map_err(|e| crate::Error::Internal(e.to_string()))?;
+        let bytes = response_rx.await.map_err(|e| crate::Error::Internal(e.to_string()))??;
         Ok(Some((bytes, opened.fingerprint)))
     }
 
@@ -461,7 +463,7 @@ impl App {
         sources: ImageSources,
         canvas_width: u32,
         canvas_height: u32,
-    ) -> Result<(Vec<u8>, u32, u32), String> {
+    ) -> crate::Result<(Vec<u8>, u32, u32)> {
         let request = export_render_request(&stack, canvas_width, canvas_height)?;
         let (width, height) = (request.target_width, request.target_height);
         let pixels = self
@@ -479,7 +481,7 @@ impl App {
         canvas_width: u32,
         canvas_height: u32,
         request: PreviewRenderRequest,
-    ) -> Result<Vec<u8>, String> {
+    ) -> crate::Result<Vec<u8>> {
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         self.render_sender
             .send(RenderJob::Export {
@@ -490,7 +492,7 @@ impl App {
                 request,
                 response: response_tx,
             })
-            .map_err(|e| e.to_string())?;
-        response_rx.await.map_err(|e| e.to_string())?
+            .map_err(|e| crate::Error::Internal(e.to_string()))?;
+        response_rx.await.map_err(|e| crate::Error::Internal(e.to_string()))?
     }
 }

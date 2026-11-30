@@ -30,23 +30,23 @@ pub struct EditorState {
 }
 pub fn texture_id_for_fingerprint(
     fingerprint: &str,
-) -> Result<shade_lib::TextureId, String> {
+) -> crate::Result<shade_lib::TextureId> {
     let prefix = fingerprint
         .get(..16)
         .ok_or_else(|| format!("invalid file hash: {fingerprint}"))?;
-    u64::from_str_radix(prefix, 16).map_err(|e| e.to_string())
+    u64::from_str_radix(prefix, 16).map_err(|e| crate::Error::Invalid(e.to_string()))
 }
 /// Parse a persisted `layers_json` column, migrating older saves.
-pub fn parse_layer_data(json: &str) -> Result<EditData, String> {
-    EditData::parse(json).map_err(|e| e.to_string())
+pub fn parse_layer_data(json: &str) -> crate::Result<EditData> {
+    EditData::parse(json).map_err(crate::Error::from)
 }
 /// Fail with the mask errors of a document load; called once the rest of the
 /// load is committed, so it surfaces loudly.
-pub fn ensure_masks_restored(mask_errors: Vec<String>) -> Result<(), String> {
+pub fn ensure_masks_restored(mask_errors: Vec<String>) -> crate::Result<()> {
     if mask_errors.is_empty() {
         return Ok(());
     }
-    Err(mask_errors.join("; "))
+    Err(mask_errors.join("; ").into())
 }
 fn mask_error_strings(errors: Vec<MaskRestoreError>) -> Vec<String> {
     errors.iter().map(ToString::to_string).collect()
@@ -108,18 +108,18 @@ impl Default for EditorState {
 }
 impl EditorState {
     /// Layer `layer` of the document.
-    pub fn entry(&self, layer: LayerId) -> Result<&shade_lib::LayerEntry, String> {
+    pub fn entry(&self, layer: LayerId) -> crate::Result<&shade_lib::LayerEntry> {
         self.doc
             .stack()
             .layers()
             .iter()
             .find(|entry| entry.id == layer)
-            .ok_or_else(|| format!("no layer {}", layer.0))
+            .ok_or_else(|| format!("no layer {}", layer.0).into())
     }
 
     /// Apply `edit`; returns the layer it created, if any.
-    pub fn edit(&mut self, edit: Edit) -> Result<Option<LayerId>, String> {
-        self.doc.apply(edit).map_err(|e| e.to_string())
+    pub fn edit(&mut self, edit: Edit) -> crate::Result<Option<LayerId>> {
+        self.doc.apply(edit).map_err(crate::Error::from)
     }
 
     pub fn begin_open_request(&mut self) -> u64 {
@@ -210,11 +210,11 @@ impl EditorState {
 
     /// Replace the edit layers with `preset`'s, keeping frame and
     /// background. `Ok` holds the mask restore errors.
-    pub fn apply_preset(&mut self, preset: Preset) -> Result<Vec<String>, String> {
+    pub fn apply_preset(&mut self, preset: Preset) -> crate::Result<Vec<String>> {
         self.doc
             .apply_preset(preset)
             .map(mask_error_strings)
-            .map_err(|e| e.to_string())
+            .map_err(crate::Error::from)
     }
 
     pub fn restore_persisted_layers(
@@ -222,7 +222,7 @@ impl EditorState {
         fingerprint: String,
         source_name: Option<String>,
         persisted: Option<PersistedEditVersion>,
-    ) -> Result<Vec<String>, String> {
+    ) -> crate::Result<Vec<String>> {
         self.current_image_hash = Some(fingerprint);
         self.current_image_source = source_name;
         self.current_snapshot_id = persisted.as_ref().map(|v| v.id.clone());
@@ -237,7 +237,7 @@ impl EditorState {
     pub fn replace_with_version(
         &mut self,
         persisted: PersistedEditVersion,
-    ) -> Result<Vec<String>, String> {
+    ) -> crate::Result<Vec<String>> {
         let mut errors = self.replace_document(persisted.data)?;
         self.add_image_sources(persisted.images);
         errors.extend(persisted.asset_errors);
@@ -248,17 +248,17 @@ impl EditorState {
     /// fonts, frame, background, image transform) with persisted edit data.
     /// Added image layers need their sources ([`Self::add_image_sources`]).
     /// `Ok` holds the mask restore errors.
-    pub fn replace_document(&mut self, data: EditData) -> Result<Vec<String>, String> {
+    pub fn replace_document(&mut self, data: EditData) -> crate::Result<Vec<String>> {
         self.doc
             .replace_edits(data)
             .map(mask_error_strings)
-            .map_err(|e| e.to_string())
+            .map_err(crate::Error::from)
     }
 
     /// Clone what a render worker needs. Errors when no image is loaded.
-    pub fn render_state(&self) -> Result<(LayerStack, ImageSources, u32, u32), String> {
+    pub fn render_state(&self) -> crate::Result<(LayerStack, ImageSources, u32, u32)> {
         if self.doc.width() == 0 {
-            return Err("no image loaded".to_string());
+            return Err("no image loaded".into());
         }
         Ok((
             self.doc.stack().clone(),

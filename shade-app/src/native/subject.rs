@@ -22,7 +22,7 @@ pub const SUBJECT_MODEL_DIR: &str = "sam2.1-hiera-tiny";
 pub const SUBJECT_ENCODER_FILE: &str = "vision_encoder_int8.onnx";
 pub const SUBJECT_DECODER_FILE: &str = "prompt_encoder_mask_decoder_int8.onnx";
 
-pub fn subject_model_files() -> Result<(PathBuf, PathBuf), String> {
+pub fn subject_model_files() -> crate::Result<(PathBuf, PathBuf)> {
     let dir = models_dir()?.join(SUBJECT_MODEL_DIR);
     let encoder = dir.join(SUBJECT_ENCODER_FILE);
     let decoder = dir.join(SUBJECT_DECODER_FILE);
@@ -31,7 +31,7 @@ pub fn subject_model_files() -> Result<(PathBuf, PathBuf), String> {
             return Err(format!(
                 "subject model is missing: {} (run scripts/fetch-subject-model.sh)",
                 file.display()
-            ));
+            ).into());
         }
     }
     Ok((encoder, decoder))
@@ -90,7 +90,7 @@ impl SubjectService {
         render_width: u32,
         render_height: u32,
         rgba: &[u8],
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let mut state = self.lock()?;
         if state.picker.is_none() {
             let (encoder, decoder) = subject_model_files()?;
@@ -102,7 +102,7 @@ impl SubjectService {
         let picker = state.picker.as_mut().expect("picker was just loaded");
         let embedding = picker
             .encode(rgba, render_width, render_height)
-            .map_err(|error| error.to_string())?;
+            .map_err(crate::Error::from)?;
         state.session = Some(Session {
             key,
             render_width,
@@ -122,7 +122,7 @@ impl SubjectService {
         positive: bool,
         out_width: u32,
         out_height: u32,
-    ) -> Result<Vec<u8>, String> {
+    ) -> crate::Result<Vec<u8>> {
         let mut state = self.lock()?;
         let State { picker, session } = &mut *state;
         let session = session
@@ -156,7 +156,7 @@ impl SubjectService {
         let picker = picker.as_mut().ok_or("subject model is not loaded")?;
         picker
             .pick(&session.embedding, &session.points, out_width, out_height)
-            .map_err(|error| error.to_string())
+            .map_err(crate::Error::from)
     }
 
     /// Start a new pick on the same image: keep the embedding, drop the
@@ -172,10 +172,10 @@ impl SubjectService {
         }
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, State>, String> {
+    fn lock(&self) -> crate::Result<std::sync::MutexGuard<'_, State>> {
         self.state
             .lock()
-            .map_err(|_| "subject picker lock poisoned".to_string())
+            .map_err(|_| crate::Error::Internal("subject picker lock poisoned".into()))
     }
 }
 
@@ -189,7 +189,7 @@ impl App {
         x: f32,
         y: f32,
         positive: bool,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let (stack, sources, canvas_width, canvas_height, open_request_id) = {
             let editor = self.editor();
             let (stack, sources, width, height) = editor.render_state()?;
@@ -223,7 +223,7 @@ impl App {
                 encoder.encode(key, render_width, render_height, &rgba)
             })
             .await
-            .map_err(|error| error.to_string())??;
+            .map_err(crate::Error::from)??;
         }
         let rect = match stack.frame() {
             Some(frame) => frame_rect(frame, canvas_width, canvas_height)?,
@@ -234,12 +234,12 @@ impl App {
             decoder.add_point(x, y, positive, rect.2, rect.3)
         })
         .await
-        .map_err(|error| error.to_string())??;
+        .map_err(crate::Error::from)??;
         let pixels = place_mask(&mask, rect, canvas_width, canvas_height);
         {
             let mut editor = self.editor();
             if !editor.is_current_open_request(open_request_id) {
-                return Err("subject picking was superseded by another image".into());
+                return Err(crate::Error::Superseded);
             }
             editor.apply_subject_mask(ApplySubjectMaskParams {
                 layer,
@@ -260,7 +260,7 @@ fn subject_render_request(
     stack: &LayerStack,
     canvas_width: u32,
     canvas_height: u32,
-) -> Result<PreviewRenderRequest, String> {
+) -> crate::Result<PreviewRenderRequest> {
     let request = export_render_request(stack, canvas_width, canvas_height)?;
     let longest = request.target_width.max(request.target_height);
     if longest <= SUBJECT_MAX_EDGE {
@@ -300,7 +300,7 @@ fn frame_rect(
     frame: Frame,
     canvas_width: u32,
     canvas_height: u32,
-) -> Result<(u32, u32, u32, u32), String> {
+) -> crate::Result<(u32, u32, u32, u32)> {
     if frame.width <= 0.0 || frame.height <= 0.0 {
         return Err("document frame has no area".into());
     }
@@ -316,7 +316,7 @@ fn frame_rect(
     {
         return Err(format!(
             "document frame {width}x{height} at ({x},{y}) exceeds the {canvas_width}x{canvas_height} canvas"
-        ));
+        ).into());
     }
     Ok((x as u32, y as u32, width as u32, height as u32))
 }

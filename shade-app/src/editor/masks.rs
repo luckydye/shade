@@ -79,7 +79,7 @@ impl EditorState {
     pub fn apply_gradient_mask(
         &mut self,
         params: GradientMaskParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         let mask = match params.kind {
             GradientKind::Linear => NewMask::Linear {
@@ -97,14 +97,14 @@ impl EditorState {
         self.edit(Edit::SetMask { layer, mask }).map(drop)
     }
 
-    pub fn remove_mask(&mut self, params: RemoveMaskParams) -> Result<(), String> {
+    pub fn remove_mask(&mut self, params: RemoveMaskParams) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::RemoveMask { layer }).map(drop)
     }
 
     /// Move layer `from`'s mask, with its inversion, onto `to`, or with
     /// `copy` give `to` a copy of it ([`Edit::TransferMask`]).
-    pub fn transfer_mask(&mut self, params: TransferMaskParams) -> Result<(), String> {
+    pub fn transfer_mask(&mut self, params: TransferMaskParams) -> crate::Result<()> {
         let (from, to) = (params.from, params.to);
         self.edit(Edit::TransferMask {
             from,
@@ -118,7 +118,7 @@ impl EditorState {
     pub fn set_mask_inverted(
         &mut self,
         params: SetMaskInvertedParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::SetMaskInverted {
             layer,
@@ -130,7 +130,7 @@ impl EditorState {
     pub fn create_brush_mask(
         &mut self,
         params: CreateBrushMaskParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::SetMask {
             layer,
@@ -142,7 +142,7 @@ impl EditorState {
     pub fn stamp_brush_mask(
         &mut self,
         params: StampBrushMaskParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::StampBrush {
             layer,
@@ -160,13 +160,13 @@ impl EditorState {
     pub fn apply_subject_mask(
         &mut self,
         params: ApplySubjectMaskParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let canvas = (self.doc.width(), self.doc.height());
         if (params.width, params.height) != canvas {
             return Err(format!(
                 "subject mask is {}x{}, canvas is {}x{}",
                 params.width, params.height, canvas.0, canvas.1
-            ));
+            ).into());
         }
         let layer = params.layer;
         self.edit(Edit::SetMask {
@@ -181,7 +181,7 @@ impl EditorState {
     pub fn mask_thumbnail(
         &self,
         params: GetMaskThumbnailParams,
-    ) -> Result<MaskThumbnail, String> {
+    ) -> crate::Result<MaskThumbnail> {
         let stack = self.doc.stack();
         let mask_id = self
             .entry(params.layer)?

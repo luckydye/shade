@@ -36,7 +36,7 @@ pub struct LoadSnapshotParams {
 impl App {
     pub async fn snapshot_ids_by_source_name(
         &self,
-    ) -> Result<HashMap<String, String>, String> {
+    ) -> crate::Result<HashMap<String, String>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -52,26 +52,26 @@ impl App {
                 (),
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut snapshot_ids: HashMap<String, String> = HashMap::new();
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-            let source_name = row.get::<String>(0).map_err(|e| e.to_string())?;
-            let id = row.get::<String>(1).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
+            let source_name = row.get::<String>(0).map_err(crate::Error::from)?;
+            let id = row.get::<String>(1).map_err(crate::Error::from)?;
             snapshot_ids.insert(source_name, id);
         }
         Ok(snapshot_ids)
     }
-    pub async fn fingerprints_by_source_name(&self) -> Result<HashMap<String, String>, String> {
+    pub async fn fingerprints_by_source_name(&self) -> crate::Result<HashMap<String, String>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query("SELECT source_name, fingerprint FROM images WHERE source_name IS NOT NULL", ())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut fingerprints = HashMap::new();
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
             fingerprints.insert(
-                row.get::<String>(0).map_err(|e| e.to_string())?,
-                row.get::<String>(1).map_err(|e| e.to_string())?,
+                row.get::<String>(0).map_err(crate::Error::from)?,
+                row.get::<String>(1).map_err(crate::Error::from)?,
             );
         }
         Ok(fingerprints)
@@ -79,7 +79,7 @@ impl App {
     pub async fn load_latest_edit_version(
         &self,
         fingerprint: &str,
-    ) -> Result<Option<PersistedEditVersion>, String> {
+    ) -> crate::Result<Option<PersistedEditVersion>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -91,12 +91,12 @@ impl App {
                 [fingerprint],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        let Some(row) = rows.next().await.map_err(|e| e.to_string())? else {
+            .map_err(crate::Error::from)?;
+        let Some(row) = rows.next().await.map_err(crate::Error::from)? else {
             return Ok(None);
         };
-        let id = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let layers_json = row.get::<String>(1).map_err(|e| e.to_string())?;
+        let id = row.get::<String>(0).map_err(crate::Error::from)?;
+        let layers_json = row.get::<String>(1).map_err(crate::Error::from)?;
         drop(rows);
         drop(conn);
         Ok(Some(self.load_stored_version(id, &layers_json).await?))
@@ -104,7 +104,7 @@ impl App {
     pub async fn load_latest_edit_version_by_source(
         &self,
         source_name: &str,
-    ) -> Result<Option<PersistedEditVersion>, String> {
+    ) -> crate::Result<Option<PersistedEditVersion>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -117,12 +117,12 @@ impl App {
                 [source_name],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        let Some(row) = rows.next().await.map_err(|e| e.to_string())? else {
+            .map_err(crate::Error::from)?;
+        let Some(row) = rows.next().await.map_err(crate::Error::from)? else {
             return Ok(None);
         };
-        let id = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let layers_json = row.get::<String>(1).map_err(|e| e.to_string())?;
+        let id = row.get::<String>(0).map_err(crate::Error::from)?;
+        let layers_json = row.get::<String>(1).map_err(crate::Error::from)?;
         drop(rows);
         drop(conn);
         Ok(Some(self.load_stored_version(id, &layers_json).await?))
@@ -132,7 +132,7 @@ impl App {
         &self,
         fingerprint: &str,
         source_name: Option<&str>,
-    ) -> Result<Option<PersistedEditVersion>, String> {
+    ) -> crate::Result<Option<PersistedEditVersion>> {
         if let Some(persisted) = self.load_latest_edit_version(fingerprint).await? {
             return Ok(Some(persisted));
         }
@@ -162,7 +162,7 @@ impl App {
     pub async fn has_snapshot_for_source(
         &self,
         source_name: &str,
-    ) -> Result<bool, String> {
+    ) -> crate::Result<bool> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -174,14 +174,14 @@ impl App {
                 [source_name],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(rows.next().await.map_err(|e| e.to_string())?.is_some())
+            .map_err(crate::Error::from)?;
+        Ok(rows.next().await.map_err(crate::Error::from)?.is_some())
     }
     pub async fn register_image_source(
         &self,
         fingerprint: &str,
         source_name: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let conn = self.library_db_conn().await;
         let now = shade_io::media_metadata::unix_timestamp_millis()?;
         conn.execute(
@@ -191,7 +191,7 @@ impl App {
             libsql::params![fingerprint, source_name, now],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
         Ok(())
     }
     /// Persists a snapshot and returns its UUID id.
@@ -204,7 +204,7 @@ impl App {
         id: Option<&str>,
         peer_origin: Option<&str>,
         data: EditData,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         let layers_json = self.store_layer_data(data).await?;
         self.register_image_source(fingerprint, source_name).await?;
         let conn = self.library_db_conn().await;
@@ -224,12 +224,12 @@ impl App {
         ],
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(crate::Error::from)?;
         Ok(snapshot_id)
     }
     /// Persists the current edit state. If there is already a current snapshot
     /// id, it updates that snapshot in place. Otherwise creates a new snapshot.
-    pub async fn persist_current_edit_version(&self) -> Result<String, String> {
+    pub async fn persist_current_edit_version(&self) -> crate::Result<String> {
         let (fingerprint, source_name, data, current_snapshot_id) = {
             let st = self.editor();
             let fingerprint = st.current_image_hash.clone().ok_or_else(|| {
@@ -262,13 +262,13 @@ impl App {
                 ],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
             conn.execute(
                 "DELETE FROM edit_version_tombstones WHERE id = ?1",
                 [existing_id.as_str()],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
             existing_id
         } else {
             self.persist_snapshot(&fingerprint, source_name.as_deref(), None, None, data)
@@ -277,7 +277,7 @@ impl App {
         self.editor().current_snapshot_id = Some(id.clone());
         Ok(id)
     }
-    pub async fn save_new_snapshot(&self) -> Result<String, String> {
+    pub async fn save_new_snapshot(&self) -> crate::Result<String> {
         let (fingerprint, source_name, data) = {
             let st = self.editor();
             let fingerprint = st.current_image_hash.clone().ok_or_else(|| {
@@ -299,7 +299,7 @@ impl App {
         &self,
         fingerprint: &str,
         current_snapshot_id: Option<&str>,
-    ) -> Result<Vec<SnapshotInfo>, String> {
+    ) -> crate::Result<Vec<SnapshotInfo>> {
         let conn = self.library_db_conn().await;
         // ROW_NUMBER ordered by created_at gives a stable display index.
         let mut rows = conn
@@ -312,13 +312,13 @@ impl App {
                 [fingerprint],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut snapshots = Vec::new();
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-            let id = row.get::<String>(0).map_err(|e| e.to_string())?;
-            let created_at = row.get::<i64>(1).map_err(|e| e.to_string())?;
-            let peer_origin = row.get::<Option<String>>(2).map_err(|e| e.to_string())?;
-            let display_index = row.get::<i64>(3).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
+            let id = row.get::<String>(0).map_err(crate::Error::from)?;
+            let created_at = row.get::<i64>(1).map_err(crate::Error::from)?;
+            let peer_origin = row.get::<Option<String>>(2).map_err(crate::Error::from)?;
+            let display_index = row.get::<i64>(3).map_err(crate::Error::from)?;
             snapshots.push(SnapshotInfo {
                 is_current: current_snapshot_id == Some(id.as_str()),
                 id,
@@ -333,7 +333,7 @@ impl App {
         &self,
         fingerprint: &str,
         id: &str,
-    ) -> Result<PersistedEditVersion, String> {
+    ) -> crate::Result<PersistedEditVersion> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -344,17 +344,17 @@ impl App {
                 libsql::params![fingerprint, id],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        let Some(row) = rows.next().await.map_err(|e| e.to_string())? else {
-            return Err(format!("unknown snapshot id: {id}"));
+            .map_err(crate::Error::from)?;
+        let Some(row) = rows.next().await.map_err(crate::Error::from)? else {
+            return Err(format!("unknown snapshot id: {id}").into());
         };
-        let layers_json = row.get::<String>(0).map_err(|e| e.to_string())?;
+        let layers_json = row.get::<String>(0).map_err(crate::Error::from)?;
         drop(rows);
         drop(conn);
         self.load_stored_version(id.to_owned(), &layers_json).await
     }
     /// Save the current edits as a new snapshot and notify the host.
-    pub async fn save_snapshot(&self) -> Result<EditSnapshotInfo, String> {
+    pub async fn save_snapshot(&self) -> crate::Result<EditSnapshotInfo> {
         let id = self.save_new_snapshot().await?;
         let fingerprint = self.editor().current_image_hash.clone();
         self.emit(AppEvent::SnapshotSaved {
@@ -363,7 +363,7 @@ impl App {
         });
         Ok(EditSnapshotInfo { id })
     }
-    pub async fn list_snapshots(&self) -> Result<Vec<SnapshotInfo>, String> {
+    pub async fn list_snapshots(&self) -> crate::Result<Vec<SnapshotInfo>> {
         let (fingerprint, current_snapshot_id) = {
             let st = self.editor();
             (
@@ -377,7 +377,7 @@ impl App {
         self.list_snapshots_for_file(&fingerprint, current_snapshot_id.as_deref())
             .await
     }
-    pub async fn load_snapshot(&self, params: LoadSnapshotParams) -> Result<(), String> {
+    pub async fn load_snapshot(&self, params: LoadSnapshotParams) -> crate::Result<()> {
         let fingerprint =
             self.editor().current_image_hash.clone().ok_or_else(|| {
                 "cannot load a snapshot without a loaded image".to_string()

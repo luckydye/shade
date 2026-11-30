@@ -31,11 +31,11 @@ pub enum HostMessage {
         reply: std::sync::mpsc::Sender<bool>,
     },
     /// A [`Core::queue`] job finished.
-    JobDone(Result<(), String>),
+    JobDone(shade_app::Result<()>),
     /// A remote-control tool acting on UI state; answer on `reply`.
     RemoteUi {
         request: shade_app::remote_control::UiRequest,
-        reply: futures::channel::oneshot::Sender<Result<serde_json::Value, String>>,
+        reply: futures::channel::oneshot::Sender<shade_app::Result<serde_json::Value>>,
     },
 }
 
@@ -100,7 +100,7 @@ pub type Job = Box<
     dyn FnOnce(
             Arc<App>,
         )
-            -> Pin<Box<dyn Future<Output = Option<Result<(), String>>> + Send>>
+            -> Pin<Box<dyn Future<Output = Option<shade_app::Result<()>>> + Send>>
         + Send,
 >;
 
@@ -156,7 +156,7 @@ impl Core {
     pub fn queue<F, Fut>(&self, job: F)
     where
         F: FnOnce(Arc<App>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), String>> + Send + 'static,
+        Fut: Future<Output = shade_app::Result<()>> + Send + 'static,
     {
         self.jobs
             .send(Box::new(move |app| {
@@ -170,10 +170,10 @@ impl Core {
     pub fn run_ordered<F, Fut, T>(
         &self,
         job: F,
-    ) -> impl Future<Output = Result<T, String>>
+    ) -> impl Future<Output = shade_app::Result<T>>
     where
         F: FnOnce(Arc<App>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = shade_app::Result<T>> + Send + 'static,
         T: Send + 'static,
     {
         let (reply, result) = futures::channel::oneshot::channel();
@@ -191,10 +191,10 @@ impl Core {
     }
 
     /// Run `job` concurrently on the core runtime; await the handle from GPUI.
-    pub fn spawn<F, Fut, T>(&self, job: F) -> impl Future<Output = Result<T, String>>
+    pub fn spawn<F, Fut, T>(&self, job: F) -> impl Future<Output = shade_app::Result<T>>
     where
         F: FnOnce(Arc<App>) -> Fut,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = shade_app::Result<T>> + Send + 'static,
         T: Send + 'static,
     {
         let handle = self.runtime.spawn(job(self.app.clone()));

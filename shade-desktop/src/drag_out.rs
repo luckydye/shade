@@ -138,7 +138,7 @@ mod promise {
 
         /// Fetch the item on the core runtime and write it to `url`. Blocks
         /// the promise's own operation queue until done.
-        pub fn write(&self, url: &NSURL) -> Result<(), String> {
+        pub fn write(&self, url: &NSURL) -> shade_app::Result<()> {
             let destination = url
                 .to_file_path()
                 .ok_or("drop destination is not a file URL")?;
@@ -149,7 +149,7 @@ mod promise {
                     .spawn(|app| async move { app.load_media_bytes(&item).await }),
             )?;
             std::fs::write(&destination, bytes)
-                .map_err(|error| format!("{}: {error}", destination.display()))
+                .map_err(|error| format!("{}: {error}", destination.display()).into())
         }
     }
 
@@ -160,11 +160,11 @@ mod promise {
         items: Vec<MediaItem>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Result<(), String> {
+    ) -> shade_app::Result<()> {
         let mtm = MainThreadMarker::new().expect("gpui starts drags on the main thread");
         let event = NSApp(mtm).currentEvent().ok_or("no current mouse event")?;
         if event.r#type() != NSEventType::LeftMouseDragged {
-            return Err(format!("drag started from a {:?} event", event.r#type()));
+            return Err(format!("drag started from a {:?} event", event.r#type()).into());
         }
         let ns_window = event.window(mtm).ok_or("the drag event has no window")?;
         let view = ns_window

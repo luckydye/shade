@@ -54,7 +54,7 @@ impl App {
     }
     pub async fn get_local_peer_discovery_snapshot(
         &self,
-    ) -> Result<shade_io::p2p::LocalPeerDiscoverySnapshot, String> {
+    ) -> crate::Result<shade_io::p2p::LocalPeerDiscoverySnapshot> {
         Ok(self.require_p2p()?.snapshot().await)
     }
     /// Ask the host to confirm, then persist the pairing. Errors when denied.
@@ -62,7 +62,7 @@ impl App {
         &self,
         peer_endpoint_id: &str,
         request: PairingRequest,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         if self.is_peer_paired(peer_endpoint_id)? {
             return Ok(());
         }
@@ -78,9 +78,9 @@ impl App {
         let allow =
             tokio::task::spawn_blocking(move || host.confirm_peer_pairing(request))
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(crate::Error::from)?;
         if !allow {
-            return Err(denied.to_string());
+            return Err(denied.into());
         }
         let discovered_peer_name = self
             .discovered_peers_by_endpoint()
@@ -89,7 +89,7 @@ impl App {
             .map(|peer| peer.name);
         self.pair_peer(peer_endpoint_id, discovered_peer_name.as_deref())
     }
-    pub async fn pair_peer_device(&self, peer_endpoint_id: String) -> Result<(), String> {
+    pub async fn pair_peer_device(&self, peer_endpoint_id: String) -> crate::Result<()> {
         self.confirm_and_pair_peer(
             &peer_endpoint_id,
             PairingRequest::Outbound {
@@ -110,25 +110,25 @@ impl App {
             .await
             .contains_key(peer_endpoint_id)
     }
-    pub async fn require_peer_online(&self, peer_endpoint_id: &str) -> Result<(), String> {
+    pub async fn require_peer_online(&self, peer_endpoint_id: &str) -> crate::Result<()> {
         if self.is_peer_online(peer_endpoint_id).await {
             return Ok(());
         }
-        Err(format!("device {peer_endpoint_id} is offline"))
+        Err(format!("device {peer_endpoint_id} is offline").into())
     }
     /// The peer's pictures: fetched live and remembered while it is online, the
     /// last remembered listing while it is offline.
     pub async fn list_peer_pictures(
         &self,
         peer_endpoint_id: &str,
-    ) -> Result<Vec<PeerPictureInfo>, String> {
+    ) -> crate::Result<Vec<PeerPictureInfo>> {
         let library_id = shade_io::peer_library_id(peer_endpoint_id);
         let pictures = if self.is_peer_online(peer_endpoint_id).await {
             let mut pictures: Vec<shade_io::IndexedLibraryImage> = self
                 .require_p2p()?
                 .list_peer_pictures(peer_endpoint_id)
                 .await
-                .map_err(|error| error.to_string())?
+                .map_err(crate::Error::from)?
                 .into_iter()
                 .map(|picture| shade_io::IndexedLibraryImage {
                     path: picture.id,
@@ -176,11 +176,11 @@ impl App {
         &self,
         peer_endpoint_id: &str,
         picture_id: &str,
-    ) -> Result<Vec<u8>, String> {
+    ) -> crate::Result<Vec<u8>> {
         self.require_p2p()?
             .get_peer_image_bytes(peer_endpoint_id, picture_id)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(crate::Error::from)
     }
     /// Update local awareness state (what image we are currently editing).
     pub async fn set_local_awareness(
@@ -199,11 +199,11 @@ impl App {
     pub async fn get_peer_awareness(
         &self,
         peer_endpoint_id: &str,
-    ) -> Result<shade_io::p2p::AwarenessState, String> {
+    ) -> crate::Result<shade_io::p2p::AwarenessState> {
         self.require_p2p()?
             .get_peer_awareness(peer_endpoint_id)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(crate::Error::from)
     }
     /// Bulk-sync a peer's library into the local caches: fetch thumbnails into
     /// the thumbnail cache under `peer://` keys and register their fingerprints
@@ -215,12 +215,12 @@ impl App {
     pub async fn sync_peer_thumbnails(
         &self,
         peer_endpoint_id: &str,
-    ) -> Result<SyncPeerThumbnailsResult, String> {
+    ) -> crate::Result<SyncPeerThumbnailsResult> {
         let p2p = self.require_p2p()?;
         let pictures = p2p
             .list_peer_pictures(peer_endpoint_id)
             .await
-            .map_err(|error| error.to_string())?;
+            .map_err(crate::Error::from)?;
         let cache = &self.thumbnail_cache;
         let library_id = shade_io::peer_library_id(peer_endpoint_id);
 
@@ -257,7 +257,7 @@ impl App {
             let items = p2p
                 .get_peer_thumbnail_batch(peer_endpoint_id, &ids)
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(crate::Error::from)?;
             for item in items {
                 completed += 1;
                 let Some(bytes) = item.bytes else {

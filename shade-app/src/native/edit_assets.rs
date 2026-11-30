@@ -125,22 +125,21 @@ fn missing_image_placeholder() -> FloatImage {
     }
 }
 
-async fn decode_asset_image(asset: &EditAsset) -> Result<FloatImage, String> {
+async fn decode_asset_image(asset: &EditAsset) -> crate::Result<FloatImage> {
     let (bytes, name) = (asset.bytes.clone(), asset.name.clone());
-    tokio::task::spawn_blocking(move || {
+    let (image, _) = tokio::task::spawn_blocking(move || {
         shade_io::decode_image_bytes_with_info(&bytes, name.as_deref())
-            .map(|(image, _)| image)
     })
-    .await
-    .map_err(|e| e.to_string())?
+    .await??;
+    Ok(image)
 }
 
 impl App {
     /// `data` as an `edit_versions` row: its binary data goes to edit assets.
-    pub async fn store_layer_data(&self, mut data: EditData) -> Result<String, String> {
-        data.ensure_no_base_image().map_err(|e| e.to_string())?;
+    pub async fn store_layer_data(&self, mut data: EditData) -> crate::Result<String> {
+        data.ensure_no_base_image().map_err(crate::Error::from)?;
         let assets = extract_assets(&mut data);
-        let json = serde_json::to_string(&data).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string(&data).map_err(crate::Error::from)?;
         let conn = self.library_db_conn().await;
         for asset in assets {
             // Most autosaves store what is stored already; skip the copy.
@@ -158,9 +157,9 @@ impl App {
         &self,
         id: String,
         layers_json: &str,
-    ) -> Result<PersistedEditVersion, String> {
+    ) -> crate::Result<PersistedEditVersion> {
         let mut data = parse_layer_data(layers_json)?;
-        data.ensure_no_base_image().map_err(|e| e.to_string())?;
+        data.ensure_no_base_image().map_err(crate::Error::from)?;
         let hashes = referenced_assets(&data);
         let assets = {
             let conn = self.library_db_conn().await;
@@ -201,7 +200,7 @@ impl App {
         &self,
         bytes: Vec<u8>,
         name: Option<String>,
-    ) -> Result<(String, FloatImage), String> {
+    ) -> crate::Result<(String, FloatImage)> {
         let hash = asset_hash(&bytes);
         let asset = EditAsset { bytes, name };
         let image = decode_asset_image(&asset).await?;
@@ -217,7 +216,7 @@ impl App {
         &self,
         bytes: Vec<u8>,
         file_name: Option<String>,
-    ) -> Result<shade_lib::LayerId, String> {
+    ) -> crate::Result<shade_lib::LayerId> {
         let (hash, image) = self.store_image_asset(bytes, file_name.clone()).await?;
         let name = file_name.map(|name| {
             std::path::Path::new(&name)
@@ -234,7 +233,7 @@ impl App {
         p2p: &LocalPeerDiscovery,
         peer_endpoint_id: &str,
         data: &EditData,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         for hash in referenced_assets(data) {
             let stored = has_edit_asset(&*self.library_db_conn().await, &hash).await?;
             if stored {
@@ -243,9 +242,9 @@ impl App {
             let asset = p2p
                 .get_peer_edit_asset(peer_endpoint_id, &hash)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::Error::from)?;
             if asset_hash(&asset.bytes) != hash {
-                return Err(format!("peer sent wrong data for edit asset {hash}"));
+                return Err(format!("peer sent wrong data for edit asset {hash}").into());
             }
             let conn = self.library_db_conn().await;
             put_edit_asset(&conn, &hash, &asset.bytes, asset.name.as_deref()).await?;
@@ -254,12 +253,12 @@ impl App {
     }
 
     /// An edit asset, served to peers.
-    pub async fn get_edit_asset(&self, hash: &str) -> Result<EditAsset, String> {
+    pub async fn get_edit_asset(&self, hash: &str) -> crate::Result<EditAsset> {
         let conn = self.library_db_conn().await;
         get_edit_assets(&conn, [hash])
             .await?
             .remove(hash)
-            .ok_or_else(|| format!("edit asset not found: {hash}"))
+            .ok_or_else(|| format!("edit asset not found: {hash}").into())
     }
 }
 

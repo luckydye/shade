@@ -79,7 +79,7 @@ impl RemoteControlHandler for RemoteTools {
     }
 }
 
-pub async fn ask_ui(core: &Core, request: UiRequest) -> Result<Value, String> {
+pub async fn ask_ui(core: &Core, request: UiRequest) -> shade_app::Result<Value> {
     let (reply, answer) = futures::channel::oneshot::channel();
     core.bridge.send(HostMessage::RemoteUi { request, reply });
     answer.await.map_err(|_| "the UI is gone".to_string())?
@@ -91,7 +91,7 @@ impl Store {
         &mut self,
         request: UiRequest,
         cx: &mut Context<Self>,
-    ) -> Result<Value, String> {
+    ) -> shade_app::Result<Value> {
         match request {
             UiRequest::GetAppState => {}
             UiRequest::ShowView { editor: true } => {
@@ -110,7 +110,7 @@ impl Store {
                     .iter()
                     .any(|library| library.id == library_id)
                 {
-                    return Err(format!("unknown media library: {library_id}"));
+                    return Err(format!("unknown media library: {library_id}").into());
                 }
                 if self.active_library.as_ref() != Some(&library_id) {
                     self.select_library(library_id, cx);

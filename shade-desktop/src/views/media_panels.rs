@@ -396,7 +396,7 @@ pub fn selection_bar(
                                         })));
                                     }
                                 }
-                                Err(error) => menu = menu.label(error),
+                                Err(error) => menu = menu.label(error.to_string()),
                             }
                             menu.separator().item(
                                 PopupMenuItem::new("Clear Edits").on_click(act(&presets_store, |s, cx| s.clear_edits_of_selected(cx))),

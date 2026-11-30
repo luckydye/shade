@@ -219,7 +219,7 @@ impl Store {
             return;
         }
         if let Err(error) = crate::session::save(&self.session_path, &session) {
-            self.set_status(error, cx);
+            self.set_status(error.to_string(), cx);
         }
         self.session = session;
     }
@@ -265,7 +265,7 @@ impl Store {
                 if let Err(error) = result {
                     self.notify(
                         gpui_component::notification::NotificationType::Error,
-                        error,
+                        error.to_string(),
                         cx,
                     );
                 }
@@ -386,7 +386,7 @@ impl Store {
     pub fn queue<F, Fut>(&mut self, job: F)
     where
         F: FnOnce(Arc<shade_app::App>) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = Result<(), String>> + Send + 'static,
+        Fut: std::future::Future<Output = shade_app::Result<()>> + Send + 'static,
     {
         self.jobs_in_flight += 1;
         self.core.queue(job);
@@ -396,7 +396,7 @@ impl Store {
     /// while a drag gesture runs (see `live_edits`).
     pub fn queue_edit<T: Send + 'static>(
         &mut self,
-        mutate: impl FnOnce(&mut shade_app::editor::EditorState) -> Result<T, String>
+        mutate: impl FnOnce(&mut shade_app::editor::EditorState) -> shade_app::Result<T>
             + Send
             + 'static,
     ) {

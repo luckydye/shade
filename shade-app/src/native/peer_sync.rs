@@ -35,14 +35,14 @@ pub async fn delete_edit_version(
     id: &str,
     fingerprint: &str,
     deleted_at: i64,
-) -> Result<bool, String> {
+) -> crate::Result<bool> {
     let removed = conn
         .execute(
             "DELETE FROM edit_versions WHERE id = ?1 AND created_at <= ?2",
             libsql::params![id, deleted_at],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
     conn.execute(
         "INSERT INTO edit_version_tombstones (id, fingerprint, deleted_at)
          SELECT ?1, ?2, ?3
@@ -52,7 +52,7 @@ pub async fn delete_edit_version(
         libsql::params![id, fingerprint, deleted_at],
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(crate::Error::from)?;
     Ok(removed > 0)
 }
 
@@ -112,12 +112,12 @@ impl App {
         &self,
         peer_endpoint_id: &str,
         after_seq: i64,
-    ) -> Result<i64, String> {
+    ) -> crate::Result<i64> {
         let p2p = self.require_p2p()?;
         let changes = p2p
             .list_peer_edit_changes(peer_endpoint_id, after_seq)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut cursor = after_seq;
         let mut changed_fingerprints = BTreeSet::new();
         for change in changes {
@@ -147,7 +147,7 @@ impl App {
     pub async fn show_latest_edit_if_open(
         &self,
         fingerprints: &BTreeSet<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let open = self.editor().current_image_hash.clone();
         let Some(open) = open.filter(|open| fingerprints.contains(open)) else {
             return Ok(());
@@ -165,7 +165,7 @@ impl App {
         p2p: &LocalPeerDiscovery,
         peer_endpoint_id: &str,
         change: &EditChange,
-    ) -> Result<bool, String> {
+    ) -> crate::Result<bool> {
         {
             let conn = self.library_db_conn().await;
             let mut rows = conn
@@ -176,18 +176,18 @@ impl App {
                     libsql::params![change.id.as_str(), change.updated_at],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
-            if rows.next().await.map_err(|e| e.to_string())?.is_some() {
+                .map_err(crate::Error::from)?;
+            if rows.next().await.map_err(crate::Error::from)?.is_some() {
                 return Ok(false);
             }
         }
         let bytes = p2p
             .get_peer_snapshot_data(peer_endpoint_id, &change.id)
             .await
-            .map_err(|e| e.to_string())?;
-        let layers_json = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
+        let layers_json = String::from_utf8(bytes).map_err(|e| crate::Error::Invalid(e.to_string()))?;
         let data = parse_layer_data(&layers_json)?;
-        data.ensure_no_base_image().map_err(|e| e.to_string())?;
+        data.ensure_no_base_image().map_err(crate::Error::from)?;
         // The row refers to its binary data by hash: pull what is missing
         // first, so a stored version always loads complete.
         self.fetch_missing_peer_assets(p2p, peer_endpoint_id, &data)
@@ -200,7 +200,7 @@ impl App {
             libsql::params![change.fingerprint.as_str(), now],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
         // Re-checks recency under the connection lock: a local edit or deletion
         // may have landed while the data was in flight.
         let stored = conn
@@ -224,13 +224,13 @@ impl App {
                 ],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         conn.execute(
             "DELETE FROM edit_version_tombstones WHERE id = ?1 AND deleted_at < ?2",
             libsql::params![change.id.as_str(), change.updated_at],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
         Ok(stored > 0)
     }
     /// Local edit changes after `after_seq`, served to peers.
@@ -238,7 +238,7 @@ impl App {
         &self,
         after_seq: i64,
         limit: usize,
-    ) -> Result<Vec<EditChange>, String> {
+    ) -> crate::Result<Vec<EditChange>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -252,15 +252,15 @@ impl App {
                 libsql::params![after_seq, limit as i64],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut changes = Vec::new();
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
             changes.push(EditChange {
-                id: row.get(0).map_err(|e| e.to_string())?,
-                fingerprint: row.get(1).map_err(|e| e.to_string())?,
-                changed_seq: row.get(2).map_err(|e| e.to_string())?,
-                updated_at: row.get(3).map_err(|e| e.to_string())?,
-                deleted: row.get::<i64>(4).map_err(|e| e.to_string())? == 1,
+                id: row.get(0).map_err(crate::Error::from)?,
+                fingerprint: row.get(1).map_err(crate::Error::from)?,
+                changed_seq: row.get(2).map_err(crate::Error::from)?,
+                updated_at: row.get(3).map_err(crate::Error::from)?,
+                deleted: row.get::<i64>(4).map_err(crate::Error::from)? == 1,
             });
         }
         Ok(changes)
@@ -271,12 +271,12 @@ impl App {
         &self,
         peer_endpoint_id: &str,
         after_seq: i64,
-    ) -> Result<i64, String> {
+    ) -> crate::Result<i64> {
         let changes = self
             .require_p2p()?
             .list_peer_metadata_changes(peer_endpoint_id, after_seq)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut cursor = after_seq;
         let mut changed_fingerprints = Vec::new();
         for change in changes {
@@ -294,9 +294,9 @@ impl App {
     }
     /// Take the peer's rating and/or tag set where they are newer than the
     /// local ones. Returns whether anything changed.
-    pub async fn apply_peer_metadata(&self, change: &MetadataChange) -> Result<bool, String> {
+    pub async fn apply_peer_metadata(&self, change: &MetadataChange) -> crate::Result<bool> {
         let conn = self.library_db_conn().await;
-        let tx = conn.transaction().await.map_err(|e| e.to_string())?;
+        let tx = conn.transaction().await.map_err(crate::Error::from)?;
         let mut rows = tx
             .query(
                 "SELECT rating_updated_at, tags_updated_at FROM media_metadata_sync
@@ -304,11 +304,11 @@ impl App {
                 [change.fingerprint.as_str()],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        let (local_rating_at, local_tags_at) = match rows.next().await.map_err(|e| e.to_string())? {
+            .map_err(crate::Error::from)?;
+        let (local_rating_at, local_tags_at) = match rows.next().await.map_err(crate::Error::from)? {
             Some(row) => (
-                row.get::<Option<i64>>(0).map_err(|e| e.to_string())?,
-                row.get::<Option<i64>>(1).map_err(|e| e.to_string())?,
+                row.get::<Option<i64>>(0).map_err(crate::Error::from)?,
+                row.get::<Option<i64>>(1).map_err(crate::Error::from)?,
             ),
             None => (None, None),
         };
@@ -334,7 +334,7 @@ impl App {
                     )
                     .await,
             }
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
             // Triggers stamp removals with the local time; keep the peer's.
             tx.execute(
                 "INSERT INTO media_metadata_sync (fingerprint, rating_updated_at)
@@ -343,7 +343,7 @@ impl App {
                 libsql::params![change.fingerprint.as_str(), updated_at],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         }
         if take_tags {
             let updated_at = change.tags_updated_at.expect("newer than local implies set");
@@ -352,14 +352,14 @@ impl App {
                 [change.fingerprint.as_str()],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
             for tag in &change.tags {
                 tx.execute(
                     "INSERT INTO media_tags (fingerprint, tag, updated_at) VALUES (?1, ?2, ?3)",
                     libsql::params![change.fingerprint.as_str(), tag.as_str(), updated_at],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::Error::from)?;
             }
             tx.execute(
                 "INSERT INTO media_metadata_sync (fingerprint, tags_updated_at)
@@ -368,9 +368,9 @@ impl App {
                 libsql::params![change.fingerprint.as_str(), updated_at],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         }
-        tx.commit().await.map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(crate::Error::from)?;
         Ok(take_rating || take_tags)
     }
     /// Local rating/tag changes after `after_seq`, served to peers.
@@ -378,7 +378,7 @@ impl App {
         &self,
         after_seq: i64,
         limit: usize,
-    ) -> Result<Vec<MetadataChange>, String> {
+    ) -> crate::Result<Vec<MetadataChange>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -394,22 +394,22 @@ impl App {
                 libsql::params![after_seq, limit as i64],
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let mut changes = Vec::new();
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
             let rating = row
                 .get::<Option<i64>>(2)
-                .map_err(|e| e.to_string())?
-                .map(|rating| u8::try_from(rating).map_err(|e| e.to_string()))
+                .map_err(crate::Error::from)?
+                .map(|rating| u8::try_from(rating).map_err(|e| crate::Error::Invalid(e.to_string())))
                 .transpose()?;
-            let tags_json = row.get::<String>(4).map_err(|e| e.to_string())?;
+            let tags_json = row.get::<String>(4).map_err(crate::Error::from)?;
             changes.push(MetadataChange {
-                fingerprint: row.get(0).map_err(|e| e.to_string())?,
-                changed_seq: row.get(1).map_err(|e| e.to_string())?,
+                fingerprint: row.get(0).map_err(crate::Error::from)?,
+                changed_seq: row.get(1).map_err(crate::Error::from)?,
                 rating,
-                rating_updated_at: row.get(3).map_err(|e| e.to_string())?,
-                tags: serde_json::from_str(&tags_json).map_err(|e| e.to_string())?,
-                tags_updated_at: row.get(5).map_err(|e| e.to_string())?,
+                rating_updated_at: row.get(3).map_err(crate::Error::from)?,
+                tags: serde_json::from_str(&tags_json).map_err(crate::Error::from)?,
+                tags_updated_at: row.get(5).map_err(crate::Error::from)?,
             });
         }
         Ok(changes)

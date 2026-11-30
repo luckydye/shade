@@ -39,7 +39,7 @@ pub fn resolve_unique_export_path(base_path: &Path) -> PathBuf {
 impl App {
     /// Delete all edit versions of the given sources. Returns the number of
     /// images cleared.
-    pub async fn batch_clear_edits(&self, paths: Vec<String>) -> Result<u32, String> {
+    pub async fn batch_clear_edits(&self, paths: Vec<String>) -> crate::Result<u32> {
         let conn = self.library_db_conn().await;
         let now = shade_io::media_metadata::unix_timestamp_millis()?;
         let mut count = 0u32;
@@ -52,12 +52,12 @@ impl App {
                     [path],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::Error::from)?;
             let mut versions: Vec<(String, String)> = Vec::new();
-            while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
                 versions.push((
-                    row.get(0).map_err(|e| e.to_string())?,
-                    row.get(1).map_err(|e| e.to_string())?,
+                    row.get(0).map_err(crate::Error::from)?,
+                    row.get(1).map_err(crate::Error::from)?,
                 ));
             }
             if !versions.is_empty() {
@@ -81,7 +81,7 @@ impl App {
         &self,
         items: Vec<BatchExportItem>,
         target_dir: &str,
-    ) -> Result<Vec<PathBuf>, String> {
+    ) -> crate::Result<Vec<PathBuf>> {
         let target_path = PathBuf::from(target_dir);
         if !target_path.is_dir() {
             return Err("target directory does not exist".into());
@@ -109,7 +109,7 @@ impl App {
                 Some(p) => p
                     .data
                     .build_stack(texture_id, canvas_width, canvas_height)
-                    .map_err(|e| e.to_string())?,
+                    .map_err(crate::Error::from)?,
                 None => Document::with_base_image(texture_id, canvas_width, canvas_height)
                     .stack()
                     .clone(),
@@ -128,10 +128,10 @@ impl App {
             let saved_path = final_path.clone();
             tokio::task::spawn_blocking(move || {
                 shade_io::save_image(&saved_path, &pixels, width, height)
-                    .map_err(|e| e.to_string())
+                    .map_err(crate::Error::from)
             })
             .await
-            .map_err(|e| e.to_string())??;
+            .map_err(crate::Error::from)??;
             exported.push(final_path);
         }
         self.emit(AppEvent::BatchExportProgress {

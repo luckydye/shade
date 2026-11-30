@@ -41,12 +41,12 @@ pub fn load(path: &Path) -> Result<Session, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(Session::default())
         }
-        Err(error) => Err(format!("failed to read {}: {error}", path.display())),
+        Err(error) => Err(format!("failed to read {}: {error}", path.display()).into()),
     }
 }
 
 pub fn save(path: &Path, session: &Session) -> Result<(), String> {
-    let json = serde_json::to_vec_pretty(session).map_err(|error| error.to_string())?;
+    let json = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
     std::fs::write(path, json)
         .map_err(|error| format!("failed to write {}: {error}", path.display()))
 }

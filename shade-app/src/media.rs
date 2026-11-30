@@ -405,7 +405,7 @@ pub fn transform_image_url(raw: &str) -> Option<String> {
 }
 
 /// File name for an image fetched from a pasted URL.
-pub fn filename_from_url(raw: &str, now_ms: u64) -> Result<String, String> {
+pub fn filename_from_url(raw: &str, now_ms: u64) -> crate::Result<String> {
     let Some(url) = parse_http_url(raw) else {
         return Ok("pasted-url-image.jpg".into());
     };
@@ -432,7 +432,7 @@ pub fn pasted_image_file_name(extension: &str, now_ms: u64, index: usize) -> Str
     format!("pasted-image-{}-{index}.{extension}", file_timestamp(now_ms))
 }
 
-pub fn percent_decode(input: &str) -> Result<String, String> {
+pub fn percent_decode(input: &str) -> crate::Result<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -449,5 +449,5 @@ pub fn percent_decode(input: &str) -> Result<String, String> {
             i += 1;
         }
     }
-    String::from_utf8(out).map_err(|_| format!("URL segment is not UTF-8: {input}"))
+    String::from_utf8(out).map_err(|_| format!("URL segment is not UTF-8: {input}").into())
 }

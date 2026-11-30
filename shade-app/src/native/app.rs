@@ -12,8 +12,6 @@ use crate::native::subject::SubjectService;
 use crate::native::thumbnail_progress::ThumbnailProgress;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-pub const SUPERSEDED_IMAGE_LOAD_ERROR: &str = "image load superseded by newer request";
-
 /// The desktop application core. Owned by the host behind an `Arc`.
 pub struct App {
     pub host: Arc<dyn AppHost>,
@@ -52,7 +50,7 @@ impl App {
         host: Arc<dyn AppHost>,
         paths: AppPaths,
         device_name: String,
-    ) -> Result<Arc<App>, String> {
+    ) -> crate::Result<Arc<App>> {
         let library_db =
             Arc::new(shade_io::init_library_db(&paths.library_db_path()).await?);
         let library_index_db = Arc::new(
@@ -122,7 +120,7 @@ impl App {
             }),
         )
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(crate::Error::from)?;
         app.save_p2p_secret_key(p2p.secret_key_bytes())?;
         app.p2p
             .set(Arc::new(p2p))
@@ -144,11 +142,11 @@ impl App {
         self.library_db.conn().await
     }
 
-    pub fn require_p2p(&self) -> Result<Arc<shade_io::p2p::LocalPeerDiscovery>, String> {
+    pub fn require_p2p(&self) -> crate::Result<Arc<shade_io::p2p::LocalPeerDiscovery>> {
         self.p2p
             .get()
             .cloned()
-            .ok_or_else(|| "p2p is not initialized".to_string())
+            .ok_or_else(|| "p2p is not initialized".into())
     }
 
     pub fn editor(&self) -> MutexGuard<'_, EditorState> {
@@ -198,7 +196,7 @@ impl App {
     }
 
     /// Step the document back one history step (persisted + broadcast).
-    pub async fn undo(&self) -> Result<(), String> {
+    pub async fn undo(&self) -> crate::Result<()> {
         let changed = {
             let mut st = self.editor();
             let st = &mut *st;
@@ -210,7 +208,7 @@ impl App {
         Ok(())
     }
 
-    pub async fn redo(&self) -> Result<(), String> {
+    pub async fn redo(&self) -> crate::Result<()> {
         let changed = {
             let mut st = self.editor();
             let st = &mut *st;
@@ -223,7 +221,7 @@ impl App {
     }
 
     /// Persist the in-progress edit version and broadcast the resulting stack.
-    pub async fn commit_editor_change(&self) -> Result<String, String> {
+    pub async fn commit_editor_change(&self) -> crate::Result<String> {
         let id = self.persist_current_edit_version().await?;
         self.broadcast_layer_stack();
         Ok(id)
@@ -231,7 +229,7 @@ impl App {
 
     /// Persist the in-progress edit version and record it as its own undo
     /// step, then broadcast the resulting stack.
-    pub async fn commit_editor_change_step(&self) -> Result<String, String> {
+    pub async fn commit_editor_change_step(&self) -> crate::Result<String> {
         let id = self.persist_current_edit_version().await?;
         self.broadcast_layer_stack_step();
         Ok(id)
@@ -240,8 +238,8 @@ impl App {
     /// Run a pure editor mutation, then persist + broadcast.
     pub async fn edit<T>(
         &self,
-        mutate: impl FnOnce(&mut EditorState) -> Result<T, String>,
-    ) -> Result<T, String> {
+        mutate: impl FnOnce(&mut EditorState) -> crate::Result<T>,
+    ) -> crate::Result<T> {
         let result = mutate(&mut self.editor())?;
         self.commit_editor_change().await?;
         Ok(result)
@@ -252,8 +250,8 @@ impl App {
     /// [`App::commit_editor_change`] does both for the whole drag.
     pub fn edit_live<T>(
         &self,
-        mutate: impl FnOnce(&mut EditorState) -> Result<T, String>,
-    ) -> Result<T, String> {
+        mutate: impl FnOnce(&mut EditorState) -> crate::Result<T>,
+    ) -> crate::Result<T> {
         let result = mutate(&mut self.editor())?;
         self.emit_layer_stack();
         Ok(result)

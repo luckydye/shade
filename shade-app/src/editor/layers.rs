@@ -74,7 +74,7 @@ pub struct StepLayerParams {
 }
 impl EditorState {
     /// Add an adjustment layer of `kind` on top; returns its id.
-    pub fn add_layer(&mut self, kind: NewLayerKind) -> Result<LayerId, String> {
+    pub fn add_layer(&mut self, kind: NewLayerKind) -> crate::Result<LayerId> {
         let op = match kind {
             NewLayerKind::Adjustment => AdjustmentOp::Tone(ToneParams::NEUTRAL),
             NewLayerKind::Curves => AdjustmentOp::Curves(CurveParams::default()),
@@ -92,7 +92,7 @@ impl EditorState {
         asset: String,
         image: shade_lib::FloatImage,
         name: Option<String>,
-    ) -> Result<LayerId, String> {
+    ) -> crate::Result<LayerId> {
         let texture_id = super::state::texture_id_for_fingerprint(&asset)?;
         let id = self.edit(Edit::AddImageLayer {
             texture_id,
@@ -108,7 +108,7 @@ impl EditorState {
     pub fn set_image_transform(
         &mut self,
         params: SetImageTransformParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         let transform = shade_lib::AffineTransform {
             tx: params.tx,
@@ -120,7 +120,7 @@ impl EditorState {
         self.edit(Edit::SetImageTransform { layer, transform }).map(drop)
     }
 
-    pub fn set_frame(&mut self, params: SetFrameParams) -> Result<(), String> {
+    pub fn set_frame(&mut self, params: SetFrameParams) -> crate::Result<()> {
         self.edit(Edit::SetFrame(shade_lib::Frame {
             x: params.x,
             y: params.y,
@@ -133,11 +133,11 @@ impl EditorState {
     pub fn set_artboard_background(
         &mut self,
         params: SetArtboardBackgroundParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         self.edit(Edit::SetBackground(params.color)).map(drop)
     }
 
-    pub fn set_layer_visible(&mut self, params: LayerVisibility) -> Result<(), String> {
+    pub fn set_layer_visible(&mut self, params: LayerVisibility) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::SetLayerVisible {
             layer,
@@ -149,7 +149,7 @@ impl EditorState {
     pub fn set_layer_opacity(
         &mut self,
         params: LayerOpacityParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::SetLayerOpacity {
             layer,
@@ -158,7 +158,7 @@ impl EditorState {
         .map(drop)
     }
 
-    pub fn rename_layer(&mut self, params: RenameLayerParams) -> Result<(), String> {
+    pub fn rename_layer(&mut self, params: RenameLayerParams) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::RenameLayer {
             layer,
@@ -168,25 +168,25 @@ impl EditorState {
     }
 
     /// Delete a layer; a group header deletes the group with its members.
-    pub fn delete_layer(&mut self, params: DeleteLayerParams) -> Result<(), String> {
+    pub fn delete_layer(&mut self, params: DeleteLayerParams) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::DeleteLayer { layer }).map(drop)
     }
 
     /// Wrap layer `params.layer` in a new group; returns the header's id.
-    pub fn group_layer(&mut self, params: GroupLayerParams) -> Result<LayerId, String> {
+    pub fn group_layer(&mut self, params: GroupLayerParams) -> crate::Result<LayerId> {
         let layer = params.layer;
         let header = self.edit(Edit::GroupLayer { layer })?;
         Ok(header.expect("grouping creates a header"))
     }
 
     /// Dissolve a group: its members stay in place, ungrouped.
-    pub fn ungroup(&mut self, params: UngroupParams) -> Result<(), String> {
+    pub fn ungroup(&mut self, params: UngroupParams) -> crate::Result<()> {
         let group = params.group;
         self.edit(Edit::Ungroup { group }).map(drop)
     }
 
-    pub fn set_group_collapsed(&mut self, params: GroupCollapsedParams) -> Result<(), String> {
+    pub fn set_group_collapsed(&mut self, params: GroupCollapsedParams) -> crate::Result<()> {
         let group = params.group;
         self.edit(Edit::SetGroupCollapsed {
             group,
@@ -197,13 +197,13 @@ impl EditorState {
 
     /// Layers panel up / down arrow ([`Edit::StepLayer`]). Returns whether
     /// the layer moved (it cannot move past the ends).
-    pub fn step_layer(&mut self, params: StepLayerParams) -> Result<bool, String> {
+    pub fn step_layer(&mut self, params: StepLayerParams) -> crate::Result<bool> {
         let layer = params.layer;
         self.moved(Edit::StepLayer { layer, up: params.up })
     }
 
     /// Returns whether the layer moved (dropping it where it is does not).
-    pub fn move_layer(&mut self, params: MoveLayerParams) -> Result<bool, String> {
+    pub fn move_layer(&mut self, params: MoveLayerParams) -> crate::Result<bool> {
         if params.to > self.doc.stack().layers().len() {
             return Err("target index out of bounds".into());
         }
@@ -214,7 +214,7 @@ impl EditorState {
     }
 
     /// Apply the move `edit`; whether it changed the document.
-    fn moved(&mut self, edit: Edit) -> Result<bool, String> {
+    fn moved(&mut self, edit: Edit) -> crate::Result<bool> {
         let revision = self.doc.revision();
         self.edit(edit)?;
         Ok(self.doc.revision() != revision)
@@ -222,12 +222,12 @@ impl EditorState {
 
     /// The document's edits (everything but the base image layer) as JSON:
     /// the persisted edit-version / snapshot shape, with binary data inline.
-    pub fn stack_snapshot_json(&self) -> Result<String, String> {
-        serde_json::to_string(&self.doc.edit_data()).map_err(|e| e.to_string())
+    pub fn stack_snapshot_json(&self) -> crate::Result<String> {
+        serde_json::to_string(&self.doc.edit_data()).map_err(crate::Error::from)
     }
 
-    pub fn replace_stack(&mut self, layers_json: &str) -> Result<Vec<String>, String> {
-        let data = shade_lib::document::EditData::parse(layers_json).map_err(|e| e.to_string())?;
+    pub fn replace_stack(&mut self, layers_json: &str) -> crate::Result<Vec<String>> {
+        let data = shade_lib::document::EditData::parse(layers_json).map_err(crate::Error::from)?;
         self.replace_document(data)
     }
 }

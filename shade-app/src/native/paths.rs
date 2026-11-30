@@ -11,7 +11,7 @@ pub struct AppPaths {
 
 /// Root of the optional model files (gitignored). `SHADE_MODELS_DIR`
 /// overrides the workspace `models/` directory for packaged builds.
-pub fn models_dir() -> Result<PathBuf, String> {
+pub fn models_dir() -> crate::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("SHADE_MODELS_DIR") {
         return Ok(PathBuf::from(dir));
     }
@@ -21,11 +21,11 @@ pub fn models_dir() -> Result<PathBuf, String> {
     Ok(root.join("models"))
 }
 
-pub fn home_dir() -> Result<PathBuf, String> {
+pub fn home_dir() -> crate::Result<PathBuf> {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .map(PathBuf::from)
-        .map_err(|_| "Could not determine home directory".to_string())
+        .map_err(|_| "Could not determine home directory".into())
 }
 
 pub fn filesystem_safe_segment(value: &str) -> String {
@@ -41,7 +41,7 @@ pub fn filesystem_safe_segment(value: &str) -> String {
 
 impl AppPaths {
     /// The standard desktop layout under the user's home directory.
-    pub fn desktop() -> Result<Self, String> {
+    pub fn desktop() -> crate::Result<Self> {
         let home = home_dir()?;
         Ok(Self {
             config_dir: home.join(".config/shade"),
@@ -51,7 +51,7 @@ impl AppPaths {
     /// The iOS app-container layout: `$HOME` is the sandbox root, where only
     /// `Library/` and `Documents/` are writable. `Documents/` is the pictures
     /// library so the Files app can put images into it.
-    pub fn ios() -> Result<Self, String> {
+    pub fn ios() -> crate::Result<Self> {
         let home = home_dir()?;
         Ok(Self {
             config_dir: home.join("Library/Application Support/shade"),
@@ -71,7 +71,7 @@ impl AppPaths {
     pub fn presets_dir(&self) -> PathBuf {
         self.config_dir.join("presets")
     }
-    pub fn preset_file_path(&self, name: &str) -> Result<PathBuf, String> {
+    pub fn preset_file_path(&self, name: &str) -> crate::Result<PathBuf> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return Err("preset name cannot be empty".into());
@@ -91,12 +91,12 @@ impl AppPaths {
         self.config_dir.join("thumbnails.db")
     }
     /// Local mirror directory of a synced library; created on demand.
-    pub fn library_sync_dir(&self, library_id: &str) -> Result<PathBuf, String> {
+    pub fn library_sync_dir(&self, library_id: &str) -> crate::Result<PathBuf> {
         let dir = self
             .config_dir
             .join("sync")
             .join(filesystem_safe_segment(library_id));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(crate::Error::from)?;
         Ok(dir)
     }
 }

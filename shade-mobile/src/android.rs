@@ -69,7 +69,7 @@ fn activity_is_finishing() -> bool {
         let activity = platform::activity(env)?;
         env.call_method(&activity, jni_str!("isFinishing"), jni_sig!("()Z"), &[])
             .and_then(|v| v.z())
-            .map_err(|e| e.to_string())
+            .map_err(shade_app::Error::from)
     })
     .expect("failed to ask whether the activity is finishing")
 }
@@ -88,7 +88,7 @@ fn relaunch() {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         let package = env
             .call_method(
                 &context,
@@ -97,7 +97,7 @@ fn relaunch() {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         let manager = env
             .call_method(
                 &context,
@@ -106,7 +106,7 @@ fn relaunch() {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         let intent = env
             .call_method(
                 &manager,
@@ -115,21 +115,21 @@ fn relaunch() {
                 &[JValue::Object(&package)],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         env.call_method(
             &intent,
             jni_str!("addFlags"),
             jni_sig!("(I)Landroid/content/Intent;"),
             &[JValue::Int(NEW_CLEAR_TASK)],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
         env.call_method(
             &context,
             jni_str!("startActivity"),
             jni_sig!("(Landroid/content/Intent;)V"),
             &[JValue::Object(&intent)],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
         Ok(())
     })
     .expect("failed to relaunch the app");
@@ -141,7 +141,7 @@ fn relaunch() {
 fn acquire_multicast_lock() {
     platform::with_env(|env| {
         let activity = platform::activity(env)?;
-        let wifi = env.new_string("wifi").map_err(|e| e.to_string())?;
+        let wifi = env.new_string("wifi").map_err(shade_app::Error::from)?;
         let manager = env
             .call_method(
                 &activity,
@@ -150,8 +150,8 @@ fn acquire_multicast_lock() {
                 &[JValue::Object(&wifi)],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
-        let tag = env.new_string("shade-peers").map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
+        let tag = env.new_string("shade-peers").map_err(shade_app::Error::from)?;
         let lock = env
             .call_method(
                 &manager,
@@ -162,30 +162,30 @@ fn acquire_multicast_lock() {
                 &[JValue::Object(&tag)],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         env.call_method(&lock, jni_str!("acquire"), jni_sig!("()V"), &[])
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         // A collected lock is released: keep it referenced for good.
-        std::mem::forget(env.new_global_ref(&lock).map_err(|e| e.to_string())?);
+        std::mem::forget(env.new_global_ref(&lock).map_err(shade_app::Error::from)?);
         Ok(())
     })
     .expect("failed to acquire the Wi-Fi multicast lock");
 }
 
 /// The Android API level the app runs on.
-fn sdk_int(env: &mut jni::Env) -> Result<i32, String> {
+fn sdk_int(env: &mut jni::Env) -> shade_app::Result<i32> {
     env.get_static_field(
         jni_str!("android/os/Build$VERSION"),
         jni_str!("SDK_INT"),
         jni_sig!("I"),
     )
     .and_then(|v| v.i())
-    .map_err(|e| e.to_string())
+    .map_err(shade_app::Error::from)
 }
 
 /// The permission to read photos in shared storage: `READ_MEDIA_IMAGES` from
 /// Android 13, `READ_EXTERNAL_STORAGE` before.
-fn photos_permission(env: &mut jni::Env) -> Result<&'static str, String> {
+fn photos_permission(env: &mut jni::Env) -> shade_app::Result<&'static str> {
     Ok(match sdk_int(env)? >= 33 {
         true => "android.permission.READ_MEDIA_IMAGES",
         false => "android.permission.READ_EXTERNAL_STORAGE",
@@ -193,9 +193,9 @@ fn photos_permission(env: &mut jni::Env) -> Result<&'static str, String> {
 }
 
 /// Whether the app holds `name`.
-fn check_permission(env: &mut jni::Env, name: &str) -> Result<bool, String> {
+fn check_permission(env: &mut jni::Env, name: &str) -> shade_app::Result<bool> {
     let activity = platform::activity(env)?;
-    let permission = env.new_string(name).map_err(|e| e.to_string())?;
+    let permission = env.new_string(name).map_err(shade_app::Error::from)?;
     let status = env
         .call_method(
             &activity,
@@ -204,7 +204,7 @@ fn check_permission(env: &mut jni::Env, name: &str) -> Result<bool, String> {
             &[JValue::Object(&permission)],
         )
         .and_then(|v| v.i())
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
     // `PackageManager.PERMISSION_GRANTED`.
     Ok(status == 0)
 }
@@ -251,12 +251,12 @@ pub fn request_missing_permissions() {
                 jni_str!("java/lang/String"),
                 JObject::null(),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         for (index, permission) in missing.iter().enumerate() {
-            let permission = env.new_string(permission).map_err(|e| e.to_string())?;
+            let permission = env.new_string(permission).map_err(shade_app::Error::from)?;
             permissions
                 .set_element(env, index, &permission)
-                .map_err(|e| e.to_string())?;
+                .map_err(shade_app::Error::from)?;
         }
         env.call_method(
             &activity,
@@ -264,7 +264,7 @@ pub fn request_missing_permissions() {
             jni_sig!("([Ljava/lang/String;I)V"),
             &[JValue::Object(&permissions), JValue::Int(0)],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
         Ok(())
     })
     .expect("failed to request permissions");
@@ -284,8 +284,8 @@ fn device_name() -> String {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
-        let key = env.new_string("device_name").map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
+        let key = env.new_string("device_name").map_err(shade_app::Error::from)?;
         let name = env
             .call_static_method(
                 jni_str!("android/provider/Settings$Global"),
@@ -294,7 +294,7 @@ fn device_name() -> String {
                 &[JValue::Object(&resolver), JValue::Object(&key)],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         if name.is_null() {
             return Err("the system has no device name".to_string());
         }
@@ -313,7 +313,7 @@ fn shared_storage_dir() -> std::path::PathBuf {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         let path = env
             .call_method(
                 &dir,
@@ -322,7 +322,7 @@ fn shared_storage_dir() -> std::path::PathBuf {
                 &[],
             )
             .and_then(|v| v.l())
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         Ok(std::path::PathBuf::from(platform::get_string(env, &path)))
     })
     .expect("failed to resolve shared storage")
@@ -476,8 +476,8 @@ fn call_peer_sync_service(method: &'static str, notice: Option<&SyncNotice>) -> 
         match notice {
             Some(notice) => {
                 let (title, text, completed, total) = notice.notification();
-                let title = env.new_string(title).map_err(|e| e.to_string())?;
-                let text = env.new_string(text).map_err(|e| e.to_string())?;
+                let title = env.new_string(title).map_err(shade_app::Error::from)?;
+                let text = env.new_string(text).map_err(shade_app::Error::from)?;
                 env.call_static_method(
                     &class,
                     &method,
@@ -493,7 +493,7 @@ fn call_peer_sync_service(method: &'static str, notice: Option<&SyncNotice>) -> 
                     ],
                 )
                 .and_then(|value| value.z())
-                .map_err(|e| e.to_string())
+                .map_err(shade_app::Error::from)
             }
             None => {
                 env.call_static_method(
@@ -502,7 +502,7 @@ fn call_peer_sync_service(method: &'static str, notice: Option<&SyncNotice>) -> 
                     jni_sig!("(Landroid/content/Context;)V"),
                     &[JValue::Object(&activity)],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(shade_app::Error::from)?;
                 Ok(true)
             }
         }
@@ -518,14 +518,14 @@ pub fn share(path: &std::path::Path) {
         let class = platform::find_app_class(env, "com.tihav.shade.Share")?;
         let path = env
             .new_string(path.to_str().expect("export paths are UTF-8"))
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         env.call_static_method(
             &class,
             jni_str!("photo"),
             jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"),
             &[JValue::Object(&activity), JValue::Object(&path)],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
         Ok(())
     })
     .expect("failed to open the share sheet");
@@ -555,19 +555,19 @@ pub fn ask(message: &str, answers: &[&str]) -> oneshot::Receiver<usize> {
     platform::with_env(|env| {
         let activity = platform::activity(env)?;
         let class = platform::find_app_class(env, ALERT_CLASS)?;
-        let message = env.new_string(message).map_err(|e| e.to_string())?;
+        let message = env.new_string(message).map_err(shade_app::Error::from)?;
         let buttons = env
             .new_object_array(
                 answers.len() as i32,
                 jni_str!("java/lang/String"),
                 jni::objects::JObject::null(),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(shade_app::Error::from)?;
         for (index, answer) in answers.iter().enumerate() {
-            let answer = env.new_string(answer).map_err(|e| e.to_string())?;
+            let answer = env.new_string(answer).map_err(shade_app::Error::from)?;
             buttons
                 .set_element(env, index, &answer)
-                .map_err(|e| e.to_string())?;
+                .map_err(shade_app::Error::from)?;
         }
         env.call_static_method(
             &class,
@@ -580,7 +580,7 @@ pub fn ask(message: &str, answers: &[&str]) -> oneshot::Receiver<usize> {
                 JValue::Long(token),
             ],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(shade_app::Error::from)?;
         Ok(())
     })
     .expect("failed to show an alert");
@@ -620,7 +620,7 @@ fn register_alert_answers() {
         };
         // SAFETY: as above.
         unsafe { env.register_native_methods(&class, &[answered]) }
-            .map_err(|e| e.to_string())
+            .map_err(shade_app::Error::from)
     })
     .expect("failed to register the alert callback");
 }

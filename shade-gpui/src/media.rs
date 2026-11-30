@@ -368,7 +368,7 @@ impl Store {
         cx: &mut Context<Self>,
     ) where
         T: Send + 'static,
-        Fut: Future<Output = Result<T, String>> + Send + 'static,
+        Fut: Future<Output = shade_app::Result<T>> + Send + 'static,
     {
         if exclusive {
             if self.media.busy {
@@ -390,7 +390,7 @@ impl Store {
                 }
                 match result {
                     Ok(value) => done(s, value, cx),
-                    Err(error) => s.set_status(error, cx),
+                    Err(error) => s.set_status(error.to_string(), cx),
                 }
                 cx.notify();
             })
@@ -710,7 +710,7 @@ impl Store {
                 });
                 cx.notify();
             }
-            Err(error) => self.set_status(error, cx),
+            Err(error) => self.set_status(error.to_string(), cx),
         }
     }
 
@@ -840,7 +840,7 @@ impl Store {
                         // Thumbnail ids (snapshot suffixes) are known now.
                         s.pump_thumbnails(cx);
                     }
-                    Err(error) => s.set_status(error, cx),
+                    Err(error) => s.set_status(error.to_string(), cx),
                 }
                 if s.media.reload_pending {
                     s.load_images(cx);
@@ -958,7 +958,7 @@ impl Store {
             self.session.library_zoom.insert(id, self.tile_size_index);
             let session = self.session.clone();
             if let Err(error) = crate::session::save(&self.session_path, &session) {
-                self.set_status(error, cx);
+                self.set_status(error.to_string(), cx);
             }
         }
         // The grid re-flows when the view reports the new tile size.
@@ -1358,7 +1358,7 @@ impl Store {
         self.media_job(
             true,
             move |app| async move {
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(&dir).map_err(shade_app::Error::from)?;
                 app.batch_export_images(batch, &dir).await
             },
             move |s, paths, cx| {
@@ -1775,7 +1775,7 @@ impl Store {
                 return true;
             }
             Err(error) => {
-                self.set_status(error, cx);
+                self.set_status(error.to_string(), cx);
                 return true;
             }
         };
@@ -1873,7 +1873,7 @@ impl Store {
         &mut self,
         id: String,
         generation: u64,
-        result: Result<Result<RenderImage, String>, tokio::task::JoinError>,
+        result: Result<shade_app::Result<RenderImage>, tokio::task::JoinError>,
         cx: &mut Context<Self>,
     ) {
         // A newer load of the same id replaced this one, or it was aborted.
@@ -1886,7 +1886,7 @@ impl Store {
                 image: Arc::new(image),
                 used: self.thumbnails.tick,
             },
-            Err(error) => Thumbnail::Failed(error.into()),
+            Err(error) => Thumbnail::Failed(error.to_string().into()),
         };
         self.thumbnails.entries.insert(id, entry);
         self.evict_thumbnails();
@@ -1938,7 +1938,7 @@ pub enum PastedMedia {
 
 /// The media on `clipboard`: file paths, images or an image URL. `None`
 /// when it holds none (e.g. copied edits), an error for unusable media.
-pub fn pasted_media(clipboard: &ClipboardItem) -> Option<Result<PastedMedia, String>> {
+pub fn pasted_media(clipboard: &ClipboardItem) -> Option<shade_app::Result<PastedMedia>> {
     let now_ms = unix_now_ms();
     let mut images = Vec::new();
     for entry in &clipboard.entries {
@@ -1951,7 +1951,7 @@ pub fn pasted_media(clipboard: &ClipboardItem) -> Option<Result<PastedMedia, Str
                     return Some(Err(format!(
                         "Unsupported pasted image type: {}",
                         image.format.mime_type()
-                    )));
+                    ).into()));
                 };
                 let name = pasted_image_file_name(extension, now_ms, images.len() + 1);
                 images.push((name, image.bytes.clone()));
@@ -2002,7 +2002,7 @@ pub fn pasted_image_extension(format: ImageFormat) -> Option<&'static str> {
 }
 
 /// Decode encoded thumbnail bytes into a BGRA sprite.
-pub fn decode_thumbnail(bytes: &[u8]) -> Result<RenderImage, String> {
+pub fn decode_thumbnail(bytes: &[u8]) -> shade_app::Result<RenderImage> {
     let mut rgba: RgbaImage = image::load_from_memory(bytes)
         .map_err(|error| format!("thumbnail decode failed: {error}"))?
         .to_rgba8();

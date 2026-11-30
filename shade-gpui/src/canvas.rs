@@ -352,7 +352,7 @@ impl Store {
                         if s.document.is_none() {
                             s.view = View::Library;
                         }
-                        if error != shade_app::SUPERSEDED_IMAGE_LOAD_ERROR {
+                        if !matches!(error, shade_app::Error::Superseded) {
                             s.set_status(format!("Open failed: {error}"), cx);
                         }
                         true
@@ -406,8 +406,8 @@ impl Store {
         let read = self.core.spawn(move |_| async move {
             tokio::task::spawn_blocking(move || image::image_dimensions(&file))
                 .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())
+                .map_err(shade_app::Error::from)?
+                .map_err(shade_app::Error::from)
         });
         let path = path.to_owned();
         cx.spawn(async move |this, cx| {

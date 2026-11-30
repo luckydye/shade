@@ -67,7 +67,7 @@ impl EditorState {
     /// Set the op `params.op` of adjustment layer `params.layer` from
     /// `params`. Fields `params` leaves out take their neutral values, except
     /// for grain, which keeps the current ones.
-    pub fn apply_edit(&mut self, params: EditParams) -> Result<(), String> {
+    pub fn apply_edit(&mut self, params: EditParams) -> crate::Result<()> {
         let layer = params.layer;
         let shade_lib::Layer::Adjustment { ops } = &self.entry(layer)?.layer
         else {

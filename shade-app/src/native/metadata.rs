@@ -5,9 +5,9 @@ use crate::native::app::App;
 use crate::native::events::AppEvent;
 use shade_io::media_metadata;
 
-pub fn require_fingerprint(fingerprint: &str) -> Result<(), String> {
+pub fn require_fingerprint(fingerprint: &str) -> crate::Result<()> {
     if fingerprint.trim().is_empty() {
-        return Err("file hash cannot be empty".to_string());
+        return Err("file hash cannot be empty".into());
     }
     Ok(())
 }
@@ -17,7 +17,7 @@ impl App {
         &self,
         fingerprint: String,
         rating: Option<u8>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         require_fingerprint(&fingerprint)?;
         media_metadata::persist_media_rating(
             &*self.library_db_conn().await,
@@ -34,7 +34,7 @@ impl App {
         &self,
         fingerprint: String,
         tags: Vec<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         require_fingerprint(&fingerprint)?;
         media_metadata::persist_media_tags(
             &*self.library_db_conn().await,
@@ -73,7 +73,7 @@ impl App {
         &self,
         library_id: &str,
         name: &str,
-    ) -> Result<shade_io::Collection, String> {
+    ) -> crate::Result<shade_io::Collection> {
         let collection =
             shade_io::create_collection(&*self.library_db_conn().await, library_id, name)
                 .await?;
@@ -87,13 +87,13 @@ impl App {
         &self,
         collection_id: String,
         name: &str,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         shade_io::rename_collection(&*self.library_db_conn().await, &collection_id, name)
             .await?;
         self.emit(AppEvent::CollectionChanged { collection_id });
         Ok(())
     }
-    pub async fn delete_collection(&self, collection_id: &str) -> Result<(), String> {
+    pub async fn delete_collection(&self, collection_id: &str) -> crate::Result<()> {
         shade_io::delete_collection(&*self.library_db_conn().await, collection_id)
             .await?;
         self.emit(AppEvent::CollectionListChanged);
@@ -103,7 +103,7 @@ impl App {
         &self,
         collection_id: &str,
         new_position: i64,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         shade_io::reorder_collection(
             &*self.library_db_conn().await,
             collection_id,
@@ -117,7 +117,7 @@ impl App {
         &self,
         collection_id: String,
         fingerprints: Vec<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         shade_io::add_collection_items(
             &*self.library_db_conn().await,
             &collection_id,
@@ -131,7 +131,7 @@ impl App {
         &self,
         collection_id: String,
         fingerprints: Vec<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         shade_io::remove_collection_items(
             &*self.library_db_conn().await,
             &collection_id,

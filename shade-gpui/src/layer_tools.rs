@@ -319,7 +319,7 @@ impl Store {
     ) where
         T: Send + 'static,
         F: FnOnce(Arc<App>) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = Result<T, String>> + Send + 'static,
+        Fut: std::future::Future<Output = shade_app::Result<T>> + Send + 'static,
     {
         let (sender, receiver) = futures::channel::oneshot::channel();
         self.queue(move |app| async move {
@@ -433,8 +433,8 @@ impl Store {
                         .map(|name| name.to_string_lossy().into_owned());
                     let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
                         .await
-                        .map_err(|e| e.to_string())?
-                        .map_err(|e| e.to_string())?;
+                        .map_err(shade_app::Error::from)?
+                        .map_err(shade_app::Error::from)?;
                     app.add_image_layer(bytes, name).await
                 },
                 |s, id, cx| s.select_layer(id, cx),
@@ -890,7 +890,7 @@ impl Store {
                 s.layer_tools.subject_pending = false;
                 match result {
                     Ok(Ok(())) => s.refresh_mask_thumbnails(),
-                    Ok(Err(error)) => s.set_status(error, cx),
+                    Ok(Err(error)) => s.set_status(error.to_string(), cx),
                     Err(_) => {
                         s.set_status("Subject picking was interrupted.".into(), cx)
                     }

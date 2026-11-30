@@ -21,7 +21,7 @@ pub mod sync;
 pub mod tagging_worker;
 pub mod thumbnail_progress;
 
-pub use app::{App, SUPERSEDED_IMAGE_LOAD_ERROR};
+pub use app::App;
 pub use events::*;
 pub use paths::AppPaths;
 #[cfg(not(target_os = "android"))]

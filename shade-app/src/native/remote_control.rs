@@ -28,7 +28,7 @@ pub const SERVER_NAME: &str = "shade-ui-control";
 /// Application identifier the desktop discovery file lives under.
 pub const APP_IDENTIFIER: &str = "com.tihav.shade";
 
-pub type ToolFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
+pub type ToolFuture = Pin<Box<dyn Future<Output = crate::Result<Value>> + Send>>;
 
 /// Executes one `tools/call`. Errors become MCP tool errors (`isError`).
 pub trait RemoteControlHandler: Send + Sync + 'static {
@@ -47,7 +47,7 @@ pub struct RemoteControlServerInfo {
 
 /// Where desktop builds publish the discovery file: the platform app-config
 /// directory of [`APP_IDENTIFIER`].
-pub fn desktop_server_info_path() -> Result<PathBuf, String> {
+pub fn desktop_server_info_path() -> crate::Result<PathBuf> {
     let base = if cfg!(target_os = "macos") {
         crate::native::paths::home_dir()?.join("Library/Application Support")
     } else if cfg!(target_os = "windows") {
@@ -66,7 +66,7 @@ pub fn desktop_server_info_path() -> Result<PathBuf, String> {
 pub async fn start_remote_control_server(
     info_path: PathBuf,
     handler: Arc<dyn RemoteControlHandler>,
-) -> Result<RemoteControlServerInfo, String> {
+) -> crate::Result<RemoteControlServerInfo> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(|error| format!("failed to bind remote control server: {error}"))?;
@@ -84,9 +84,9 @@ pub async fn start_remote_control_server(
     let parent = info_path
         .parent()
         .ok_or_else(|| format!("invalid discovery file path: {}", info_path.display()))?;
-    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let body = serde_json::to_vec_pretty(&info).map_err(|e| e.to_string())?;
-    std::fs::write(&info_path, body).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(parent).map_err(crate::Error::from)?;
+    let body = serde_json::to_vec_pretty(&info).map_err(crate::Error::from)?;
+    std::fs::write(&info_path, body).map_err(crate::Error::from)?;
     tokio::spawn(accept_loop(listener, handler));
     Ok(info)
 }
@@ -113,21 +113,21 @@ async fn accept_loop(listener: TcpListener, handler: Arc<dyn RemoteControlHandle
 async fn handle_connection(
     stream: TcpStream,
     handler: Arc<dyn RemoteControlHandler>,
-) -> Result<(), String> {
+) -> crate::Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+    while let Some(line) = lines.next_line().await.map_err(crate::Error::from)? {
         if line.trim().is_empty() {
             continue;
         }
         let response = match handle_message(handler.as_ref(), &line).await {
             Ok(Some(response)) => response,
             Ok(None) => continue,
-            Err(error) => jsonrpc_error(Value::Null, -32700, &error),
+            Err(error) => jsonrpc_error(Value::Null, -32700, &error.to_string()),
         };
-        let body = serde_json::to_vec(&response).map_err(|e| e.to_string())?;
-        writer.write_all(&body).await.map_err(|e| e.to_string())?;
-        writer.write_all(b"\n").await.map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(&response).map_err(crate::Error::from)?;
+        writer.write_all(&body).await.map_err(crate::Error::from)?;
+        writer.write_all(b"\n").await.map_err(crate::Error::from)?;
     }
     Ok(())
 }
@@ -135,8 +135,8 @@ async fn handle_connection(
 async fn handle_message(
     handler: &dyn RemoteControlHandler,
     line: &str,
-) -> Result<Option<Value>, String> {
-    let request: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+) -> crate::Result<Option<Value>> {
+    let request: Value = serde_json::from_str(line).map_err(crate::Error::from)?;
     let method = request
         .get("method")
         .and_then(Value::as_str)
@@ -171,7 +171,7 @@ async fn handle_message(
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             match handler.call_tool(name.to_string(), arguments).await {
                 Ok(value) => jsonrpc_result(id, tool_call_result(value)),
-                Err(message) => jsonrpc_result(id, tool_call_error(&message)),
+                Err(error) => jsonrpc_result(id, tool_call_error(&error.to_string())),
             }
         }
         _ => jsonrpc_error(id, -32601, "method not found"),
@@ -207,66 +207,68 @@ fn tool_call_error(message: &str) -> Value {
 pub type Args = Map<String, Value>;
 
 /// Tool arguments as an object; a missing `arguments` reads as `{}`.
-pub fn tool_args(tool: &str, arguments: Value) -> Result<Args, String> {
+pub fn tool_args(tool: &str, arguments: Value) -> crate::Result<Args> {
     match arguments {
         Value::Null => Ok(Map::new()),
         Value::Object(args) => Ok(args),
-        _ => Err(format!("{tool} arguments must be an object")),
+        _ => Err(format!("{tool} arguments must be an object").into()),
     }
 }
 
-pub fn optional_string(args: &Args, key: &str) -> Result<Option<String>, String> {
+pub fn optional_string(args: &Args, key: &str) -> crate::Result<Option<String>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
-        Some(_) => Err(format!("{key} must be a non-empty string")),
+        Some(_) => Err(format!("{key} must be a non-empty string").into()),
     }
 }
 
-pub fn string(args: &Args, key: &str) -> Result<String, String> {
-    optional_string(args, key)?.ok_or_else(|| format!("{key} must be a non-empty string"))
+pub fn string(args: &Args, key: &str) -> crate::Result<String> {
+    optional_string(args, key)?
+        .ok_or_else(|| format!("{key} must be a non-empty string").into())
 }
 
 /// Argument `key`, a string naming a variant of `T` (its serde name).
-pub fn variant<T: serde::de::DeserializeOwned>(args: &Args, key: &str) -> Result<T, String> {
+pub fn variant<T: serde::de::DeserializeOwned>(args: &Args, key: &str) -> crate::Result<T> {
     let name = string(args, key)?;
     serde_json::from_value(Value::String(name.clone()))
-        .map_err(|_| format!("{key} has no value {name:?}"))
+        .map_err(|_| format!("{key} has no value {name:?}").into())
 }
 
-pub fn index(args: &Args, key: &str) -> Result<usize, String> {
+pub fn index(args: &Args, key: &str) -> crate::Result<usize> {
     args.get(key)
         .and_then(Value::as_u64)
         .map(|value| value as usize)
-        .ok_or_else(|| format!("{key} must be a non-negative integer"))
+        .ok_or_else(|| format!("{key} must be a non-negative integer").into())
 }
 
-pub fn optional_number(args: &Args, key: &str) -> Result<Option<f64>, String> {
+pub fn optional_number(args: &Args, key: &str) -> crate::Result<Option<f64>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
             .as_f64()
             .filter(|value| value.is_finite())
             .map(Some)
-            .ok_or_else(|| format!("{key} must be a finite number")),
+            .ok_or_else(|| format!("{key} must be a finite number").into()),
     }
 }
 
-pub fn number(args: &Args, key: &str) -> Result<f64, String> {
-    optional_number(args, key)?.ok_or_else(|| format!("{key} must be a finite number"))
+pub fn number(args: &Args, key: &str) -> crate::Result<f64> {
+    optional_number(args, key)?
+        .ok_or_else(|| format!("{key} must be a finite number").into())
 }
 
-pub fn optional_boolean(args: &Args, key: &str) -> Result<Option<bool>, String> {
+pub fn optional_boolean(args: &Args, key: &str) -> crate::Result<Option<bool>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("{key} must be a boolean")),
+        Some(_) => Err(format!("{key} must be a boolean").into()),
     }
 }
 
 /// The optional `mode`: `append` (true) adds an artboard, `replace` (false,
 /// the default) replaces the selected one.
-pub fn open_mode(args: &Args) -> Result<bool, String> {
+pub fn open_mode(args: &Args) -> crate::Result<bool> {
     match optional_string(args, "mode")?.as_deref() {
         None | Some("replace") => Ok(false),
         Some("append") => Ok(true),
@@ -303,14 +305,14 @@ pub enum UiRequest {
 
 impl UiRequest {
     /// The UI request of a UI tool, `None` for document tools.
-    pub fn parse(name: &str, arguments: &Value) -> Result<Option<Self>, String> {
+    pub fn parse(name: &str, arguments: &Value) -> crate::Result<Option<Self>> {
         let args = tool_args(name, arguments.clone())?;
         Ok(Some(match name {
             "get_app_state" => Self::GetAppState,
             "show_view" => match string(&args, "view")?.as_str() {
                 "media" => Self::ShowView { editor: false },
                 "editor" => Self::ShowView { editor: true },
-                view => return Err(format!("unsupported view: {view}")),
+                view => return Err(format!("unsupported view: {view}").into()),
             },
             "select_media_library" => Self::SelectMediaLibrary {
                 library_id: string(&args, "libraryId")?,
@@ -342,7 +344,7 @@ impl UiRequest {
 
 /// `apply_layer_edit` value keys per op, mapped to [`EditParams`] fields.
 /// Keys missing from `values` keep the layer's current value.
-pub fn edit_value_fields(op: &str) -> Result<&'static [(&'static str, &'static str)], String> {
+pub fn edit_value_fields(op: &str) -> crate::Result<&'static [(&'static str, &'static str)]> {
     Ok(match op {
         "tone" => &[
             ("exposure", "exposure"),
@@ -383,7 +385,7 @@ pub fn edit_value_fields(op: &str) -> Result<&'static [(&'static str, &'static s
             ("chroma_strength", "denoise_chroma_strength"),
             ("mode", "denoise_mode"),
         ],
-        _ => return Err(format!("unsupported layer edit op: {op}")),
+        _ => return Err(format!("unsupported layer edit op: {op}").into()),
     })
 }
 
@@ -393,7 +395,7 @@ impl App {
         &self,
         name: &str,
         arguments: &Value,
-    ) -> Result<Option<OpenRequest>, String> {
+    ) -> crate::Result<Option<OpenRequest>> {
         let args = tool_args(name, arguments.clone())?;
         let path = match name {
             "open_image_path" => string(&args, "path")?,
@@ -425,7 +427,7 @@ impl App {
     }
 
     /// Run a document tool against the open document / libraries.
-    pub async fn call_document_tool(&self, name: &str, arguments: Value) -> Result<Value, String> {
+    pub async fn call_document_tool(&self, name: &str, arguments: Value) -> crate::Result<Value> {
         let args = tool_args(name, arguments)?;
         match name {
             "list_media_libraries" => to_json(self.list_media_libraries().await?),
@@ -532,7 +534,7 @@ impl App {
                     .keys()
                     .find(|key| !fields.iter().any(|(input, _)| input == key))
                 {
-                    return Err(format!("unknown {op} value: {unknown}"));
+                    return Err(format!("unknown {op} value: {unknown}").into());
                 }
                 self.edit(|st| {
                     let shade_lib::Layer::Adjustment { ops } = layer_kind(st, layer_idx)? else {
@@ -608,7 +610,7 @@ impl App {
                         radius: coordinate("radius")?,
                     }),
                     "remove" | "brush" => None,
-                    _ => return Err(format!("unsupported mask kind: {kind}")),
+                    _ => return Err(format!("unsupported mask kind: {kind}").into()),
                 };
                 self.edit(|st| {
                     require_adjustment_layer(st, layer_idx)?;
@@ -648,20 +650,20 @@ impl App {
                 .await?;
                 self.mask_result(layer_idx)
             }
-            _ => Err(format!("unknown remote control tool: {name}")),
+            _ => Err(format!("unknown remote control tool: {name}").into()),
         }
     }
 
     /// The id of the layer at `layer_index`: the tool API addresses layers by
     /// index, the editor by id.
-    pub fn layer_at(&self, layer_index: usize) -> Result<shade_lib::LayerId, String> {
+    pub fn layer_at(&self, layer_index: usize) -> crate::Result<shade_lib::LayerId> {
         self.editor()
             .doc
             .layer_id(layer_index)
             .ok_or_else(|| "layer index is out of bounds".into())
     }
 
-    pub fn layer_result(&self, layer_index: usize) -> Result<Value, String> {
+    pub fn layer_result(&self, layer_index: usize) -> crate::Result<Value> {
         let mut layers = self.editor().layer_stack_info().layers;
         if layer_index >= layers.len() {
             return Err("layer index is out of bounds".into());
@@ -669,7 +671,7 @@ impl App {
         Ok(json!({ "layerIndex": layer_index, "layer": layers.swap_remove(layer_index) }))
     }
 
-    pub fn mask_result(&self, layer_index: usize) -> Result<Value, String> {
+    pub fn mask_result(&self, layer_index: usize) -> crate::Result<Value> {
         let mut layers = self.editor().layer_stack_info().layers;
         if layer_index >= layers.len() {
             return Err("layer index is out of bounds".into());
@@ -684,26 +686,26 @@ impl App {
 pub fn layer_kind(
     st: &crate::editor::EditorState,
     layer_idx: usize,
-) -> Result<&shade_lib::Layer, String> {
+) -> crate::Result<&shade_lib::Layer> {
     st.doc.stack()
         .layers()
         .get(layer_idx)
         .map(|entry| &entry.layer)
-        .ok_or_else(|| "layer index is out of bounds".to_string())
+        .ok_or_else(|| "layer index is out of bounds".into())
 }
 
 pub fn require_adjustment_layer(
     st: &crate::editor::EditorState,
     layer_idx: usize,
-) -> Result<(), String> {
+) -> crate::Result<()> {
     match layer_kind(st, layer_idx)? {
         shade_lib::Layer::Adjustment { .. } => Ok(()),
         _ => Err("target layer must be an adjustment layer".into()),
     }
 }
 
-pub fn to_json(value: impl Serialize) -> Result<Value, String> {
-    serde_json::to_value(value).map_err(|e| e.to_string())
+pub fn to_json(value: impl Serialize) -> crate::Result<Value> {
+    serde_json::to_value(value).map_err(crate::Error::from)
 }
 
 pub fn tool(name: &str, description: &str, input_schema: Value) -> Value {

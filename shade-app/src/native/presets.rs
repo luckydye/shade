@@ -37,24 +37,24 @@ pub fn user_preset_info(name: &str, created_at: i64) -> PresetInfo {
 }
 
 impl App {
-    pub fn read_preset_file(&self, name: &str) -> Result<Preset, String> {
+    pub fn read_preset_file(&self, name: &str) -> crate::Result<Preset> {
         let path = self.paths.preset_file_path(name)?;
         let json = if path.exists() {
-            std::fs::read_to_string(&path).map_err(|e| e.to_string())?
+            std::fs::read_to_string(&path).map_err(crate::Error::from)?
         } else if let Some(json) = bundled_preset_json(name.trim()) {
             json.to_string()
         } else {
-            return Err(format!("preset not found: {}", name.trim()));
+            return Err(format!("preset not found: {}", name.trim()).into());
         };
-        Preset::parse(&json).map_err(|e| e.to_string())
+        Preset::parse(&json).map_err(crate::Error::from)
     }
-    pub fn list_presets(&self) -> Result<Vec<PresetInfo>, String> {
+    pub fn list_presets(&self) -> crate::Result<Vec<PresetInfo>> {
         let dir = self.paths.presets_dir();
         let mut presets = Vec::new();
         let mut user_names = HashSet::new();
         if dir.exists() {
-            for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
+            for entry in std::fs::read_dir(&dir).map_err(crate::Error::from)? {
+                let entry = entry.map_err(crate::Error::from)?;
                 let path = entry.path();
                 if !path.is_file() {
                     continue;
@@ -87,43 +87,43 @@ impl App {
         &self,
         name: &str,
         json: &str,
-    ) -> Result<std::path::PathBuf, String> {
+    ) -> crate::Result<std::path::PathBuf> {
         let path = self.paths.preset_file_path(name)?;
         let parent = path
             .parent()
             .ok_or_else(|| format!("invalid preset path: {}", path.display()))?;
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        std::fs::write(&path, json).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent).map_err(crate::Error::from)?;
+        std::fs::write(&path, json).map_err(crate::Error::from)?;
         Ok(path)
     }
     /// Save the current edits as a user preset.
-    pub fn save_preset(&self, name: &str) -> Result<PresetInfo, String> {
+    pub fn save_preset(&self, name: &str) -> crate::Result<PresetInfo> {
         let file = Preset::from_edit_data(self.editor().doc.edit_data());
-        let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&file).map_err(crate::Error::from)?;
         let path = self.write_preset_json(name, &json)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(user_preset_info(name, file_created_at_millis(&path)))
     }
-    pub fn save_preset_from_json(&self, name: &str, json: &str) -> Result<(), String> {
-        Preset::parse(json).map_err(|e| e.to_string())?;
+    pub fn save_preset_from_json(&self, name: &str, json: &str) -> crate::Result<()> {
+        Preset::parse(json).map_err(crate::Error::from)?;
         self.write_preset_json(name, json)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(())
     }
-    pub fn get_preset_json(&self, name: &str) -> Result<String, String> {
+    pub fn get_preset_json(&self, name: &str) -> crate::Result<String> {
         let path = self.paths.preset_file_path(name)?;
         if path.exists() {
-            return std::fs::read_to_string(&path).map_err(|e| e.to_string());
+            return std::fs::read_to_string(&path).map_err(crate::Error::from);
         }
         bundled_preset_json(name.trim())
             .map(|json| json.to_string())
-            .ok_or_else(|| format!("preset not found: {}", name.trim()))
+            .ok_or_else(|| format!("preset not found: {}", name.trim()).into())
     }
     /// The latest edit version of `fingerprint`, as preset JSON.
     pub async fn get_snapshot_preset_json(
         &self,
         fingerprint: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> crate::Result<Option<String>> {
         let conn = self.library_db_conn().await;
         let mut rows = conn
             .query(
@@ -131,25 +131,25 @@ impl App {
                 libsql::params![fingerprint],
             )
             .await
-            .map_err(|e| e.to_string())?;
-        let Some(row) = rows.next().await.map_err(|e| e.to_string())? else {
+            .map_err(crate::Error::from)?;
+        let Some(row) = rows.next().await.map_err(crate::Error::from)? else {
             return Ok(None);
         };
-        let layers_json: String = row.get::<String>(0).map_err(|e| e.to_string())?;
+        let layers_json: String = row.get::<String>(0).map_err(crate::Error::from)?;
         drop(rows);
         drop(conn);
         // Presets carry their masks and fonts inline.
         let version = self.load_stored_version(String::new(), &layers_json).await?;
         Ok(Some(
             serde_json::to_string(&Preset::from_edit_data(version.data))
-                .map_err(|e| e.to_string())?,
+                .map_err(crate::Error::from)?,
         ))
     }
     pub fn rename_preset(
         &self,
         old_name: &str,
         new_name: &str,
-    ) -> Result<PresetInfo, String> {
+    ) -> crate::Result<PresetInfo> {
         let old_path = self.paths.preset_file_path(old_name)?;
         let new_path = self.paths.preset_file_path(new_name)?;
         let created_at = file_created_at_millis(&old_path);
@@ -159,44 +159,44 @@ impl App {
                     return Err(format!(
                         "cannot rename bundled preset: {}",
                         old_name.trim()
-                    ));
+                    ).into());
                 }
-                return Err(format!("preset not found: {}", old_name.trim()));
+                return Err(format!("preset not found: {}", old_name.trim()).into());
             }
             if new_path.exists() {
-                return Err(format!("preset already exists: {}", new_name.trim()));
+                return Err(format!("preset already exists: {}", new_name.trim()).into());
             }
-            std::fs::rename(&old_path, &new_path).map_err(|e| e.to_string())?;
+            std::fs::rename(&old_path, &new_path).map_err(crate::Error::from)?;
         }
         self.emit(AppEvent::PresetListChanged);
         Ok(user_preset_info(new_name, created_at))
     }
-    pub fn delete_preset(&self, name: &str) -> Result<(), String> {
+    pub fn delete_preset(&self, name: &str) -> crate::Result<()> {
         let path = self.paths.preset_file_path(name)?;
         if !path.exists() {
             if bundled_preset_json(name.trim()).is_some() {
-                return Err(format!("cannot delete bundled preset: {}", name.trim()));
+                return Err(format!("cannot delete bundled preset: {}", name.trim()).into());
             }
-            return Err(format!("preset not found: {}", name.trim()));
+            return Err(format!("preset not found: {}", name.trim()).into());
         }
-        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        std::fs::remove_file(&path).map_err(crate::Error::from)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(())
     }
     /// Replace the open document's edits with the preset (persisted in place).
-    pub async fn load_preset(&self, name: &str) -> Result<(), String> {
+    pub async fn load_preset(&self, name: &str) -> crate::Result<()> {
         self.apply_preset_file(self.read_preset_file(name)?).await
     }
     /// The open document's edits as preset JSON (copy edits).
-    pub fn current_preset_json(&self) -> Result<String, String> {
+    pub fn current_preset_json(&self) -> crate::Result<String> {
         let file = Preset::from_edit_data(self.editor().doc.edit_data());
-        serde_json::to_string(&file).map_err(|e| e.to_string())
+        serde_json::to_string(&file).map_err(crate::Error::from)
     }
     /// Replace the open document's edits with preset JSON (paste edits).
-    pub async fn apply_preset_json(&self, json: &str) -> Result<(), String> {
-        self.apply_preset_file(Preset::parse(json).map_err(|e| e.to_string())?).await
+    pub async fn apply_preset_json(&self, json: &str) -> crate::Result<()> {
+        self.apply_preset_file(Preset::parse(json).map_err(crate::Error::from)?).await
     }
-    pub async fn apply_preset_file(&self, file: Preset) -> Result<(), String> {
+    pub async fn apply_preset_file(&self, file: Preset) -> crate::Result<()> {
         let mask_errors = self.edit(|st| st.apply_preset(file)).await?;
         ensure_masks_restored(mask_errors)
     }
@@ -204,7 +204,7 @@ impl App {
     pub async fn apply_preset_snapshot(
         &self,
         name: &str,
-    ) -> Result<EditSnapshotInfo, String> {
+    ) -> crate::Result<EditSnapshotInfo> {
         let file = self.read_preset_file(name)?;
         let mask_errors = self.editor().apply_preset(file)?;
         let id = self.save_new_snapshot().await?;
@@ -217,7 +217,7 @@ impl App {
         &self,
         items: Vec<BatchPresetItem>,
         name: &str,
-    ) -> Result<u32, String> {
+    ) -> crate::Result<u32> {
         let data = self.read_preset_file(name)?.to_edit_data();
         let mut count = 0u32;
         for item in items {
@@ -234,10 +234,10 @@ impl App {
                         return Err(format!(
                             "remote items must arrive with fingerprint populated: {}",
                             item.path
-                        ));
+                        ).into());
                     }
                     shade_io::fingerprint_local(std::path::Path::new(&item.path))
-                        .map_err(|error| error.to_string())?
+                        .map_err(|e| crate::Error::ShadeIo(e.into()))?
                         .fingerprint
                         .to_hex()
                 }

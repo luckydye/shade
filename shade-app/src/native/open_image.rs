@@ -1,7 +1,7 @@
 use crate::editor::{
     ensure_masks_restored, EditorState, LayerInfoResponse, PersistedEditVersion,
 };
-use crate::native::app::{App, SUPERSEDED_IMAGE_LOAD_ERROR};
+use crate::native::app::App;
 use crate::native::events::AppEvent;
 use std::path::PathBuf;
 
@@ -15,11 +15,11 @@ impl App {
         source_name: Option<String>,
         persisted: Option<PersistedEditVersion>,
         replace: impl FnOnce(&mut EditorState) -> LayerInfoResponse,
-    ) -> Result<LayerInfoResponse, String> {
+    ) -> crate::Result<LayerInfoResponse> {
         let (response, mask_errors) = {
             let mut st = self.editor();
             if !st.is_current_open_request(open_request_id) {
-                return Err(SUPERSEDED_IMAGE_LOAD_ERROR.into());
+                return Err(crate::Error::Superseded);
             }
             let mut response = replace(&mut st);
             let mask_errors = st.restore_persisted_layers(
@@ -41,7 +41,7 @@ impl App {
         Ok(response)
     }
 
-    pub async fn open_image(&self, path: &str) -> Result<LayerInfoResponse, String> {
+    pub async fn open_image(&self, path: &str) -> crate::Result<LayerInfoResponse> {
         let open_request_id = self.editor().begin_open_request();
         let opened = self.open_source_image(path, true).await?;
         let fingerprint = opened.fingerprint;
@@ -69,7 +69,7 @@ impl App {
         &self,
         bytes: Vec<u8>,
         file_name: Option<String>,
-    ) -> Result<LayerInfoResponse, String> {
+    ) -> crate::Result<LayerInfoResponse> {
         let open_request_id = self.editor().begin_open_request();
         let fingerprint = shade_io::fingerprint_from_bytes(&bytes).to_hex();
         if let Some(file_name) = file_name.as_deref() {
@@ -82,7 +82,7 @@ impl App {
             shade_io::decode_image_bytes_with_info(&bytes, file_name_clone.as_deref())
         })
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(crate::Error::from)??;
         self.install_opened_image(
             open_request_id,
             fingerprint,
@@ -98,14 +98,14 @@ impl App {
         pixels: Vec<u8>,
         width: u32,
         height: u32,
-    ) -> Result<LayerInfoResponse, String> {
+    ) -> crate::Result<LayerInfoResponse> {
         let open_request_id = self.editor().begin_open_request();
         if pixels.len() != (width * height * 4) as usize {
             return Err(format!(
                 "pixel buffer size mismatch: expected {}, got {}",
                 width * height * 4,
                 pixels.len()
-            ));
+            ).into());
         }
         let fingerprint = shade_io::fingerprint_from_bytes(&pixels).to_hex();
         let persisted = self.load_latest_edit_version(&fingerprint).await?;
@@ -125,7 +125,7 @@ impl App {
 
     /// Render the open document at export resolution and save it to `path`
     /// (.png / .jpg / .jpeg).
-    pub async fn export_image(&self, path: &str) -> Result<(), String> {
+    pub async fn export_image(&self, path: &str) -> crate::Result<()> {
         let export_path = PathBuf::from(path);
         let ext = export_path
             .extension()
@@ -142,9 +142,9 @@ impl App {
             .await?;
         tokio::task::spawn_blocking(move || {
             shade_io::save_image(&export_path, &pixels, width, height)
-                .map_err(|e| e.to_string())
+                .map_err(crate::Error::from)
         })
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(crate::Error::from)?
     }
 }

@@ -24,7 +24,7 @@ impl ThumbnailTaggingService {
         }
     }
 
-    pub fn enqueue(&self, entry: ThumbnailCacheEntry) -> Result<(), String> {
+    pub fn enqueue(&self, entry: ThumbnailCacheEntry) -> crate::Result<()> {
         let Some(sender) = &self.sender else {
             return Ok(());
         };
@@ -33,20 +33,20 @@ impl ThumbnailTaggingService {
         }
         if let Err(error) = sender.send(entry.clone()) {
             self.pending()?.remove(&entry.fingerprint);
-            return Err(error.to_string());
+            return Err(crate::Error::Internal(error.to_string()));
         }
         Ok(())
     }
 
-    pub fn finish(&self, fingerprint: &str) -> Result<(), String> {
+    pub fn finish(&self, fingerprint: &str) -> crate::Result<()> {
         self.pending()?.remove(fingerprint);
         Ok(())
     }
 
-    pub fn pending(&self) -> Result<std::sync::MutexGuard<'_, HashSet<String>>, String> {
+    pub fn pending(&self) -> crate::Result<std::sync::MutexGuard<'_, HashSet<String>>> {
         self.pending_fingerprints
             .lock()
-            .map_err(|_| "thumbnail tagging pending set lock poisoned".to_string())
+            .map_err(|_| crate::Error::Internal("thumbnail tagging pending set lock poisoned".into()))
     }
 }
 
@@ -55,7 +55,7 @@ impl ThumbnailTaggingService {
 pub fn spawn_thumbnail_tagging_worker(
     paths: &AppPaths,
     library_db: Arc<shade_io::LibraryDb>,
-) -> Result<ThumbnailTaggingService, String> {
+) -> crate::Result<ThumbnailTaggingService> {
     let pid = std::process::id();
     let Some(lock_file) = try_acquire_thumbnail_tagging_lock(paths)? else {
         log::info!("thumbnail tagging worker passive pid={pid}");
@@ -69,7 +69,7 @@ pub fn spawn_thumbnail_tagging_worker(
         }
     };
     let vocabulary =
-        shade_tagging::photo_auto_tag_vocabulary().map_err(|e| e.to_string())?;
+        shade_tagging::photo_auto_tag_vocabulary().map_err(crate::Error::from)?;
     let (sender, receiver) = crossbeam_channel::unbounded::<ThumbnailCacheEntry>();
     log::info!("thumbnail tagging worker active pid={pid}");
     let service = ThumbnailTaggingService {
@@ -133,7 +133,7 @@ pub fn spawn_thumbnail_tagging_worker(
                     .expect("failed to mark thumbnail tagging job as finished");
             }
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
     Ok(service)
 }
 
@@ -143,7 +143,7 @@ pub fn process_thumbnail_tagging_entry(
     tagger: &mut shade_tagging::Siglip2Tagger,
     vocabulary: &[shade_tagging::TagVocabularyEntry],
     entry: ThumbnailCacheEntry,
-) -> Result<(), String> {
+) -> crate::Result<()> {
     use shade_io::media_metadata::{
         media_tags_exist, persist_media_tags, persist_media_tags_empty,
     };
@@ -160,13 +160,13 @@ pub fn process_thumbnail_tagging_entry(
         );
         return Ok(());
     }
-    let image = image::load_from_memory(&entry.data).map_err(|e| e.to_string())?;
+    let image = image::load_from_memory(&entry.data).map_err(crate::Error::from)?;
     let result = tagger
         .tag_image_with_vocabulary(
             &shade_tagging::TagImage::from_dynamic_image(image),
             vocabulary,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::Error::from)?;
     if result.tags.is_empty() {
         runtime.block_on(async {
             persist_media_tags_empty(&*library_db.conn().await, &entry.fingerprint).await
@@ -195,7 +195,7 @@ pub fn process_thumbnail_tagging_entry(
 
 impl App {
     /// Re-enqueue cached thumbnails newer than the last persisted tag.
-    pub async fn enqueue_existing_thumbnails_for_tagging(&self) -> Result<(), String> {
+    pub async fn enqueue_existing_thumbnails_for_tagging(&self) -> crate::Result<()> {
         let last_tagged_at = shade_io::media_metadata::max_media_tag_updated_at(
             &*self.library_db_conn().await,
         )
@@ -211,7 +211,7 @@ impl App {
     }
 }
 
-pub fn thumbnail_tagging_model_dir() -> Result<std::path::PathBuf, String> {
+pub fn thumbnail_tagging_model_dir() -> crate::Result<std::path::PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or("failed to resolve workspace root")?;
@@ -220,35 +220,35 @@ pub fn thumbnail_tagging_model_dir() -> Result<std::path::PathBuf, String> {
         return Err(format!(
             "thumbnail tagging model directory does not exist: {}",
             model_dir.display()
-        ));
+        ).into());
     }
     Ok(model_dir)
 }
 
 pub fn open_thumbnail_tagging_lock_file(
     paths: &AppPaths,
-) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(&paths.config_dir).map_err(|e| e.to_string())?;
+) -> crate::Result<std::fs::File> {
+    std::fs::create_dir_all(&paths.config_dir).map_err(crate::Error::from)?;
     std::fs::OpenOptions::new()
         .create(true)
         .read(true)
         .write(true)
         .truncate(false)
         .open(paths.config_dir.join("thumbnail-tagging.lock"))
-        .map_err(|e| e.to_string())
+        .map_err(crate::Error::from)
 }
 
 #[cfg(target_os = "windows")]
 pub fn try_acquire_thumbnail_tagging_lock(
     paths: &AppPaths,
-) -> Result<Option<std::fs::File>, String> {
+) -> crate::Result<Option<std::fs::File>> {
     open_thumbnail_tagging_lock_file(paths).map(Some)
 }
 
 #[cfg(not(target_os = "windows"))]
 pub fn try_acquire_thumbnail_tagging_lock(
     paths: &AppPaths,
-) -> Result<Option<std::fs::File>, String> {
+) -> crate::Result<Option<std::fs::File>> {
     use std::os::fd::AsRawFd;
     unsafe extern "C" {
         fn flock(
@@ -267,5 +267,5 @@ pub fn try_acquire_thumbnail_tagging_lock(
     if code == 35 || code == 11 {
         return Ok(None);
     }
-    Err(error.to_string())
+    Err(error.into())
 }

@@ -61,16 +61,16 @@ where
 {
     Option::<f32>::deserialize(d).map(Some)
 }
-pub fn parse_text_align(s: &str) -> Result<shade_lib::TextAlign, String> {
+pub fn parse_text_align(s: &str) -> crate::Result<shade_lib::TextAlign> {
     Ok(match s {
         "left" => shade_lib::TextAlign::Left,
         "center" => shade_lib::TextAlign::Center,
         "right" => shade_lib::TextAlign::Right,
         "justify" => shade_lib::TextAlign::Justify,
-        other => return Err(format!("unknown text align: {other}")),
+        other => return Err(format!("unknown text align: {other}").into()),
     })
 }
-pub fn parse_text_anchor(s: &str) -> Result<shade_lib::TextAnchor, String> {
+pub fn parse_text_anchor(s: &str) -> crate::Result<shade_lib::TextAnchor> {
     Ok(match s {
         "top-left" => shade_lib::TextAnchor::TopLeft,
         "top-center" => shade_lib::TextAnchor::TopCenter,
@@ -84,7 +84,7 @@ pub fn parse_text_anchor(s: &str) -> Result<shade_lib::TextAnchor, String> {
         "baseline-left" => shade_lib::TextAnchor::BaselineLeft,
         "baseline-center" => shade_lib::TextAnchor::BaselineCenter,
         "baseline-right" => shade_lib::TextAnchor::BaselineRight,
-        other => return Err(format!("unknown text anchor: {other}")),
+        other => return Err(format!("unknown text anchor: {other}").into()),
     })
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -116,7 +116,7 @@ impl EditorState {
     pub fn update_text_content(
         &mut self,
         params: UpdateTextContentParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         self.edit(Edit::SetTextContent {
             layer,
@@ -129,7 +129,7 @@ impl EditorState {
     pub fn update_text_style(
         &mut self,
         params: UpdateTextStyleParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         let shade_lib::Layer::Text { style, .. } = &self.entry(layer)?.layer
         else {
@@ -172,7 +172,7 @@ impl EditorState {
     pub fn set_text_transform(
         &mut self,
         params: SetTextTransformParams,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let layer = params.layer;
         let transform = shade_lib::AffineTransform {
             tx: params.tx,

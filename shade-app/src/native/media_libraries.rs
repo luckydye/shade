@@ -73,11 +73,11 @@ pub fn local_library_is_available(path: &Path) -> bool {
 pub fn unavailable_local_library_error(path: &Path) -> String {
     format!("media library is unavailable: {}", path.display())
 }
-pub fn require_local_library_path(path: PathBuf) -> Result<PathBuf, String> {
+pub fn require_local_library_path(path: PathBuf) -> crate::Result<PathBuf> {
     if local_library_is_available(&path) {
         return Ok(path);
     }
-    Err(unavailable_local_library_error(&path))
+    Err(unavailable_local_library_error(&path).into())
 }
 pub fn library_for_directory(path: PathBuf, is_refreshing: bool) -> MediaLibrary {
     let is_online = local_library_is_available(&path);
@@ -113,17 +113,17 @@ pub fn library_for_s3(config: &shade_io::S3LibraryConfig) -> MediaLibrary {
         sync_target: None,
     }
 }
-pub fn normalize_upload_file_name(file_name: &str) -> Result<String, String> {
+pub fn normalize_upload_file_name(file_name: &str) -> crate::Result<String> {
     let trimmed = file_name.trim();
     if trimmed.is_empty() {
-        return Err("upload file name cannot be empty".to_string());
+        return Err("upload file name cannot be empty".into());
     }
     if trimmed == "."
         || trimmed == ".."
         || trimmed.contains('/')
         || trimmed.contains('\\')
     {
-        return Err(format!("invalid upload file name: {file_name}"));
+        return Err(format!("invalid upload file name: {file_name}").into());
     }
     Ok(trimmed.to_string())
 }
@@ -138,7 +138,7 @@ pub fn s3_upload_object_key(
 }
 pub async fn list_s3_remote_names(
     config: &shade_io::S3LibraryConfig,
-) -> Result<std::collections::HashSet<String>, String> {
+) -> crate::Result<std::collections::HashSet<String>> {
     let objects = shade_io::list_s3_objects(config).await?;
     Ok(objects
         .into_iter()
@@ -152,18 +152,18 @@ pub async fn list_s3_remote_names(
 pub fn local_upload_target_path(
     library_root: &Path,
     file_name: &str,
-) -> Result<PathBuf, String> {
+) -> crate::Result<PathBuf> {
     let normalized = normalize_upload_file_name(file_name)?;
     let target_path = library_root.join(&normalized);
     if target_path.exists() {
         return Err(format!(
             "upload destination already exists: {}",
             target_path.display()
-        ));
+        ).into());
     }
     Ok(target_path)
 }
-pub fn timestamp_suffix_file_name(file_name: &str) -> Result<String, String> {
+pub fn timestamp_suffix_file_name(file_name: &str) -> crate::Result<String> {
     let path = Path::new(file_name);
     let stem = path
         .file_stem()
@@ -171,7 +171,7 @@ pub fn timestamp_suffix_file_name(file_name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("invalid upload file name: {file_name}"))?;
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
+        .map_err(|e| crate::Error::Internal(e.to_string()))?
         .as_millis();
     let suffixed = match path.extension().and_then(|segment| segment.to_str()) {
         Some(extension) => format!("{stem}-{timestamp}.{extension}"),
@@ -183,12 +183,12 @@ pub fn local_upload_target_path_with_conflict_policy(
     library_root: &Path,
     file_name: &str,
     append_timestamp_on_conflict: bool,
-) -> Result<PathBuf, String> {
+) -> crate::Result<PathBuf> {
     match local_upload_target_path(library_root, file_name) {
         Ok(path) => Ok(path),
-        Err(error)
+        Err(crate::Error::Invalid(message))
             if append_timestamp_on_conflict
-                && error.starts_with("upload destination already exists: ") =>
+                && message.starts_with("upload destination already exists: ") =>
         {
             local_upload_target_path(
                 library_root,
@@ -198,16 +198,16 @@ pub fn local_upload_target_path_with_conflict_policy(
         Err(error) => Err(error),
     }
 }
-pub fn resolve_ccapi_library_host(library_id: &str) -> Result<String, String> {
+pub fn resolve_ccapi_library_host(library_id: &str) -> crate::Result<String> {
     let host = library_id
         .strip_prefix("ccapi:")
         .ok_or_else(|| format!("unknown camera library: {library_id}"))?;
     if host.is_empty() {
-        return Err(format!("unknown camera library: {library_id}"));
+        return Err(format!("unknown camera library: {library_id}").into());
     }
     Ok(host.to_string())
 }
-pub fn collect_images_in_directory(dir: &Path) -> Result<Vec<LibraryImage>, String> {
+pub fn collect_images_in_directory(dir: &Path) -> crate::Result<Vec<LibraryImage>> {
     Ok(scan_directory_images(dir)?
         .into_iter()
         .map(|item| LibraryImage {
@@ -227,23 +227,23 @@ pub fn collect_images_in_directory(dir: &Path) -> Result<Vec<LibraryImage>, Stri
 }
 pub async fn list_ccapi_library_images(
     host: &str,
-) -> Result<LibraryImageListing, String> {
+) -> crate::Result<LibraryImageListing> {
     let api = shade_io::ccapi::CCAPI::new(host);
-    let storage = api.storage().await.map_err(|e| e.to_string())?;
+    let storage = api.storage().await.map_err(crate::Error::from)?;
     let mut items = Vec::new();
     for storage in storage.storagelist {
-        for file_path in api.files(&storage).await.map_err(|e| e.to_string())? {
+        for file_path in api.files(&storage).await.map_err(crate::Error::from)? {
             let info = match tokio::time::timeout(
                 std::time::Duration::from_secs(2),
                 api.info(&file_path),
             )
             .await
             {
-                Ok(result) => Some(result.map_err(|error| error.to_string())?),
+                Ok(result) => Some(result.map_err(crate::Error::from)?),
                 Err(_) => {
                     return Err(format!(
                         "timed out loading CCAPI metadata for {file_path}"
-                    ))
+                    ).into())
                 }
             };
             let modified_at = info
@@ -302,7 +302,7 @@ pub fn move_library_identity(
         }
     }
 }
-pub fn chrono_like_timestamp_millis(value: &str) -> Result<Option<u64>, String> {
+pub fn chrono_like_timestamp_millis(value: &str) -> crate::Result<Option<u64>> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -315,13 +315,13 @@ pub fn chrono_like_timestamp_millis(value: &str) -> Result<Option<u64>, String> 
         .map_err(|e| format!("invalid CCAPI timestamp `{trimmed}`: {e}"))?;
     u64::try_from(parsed.timestamp_millis())
         .map(Some)
-        .map_err(|e| e.to_string())
+        .map_err(|e| crate::Error::Invalid(e.to_string()))
 }
-pub fn system_time_millis(value: std::time::SystemTime) -> Result<u64, String> {
+pub fn system_time_millis(value: std::time::SystemTime) -> crate::Result<u64> {
     let duration = value
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?;
-    u64::try_from(duration.as_millis()).map_err(|error| error.to_string())
+        .map_err(|e| crate::Error::Internal(e.to_string()))?;
+    u64::try_from(duration.as_millis()).map_err(|e| crate::Error::Invalid(e.to_string()))
 }
 pub fn local_library_image(item: shade_io::IndexedLibraryImage) -> LibraryImage {
     LibraryImage {
@@ -339,7 +339,7 @@ pub fn local_library_image(item: shade_io::IndexedLibraryImage) -> LibraryImage 
     }
 }
 impl App {
-    pub async fn list_media_libraries(&self) -> Result<Vec<MediaLibrary>, String> {
+    pub async fn list_media_libraries(&self) -> crate::Result<Vec<MediaLibrary>> {
         let pictures_dir = &self.paths.pictures_dir;
         let scan_service = &self.library_scan;
         let pictures_online = local_library_is_available(pictures_dir);
@@ -423,11 +423,11 @@ impl App {
         library_id: String,
         mode: &str,
         sync_target: Option<String>,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let library_mode = match mode {
             "browse" => shade_io::LibraryMode::Browse,
             "sync" => shade_io::LibraryMode::Sync,
-            other => return Err(format!("invalid library mode: {other}")),
+            other => return Err(format!("invalid library mode: {other}").into()),
         };
         let mut config = self.load_app_config()?;
         config
@@ -449,7 +449,7 @@ impl App {
     pub fn resolve_desktop_library_path(
         &self,
         library_id: &str,
-    ) -> Result<PathBuf, String> {
+    ) -> crate::Result<PathBuf> {
         if library_id == "pictures" {
             return Ok(self.paths.pictures_dir.clone());
         }
@@ -461,9 +461,9 @@ impl App {
                 }
             }
         }
-        Err(format!("unknown media library: {library_id}"))
+        Err(format!("unknown media library: {library_id}").into())
     }
-    pub fn local_library_roots(&self) -> Result<Vec<(String, PathBuf)>, String> {
+    pub fn local_library_roots(&self) -> crate::Result<Vec<(String, PathBuf)>> {
         let mut roots = vec![("pictures".to_string(), self.paths.pictures_dir.clone())];
         for library in self.load_app_config()?.libraries {
             if let shade_io::LibraryConfig::Local(config) = library {
@@ -476,29 +476,29 @@ impl App {
     pub fn resolve_local_library_item(
         &self,
         path: &str,
-    ) -> Result<(String, PathBuf), String> {
+    ) -> crate::Result<(String, PathBuf)> {
         let item_path = PathBuf::from(path);
         if !item_path.is_file() {
-            return Err(format!("media item path is not a file: {path}"));
+            return Err(format!("media item path is not a file: {path}").into());
         }
         let canonical_item_path =
-            std::fs::canonicalize(&item_path).map_err(|e| e.to_string())?;
+            std::fs::canonicalize(&item_path).map_err(crate::Error::from)?;
         for (library_id, root) in self.local_library_roots()? {
             if !local_library_is_available(&root) {
                 continue;
             }
             let canonical_root =
-                std::fs::canonicalize(&root).map_err(|e| e.to_string())?;
+                std::fs::canonicalize(&root).map_err(crate::Error::from)?;
             if canonical_item_path.starts_with(&canonical_root) {
                 return Ok((library_id, canonical_item_path));
             }
         }
-        Err(format!("media item is not part of a local library: {path}"))
+        Err(format!("media item is not part of a local library: {path}").into())
     }
     pub fn resolve_s3_library_config(
         &self,
         library_id: &str,
-    ) -> Result<shade_io::S3LibraryConfig, String> {
+    ) -> crate::Result<shade_io::S3LibraryConfig> {
         let source_id = shade_io::resolve_s3_source_id_from_library_id(library_id)?;
         for library in self.load_app_config()?.libraries {
             if let shade_io::LibraryConfig::S3(config) = library {
@@ -507,12 +507,12 @@ impl App {
                 }
             }
         }
-        Err(format!("unknown S3 media library: {library_id}"))
+        Err(format!("unknown S3 media library: {library_id}").into())
     }
     pub fn resolve_s3_library_for_media_path(
         &self,
         picture_id: &str,
-    ) -> Result<(shade_io::S3LibraryConfig, String), String> {
+    ) -> crate::Result<(shade_io::S3LibraryConfig, String)> {
         let (source_id, key) = shade_io::parse_s3_media_path(picture_id)?;
         Ok((
             self.resolve_s3_library_config(&shade_io::s3_library_id(source_id))?,
@@ -523,7 +523,7 @@ impl App {
     pub async fn enrich_listing_metadata(
         &self,
         listing: &mut LibraryImageListing,
-    ) -> Result<(), String> {
+    ) -> crate::Result<()> {
         let mut snapshot_ids: HashMap<String, String> = HashMap::new();
         let mut snapshot_created_ats: HashMap<String, i64> = HashMap::new();
         let mut fingerprints_by_source: HashMap<String, String> = HashMap::new();
@@ -543,12 +543,12 @@ impl App {
                 (),
             )
             .await
-            .map_err(|e| e.to_string())?;
-        while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-            let source_name = row.get::<String>(0).map_err(|e| e.to_string())?;
-            let fingerprint = row.get::<String>(1).map_err(|e| e.to_string())?;
-            let id = row.get::<String>(2).map_err(|e| e.to_string())?;
-            let created_at = row.get::<i64>(3).map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
+        while let Some(row) = rows.next().await.map_err(crate::Error::from)? {
+            let source_name = row.get::<String>(0).map_err(crate::Error::from)?;
+            let fingerprint = row.get::<String>(1).map_err(crate::Error::from)?;
+            let id = row.get::<String>(2).map_err(crate::Error::from)?;
+            let created_at = row.get::<i64>(3).map_err(crate::Error::from)?;
             fingerprints_by_source.insert(source_name.clone(), fingerprint);
             snapshot_ids.insert(source_name.clone(), id);
             snapshot_created_ats.insert(source_name, created_at);
@@ -566,10 +566,10 @@ impl App {
                     (),
                 )
                 .await
-                .map_err(|e| e.to_string())?;
-            while let Some(row) = hash_rows.next().await.map_err(|e| e.to_string())? {
-                let source_name = row.get::<String>(0).map_err(|e| e.to_string())?;
-                let fingerprint = row.get::<String>(1).map_err(|e| e.to_string())?;
+                .map_err(crate::Error::from)?;
+            while let Some(row) = hash_rows.next().await.map_err(crate::Error::from)? {
+                let source_name = row.get::<String>(0).map_err(crate::Error::from)?;
+                let fingerprint = row.get::<String>(1).map_err(crate::Error::from)?;
                 fingerprints_by_source
                     .entry(source_name)
                     .or_insert(fingerprint);
@@ -602,7 +602,7 @@ impl App {
     pub async fn build_library_listing(
         &self,
         library_id: &str,
-    ) -> Result<LibraryImageListing, String> {
+    ) -> crate::Result<LibraryImageListing> {
         if library_id.starts_with("ccapi:") {
             return list_ccapi_library_images(&resolve_ccapi_library_host(library_id)?)
                 .await;
@@ -632,16 +632,16 @@ impl App {
     pub async fn list_library_images(
         &self,
         library_id: &str,
-    ) -> Result<LibraryImageListing, String> {
+    ) -> crate::Result<LibraryImageListing> {
         let mut listing = self.build_library_listing(library_id).await?;
         self.enrich_listing_metadata(&mut listing).await?;
         Ok(listing)
     }
-    pub async fn refresh_library_index(&self, library_id: &str) -> Result<(), String> {
+    pub async fn refresh_library_index(&self, library_id: &str) -> crate::Result<()> {
         if library_id.starts_with("ccapi:") {
             return Err(format!(
                 "library indexing is not supported for camera libraries: {library_id}"
-            ));
+            ).into());
         }
         if shade_io::is_s3_library_id(library_id) {
             self.s3_library_scan
@@ -666,11 +666,11 @@ impl App {
         self.emit(AppEvent::MediaLibrariesChanged);
         library
     }
-    pub async fn add_media_library(&self, path: &str) -> Result<MediaLibrary, String> {
+    pub async fn add_media_library(&self, path: &str) -> crate::Result<MediaLibrary> {
         let canonical =
-            std::fs::canonicalize(Path::new(path)).map_err(|e| e.to_string())?;
+            std::fs::canonicalize(Path::new(path)).map_err(crate::Error::from)?;
         if !canonical.is_dir() {
-            return Err(format!("not a directory: {}", canonical.display()));
+            return Err(format!("not a directory: {}", canonical.display()).into());
         }
         let mut config = self.load_app_config()?;
         let canonical_string = canonical
@@ -694,7 +694,7 @@ impl App {
     pub async fn add_s3_media_library(
         &self,
         params: shade_io::AddS3LibraryParams,
-    ) -> Result<MediaLibrary, String> {
+    ) -> crate::Result<MediaLibrary> {
         let library = shade_io::normalize_s3_library_input(params)?;
         let mut config = self.load_app_config()?;
         let persisted_library = library_for_s3(&library);
@@ -713,7 +713,7 @@ impl App {
     pub fn get_s3_media_library(
         &self,
         library_id: &str,
-    ) -> Result<shade_io::AddS3LibraryParams, String> {
+    ) -> crate::Result<shade_io::AddS3LibraryParams> {
         let library = self.resolve_s3_library_config(library_id)?;
         Ok(shade_io::AddS3LibraryParams {
             name: library.name,
@@ -729,7 +729,7 @@ impl App {
         &self,
         library_id: &str,
         params: shade_io::AddS3LibraryParams,
-    ) -> Result<MediaLibrary, String> {
+    ) -> crate::Result<MediaLibrary> {
         self.resolve_s3_library_config(library_id)?;
         let updated = shade_io::normalize_s3_library_input(params)?;
         let updated_library_id = shade_io::s3_library_id(&updated.id);
@@ -742,7 +742,7 @@ impl App {
         {
             return Err(format!(
                 "another media library already uses this S3 source: {updated_library_id}"
-            ));
+            ).into());
         }
         config
             .libraries
@@ -770,7 +770,7 @@ impl App {
         bytes: &[u8],
         modified_at: Option<u64>,
         append_timestamp_on_conflict: bool,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         if shade_io::is_s3_library_id(library_id) {
             let config = self.resolve_s3_library_config(library_id)?;
             let key = s3_upload_object_key(&config, file_name);
@@ -789,10 +789,10 @@ impl App {
             .create_new(true)
             .write(true)
             .open(&target_path)
-            .map_err(|error| error.to_string())?;
+            .map_err(crate::Error::from)?;
         if let Err(error) = file.write_all(bytes) {
             let _ = std::fs::remove_file(&target_path);
-            return Err(error.to_string());
+            return Err(error.into());
         }
         self.library_scan
             .refresh_library(library_id, library_root)
@@ -806,13 +806,13 @@ impl App {
         bytes: Vec<u8>,
         modified_at: Option<u64>,
         append_timestamp_on_conflict: bool,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         if bytes.is_empty() {
-            return Err(format!("upload file is empty: {file_name}"));
+            return Err(format!("upload file is empty: {file_name}").into());
         }
         let file_name = normalize_upload_file_name(file_name)?;
         if !shade_io::is_supported_library_image(Path::new(&file_name)) {
-            return Err(format!("unsupported image upload: {file_name}"));
+            return Err(format!("unsupported image upload: {file_name}").into());
         }
         let path = self
             .write_library_file(
@@ -831,14 +831,14 @@ impl App {
         library_id: &str,
         url: &str,
         file_name: &str,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         let (bytes, _content_type) = shade_io::fetch_url_bytes(url).await?;
         if bytes.is_empty() {
-            return Err(format!("fetched image is empty: {url}"));
+            return Err(format!("fetched image is empty: {url}").into());
         }
         let file_name = normalize_upload_file_name(file_name)?;
         if !shade_io::is_supported_library_image(Path::new(&file_name)) {
-            return Err(format!("unsupported image upload: {file_name}"));
+            return Err(format!("unsupported image upload: {file_name}").into());
         }
         let path = self
             .write_library_file(library_id, &file_name, &bytes, None, true)
@@ -850,21 +850,21 @@ impl App {
         &self,
         library_id: &str,
         path: &str,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         let file_path = PathBuf::from(path);
         if !file_path.is_file() {
-            return Err(format!("upload path is not a file: {path}"));
+            return Err(format!("upload path is not a file: {path}").into());
         }
         if !shade_io::is_supported_library_image(&file_path) {
-            return Err(format!("unsupported image upload: {path}"));
+            return Err(format!("unsupported image upload: {path}").into());
         }
         let file_name = file_path
             .file_name()
             .and_then(|segment| segment.to_str())
             .ok_or_else(|| format!("invalid upload path: {path}"))?;
-        let bytes = std::fs::read(&file_path).map_err(|error| error.to_string())?;
+        let bytes = std::fs::read(&file_path).map_err(crate::Error::from)?;
         if bytes.is_empty() {
-            return Err(format!("upload file is empty: {path}"));
+            return Err(format!("upload file is empty: {path}").into());
         }
         let uploaded = if shade_io::is_s3_library_id(library_id) {
             let config = self.resolve_s3_library_config(library_id)?;
@@ -883,7 +883,7 @@ impl App {
                 self.resolve_desktop_library_path(library_id)?,
             )?;
             let target_path = local_upload_target_path(&library_root, file_name)?;
-            std::fs::copy(&file_path, &target_path).map_err(|error| error.to_string())?;
+            std::fs::copy(&file_path, &target_path).map_err(crate::Error::from)?;
             self.library_scan
                 .refresh_library(library_id, library_root)
                 .await?;
@@ -900,18 +900,18 @@ impl App {
         target_library_id: &str,
         source_path: &str,
         file_name: &str,
-    ) -> Result<String, String> {
+    ) -> crate::Result<String> {
         let bytes = if source_path.starts_with("s3://") {
             self.load_s3_image(source_path).await?
         } else if source_path.starts_with("ccapi://") {
-            return Err("camera items cannot be copied between libraries".to_string());
+            return Err("camera items cannot be copied between libraries".into());
         } else {
-            std::fs::read(source_path).map_err(|error| error.to_string())?
+            std::fs::read(source_path).map_err(crate::Error::from)?
         };
         self.upload_media_library_file(target_library_id, file_name, bytes, None, true)
             .await
     }
-    pub async fn delete_media_library_item(&self, path: &str) -> Result<(), String> {
+    pub async fn delete_media_library_item(&self, path: &str) -> crate::Result<()> {
         let library_id = if path.starts_with("s3://") {
             let (source_id, key) = shade_io::parse_s3_media_path(path)?;
             let library_id = shade_io::s3_library_id(source_id);
@@ -924,7 +924,7 @@ impl App {
                 self.resolve_local_library_item(path)?;
             require_local_library_path(self.resolve_desktop_library_path(&library_id)?)?;
             std::fs::remove_file(&canonical_item_path)
-                .map_err(|error| error.to_string())?;
+                .map_err(crate::Error::from)?;
             self.library_scan.remove_item(&library_id, path).await?;
             library_id
         };
@@ -932,9 +932,9 @@ impl App {
         self.emit(AppEvent::MediaLibrariesChanged);
         Ok(())
     }
-    pub async fn remove_media_library(&self, id: &str) -> Result<(), String> {
+    pub async fn remove_media_library(&self, id: &str) -> crate::Result<()> {
         if id == "pictures" || id == "photos" {
-            return Err(format!("media library is not removable: {id}"));
+            return Err(format!("media library is not removable: {id}").into());
         }
         let mut config = self.load_app_config()?;
         let Some(removed) = config
@@ -943,7 +943,7 @@ impl App {
             .find(|library| shade_io::library_config_id(library) == id)
             .cloned()
         else {
-            return Err(format!("unknown media library: {id}"));
+            return Err(format!("unknown media library: {id}").into());
         };
         config
             .libraries

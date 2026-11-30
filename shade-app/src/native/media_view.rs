@@ -59,7 +59,7 @@ pub fn local_utc_offset_seconds() -> i64 {
 
 impl App {
     /// Items of any library kind, with stored ratings applied.
-    pub async fn list_media_items(&self, library_id: &str) -> Result<MediaListing, String> {
+    pub async fn list_media_items(&self, library_id: &str) -> crate::Result<MediaListing> {
         let mut listing = match library_id.strip_prefix("peer:") {
             Some(peer_id) => MediaListing {
                 items: self
@@ -124,15 +124,15 @@ impl App {
     pub async fn list_collections(
         &self,
         library_id: &str,
-    ) -> Result<Vec<shade_io::Collection>, String> {
-        shade_io::list_collections(&*self.library_db_conn().await, library_id).await
+    ) -> crate::Result<Vec<shade_io::Collection>> {
+        Ok(shade_io::list_collections(&*self.library_db_conn().await, library_id).await?)
     }
 
     /// Fingerprints of the members of a collection.
     pub async fn collection_fingerprints(
         &self,
         collection_id: &str,
-    ) -> Result<HashSet<String>, String> {
+    ) -> crate::Result<HashSet<String>> {
         Ok(
             shade_io::list_collection_items(&*self.library_db_conn().await, collection_id)
                 .await?

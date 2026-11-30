@@ -97,7 +97,7 @@ impl App {
                     self.broadcast_sync_progress(library_id, 0, 0, None);
                     self.emit(AppEvent::LibrarySyncFinished {
                         library_id: library_id.clone(),
-                        error: Some(error),
+                        error: Some(error.to_string()),
                     });
                     failed = true;
                 }
@@ -105,7 +105,7 @@ impl App {
         }
         failed
     }
-    pub async fn sync_library(&self, library_id: &str) -> Result<(), String> {
+    pub async fn sync_library(&self, library_id: &str) -> crate::Result<()> {
         if shade_io::is_s3_library_id(library_id) {
             self.sync_download_s3(library_id).await
         } else if library_id.starts_with("peer:") {
@@ -114,7 +114,7 @@ impl App {
             self.sync_upload_local(library_id).await
         }
     }
-    pub async fn sync_download_s3(&self, library_id: &str) -> Result<(), String> {
+    pub async fn sync_download_s3(&self, library_id: &str) -> crate::Result<()> {
         let sync_dir = self.paths.library_sync_dir(library_id)?;
         let config = self.resolve_s3_library_config(library_id)?;
         let entries: Vec<_> = shade_io::list_s3_objects(&config)
@@ -132,12 +132,12 @@ impl App {
             }
             self.broadcast_sync_progress(library_id, total, i, Some(file_name));
             let bytes = shade_io::get_s3_object_bytes(&config, &entry.key).await?;
-            std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+            std::fs::write(&dest, &bytes).map_err(crate::Error::from)?;
         }
         self.broadcast_sync_progress(library_id, total, total, None);
         Ok(())
     }
-    pub async fn sync_download_peer(&self, library_id: &str) -> Result<(), String> {
+    pub async fn sync_download_peer(&self, library_id: &str) -> crate::Result<()> {
         let sync_dir = self.paths.library_sync_dir(library_id)?;
         let peer_endpoint_id = library_id
             .strip_prefix("peer:")
@@ -146,7 +146,7 @@ impl App {
         let pictures = p2p
             .list_peer_pictures(peer_endpoint_id)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::Error::from)?;
         let total = pictures.len();
         for (i, picture) in pictures.iter().enumerate() {
             let dest = sync_dir.join(&picture.name);
@@ -162,13 +162,13 @@ impl App {
             let bytes = p2p
                 .get_peer_image_bytes(peer_endpoint_id, &picture.id)
                 .await
-                .map_err(|e| e.to_string())?;
-            std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+                .map_err(crate::Error::from)?;
+            std::fs::write(&dest, &bytes).map_err(crate::Error::from)?;
         }
         self.broadcast_sync_progress(library_id, total, total, None);
         Ok(())
     }
-    pub async fn sync_upload_local(&self, library_id: &str) -> Result<(), String> {
+    pub async fn sync_upload_local(&self, library_id: &str) -> crate::Result<()> {
         let library_path =
             require_local_library_path(self.resolve_desktop_library_path(library_id)?)?;
         let local_files = scan_directory_images(&library_path)?;
@@ -199,7 +199,7 @@ impl App {
                 completed,
                 Some(file_name.to_owned()),
             );
-            let bytes = std::fs::read(local_path).map_err(|e| e.to_string())?;
+            let bytes = std::fs::read(local_path).map_err(crate::Error::from)?;
             let key = s3_upload_object_key(&target, file_name);
             shade_io::put_s3_object_bytes_with_atime(
                 &target,
