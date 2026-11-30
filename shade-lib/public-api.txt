@@ -385,7 +385,8 @@ shade_lib::error::Error::Font variant {"kind":{"tuple":[{"resolved_path":{"path"
 shade_lib::error::Error::InvalidMask variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
 shade_lib::error::Error::MissingFont variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::FontId","args":null}}]},"discriminant":null}
 shade_lib::error::Error::MissingSource variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::TextureId","args":null}}]},"discriminant":null}
-shade_lib::error::Error::NoAdapter variant {"kind":"plain","discriminant":null}
+shade_lib::error::Error::NoAdapter variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::RequestAdapterError","args":null}}]},"discriminant":null}
+shade_lib::error::Error::Poll variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::PollError","args":null}}]},"discriminant":null}
 shade_lib::error::Error::Readback variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::BufferAsyncError","args":null}}]},"discriminant":null}
 shade_lib::error::Error::RequestDevice variant {"kind":{"tuple":[{"resolved_path":{"path":"wgpu::RequestDeviceError","args":null}}]},"discriminant":null}
 shade_lib::error::Result type_alias

@@ -12,8 +12,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use wgpu::{
-    BufferDescriptor, BufferUsages, Extent3d, ImageCopyBuffer, ImageCopyTexture,
-    ImageDataLayout, MapMode, Origin3d, TextureAspect, TextureDescriptor,
+    BufferDescriptor, BufferUsages, Extent3d, TexelCopyBufferInfo, TexelCopyTextureInfo,
+    TexelCopyBufferLayout, MapMode, Origin3d, TextureAspect, TextureDescriptor,
     TextureDimension, TextureUsages,
 };
 
@@ -445,11 +445,16 @@ impl Renderer {
         slice.map_async(MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        self.ctx.device.poll(wgpu::Maintain::Wait);
+        self.ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(Error::Poll)?;
         rx.await
             .expect("map_async callback always runs after poll(Wait)")
             .map_err(Error::Readback)?;
-        let bgra = slice.get_mapped_range().to_vec();
+        let bgra = slice
+            .get_mapped_range()
+            .expect("the readback buffer is mapped")
+            .to_vec();
         readback.map.unmap();
         self.preview_readback.replace(Some(readback));
         Ok(bgra)
@@ -1187,14 +1192,14 @@ impl Renderer {
         });
         let data = rgba_f32_to_f16_bytes(pixels);
         self.ctx.queue.write_texture(
-            ImageCopyTexture {
+            TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level: 0,
                 origin: Origin3d::ZERO,
                 aspect: TextureAspect::All,
             },
             &data,
-            ImageDataLayout {
+            TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(width * 8),
                 rows_per_image: Some(height),
@@ -1279,7 +1284,7 @@ impl Renderer {
                 label: Some(label),
             });
         encoder.copy_texture_to_buffer(
-            ImageCopyTexture {
+            TexelCopyTextureInfo {
                 texture: tex,
                 mip_level: 0,
                 origin: Origin3d {
@@ -1289,9 +1294,9 @@ impl Renderer {
                 },
                 aspect: TextureAspect::All,
             },
-            ImageCopyBuffer {
+            TexelCopyBufferInfo {
                 buffer: &readback_buffer,
-                layout: ImageDataLayout {
+                layout: TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_bytes_per_row),
                     rows_per_image: Some(rect.height),
@@ -1309,11 +1314,15 @@ impl Renderer {
         buffer_slice.map_async(MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        device.poll(wgpu::Maintain::Wait);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(Error::Poll)?;
         rx.await
             .expect("map_async callback always runs after poll(Wait)")
             .map_err(Error::Readback)?;
-        let mapped = buffer_slice.get_mapped_range();
+        let mapped = buffer_slice
+            .get_mapped_range()
+            .expect("the readback buffer is mapped");
         let mut result = Vec::with_capacity(output_capacity);
         for row in 0..rect.height {
             let row_start = (row * padded_bytes_per_row) as usize;

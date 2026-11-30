@@ -15,8 +15,8 @@ const HEIGHT: u32 = 48;
 
 /// The host's own adapter, device and queue.
 async fn host_device() -> Option<(wgpu::Adapter, Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
-    let Some(adapter) = instance
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = instance
         .request_adapter(&wgpu::RequestAdapterOptions::default())
         .await
     else {
@@ -24,7 +24,7 @@ async fn host_device() -> Option<(wgpu::Adapter, Arc<wgpu::Device>, Arc<wgpu::Qu
         return None;
     };
     let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default(), None)
+        .request_device(&wgpu::DeviceDescriptor::default())
         .await
         .expect("host device");
     Some((adapter, Arc::new(device), Arc::new(queue)))
@@ -62,9 +62,9 @@ fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Text
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
                 rows_per_image: Some(HEIGHT),
@@ -75,8 +75,10 @@ fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Text
     queue.submit(Some(encoder.finish()));
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |result| result.expect("map host readback"));
-    device.poll(wgpu::Maintain::Wait);
-    let pixels = slice.get_mapped_range().to_vec();
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("wait for the host readback");
+    let pixels = slice.get_mapped_range().expect("host readback is mapped").to_vec();
     pixels
 }
 

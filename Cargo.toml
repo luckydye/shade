@@ -3,7 +3,7 @@ members = ["shade-lib", "shade-io", "shade-app", "shade-cli", "shade-wasm", "sha
 resolver = "2"
 
 [workspace.dependencies]
-wgpu = { version = "23", features = ["wgsl"] }
+wgpu = { version = "30", features = ["wgsl"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

@@ -101,6 +101,7 @@ impl GpuContext {
             label: Some("clear work texture pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
+                depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(color),
@@ -110,6 +111,7 @@ impl GpuContext {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         self.queue.submit(std::iter::once(encoder.finish()));
     }
@@ -154,17 +156,16 @@ impl GpuContext {
     pub async fn request_headless_device() -> Result<(Adapter, Device, Queue)> {
         let instance = Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
-            ..Default::default()
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
+                ..Default::default()
             })
             .await
-            .ok_or(Error::NoAdapter)?;
+            .map_err(Error::NoAdapter)?;
 
         log::info!(
             "Using adapter: {} ({:?})",
@@ -178,9 +179,8 @@ impl GpuContext {
                     label: Some("shade-lib device"),
                     required_features: wgpu::Features::empty(),
                     required_limits: wgpu::Limits::default(),
-                    memory_hints: wgpu::MemoryHints::default(),
+                    ..Default::default()
                 },
-                None,
             )
             .await
             .map_err(Error::RequestDevice)?;

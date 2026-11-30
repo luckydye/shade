@@ -73,8 +73,8 @@ impl SharpenTwoPassPipeline {
         });
         let h_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&h_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&h_bgl)],
+            immediate_size: 0,
         });
         let h_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: Some("sharpen_h_pipeline"),
@@ -137,8 +137,8 @@ impl SharpenTwoPassPipeline {
         });
         let v_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[&v_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&v_bgl)],
+            immediate_size: 0,
         });
         let v_pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
             label: Some("sharpen_v_pipeline"),
