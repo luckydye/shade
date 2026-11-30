@@ -135,11 +135,11 @@ export const TextQuickControls: Component<{ layerIdx: () => number }> = (props) 
   const setSize = (size: number) => {
     const next = Math.round(clamp(size, MIN_SIZE, MAX_SIZE));
     if (!Number.isFinite(next)) return;
-    void layers.updateTextStyle(props.layerIdx(), { size_px: next });
+    void layers.updateTextStyle(state.layers[props.layerIdx()].id, { size_px: next });
   };
 
   const updateStyle = (patch: Partial<TextStyleValues>) => {
-    void layers.updateTextStyle(props.layerIdx(), patch);
+    void layers.updateTextStyle(state.layers[props.layerIdx()].id, patch);
   };
 
   const fluidNumber = (event: Event) => {

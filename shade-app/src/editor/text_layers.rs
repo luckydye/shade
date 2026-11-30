@@ -1,6 +1,7 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::document::Edit;
+use shade_lib::LayerId;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct AddTextLayerParams {
@@ -10,12 +11,12 @@ pub struct AddTextLayerParams {
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct UpdateTextContentParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub content: String,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetTextTransformParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub tx: f32,
     pub ty: f32,
     pub scale_x: f32,
@@ -30,7 +31,7 @@ pub struct AddFontParams {
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct UpdateTextStyleParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     #[serde(default)]
     pub font_id: Option<u64>,
     #[serde(default)]
@@ -99,9 +100,9 @@ pub struct FontInfo {
     pub is_system: bool,
 }
 impl EditorState {
-    /// Add a text layer on top; returns its index. An unregistered font id
+    /// Add a text layer on top; returns its id. An unregistered font id
     /// (e.g. the UI placeholder `0`) uses the default font.
-    pub fn add_text_layer(&mut self, params: AddTextLayerParams) -> usize {
+    pub fn add_text_layer(&mut self, params: AddTextLayerParams) -> LayerId {
         let id = self
             .edit(Edit::AddTextLayer {
                 content: params.content,
@@ -109,14 +110,14 @@ impl EditorState {
                 size_px: params.size_px,
             })
             .expect("adding a text layer cannot fail");
-        self.layer_index(id.expect("adding a layer creates one"))
+        id.expect("adding a layer creates one")
     }
 
     pub fn update_text_content(
         &mut self,
         params: UpdateTextContentParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetTextContent {
             layer,
             content: params.content,
@@ -129,8 +130,8 @@ impl EditorState {
         &mut self,
         params: UpdateTextStyleParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
-        let shade_lib::Layer::Text { style, .. } = &self.doc.stack().layers()[params.layer_idx].layer
+        let layer = params.layer;
+        let shade_lib::Layer::Text { style, .. } = &self.entry(layer)?.layer
         else {
             return Err("target layer is not a text layer".into());
         };
@@ -172,7 +173,7 @@ impl EditorState {
         &mut self,
         params: SetTextTransformParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         let transform = shade_lib::AffineTransform {
             tx: params.tx,
             ty: params.ty,

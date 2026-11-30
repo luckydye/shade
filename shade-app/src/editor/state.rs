@@ -107,16 +107,14 @@ impl Default for EditorState {
     }
 }
 impl EditorState {
-    /// Id of the layer at `layer_idx`.
-    pub fn layer_id(&self, layer_idx: usize) -> Result<LayerId, String> {
+    /// Layer `layer` of the document.
+    pub fn entry(&self, layer: LayerId) -> Result<&shade_lib::LayerEntry, String> {
         self.doc
-            .layer_id(layer_idx)
-            .ok_or_else(|| "layer index out of bounds".to_string())
-    }
-
-    /// Index of layer `id`, which exists.
-    pub fn layer_index(&self, id: LayerId) -> usize {
-        self.doc.layer_index(id).expect("the layer exists")
+            .stack()
+            .layers()
+            .iter()
+            .find(|entry| entry.id == layer)
+            .ok_or_else(|| format!("no layer {}", layer.0))
     }
 
     /// Apply `edit`; returns the layer it created, if any.

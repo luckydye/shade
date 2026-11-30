@@ -163,7 +163,12 @@ export type AdjustmentKind =
 /** shade-app `NewLayerKind`: the op a new adjustment layer starts with. */
 export type NewLayerKind = "adjustment" | "curves" | "ls_curve";
 
+/** shade-lib `LayerId`: stable across edits and saving, unlike the index.
+ * Branded, so an index cannot be passed where an id is meant. */
+export type LayerId = number & { readonly __layerId: unique symbol };
+
 export interface LayerInfo {
+  id: LayerId;
   kind: LayerKind;
   name?: string | null;
   visible: boolean;
@@ -425,7 +430,7 @@ export interface MediaRatingParams {
 
 export interface LinearGradientMask {
   kind: "linear";
-  layer_idx: number;
+  layer: LayerId;
   x1: number;
   y1: number;
   x2: number;
@@ -434,7 +439,7 @@ export interface LinearGradientMask {
 
 export interface RadialGradientMask {
   kind: "radial";
-  layer_idx: number;
+  layer: LayerId;
   cx: number;
   cy: number;
   radius: number;
@@ -483,27 +488,28 @@ export type StampBrushMaskPayload = Record<string, unknown>;
  * (shade-wasm `Mutation`), which also records the undo history. */
 export type EditorMutationRequest =
   | { type: "add_layer"; kind: NewLayerKind }
-  | { type: "delete_layer"; layer_idx: number }
-  | { type: "move_layer"; from_idx: number; to_idx: number }
-  | { type: "group_layer"; layer_idx: number }
-  | { type: "ungroup"; group_idx: number }
-  | { type: "set_group_collapsed"; group_idx: number; collapsed: boolean }
-  | { type: "set_layer_visible"; layer_idx: number; visible: boolean }
-  | { type: "set_layer_opacity"; layer_idx: number; opacity: number }
-  | { type: "rename_layer"; layer_idx: number; name: string | null }
+  | { type: "delete_layer"; layer: LayerId }
+  /** `to` is a position: the layer lands before the layer now at index `to`. */
+  | { type: "move_layer"; layer: LayerId; to: number }
+  | { type: "group_layer"; layer: LayerId }
+  | { type: "ungroup"; group: LayerId }
+  | { type: "set_group_collapsed"; group: LayerId; collapsed: boolean }
+  | { type: "set_layer_visible"; layer: LayerId; visible: boolean }
+  | { type: "set_layer_opacity"; layer: LayerId; opacity: number }
+  | { type: "rename_layer"; layer: LayerId; name: string | null }
   | { type: "replace_stack"; layers_json: string }
   | ({ type: "apply_edit" } & ApplyEditPayload)
   | ({ type: "apply_gradient_mask" } & ApplyGradientMaskPayload)
-  | { type: "remove_mask"; layer_idx: number }
-  | { type: "set_mask_inverted"; layer_idx: number; inverted: boolean }
-  | { type: "create_brush_mask"; layer_idx: number }
+  | { type: "remove_mask"; layer: LayerId }
+  | { type: "set_mask_inverted"; layer: LayerId; inverted: boolean }
+  | { type: "create_brush_mask"; layer: LayerId }
   | ({ type: "stamp_brush_mask" } & StampBrushMaskPayload)
   | { type: "add_text_layer"; content: string; font_id: number; size_px: number }
-  | { type: "update_text_content"; layer_idx: number; content: string }
+  | { type: "update_text_content"; layer: LayerId; content: string }
   | ({ type: "update_text_style" } & Record<string, unknown>)
   | {
       type: "set_text_transform";
-      layer_idx: number;
+      layer: LayerId;
       tx: number;
       ty: number;
       scale_x: number;
@@ -512,7 +518,7 @@ export type EditorMutationRequest =
     }
   | {
       type: "set_image_transform";
-      layer_idx: number;
+      layer: LayerId;
       tx: number;
       ty: number;
       scale_x: number;

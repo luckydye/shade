@@ -1,3 +1,4 @@
+import type { LayerId } from "../../types";
 import type { Accessor, Component } from "solid-js";
 import { CurveEditorBase } from "./CurveEditorBase";
 import {
@@ -9,7 +10,7 @@ import {
 } from "./curve-utils";
 
 type LsCurveEditorProps = {
-  lsCurvePointCache: Accessor<Map<number, ControlPoint[]>>;
+  lsCurvePointCache: Accessor<Map<LayerId, ControlPoint[]>>;
   defaultLsCurvePoints: Accessor<ControlPoint[]>;
   onApplyLsCurve: (points: readonly ControlPoint[]) => Promise<unknown>;
   parameterRowClass: string;

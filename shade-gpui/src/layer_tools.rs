@@ -69,9 +69,9 @@ impl GradientShape {
         }
     }
 
-    pub fn params(self, layer_idx: usize) -> GradientMaskParams {
+    pub fn params(self, layer: LayerId) -> GradientMaskParams {
         let mut params = GradientMaskParams {
-            layer_idx,
+            layer,
             kind: match self {
                 Self::Linear { .. } => GradientKind::Linear,
                 Self::Radial { .. } => GradientKind::Radial,
@@ -98,7 +98,7 @@ impl GradientShape {
     }
 
     pub fn info(self) -> MaskParamsInfo {
-        let p = self.params(0);
+        let p = self.params(LayerId(0));
         MaskParamsInfo {
             kind: match p.kind {
                 GradientKind::Linear => MaskKind::Linear,
@@ -386,8 +386,7 @@ impl Store {
         self.queue_then(
             |app| async move {
                 app.edit(|st| {
-                    let idx = st.add_layer(NewLayerKind::Adjustment)?;
-                    Ok(st.doc.layer_id(idx).expect("the added layer exists"))
+                    st.add_layer(NewLayerKind::Adjustment)
                 })
                 .await
             },
@@ -436,8 +435,7 @@ impl Store {
                         .await
                         .map_err(|e| e.to_string())?
                         .map_err(|e| e.to_string())?;
-                    let idx = app.add_image_layer(bytes, name).await?;
-                    Ok(app.editor().doc.layer_id(idx).expect("the added layer exists"))
+                    app.add_image_layer(bytes, name).await
                 },
                 |s, id, cx| s.select_layer(id, cx),
                 cx,
@@ -446,6 +444,7 @@ impl Store {
     }
 
     pub fn delete_layer_at(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        let layer = self.layer_id_at(layer_idx);
         assert!(
             !self.layer_info(layer_idx).is_some_and(|l| l.base),
             "the base image layer cannot be deleted"
@@ -457,22 +456,21 @@ impl Store {
             // A group takes its members along; the next snapshot shows the result.
             self.selected_layer = None;
         } else {
-            let id = self.layer_id_at(layer_idx);
             self.stack
                 .as_mut()
                 .expect("a layer implies a stack")
                 .layers
                 .remove(layer_idx);
-            if self.selected_layer == Some(id) {
+            if self.selected_layer == Some(layer) {
                 self.selected_layer = None;
             }
-            if self.layer_tools.editing_text == Some(id) {
+            if self.layer_tools.editing_text == Some(layer) {
                 self.layer_tools.editing_text = None;
             }
         }
         self.clear_mask_thumbnails();
         self.queue(move |app| async move {
-            app.edit(|st| st.delete_layer(DeleteLayerParams { layer_idx }))
+            app.edit(|st| st.delete_layer(DeleteLayerParams { layer }))
                 .await
         });
         cx.notify();
@@ -482,13 +480,11 @@ impl Store {
     /// layer currently at `to` (`to == len` moves it to the top). Group
     /// membership follows the drop position, so the core decides the result.
     pub fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let layer = self.layer_id_at(from);
         self.queue_then(
             move |app| async move {
-                let moved = app.editor().move_layer(MoveLayerParams {
-                    from_idx: from,
-                    to_idx: to,
-                })?;
-                if moved.is_some() {
+                let moved = app.editor().move_layer(MoveLayerParams { layer, to })?;
+                if moved {
                     app.commit_editor_change().await?;
                 }
                 Ok(moved)
@@ -501,10 +497,11 @@ impl Store {
 
     /// Layers panel arrow: step `layer_idx` up / down, into or out of groups.
     pub fn step_layer(&mut self, layer_idx: usize, up: bool, cx: &mut Context<Self>) {
+        let layer = self.layer_id_at(layer_idx);
         self.queue_then(
             move |app| async move {
-                let moved = app.editor().step_layer(StepLayerParams { layer_idx, up })?;
-                if moved.is_some() {
+                let moved = app.editor().step_layer(StepLayerParams { layer, up })?;
+                if moved {
                     app.commit_editor_change().await?;
                 }
                 Ok(moved)
@@ -516,16 +513,13 @@ impl Store {
 
     /// Wrap the selected layer in a new group and select the group.
     pub fn group_selected_layer(&mut self, cx: &mut Context<Self>) {
-        let layer_idx = self
-            .selected_index()
+        let layer = self
+            .selected_layer
+            .filter(|_| self.selected_index().is_some())
             .expect("grouping needs a selected layer");
         self.queue_then(
             move |app| async move {
-                app.edit(|st| {
-                    let idx = st.group_layer(GroupLayerParams { layer_idx })?;
-                    Ok(st.doc.layer_id(idx).expect("the new group exists"))
-                })
-                .await
+                app.edit(|st| st.group_layer(GroupLayerParams { layer })).await
             },
             |s, id, cx| s.select_layer(id, cx),
             cx,
@@ -534,7 +528,8 @@ impl Store {
 
     pub fn ungroup(&mut self, group_idx: usize, cx: &mut Context<Self>) {
         self.selected_layer = None;
-        self.queue_edit(move |st| st.ungroup(UngroupParams { group_idx }));
+        let group = self.layer_id_at(group_idx);
+        self.queue_edit(move |st| st.ungroup(UngroupParams { group }));
         cx.notify();
     }
 
@@ -545,12 +540,8 @@ impl Store {
         cx: &mut Context<Self>,
     ) {
         self.layer_info_mut(group_idx).collapsed = collapsed;
-        self.queue_edit(move |st| {
-            st.set_group_collapsed(GroupCollapsedParams {
-                group_idx,
-                collapsed,
-            })
-        });
+        let group = self.layer_id_at(group_idx);
+        self.queue_edit(move |st| st.set_group_collapsed(GroupCollapsedParams { group, collapsed }));
         cx.notify();
     }
 
@@ -561,8 +552,9 @@ impl Store {
         cx: &mut Context<Self>,
     ) {
         self.layer_info_mut(layer_idx).visible = visible;
+        let layer = self.layer_id_at(layer_idx);
         self.queue(move |app| async move {
-            app.edit(|st| st.set_layer_visible(LayerVisibility { layer_idx, visible }))
+            app.edit(|st| st.set_layer_visible(LayerVisibility { layer, visible }))
                 .await
         });
         cx.notify();
@@ -581,8 +573,9 @@ impl Store {
             return;
         }
         self.layer_info_mut(layer_idx).opacity = opacity;
+        let layer = self.layer_id_at(layer_idx);
         self.queue_edit(move |st| {
-            st.set_layer_opacity(LayerOpacityParams { layer_idx, opacity })
+            st.set_layer_opacity(LayerOpacityParams { layer, opacity })
         });
         cx.notify();
     }
@@ -598,24 +591,26 @@ impl Store {
             return;
         }
         self.layer_info_mut(layer_idx).name = name.clone();
+        let layer = self.layer_id_at(layer_idx);
         self.queue(move |app| async move {
-            app.edit(|st| st.rename_layer(RenameLayerParams { layer_idx, name }))
+            app.edit(|st| st.rename_layer(RenameLayerParams { layer, name }))
                 .await
         });
         cx.notify();
     }
 
     pub fn remove_mask(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
-        let layer = self.layer_info_mut(layer_idx);
-        layer.has_mask = false;
-        layer.mask_params = None;
-        layer.mask_inverted = false;
+        let info = self.layer_info_mut(layer_idx);
+        info.has_mask = false;
+        info.mask_params = None;
+        info.mask_inverted = false;
+        let layer = self.layer_id_at(layer_idx);
         if self.selected_index() == Some(layer_idx) {
             self.layer_tools.mask_selected = false;
             self.put_tool(Tool::Select);
         }
         self.queue(move |app| async move {
-            app.edit(|st| st.remove_mask(RemoveMaskParams { layer_idx }))
+            app.edit(|st| st.remove_mask(RemoveMaskParams { layer }))
                 .await
         });
         cx.notify();
@@ -632,17 +627,13 @@ impl Store {
             self.put_tool(Tool::Select);
         }
         self.clear_mask_thumbnails();
-        let to_id = self.layer_id_at(to);
+        let (from, to) = (self.layer_id_at(from), self.layer_id_at(to));
         self.queue_then(
             move |app| async move {
-                app.editor().transfer_mask(TransferMaskParams {
-                    from_idx: from,
-                    to_idx: to,
-                    copy,
-                })?;
+                app.editor().transfer_mask(TransferMaskParams { from, to, copy })?;
                 app.commit_editor_change_step().await.map(|_| ())
             },
-            move |s, (), cx| s.select_mask(to_id, cx),
+            move |s, (), cx| s.select_mask(to, cx),
             cx,
         );
         cx.notify();
@@ -658,11 +649,10 @@ impl Store {
             layer.mask_inverted = !layer.mask_inverted;
             layer.mask_inverted
         };
+        let layer = self.layer_id_at(layer_idx);
         self.queue(move |app| async move {
-            app.editor().set_mask_inverted(SetMaskInvertedParams {
-                layer_idx,
-                inverted,
-            })?;
+            app.editor()
+                .set_mask_inverted(SetMaskInvertedParams { layer, inverted })?;
             app.commit_editor_change_step().await.map(|_| ())
         });
         cx.notify();
@@ -731,13 +721,14 @@ impl Store {
             keep
         });
         for layer_idx in stale {
+            let layer = self.layer_id_at(layer_idx);
             // The core may not have the mask yet (optimistic UI state).
             let Ok(thumb) =
                 self.core
                     .app
                     .editor()
                     .mask_thumbnail(GetMaskThumbnailParams {
-                        layer_idx,
+                        layer,
                         max_w: MASK_THUMBNAIL_SIZE,
                         max_h: MASK_THUMBNAIL_SIZE,
                     })
@@ -789,7 +780,7 @@ impl Store {
         let layer = self.layer_info_mut(layer_idx);
         layer.has_mask = true;
         layer.mask_params = Some(shape.info());
-        let params = shape.params(layer_idx);
+        let params = shape.params(self.layer_id_at(layer_idx));
         self.queue(move |app| async move {
             app.edit(|st| st.apply_gradient_mask(params)).await
         });
@@ -880,7 +871,7 @@ impl Store {
         positive: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(layer_idx) = self.selected_index() else {
+        let Some(layer) = self.selected_layer.filter(|_| self.selected_index().is_some()) else {
             return;
         };
         let at = view.to_artboard(local);
@@ -888,7 +879,7 @@ impl Store {
         let (sender, receiver) = futures::channel::oneshot::channel();
         self.queue(move |app| async move {
             let _ = sender.send(
-                app.add_subject_point(layer_idx, at.x as f32, at.y as f32, positive)
+                app.add_subject_point(layer, at.x as f32, at.y as f32, positive)
                     .await,
             );
             Ok(())
@@ -944,9 +935,9 @@ impl Store {
         if !has_brush_mask {
             // Queued ahead of the stroke's stamps; committed with the stroke
             // in `end_stroke`.
+            let layer = self.layer_id_at(layer_idx);
             self.queue(move |app| async move {
-                app.editor()
-                    .create_brush_mask(CreateBrushMaskParams { layer_idx })
+                app.editor().create_brush_mask(CreateBrushMaskParams { layer })
             });
             let layer = self.layer_info_mut(layer_idx);
             layer.has_mask = true;
@@ -1038,10 +1029,11 @@ impl Store {
             })
             .reduce(rect_union)
             .expect("stamp needs points");
+        let layer = self.layer_id_at(layer_idx);
         let stamps: Vec<_> = points
             .iter()
             .map(|p| StampBrushMaskParams {
-                layer_idx,
+                layer,
                 cx: p.x as f32,
                 cy: p.y as f32,
                 radius,
@@ -1120,9 +1112,10 @@ impl Store {
             .max(1024.0) as f32;
         let scale = (long / w.max(h)).min(1.0);
         let (max_w, max_h) = ((w * scale).round() as u32, (h * scale).round() as u32);
+        let layer = self.layer_id_at(idx);
         let thumb = self.core.spawn(move |app| async move {
             app.editor().mask_thumbnail(GetMaskThumbnailParams {
-                layer_idx: idx,
+                layer,
                 max_w,
                 max_h,
             })
@@ -1262,9 +1255,10 @@ impl Store {
             return;
         }
         text.content = content.clone();
+        let layer = self.layer_id_at(layer_idx);
         self.queue(move |app| async move {
             app.edit(|st| {
-                st.update_text_content(UpdateTextContentParams { layer_idx, content })
+                st.update_text_content(UpdateTextContentParams { layer, content })
             })
             .await
         });
@@ -1277,8 +1271,11 @@ impl Store {
         params: UpdateTextStyleParams,
         cx: &mut Context<Self>,
     ) {
+        let idx = self
+            .layer_index(params.layer)
+            .expect("style edits target a layer in the stack");
         let style = &mut self
-            .layer_info_mut(params.layer_idx)
+            .layer_info_mut(idx)
             .text
             .as_mut()
             .expect("style edits target a text layer")
@@ -1323,6 +1320,7 @@ impl Store {
         ty: f32,
         cx: &mut Context<Self>,
     ) {
+        let layer = self.layer_id_at(layer_idx);
         let transform = &mut self
             .layer_info_mut(layer_idx)
             .text
@@ -1331,7 +1329,7 @@ impl Store {
             .transform;
         (transform.tx, transform.ty) = (tx, ty);
         let params = SetTextTransformParams {
-            layer_idx,
+            layer,
             tx,
             ty,
             scale_x: transform.scale_x,
@@ -1367,20 +1365,20 @@ impl Store {
         self.queue_then(
             move |app| async move {
                 app.edit(|st| {
-                    let layer_idx = st.add_text_layer(AddTextLayerParams {
+                    let layer = st.add_text_layer(AddTextLayerParams {
                         content: "Text".into(),
                         font_id,
                         size_px: NEW_TEXT_SIZE_PX,
                     });
                     st.set_text_transform(SetTextTransformParams {
-                        layer_idx,
+                        layer,
                         tx: at.x as f32,
                         ty: at.y as f32,
                         scale_x: 1.0,
                         scale_y: 1.0,
                         rotation: 0.0,
                     })?;
-                    Ok(st.doc.layer_id(layer_idx).expect("the added layer exists"))
+                    Ok(layer)
                 })
                 .await
             },
@@ -1421,6 +1419,7 @@ impl Store {
 
     /// Pick a font file, register it and use it on text layer `layer_idx`.
     pub fn add_font_file(&mut self, layer_idx: usize, cx: &mut Context<Self>) {
+        let layer = self.layer_id_at(layer_idx);
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -1461,7 +1460,7 @@ impl Store {
                         app.edit(|st| {
                             let font_id = st.add_font(AddFontParams { family, bytes });
                             st.update_text_style(UpdateTextStyleParams {
-                                layer_idx,
+                                layer,
                                 font_id: Some(font_id),
                                 ..UpdateTextStyleParams::default()
                             })

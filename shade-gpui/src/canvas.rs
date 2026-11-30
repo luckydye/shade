@@ -1556,7 +1556,7 @@ impl Store {
             source_width,
             source_height,
         });
-        let params = image_transform_params(layer_idx, transform);
+        let params = image_transform_params(self.layer_id_at(layer_idx), transform);
         self.queue_edit(move |st| st.set_image_transform(params));
         cx.notify();
     }
@@ -1590,11 +1590,11 @@ pub fn dirty_pixels(
 }
 
 pub fn image_transform_params(
-    layer_idx: usize,
+    layer: shade_lib::LayerId,
     t: ImageTransform,
 ) -> SetImageTransformParams {
     SetImageTransformParams {
-        layer_idx,
+        layer,
         tx: t.tx as f32,
         ty: t.ty as f32,
         scale_x: t.scale_x as f32,

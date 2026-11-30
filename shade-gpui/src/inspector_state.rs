@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock};
 use gpui::{Context, ImageId, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
+use shade_lib::LayerId;
 use shade_lib::curve::{
     build_luminance_histogram, ControlPoint, LuminanceHistogram,
     DEFAULT_HISTOGRAM_BIN_COUNT,
@@ -64,11 +65,12 @@ impl Store {
     pub fn edit_adjustment(
         &mut self,
         cx: &mut Context<Self>,
-        mutate: impl FnOnce(&mut AdjustmentValues, usize) -> EditParams,
+        mutate: impl FnOnce(&mut AdjustmentValues, LayerId) -> EditParams,
     ) {
         let Some((layer_idx, _)) = self.adjustment_layer() else {
             return;
         };
+        let layer = self.layer_id_at(layer_idx);
         let values = self
             .stack
             .as_mut()
@@ -77,7 +79,7 @@ impl Store {
             .adjustments
             .as_mut()
             .expect("adjustment layer has values");
-        let params = mutate(values, layer_idx);
+        let params = mutate(values, layer);
         self.queue_edit(move |st| st.apply_edit(params));
         cx.notify();
     }
@@ -154,6 +156,7 @@ impl Store {
         let Some(rgb) = self.sample_preview(position) else {
             return;
         };
+        let layer = self.layer_id_at(layer_idx);
         let Some(values) = self
             .stack
             .as_mut()
@@ -169,7 +172,7 @@ impl Store {
         ] {
             field.set(values, field.value(values) + delta as f32);
         }
-        let params = op_params(values, AdjustmentOp::Color, layer_idx);
+        let params = op_params(values, AdjustmentOp::Color, layer);
         self.queue(move |app| async move { app.edit(|st| st.apply_edit(params)).await });
     }
 

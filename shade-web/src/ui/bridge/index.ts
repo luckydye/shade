@@ -14,6 +14,7 @@ import type {
   FrameValues,
   GradientMaskParams,
   ImageTransformValues,
+  LayerId,
   LibraryImage,
   LibraryImageListing,
   MediaLibrary,
@@ -69,41 +70,41 @@ export async function applyEdit(params: Record<string, unknown>): Promise<void> 
   return;
 }
 
-export async function setLayerVisible(idx: number, visible: boolean): Promise<void> {
-  await sendMutation({ type: "set_layer_visible", layer_idx: idx, visible });
+export async function setLayerVisible(layer: LayerId, visible: boolean): Promise<void> {
+  await sendMutation({ type: "set_layer_visible", layer, visible });
   return;
 }
 
-export async function setLayerOpacity(idx: number, opacity: number): Promise<void> {
-  await sendMutation({ type: "set_layer_opacity", layer_idx: idx, opacity });
+export async function setLayerOpacity(layer: LayerId, opacity: number): Promise<void> {
+  await sendMutation({ type: "set_layer_opacity", layer, opacity });
   return;
 }
 
-export async function renameLayer(idx: number, name: string | null): Promise<void> {
-  await sendMutation({ type: "rename_layer", layer_idx: idx, name });
+export async function renameLayer(layer: LayerId, name: string | null): Promise<void> {
+  await sendMutation({ type: "rename_layer", layer, name });
   return;
 }
 
-export async function deleteLayer(idx: number): Promise<void> {
-  await sendMutation({ type: "delete_layer", layer_idx: idx });
+export async function deleteLayer(layer: LayerId): Promise<void> {
+  await sendMutation({ type: "delete_layer", layer });
   return;
 }
 
-export async function moveLayer(fromIdx: number, toIdx: number): Promise<void> {
-  // New idx is derivable from from/to; callers use getMovedLayerIndex().
-  await sendMutation({ type: "move_layer", from_idx: fromIdx, to_idx: toIdx });
+/** Move `layer` before the layer now at index `to` (`to == layers.length`: top). */
+export async function moveLayer(layer: LayerId, to: number): Promise<void> {
+  await sendMutation({ type: "move_layer", layer, to });
 }
 
-export async function groupLayer(idx: number): Promise<void> {
-  await sendMutation({ type: "group_layer", layer_idx: idx });
+export async function groupLayer(layer: LayerId): Promise<void> {
+  await sendMutation({ type: "group_layer", layer });
 }
 
-export async function ungroup(groupIdx: number): Promise<void> {
-  await sendMutation({ type: "ungroup", group_idx: groupIdx });
+export async function ungroup(group: LayerId): Promise<void> {
+  await sendMutation({ type: "ungroup", group });
 }
 
-export async function setGroupCollapsed(groupIdx: number, collapsed: boolean): Promise<void> {
-  await sendMutation({ type: "set_group_collapsed", group_idx: groupIdx, collapsed });
+export async function setGroupCollapsed(group: LayerId, collapsed: boolean): Promise<void> {
+  await sendMutation({ type: "set_group_collapsed", group, collapsed });
 }
 
 export function listMediaLibraries(): Promise<MediaLibrary[]> {
@@ -290,34 +291,34 @@ export async function addTextLayer(
 }
 
 export async function updateTextContent(
-  layerIdx: number,
+  layer: LayerId,
   content: string,
 ): Promise<void> {
   await sendMutation({
     type: "update_text_content",
-    layer_idx: layerIdx,
+    layer,
     content,
   });
 }
 
 export async function updateTextStyle(
-  layerIdx: number,
+  layer: LayerId,
   patch: TextStylePatch,
 ): Promise<void> {
   await sendMutation({
     type: "update_text_style",
-    layer_idx: layerIdx,
+    layer,
     ...patch,
   } as Parameters<typeof sendMutation>[0]);
 }
 
 export async function setTextTransform(
-  layerIdx: number,
+  layer: LayerId,
   transform: TextTransformValues,
 ): Promise<void> {
   await sendMutation({
     type: "set_text_transform",
-    layer_idx: layerIdx,
+    layer,
     tx: transform.tx,
     ty: transform.ty,
     scale_x: transform.scale_x,
@@ -327,12 +328,12 @@ export async function setTextTransform(
 }
 
 export async function setImageTransform(
-  layerIdx: number,
+  layer: LayerId,
   transform: ImageTransformValues,
 ): Promise<void> {
   await sendMutation({
     type: "set_image_transform",
-    layer_idx: layerIdx,
+    layer,
     tx: transform.tx,
     ty: transform.ty,
     scale_x: transform.scale_x,
@@ -397,26 +398,26 @@ export async function applyGradientMask(params: GradientMaskParams): Promise<voi
   return;
 }
 
-export async function removeMask(idx: number): Promise<void> {
-  await sendMutation({ type: "remove_mask", layer_idx: idx });
+export async function removeMask(layer: LayerId): Promise<void> {
+  await sendMutation({ type: "remove_mask", layer });
   return;
 }
 
 export async function setMaskInverted(
-  idx: number,
+  layer: LayerId,
   inverted: boolean,
 ): Promise<void> {
-  await sendMutation({ type: "set_mask_inverted", layer_idx: idx, inverted });
+  await sendMutation({ type: "set_mask_inverted", layer, inverted });
   return;
 }
 
-export async function createBrushMask(layerIdx: number): Promise<void> {
-  await sendMutation({ type: "create_brush_mask", layer_idx: layerIdx });
+export async function createBrushMask(layer: LayerId): Promise<void> {
+  await sendMutation({ type: "create_brush_mask", layer });
   return;
 }
 
 export async function stampBrushMask(
-  layerIdx: number,
+  layer: LayerId,
   cx: number,
   cy: number,
   radius: number,
@@ -425,7 +426,7 @@ export async function stampBrushMask(
 ): Promise<void> {
   await sendMutation({
     type: "stamp_brush_mask",
-    layer_idx: layerIdx,
+    layer,
     cx,
     cy,
     radius,

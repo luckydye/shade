@@ -1,3 +1,4 @@
+import type { LayerId } from "../types";
 import { state } from "./editor-store";
 import { useMediaLibrary } from "./use-media-library";
 import { useMediaSelection } from "./use-media-selection";
@@ -8,7 +9,7 @@ export interface ActionContext {
   mediaViewSelectedItemIds: string[];
   selectedLibraryId: string | null;
   hasImage: boolean;
-  selectedLayerIdx: number;
+  selectedLayerId: LayerId | null;
   selectedLayerPart: "layer" | "mask";
 }
 
@@ -156,7 +157,7 @@ export function buildActionContext(): ActionContext {
         state.selectedArtboardId !== null &&
         state.canvasWidth > 0 &&
         state.canvasHeight > 0),
-    selectedLayerIdx: state.selectedLayerIdx,
+    selectedLayerId: state.selectedLayerId,
     selectedLayerPart: state.selectedLayerPart,
   };
 }

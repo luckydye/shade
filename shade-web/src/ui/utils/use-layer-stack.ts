@@ -8,14 +8,16 @@ import type {
   CurveControlPoint,
   GradientMaskParams,
   ImageTransformValues,
+  LayerId,
   TextStylePatch,
   TextTransformValues,
 } from "../types";
 import {
   type FrameRect,
   fullCanvasFrame,
+  getLayerIdx,
   type LayerInfo,
-  resolveSelectedLayerIdx,
+  resolveSelectedLayerId,
   resolveSelectedLayerPart,
   setSelectedArtboardBackground,
   setSelectedArtboardFrame,
@@ -37,19 +39,18 @@ interface LayerStackInfoLike {
 
 function applyLayerStackInfo(info: LayerStackInfoLike) {
   const layers = info.layers;
-  const selectedLayerIdx =
-    layers.length === 0 ? -1 : resolveSelectedLayerIdx(layers, state.selectedLayerIdx);
+  const selectedLayerId = resolveSelectedLayerId(layers, state.selectedLayerId);
   const hasEditorContent = layers.length > 0 || state.artboards.length > 0;
   setState({
     layers,
     canvasWidth: hasEditorContent ? info.canvas_width : 0,
     canvasHeight: hasEditorContent ? info.canvas_height : 0,
     previewContentVersion: info.generation,
-    selectedLayerIdx,
+    selectedLayerId,
     selectedLayerPart: resolveSelectedLayerPart(
       layers,
-      state.selectedLayerIdx,
-      selectedLayerIdx,
+      state.selectedLayerId,
+      selectedLayerId,
       state.selectedLayerPart,
     ),
   });
@@ -87,15 +88,15 @@ let editFlushWaiters: Array<{ resolve: () => void; reject: (error: unknown) => v
   [];
 
 function getEditKey(params: Record<string, unknown>) {
-  const layerIdx = params.layer_idx;
+  const layer = params.layer;
   const op = params.op;
-  if (typeof layerIdx !== "number") {
-    throw new Error("edit batching requires a numeric layer_idx");
+  if (typeof layer !== "number") {
+    throw new Error("edit batching requires a numeric layer id");
   }
   if (typeof op !== "string" || op.length === 0) {
     throw new Error("edit batching requires a string op");
   }
-  return `${layerIdx}:${op}`;
+  return `${layer}:${op}`;
 }
 
 function nextAnimationFrame() {
@@ -266,16 +267,6 @@ function applyAdjustmentLayerEdit(layerIdx: number, params: Record<string, unkno
   }
 }
 
-/** Index of layer `idx` after the `blockLen` entries ending at `fromIdx`
- * (a group header carries its members) moved before the entry at `toIdx`. */
-function getMovedLayerIndex(idx: number, fromIdx: number, toIdx: number, blockLen = 1) {
-  const start = fromIdx - blockLen + 1;
-  const insert = toIdx > start ? toIdx - blockLen : toIdx;
-  if (idx >= start && idx <= fromIdx) return insert + (idx - start);
-  const shifted = idx > fromIdx ? idx - blockLen : idx;
-  return shifted >= insert ? shifted + blockLen : shifted;
-}
-
 /** Entries a move of `idx` carries: a group header with its members. */
 function layerBlockLength(idx: number) {
   if (state.layers[idx]?.kind !== "group") return 1;
@@ -286,38 +277,36 @@ function layerBlockLength(idx: number) {
 
 // ── Operations ─────────────────────────────────────────────────────────────
 
-function select(idx: number) {
-  if (idx === state.selectedLayerIdx && state.selectedLayerPart === "layer") return;
-  setState({ selectedLayerIdx: idx, selectedLayerPart: "layer" });
+function select(id: LayerId | null) {
+  if (id === state.selectedLayerId && state.selectedLayerPart === "layer") return;
+  setState({ selectedLayerId: id, selectedLayerPart: "layer" });
 }
 
-function selectMask(idx: number) {
-  if (!state.layers[idx]?.has_mask) {
+function selectMask(id: LayerId) {
+  if (!state.layers[getLayerIdx(id)].has_mask) {
     throw new Error("mask selection requires a masked layer");
   }
-  if (idx === state.selectedLayerIdx && state.selectedLayerPart === "mask") return;
-  setState({ selectedLayerIdx: idx, selectedLayerPart: "mask" });
+  if (id === state.selectedLayerId && state.selectedLayerPart === "mask") return;
+  setState({ selectedLayerId: id, selectedLayerPart: "mask" });
 }
 
-async function setVisible(idx: number, visible: boolean) {
-  await runLayerMutation(() => bridge.setLayerVisible(idx, visible));
+async function setVisible(id: LayerId, visible: boolean) {
+  await runLayerMutation(() => bridge.setLayerVisible(id, visible));
 }
 
-async function setOpacity(idx: number, opacity: number) {
-  await runLayerMutation(() => bridge.setLayerOpacity(idx, opacity));
+async function setOpacity(id: LayerId, opacity: number) {
+  await runLayerMutation(() => bridge.setLayerOpacity(id, opacity));
 }
 
-async function renameLayer(idx: number, name: string | null) {
-  if (idx < 0 || idx >= state.layers.length) {
-    throw new Error("layer index is out of bounds");
-  }
-  await bridge.renameLayer(idx, name);
+async function renameLayer(id: LayerId, name: string | null) {
+  getLayerIdx(id);
+  await bridge.renameLayer(id, name);
   await refresh();
 }
 
-async function deleteLayer(idx: number) {
-  const deletedSelectedLayer = idx === state.selectedLayerIdx;
-  await bridge.deleteLayer(idx);
+async function deleteLayer(id: LayerId) {
+  const deletedSelectedLayer = id === state.selectedLayerId;
+  await bridge.deleteLayer(id);
   await refresh();
   if (deletedSelectedLayer) {
     setState("selectedLayerPart", "layer");
@@ -329,14 +318,11 @@ async function deleteLayer(idx: number) {
 }
 
 async function applyEdit(params: Record<string, unknown>) {
-  const layerIdx = params.layer_idx;
-  if (typeof layerIdx !== "number") {
-    throw new Error("applyEdit requires a numeric layer_idx");
+  if (typeof params.layer !== "number") {
+    throw new Error("applyEdit requires a numeric layer id");
   }
+  const layerIdx = getLayerIdx(params.layer as LayerId);
   const layer = state.layers[layerIdx];
-  if (!layer) {
-    throw new Error("applyEdit target layer is out of bounds");
-  }
   if (layer.kind !== "adjustment") {
     throw new Error("applyEdit target layer must be an adjustment layer");
   }
@@ -346,36 +332,36 @@ async function applyEdit(params: Record<string, unknown>) {
 
 async function applyGradientMask(params: GradientMaskParams) {
   await runLayerMutation(() => bridge.applyGradientMask(params));
-  selectMask(params.layer_idx);
+  selectMask(params.layer);
 }
 
-async function removeMask(idx: number) {
-  await runLayerMutation(() => bridge.removeMask(idx));
-  if (idx === state.selectedLayerIdx && state.selectedLayerPart === "mask") {
-    select(idx);
+async function removeMask(id: LayerId) {
+  await runLayerMutation(() => bridge.removeMask(id));
+  if (id === state.selectedLayerId && state.selectedLayerPart === "mask") {
+    select(id);
   }
 }
 
-async function setMaskInverted(idx: number, inverted: boolean) {
-  await runLayerMutation(() => bridge.setMaskInverted(idx, inverted));
+async function setMaskInverted(id: LayerId, inverted: boolean) {
+  await runLayerMutation(() => bridge.setMaskInverted(id, inverted));
 }
 
 // Unlike gradient masks (whose drag handles require the mask part to be
 // selected), brush masks are painted via the mask brush tool with the parent
 // layer selected, so creation deliberately leaves the selection untouched.
-async function createBrushMask(idx: number) {
-  await runLayerMutation(() => bridge.createBrushMask(idx));
+async function createBrushMask(id: LayerId) {
+  await runLayerMutation(() => bridge.createBrushMask(id));
 }
 
 async function stampBrushMask(
-  layerIdx: number,
+  layer: LayerId,
   cx: number,
   cy: number,
   radius: number,
   softness: number,
   erase: boolean,
 ) {
-  await bridge.stampBrushMask(layerIdx, cx, cy, radius, softness, erase);
+  await bridge.stampBrushMask(layer, cx, cy, radius, softness, erase);
 }
 
 async function addLayer(kind: NewLayerKind, position: number) {
@@ -384,28 +370,31 @@ async function addLayer(kind: NewLayerKind, position: number) {
   // LayerStackSnapshot. The bridge mutation awaits the snapshot before
   // resolving, so state.layers is up-to-date here.
   await refresh();
+  const id = await moveAppendedLayer(position);
+  setState({ selectedLayerId: id, selectedLayerPart: "layer" });
+  await useOpenImage().refreshPreview();
+  return id;
+}
+
+/** Move the just-appended top layer to `position`; returns its id. */
+async function moveAppendedLayer(position: number) {
   if (position < 0 || position > state.layers.length) {
     throw new Error("layer insertion position is out of bounds");
   }
-  let idx = state.layers.length - 1;
-  if (idx < 0) {
+  const appended = state.layers.at(-1);
+  if (!appended) {
     throw new Error("new layer could not be resolved after insertion");
   }
-  if (idx !== position) {
-    await bridge.moveLayer(idx, position);
+  if (position < state.layers.length - 1) {
+    await bridge.moveLayer(appended.id, position);
     await refresh();
-    idx = getMovedLayerIndex(idx, idx, position);
   }
-  setState("selectedLayerIdx", idx);
-  setState("selectedLayerPart", "layer");
-  await useOpenImage().refreshPreview();
-  return idx;
+  return appended.id;
 }
 
-async function moveLayer(fromIdx: number, toIdx: number) {
-  if (fromIdx < 0 || fromIdx >= state.layers.length) {
-    throw new Error("source layer index is out of bounds");
-  }
+/** Move `id` before the layer now at index `toIdx` (`state.layers.length`: top). */
+async function moveLayer(id: LayerId, toIdx: number) {
+  const fromIdx = getLayerIdx(id);
   if (toIdx < 0 || toIdx > state.layers.length) {
     throw new Error("target layer index is out of bounds");
   }
@@ -416,35 +405,29 @@ async function moveLayer(fromIdx: number, toIdx: number) {
   const insideGroup = above?.kind === "group" || (!!above?.grouped && !!below?.grouped);
   // Groups don't nest; the core refuses this move.
   if (state.layers[fromIdx]?.kind === "group" && insideGroup) return;
-  const selectedLayerPart = state.selectedLayerPart;
-  const selectedIdx = state.selectedLayerIdx;
-  await bridge.moveLayer(fromIdx, toIdx);
+  await bridge.moveLayer(id, toIdx);
   await refresh();
-  if (selectedIdx >= 0) {
-    setState({
-      selectedLayerIdx: getMovedLayerIndex(selectedIdx, fromIdx, toIdx, blockLen),
-      selectedLayerPart,
-    });
-  }
   await useOpenImage().refreshPreview();
 }
 
-async function groupLayer(idx: number) {
-  await bridge.groupLayer(idx);
+async function groupLayer(id: LayerId) {
+  await bridge.groupLayer(id);
   await refresh();
   // The header lands directly above the grouped layer.
-  setState({ selectedLayerIdx: idx + 1, selectedLayerPart: "layer" });
+  select(state.layers[getLayerIdx(id) + 1].id);
 }
 
-async function ungroup(groupIdx: number) {
-  await bridge.ungroup(groupIdx);
+async function ungroup(group: LayerId) {
+  const groupIdx = getLayerIdx(group);
+  await bridge.ungroup(group);
   await refresh();
-  setState({ selectedLayerIdx: groupIdx - 1, selectedLayerPart: "layer" });
+  // The former top member now sits where the header was.
+  select(state.layers[groupIdx - 1]?.id ?? null);
   await useOpenImage().refreshPreview();
 }
 
-async function setGroupCollapsed(groupIdx: number, collapsed: boolean) {
-  await bridge.setGroupCollapsed(groupIdx, collapsed);
+async function setGroupCollapsed(group: LayerId, collapsed: boolean) {
+  await bridge.setGroupCollapsed(group, collapsed);
   await refresh();
 }
 
@@ -475,37 +458,26 @@ async function addTextLayer(
 ) {
   await bridge.addTextLayer(content, fontId, sizePx);
   await refresh();
-  if (position < 0 || position > state.layers.length) {
-    throw new Error("layer insertion position is out of bounds");
-  }
-  let idx = state.layers.length - 1;
-  if (idx < 0) {
-    throw new Error("new layer could not be resolved after insertion");
-  }
-  if (idx !== position) {
-    await bridge.moveLayer(idx, position);
-    await refresh();
-    idx = getMovedLayerIndex(idx, idx, position);
-  }
-  setState("selectedLayerIdx", idx);
+  const id = await moveAppendedLayer(position);
+  setState("selectedLayerId", id);
   await useOpenImage().refreshPreview();
-  return idx;
+  return id;
 }
 
-async function updateTextContent(layerIdx: number, content: string) {
-  await runLayerMutation(() => bridge.updateTextContent(layerIdx, content));
+async function updateTextContent(layer: LayerId, content: string) {
+  await runLayerMutation(() => bridge.updateTextContent(layer, content));
 }
 
-async function updateTextStyle(layerIdx: number, patch: TextStylePatch) {
-  await runLayerMutation(() => bridge.updateTextStyle(layerIdx, patch));
+async function updateTextStyle(layer: LayerId, patch: TextStylePatch) {
+  await runLayerMutation(() => bridge.updateTextStyle(layer, patch));
 }
 
-async function setTextTransform(layerIdx: number, transform: TextTransformValues) {
-  await runLayerMutation(() => bridge.setTextTransform(layerIdx, transform));
+async function setTextTransform(layer: LayerId, transform: TextTransformValues) {
+  await runLayerMutation(() => bridge.setTextTransform(layer, transform));
 }
 
-async function setImageTransform(layerIdx: number, transform: ImageTransformValues) {
-  await runLayerMutation(() => bridge.setImageTransform(layerIdx, transform));
+async function setImageTransform(layer: LayerId, transform: ImageTransformValues) {
+  await runLayerMutation(() => bridge.setImageTransform(layer, transform));
 }
 
 async function undo() {

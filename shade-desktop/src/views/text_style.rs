@@ -105,7 +105,7 @@ impl NumberField {
         }
         let (tx, ty) = (text.transform.tx, text.transform.ty);
         let mut params = UpdateTextStyleParams {
-            layer_idx: idx,
+            layer: store.layer_id_at(idx),
             ..UpdateTextStyleParams::default()
         };
         match (self, value) {
@@ -428,7 +428,7 @@ impl TextStyleEditor {
                         store.update(cx, |s, cx| {
                             s.update_text_style(
                                 UpdateTextStyleParams {
-                                    layer_idx: idx,
+                                    layer: s.layer_id_at(idx),
                                     align: Some(value.into()),
                                     ..UpdateTextStyleParams::default()
                                 },
@@ -470,7 +470,7 @@ impl TextStyleEditor {
                 store.update(cx, |s, cx| {
                     s.update_text_style(
                         UpdateTextStyleParams {
-                            layer_idx: idx,
+                            layer: s.layer_id_at(idx),
                             italic: Some(!italic),
                             ..UpdateTextStyleParams::default()
                         },
@@ -636,7 +636,7 @@ pub fn style_patch(
         return;
     };
     let mut params = UpdateTextStyleParams {
-        layer_idx,
+        layer: store.layer_id_at(layer_idx),
         ..UpdateTextStyleParams::default()
     };
     patch(&mut params);

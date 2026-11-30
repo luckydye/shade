@@ -47,10 +47,10 @@ import {
   getSelectedFrame,
   moveArtboardBy,
   setState,
-  setWhiteBalancePickerLayerIdx,
+  setWhiteBalancePickerLayerId,
   state,
   useFrame,
-  whiteBalancePickerLayerIdx,
+  whiteBalancePickerLayerId,
 } from "../utils/editor-store";
 import { useBrushOverlay } from "../utils/use-brush-overlay";
 import { useFontList } from "../utils/use-font-list";
@@ -415,7 +415,7 @@ export const Viewport: Component = () => {
         while (imageTransformPreviewPending) {
           const pending = imageTransformPreviewPending;
           imageTransformPreviewPending = null;
-          await layers.setImageTransform(pending.layerIdx, pending.transform);
+          await layers.setImageTransform(state.layers[pending.layerIdx].id, pending.transform);
         }
       } finally {
         imageTransformPreviewFlushPromise = null;
@@ -470,7 +470,7 @@ export const Viewport: Component = () => {
     return makeBrushCursor(brushSize(), fitScale);
   });
   const viewportCursorStyle = createMemo(() => {
-    if (whiteBalancePickerLayerIdx() !== null) return "crosshair";
+    if (whiteBalancePickerLayerId() !== null) return "crosshair";
     const brushCursor = brushCursorStyle();
     if (brushCursor) return brushCursor;
     return viewportTool() === "text" ? "text" : undefined;
@@ -485,7 +485,7 @@ export const Viewport: Component = () => {
       isMaskTool(viewportTool()) &&
       state.selectedLayerPart === "mask"
     ) {
-      layers.select(state.selectedLayerIdx);
+      layers.select(state.selectedLayerId);
     }
     setViewportTool(tool);
   }
@@ -498,7 +498,7 @@ export const Viewport: Component = () => {
     // selection (e.g. gradient-mask editing) instead of carrying it over. The
     // brush mask itself is only created once the user actually draws a stroke.
     if (state.selectedLayerPart === "mask") {
-      layers.select(idx);
+      layers.select(layer.id);
     }
     setViewportTool("mask_brush");
   }
@@ -510,11 +510,11 @@ export const Viewport: Component = () => {
     try {
       const kind = layer.mask_params?.kind;
       if (layer.has_mask && (kind === "linear" || kind === "radial")) {
-        layers.selectMask(idx);
+        layers.selectMask(layer.id);
       } else {
         await layers.applyGradientMask({
           kind: "linear",
-          layer_idx: idx,
+          layer: layer.id,
           x1: 0,
           y1: 0,
           x2: 0,
@@ -531,7 +531,7 @@ export const Viewport: Component = () => {
   // existing geometry over so the mask stays roughly in place.
   async function setGradientMaskKind(kind: "linear" | "radial") {
     const mp = activeMask();
-    const idx = state.selectedLayerIdx;
+    const layer = state.layers[state.selectedLayerIdx];
     if (!mp || mp.kind === kind || mp.kind === "brush") return;
     try {
       if (kind === "radial") {
@@ -541,7 +541,7 @@ export const Viewport: Component = () => {
         const y2 = mp.y2 ?? state.canvasHeight;
         await layers.applyGradientMask({
           kind: "radial",
-          layer_idx: idx,
+          layer: layer.id,
           cx: (x1 + x2) / 2,
           cy: (y1 + y2) / 2,
           radius: Math.max(1, Math.hypot(x2 - x1, y2 - y1) / 2),
@@ -553,7 +553,7 @@ export const Viewport: Component = () => {
           mp.radius ?? Math.min(state.canvasWidth, state.canvasHeight) / 2;
         await layers.applyGradientMask({
           kind: "linear",
-          layer_idx: idx,
+          layer: layer.id,
           x1: cx,
           y1: cy - radius,
           x2: cx,
@@ -690,7 +690,7 @@ export const Viewport: Component = () => {
     if (!layer || (layer.has_mask && layer.mask_params?.kind === "brush")) {
       return;
     }
-    brushMaskCreate = layers.createBrushMask(layerIdx).finally(() => {
+    brushMaskCreate = layers.createBrushMask(layer.id).finally(() => {
       brushMaskCreate = null;
     });
     brushMaskCreate.catch(handleViewportArtboardActionError);
@@ -704,7 +704,7 @@ export const Viewport: Component = () => {
   ) {
     const stamp = () =>
       layers.stampBrushMask(
-        layerIdx,
+        state.layers[layerIdx].id,
         imgX,
         imgY,
         brushSize(),
@@ -1005,13 +1005,13 @@ export const Viewport: Component = () => {
   }
 
   function applyWhiteBalancePick(clientX: number, clientY: number) {
-    const layerIdx = whiteBalancePickerLayerIdx();
-    if (layerIdx === null) {
+    const pickerLayer = whiteBalancePickerLayerId();
+    if (pickerLayer === null) {
       return false;
     }
-    const layer = state.layers[layerIdx];
+    const layer = state.layers.find((candidate) => candidate.id === pickerLayer);
     if (layer?.kind !== "adjustment") {
-      setWhiteBalancePickerLayerIdx(null);
+      setWhiteBalancePickerLayerId(null);
       return true;
     }
     const sample = sampleViewportColorFromPointer(clientX, clientY);
@@ -1021,12 +1021,12 @@ export const Viewport: Component = () => {
     const current = { ...DEFAULT_COLOR, ...layer.adjustments?.color };
     const correction = whiteBalanceCorrectionFromColor(sample);
     void layers.applyEdit({
-      layer_idx: layerIdx,
+      layer: layer.id,
       ...colorEditParams(current),
       temperature: clamp(current.temperature + correction.temperature, -1, 1),
       tint: clamp(current.tint + correction.tint, -1, 1),
     });
-    setWhiteBalancePickerLayerIdx(null);
+    setWhiteBalancePickerLayerId(null);
     return true;
   }
 
@@ -1746,7 +1746,7 @@ export const Viewport: Component = () => {
     const layer = state.layers[layerIdx];
     if (layer?.kind !== "text" || !layer.text) return;
     if (state.selectedLayerIdx !== layerIdx) {
-      setState("selectedLayerIdx", layerIdx);
+      setState("selectedLayerId", layer.id);
       setState("selectedLayerPart", "layer");
     }
     setDraftTextContent({ layerIdx, content: layer.text.content });
@@ -1781,7 +1781,7 @@ export const Viewport: Component = () => {
     if (layer?.kind !== "text" || !layer.text || layer.text.content === draft.content) {
       return;
     }
-    await layers.updateTextContent(idx, draft.content);
+    await layers.updateTextContent(layer.id, draft.content);
   }
 
   const editingTextContent = createMemo(() => {
@@ -1805,7 +1805,7 @@ export const Viewport: Component = () => {
     const tx = layer.text?.transform.tx ?? 0;
     const ty = layer.text?.transform.ty ?? 0;
     if (state.selectedLayerIdx !== hitIdx) {
-      setState("selectedLayerIdx", hitIdx);
+      setState("selectedLayerId", layer.id);
       setState("selectedLayerPart", "layer");
     }
     gesture = {
@@ -2124,7 +2124,7 @@ export const Viewport: Component = () => {
     draftTextTransform();
     draftImageTransform();
     state.frameDraft;
-    whiteBalancePickerLayerIdx();
+    whiteBalancePickerLayerId();
     viewportTool();
     brushOverlay.canvas();
     requestDraw();
@@ -2302,7 +2302,7 @@ export const Viewport: Component = () => {
         void finishTextEditing().catch(handleViewportArtboardActionError);
       }
     }
-    if (e.button === 0 && whiteBalancePickerLayerIdx() !== null) {
+    if (e.button === 0 && whiteBalancePickerLayerId() !== null) {
       e.preventDefault();
       lastStagePointer = { x: e.clientX, y: e.clientY };
       updateViewportToneFromPointer(e.clientX, e.clientY);
@@ -2516,7 +2516,7 @@ export const Viewport: Component = () => {
           const tx = layer.text?.transform.tx ?? 0;
           const ty = layer.text?.transform.ty ?? 0;
           if (state.selectedLayerIdx !== hitIdx) {
-            setState("selectedLayerIdx", hitIdx);
+            setState("selectedLayerId", layer.id);
             setState("selectedLayerPart", "layer");
           }
           gesture = {
@@ -2535,7 +2535,7 @@ export const Viewport: Component = () => {
         }
         const sel = state.layers[state.selectedLayerIdx];
         if (sel?.kind === "text") {
-          setState("selectedLayerIdx", -1);
+          setState("selectedLayerId", null);
         }
       }
     }
@@ -2893,7 +2893,7 @@ export const Viewport: Component = () => {
         const layer = state.layers[g.layerIdx];
         const tr = layer?.text?.transform;
         if (tr) {
-          void layers.setTextTransform(g.layerIdx, {
+          void layers.setTextTransform(state.layers[g.layerIdx].id, {
             tx: g.originTx + draft.dx,
             ty: g.originTy + draft.dy,
             scale_x: tr.scale_x,
@@ -2914,7 +2914,7 @@ export const Viewport: Component = () => {
       }
       setDraftTextTransform(null);
       if (draft && draft.layerIdx === g.layerIdx) {
-        void layers.setTextTransform(g.layerIdx, draft.transform);
+        void layers.setTextTransform(state.layers[g.layerIdx].id, draft.transform);
       }
       requestDraw();
       return;
@@ -2959,7 +2959,7 @@ export const Viewport: Component = () => {
         // Commit the final transform, then clear the draft so the overlay keeps
         // tracking the dragged value until the committed transform has landed in
         // the store (avoids a one-frame snap-back).
-        await layers.setImageTransform(g.layerIdx, draft.transform);
+        await layers.setImageTransform(state.layers[g.layerIdx].id, draft.transform);
       }
       setDraftImageTransform(null);
       requestDraw();
@@ -2968,11 +2968,11 @@ export const Viewport: Component = () => {
     if (gesture?.kind === "mask") {
       const mp = draftMask();
       if (mp) {
-        const idx = state.selectedLayerIdx;
+        const layer = state.selectedLayerId!;
         if (mp.kind === "linear") {
           void layers.applyGradientMask({
             kind: "linear",
-            layer_idx: idx,
+            layer,
             x1: mp.x1 ?? 0,
             y1: mp.y1 ?? 0,
             x2: mp.x2 ?? 0,
@@ -2981,7 +2981,7 @@ export const Viewport: Component = () => {
         } else {
           void layers.applyGradientMask({
             kind: "radial",
-            layer_idx: idx,
+            layer,
             cx: mp.cx ?? 0,
             cy: mp.cy ?? 0,
             radius: mp.radius ?? 0,
@@ -3096,7 +3096,7 @@ export const Viewport: Component = () => {
                   layerIdx: idx,
                   content: event.currentTarget.value,
                 });
-                void layers.updateTextContent(idx, event.currentTarget.value);
+                void layers.updateTextContent(state.layers[idx].id, event.currentTarget.value);
               }}
               onBlur={() =>
                 void finishTextEditing().catch(handleViewportArtboardActionError)
@@ -3191,7 +3191,7 @@ export const Viewport: Component = () => {
             )}
           </Show>
 
-          {whiteBalancePickerLayerIdx() !== null && (
+          {whiteBalancePickerLayerId() !== null && (
             <div class="pointer-events-none absolute left-4 top-4 rounded-full border border-white/10 bg-black/50 px-3xs py-1.5 type-control-super-wide text-white/75 backdrop-blur">
               Pick neutral
             </div>

@@ -1,3 +1,4 @@
+import type { LayerId } from "../../types";
 import type { Accessor, Component } from "solid-js";
 import {
   createEffect,
@@ -32,7 +33,7 @@ export type CurveEditorBaseProps = {
   label: string;
   valueLabel: string;
   parameterRowClass: string;
-  curvePointCache: Accessor<Map<number, ControlPoint[]>>;
+  curvePointCache: Accessor<Map<LayerId, ControlPoint[]>>;
   defaultCurvePoints: Accessor<ControlPoint[]>;
   getStoredPoints: (
     adjustments: AdjustmentValues | null | undefined,
@@ -84,7 +85,7 @@ export const CurveEditorBase: Component<CurveEditorBaseProps> = (props) => {
             return;
           }
           const points =
-            props.curvePointCache().get(layerIdx) ??
+            props.curvePointCache().get(layer.id) ??
             props.getStoredPoints(layer.adjustments) ??
             props.defaultCurvePoints();
           nextId = 0;

@@ -182,10 +182,10 @@ impl SubjectService {
 impl App {
     /// Add a positive or negative click at canvas coordinates `(x, y)`,
     /// refine the mask with the cached embedding, and install it on
-    /// `layer_idx`. Records its own undo step.
+    /// `layer`. Records its own undo step.
     pub async fn add_subject_point(
         &self,
-        layer_idx: usize,
+        layer: shade_lib::LayerId,
         x: f32,
         y: f32,
         positive: bool,
@@ -193,9 +193,7 @@ impl App {
         let (stack, sources, canvas_width, canvas_height, open_request_id) = {
             let editor = self.editor();
             let (stack, sources, width, height) = editor.render_state()?;
-            if editor.doc.stack().layers().get(layer_idx).is_none() {
-                return Err(format!("layer {layer_idx} does not exist"));
-            }
+            editor.entry(layer)?;
             (stack, sources, width, height, editor.active_open_request_id)
         };
         let key = SessionKey {
@@ -244,7 +242,7 @@ impl App {
                 return Err("subject picking was superseded by another image".into());
             }
             editor.apply_subject_mask(ApplySubjectMaskParams {
-                layer_idx,
+                layer,
                 width: canvas_width,
                 height: canvas_height,
                 pixels,

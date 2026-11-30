@@ -1,6 +1,10 @@
+import type { LayerId } from "../types";
 import type { ActionDef } from "../utils/actions";
 import { state } from "../utils/editor-store";
 import { useLayerStack } from "../utils/use-layer-stack";
+
+const selectedTextLayer = (id: LayerId | null) =>
+  state.layers.find((layer) => layer.id === id && layer.kind === "text");
 
 export const EditorDeleteLayer = {
   id: "editor.delete-layer",
@@ -9,10 +13,10 @@ export const EditorDeleteLayer = {
   when: (ctx) =>
     ctx.currentView === "editor" &&
     ctx.selectedLayerPart === "layer" &&
-    state.layers[ctx.selectedLayerIdx]?.kind === "text",
+    selectedTextLayer(ctx.selectedLayerId) !== undefined,
   run: async (ctx) => {
-    const idx = ctx.selectedLayerIdx;
-    if (state.layers[idx]?.kind !== "text") return;
-    await useLayerStack().deleteLayer(idx);
+    const layer = selectedTextLayer(ctx.selectedLayerId);
+    if (!layer) return;
+    await useLayerStack().deleteLayer(layer.id);
   },
 } satisfies ActionDef;

@@ -5,7 +5,7 @@
 use gpui::SharedString;
 use shade_app::editor::{AdjustmentKind, AdjustmentValues, EditParams};
 use shade_lib::curve::{normalize_points, ControlPoint, CurveRange};
-use shade_lib::{ColorParams, ColorWheel, CurveControlPoint, CurveParams, HslParams};
+use shade_lib::{ColorParams, ColorWheel, CurveControlPoint, CurveParams, HslParams, LayerId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HslChannel {
@@ -329,15 +329,15 @@ impl AdjustmentField {
     }
 
     /// Set the field in `values` and return the edit that applies the whole
-    /// resulting op to layer `layer_idx`.
+    /// resulting op to `layer`.
     pub fn apply(
         self,
         values: &mut AdjustmentValues,
         value: f32,
-        layer_idx: usize,
+        layer: LayerId,
     ) -> EditParams {
         self.set(values, value);
-        op_params(values, self.op(), layer_idx)
+        op_params(values, self.op(), layer)
     }
 }
 
@@ -345,10 +345,10 @@ impl AdjustmentField {
 pub fn op_params(
     values: &AdjustmentValues,
     op: AdjustmentOp,
-    layer_idx: usize,
+    layer: LayerId,
 ) -> EditParams {
     let base = EditParams {
-        layer_idx,
+        layer,
         ..Default::default()
     };
     match op {
@@ -494,7 +494,7 @@ impl CurveKind {
         self,
         values: &mut AdjustmentValues,
         points: &[ControlPoint],
-        layer_idx: usize,
+        layer: LayerId,
     ) -> EditParams {
         let points: Vec<CurveControlPoint> = normalize_points(points, self.range())
             .into_iter()
@@ -511,7 +511,7 @@ impl CurveKind {
             CurveKind::Ls => values.ls_curve = curve,
         }
         EditParams {
-            layer_idx,
+            layer,
             op: match self {
                 CurveKind::Tone => AdjustmentKind::Curves,
                 CurveKind::Ls => AdjustmentKind::LsCurve,

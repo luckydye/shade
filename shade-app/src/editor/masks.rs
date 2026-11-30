@@ -1,6 +1,7 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::document::{Edit, NewMask};
+use shade_lib::LayerId;
 
 /// The shape of a gradient mask.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,7 +13,7 @@ pub enum GradientKind {
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct GradientMaskParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub kind: GradientKind,
     // linear: x1, y1, x2, y2
     pub x1: Option<f32>,
@@ -26,27 +27,27 @@ pub struct GradientMaskParams {
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct RemoveMaskParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetMaskInvertedParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub inverted: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct TransferMaskParams {
-    pub from_idx: usize,
-    pub to_idx: usize,
-    /// Keep the mask on `from_idx` too (the target gets its own copy).
+    pub from: LayerId,
+    pub to: LayerId,
+    /// Keep the mask on `from` too (the target gets its own copy).
     pub copy: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct CreateBrushMaskParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct StampBrushMaskParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub cx: f32,
     pub cy: f32,
     pub radius: f32,
@@ -55,13 +56,13 @@ pub struct StampBrushMaskParams {
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct GetMaskThumbnailParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub max_w: u32,
     pub max_h: u32,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ApplySubjectMaskParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub width: u32,
     pub height: u32,
     /// Tightly packed R8 alpha, canvas-sized.
@@ -79,7 +80,7 @@ impl EditorState {
         &mut self,
         params: GradientMaskParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         let mask = match params.kind {
             GradientKind::Linear => NewMask::Linear {
                 x1: params.x1.ok_or("linear gradient requires x1")?,
@@ -97,15 +98,14 @@ impl EditorState {
     }
 
     pub fn remove_mask(&mut self, params: RemoveMaskParams) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::RemoveMask { layer }).map(drop)
     }
 
-    /// Move layer `from_idx`'s mask, with its inversion, onto `to_idx`, or with
-    /// `copy` give `to_idx` a copy of it ([`Edit::TransferMask`]).
+    /// Move layer `from`'s mask, with its inversion, onto `to`, or with
+    /// `copy` give `to` a copy of it ([`Edit::TransferMask`]).
     pub fn transfer_mask(&mut self, params: TransferMaskParams) -> Result<(), String> {
-        let to = self.layer_id(params.to_idx)?;
-        let from = self.layer_id(params.from_idx)?;
+        let (from, to) = (params.from, params.to);
         self.edit(Edit::TransferMask {
             from,
             to,
@@ -119,7 +119,7 @@ impl EditorState {
         &mut self,
         params: SetMaskInvertedParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetMaskInverted {
             layer,
             inverted: params.inverted,
@@ -131,7 +131,7 @@ impl EditorState {
         &mut self,
         params: CreateBrushMaskParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetMask {
             layer,
             mask: NewMask::Brush,
@@ -143,7 +143,7 @@ impl EditorState {
         &mut self,
         params: StampBrushMaskParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::StampBrush {
             layer,
             cx: params.cx,
@@ -168,7 +168,7 @@ impl EditorState {
                 params.width, params.height, canvas.0, canvas.1
             ));
         }
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetMask {
             layer,
             mask: NewMask::Subject {
@@ -183,10 +183,8 @@ impl EditorState {
         params: GetMaskThumbnailParams,
     ) -> Result<MaskThumbnail, String> {
         let stack = self.doc.stack();
-        let mask_id = stack
-            .layers()
-            .get(params.layer_idx)
-            .ok_or("index out of bounds")?
+        let mask_id = self
+            .entry(params.layer)?
             .mask
             .ok_or("layer has no mask")?;
         let data = stack.masks().get(&mask_id).ok_or("mask data missing")?;

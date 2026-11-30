@@ -52,7 +52,6 @@ function deriveFamilyFromFilename(fileName: string): string {
 
 export const TextLayerEditor: Component<{
   layer: LayerInfo;
-  layerIdx: number;
 }> = (props) => {
   // Defensive default — text-layer editing should only render when LayerInfo
   // carries a text payload, but the inspector's parent gates on layer.kind.
@@ -71,42 +70,42 @@ export const TextLayerEditor: Component<{
     const target = event.currentTarget as HTMLSelectElement;
     const value = Number(target.value);
     if (!Number.isFinite(value)) return;
-    void layers.updateTextStyle(props.layerIdx, { font_id: value });
+    void layers.updateTextStyle(props.layer.id, { font_id: value });
   };
 
   const onAlignPick = (value: TextAlignName) => {
-    void layers.updateTextStyle(props.layerIdx, { align: value });
+    void layers.updateTextStyle(props.layer.id, { align: value });
   };
 
   const onColorInput = (event: Event) => {
     const target = event.currentTarget as HTMLInputElement;
     const current = style()?.color ?? [1, 1, 1, 1];
     const next = hexToColorArray(target.value, current[3]);
-    void layers.updateTextStyle(props.layerIdx, { color: next });
+    void layers.updateTextStyle(props.layer.id, { color: next });
   };
 
   const onItalicToggle = (event: Event) => {
     const target = event.currentTarget as HTMLInputElement;
-    void layers.updateTextStyle(props.layerIdx, { italic: target.checked });
+    void layers.updateTextStyle(props.layer.id, { italic: target.checked });
   };
 
   const onWeightInput = (event: Event) => {
     const target = event.currentTarget as HTMLSelectElement;
     const value = Number(target.value);
     if (!Number.isFinite(value)) return;
-    void layers.updateTextStyle(props.layerIdx, { weight: value });
+    void layers.updateTextStyle(props.layer.id, { weight: value });
   };
 
   const onMaxWidthInput = (event: Event) => {
     const target = event.currentTarget as HTMLInputElement;
     const raw = target.value.trim();
     if (raw === "") {
-      void layers.updateTextStyle(props.layerIdx, { max_width: null });
+      void layers.updateTextStyle(props.layer.id, { max_width: null });
       return;
     }
     const value = Number(raw);
     if (!Number.isFinite(value) || value <= 0) return;
-    void layers.updateTextStyle(props.layerIdx, { max_width: value });
+    void layers.updateTextStyle(props.layer.id, { max_width: value });
   };
 
   const onAddFont = async (event: Event) => {
@@ -117,7 +116,7 @@ export const TextLayerEditor: Component<{
     const family = deriveFamilyFromFilename(file.name);
     const fontId = await addFont(family, bytes);
     // Auto-select the new font on the active layer.
-    void layers.updateTextStyle(props.layerIdx, { font_id: fontId });
+    void layers.updateTextStyle(props.layer.id, { font_id: fontId });
     // Reset the input so picking the same file twice still fires `change`.
     input.value = "";
   };
@@ -191,7 +190,7 @@ export const TextLayerEditor: Component<{
                   onInput={(e) => {
                     const value = Number((e.currentTarget as HTMLInputElement).value);
                     if (!Number.isFinite(value)) return;
-                    void layers.updateTextStyle(props.layerIdx, { size_px: value });
+                    void layers.updateTextStyle(props.layer.id, { size_px: value });
                   }}
                 />
               </label>
@@ -206,7 +205,7 @@ export const TextLayerEditor: Component<{
                   onInput={(e) => {
                     const value = Number((e.currentTarget as HTMLInputElement).value);
                     if (!Number.isFinite(value)) return;
-                    void layers.updateTextStyle(props.layerIdx, { line_height: value });
+                    void layers.updateTextStyle(props.layer.id, { line_height: value });
                   }}
                 />
               </label>
@@ -221,7 +220,7 @@ export const TextLayerEditor: Component<{
                   onInput={(e) => {
                     const value = Number((e.currentTarget as HTMLInputElement).value);
                     if (!Number.isFinite(value)) return;
-                    void layers.updateTextStyle(props.layerIdx, {
+                    void layers.updateTextStyle(props.layer.id, {
                       letter_spacing: value,
                     });
                   }}
@@ -308,7 +307,7 @@ export const TextLayerEditor: Component<{
                     onInput={(e) => {
                       const value = Number((e.currentTarget as HTMLInputElement).value);
                       if (!Number.isFinite(value)) return;
-                      void layers.setTextTransform(props.layerIdx, {
+                      void layers.setTextTransform(props.layer.id, {
                         ...t().transform,
                         tx: value,
                       });
@@ -325,7 +324,7 @@ export const TextLayerEditor: Component<{
                     onInput={(e) => {
                       const value = Number((e.currentTarget as HTMLInputElement).value);
                       if (!Number.isFinite(value)) return;
-                      void layers.setTextTransform(props.layerIdx, {
+                      void layers.setTextTransform(props.layer.id, {
                         ...t().transform,
                         ty: value,
                       });

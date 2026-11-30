@@ -5,7 +5,6 @@
  */
 
 import {
-  addLayer,
   applyEdit,
   applyGradientMask,
   renameLayer,
@@ -13,7 +12,9 @@ import {
   setLayerVisible,
 } from "../ui/bridge/index";
 import { colorEditParams } from "../ui/components/inspector/inspector-constants";
-import type { AdjustmentValues, BrowserPresetLayer } from "../ui/types";
+import type { AdjustmentValues, BrowserPresetLayer, LayerId } from "../ui/types";
+import { state } from "../ui/utils/editor-store";
+import { useLayerStack } from "../ui/utils/use-layer-stack";
 
 function requiredNumber(value: number | null | undefined, label: string) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -22,10 +23,10 @@ function requiredNumber(value: number | null | undefined, label: string) {
   return value;
 }
 
-async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) {
+async function applyAdjustment(layer: LayerId, adjustments: AdjustmentValues) {
   if (adjustments.tone) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "tone",
       exposure: adjustments.tone.exposure,
       contrast: adjustments.tone.contrast,
@@ -38,41 +39,41 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
   }
   if (adjustments.color) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       ...colorEditParams(adjustments.color),
     });
   }
   if (adjustments.curves) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "curves",
       curve_points: adjustments.curves.control_points,
     });
   }
   if (adjustments.ls_curve) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "ls_curve",
       curve_points: adjustments.ls_curve.control_points,
     });
   }
   if (adjustments.vignette) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "vignette",
       vignette_amount: adjustments.vignette.amount,
     });
   }
   if (adjustments.sharpen) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "sharpen",
       sharpen_amount: adjustments.sharpen.amount,
     });
   }
   if (adjustments.grain) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "grain",
       grain_amount: adjustments.grain.amount,
       grain_size: adjustments.grain.size,
@@ -80,14 +81,14 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
   }
   if (adjustments.glow) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "glow",
       glow_amount: adjustments.glow.amount,
     });
   }
   if (adjustments.hsl) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "hsl",
       red_hue: adjustments.hsl.red_hue,
       red_sat: adjustments.hsl.red_sat,
@@ -102,7 +103,7 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
   }
   if (adjustments.denoise) {
     await applyEdit({
-      layer_idx: layerIdx,
+      layer,
       op: "denoise",
       denoise_luma_strength: adjustments.denoise.luma_strength,
       denoise_chroma_strength: adjustments.denoise.chroma_strength,
@@ -112,15 +113,15 @@ async function applyAdjustment(layerIdx: number, adjustments: AdjustmentValues) 
 }
 
 export async function applyBrowserPresetLayer(layer: BrowserPresetLayer) {
-  const layerIdx = await addLayer(layer.kind);
+  const id = await useLayerStack().addLayer(layer.kind, state.layers.length);
   if (layer.adjustments) {
-    await applyAdjustment(layerIdx, layer.adjustments);
+    await applyAdjustment(id, layer.adjustments);
   }
   if (layer.mask_params) {
     if (layer.mask_params.kind === "linear") {
       await applyGradientMask({
         kind: "linear",
-        layer_idx: layerIdx,
+        layer: id,
         x1: requiredNumber(layer.mask_params.x1, "x1"),
         y1: requiredNumber(layer.mask_params.y1, "y1"),
         x2: requiredNumber(layer.mask_params.x2, "x2"),
@@ -129,7 +130,7 @@ export async function applyBrowserPresetLayer(layer: BrowserPresetLayer) {
     } else if (layer.mask_params.kind === "radial") {
       await applyGradientMask({
         kind: "radial",
-        layer_idx: layerIdx,
+        layer: id,
         cx: requiredNumber(layer.mask_params.cx, "cx"),
         cy: requiredNumber(layer.mask_params.cy, "cy"),
         radius: requiredNumber(layer.mask_params.radius, "radius"),
@@ -138,7 +139,7 @@ export async function applyBrowserPresetLayer(layer: BrowserPresetLayer) {
       throw new Error("browser presets do not support brush masks");
     }
   }
-  if (layer.name !== null) await renameLayer(layerIdx, layer.name);
-  if (layer.opacity !== 1) await setLayerOpacity(layerIdx, layer.opacity);
-  if (!layer.visible) await setLayerVisible(layerIdx, false);
+  if (layer.name !== null) await renameLayer(id, layer.name);
+  if (layer.opacity !== 1) await setLayerOpacity(id, layer.opacity);
+  if (!layer.visible) await setLayerVisible(id, false);
 }

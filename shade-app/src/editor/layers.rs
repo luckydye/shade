@@ -10,7 +10,7 @@ use shade_lib::{
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SetImageTransformParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub tx: f32,
     pub ty: f32,
     pub scale_x: f32,
@@ -30,67 +30,69 @@ pub struct SetArtboardBackgroundParams {
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LayerVisibility {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub visible: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LayerOpacityParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub opacity: f32,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct RenameLayerParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub name: Option<String>,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct DeleteLayerParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MoveLayerParams {
-    pub from_idx: usize,
-    pub to_idx: usize,
+    pub layer: LayerId,
+    /// Drop position: before the layer now at this index (the layer count
+    /// moves it to the top).
+    pub to: usize,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct GroupLayerParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct UngroupParams {
-    pub group_idx: usize,
+    pub group: LayerId,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct GroupCollapsedParams {
-    pub group_idx: usize,
+    pub group: LayerId,
     pub collapsed: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct StepLayerParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub up: bool,
 }
 impl EditorState {
-    /// Add an adjustment layer of `kind` on top; returns its index.
-    pub fn add_layer(&mut self, kind: NewLayerKind) -> Result<usize, String> {
+    /// Add an adjustment layer of `kind` on top; returns its id.
+    pub fn add_layer(&mut self, kind: NewLayerKind) -> Result<LayerId, String> {
         let op = match kind {
             NewLayerKind::Adjustment => AdjustmentOp::Tone(ToneParams::NEUTRAL),
             NewLayerKind::Curves => AdjustmentOp::Curves(CurveParams::default()),
             NewLayerKind::LsCurve => AdjustmentOp::LsCurve(CurveParams::default()),
         };
         let id = self.edit(Edit::AddAdjustmentLayer { ops: vec![op] })?;
-        Ok(self.layer_index(id.expect("adding a layer creates one")))
+        Ok(id.expect("adding a layer creates one"))
     }
 
     /// Add an image layer on top showing `image`, the decoded edit asset
     /// `asset`, fitted inside the document frame and centred on it. Returns
-    /// the layer index.
+    /// the layer id.
     pub fn add_image_layer(
         &mut self,
         asset: String,
         image: shade_lib::FloatImage,
         name: Option<String>,
-    ) -> Result<usize, String> {
+    ) -> Result<LayerId, String> {
         let texture_id = super::state::texture_id_for_fingerprint(&asset)?;
         let id = self.edit(Edit::AddImageLayer {
             texture_id,
@@ -100,14 +102,14 @@ impl EditorState {
             name,
         })?;
         self.add_image_sources([(texture_id, image)]);
-        Ok(self.layer_index(id.expect("adding a layer creates one")))
+        Ok(id.expect("adding a layer creates one"))
     }
 
     pub fn set_image_transform(
         &mut self,
         params: SetImageTransformParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         let transform = shade_lib::AffineTransform {
             tx: params.tx,
             ty: params.ty,
@@ -136,7 +138,7 @@ impl EditorState {
     }
 
     pub fn set_layer_visible(&mut self, params: LayerVisibility) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetLayerVisible {
             layer,
             visible: params.visible,
@@ -148,7 +150,7 @@ impl EditorState {
         &mut self,
         params: LayerOpacityParams,
     ) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::SetLayerOpacity {
             layer,
             opacity: params.opacity,
@@ -157,7 +159,7 @@ impl EditorState {
     }
 
     pub fn rename_layer(&mut self, params: RenameLayerParams) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::RenameLayer {
             layer,
             name: params.name,
@@ -167,25 +169,25 @@ impl EditorState {
 
     /// Delete a layer; a group header deletes the group with its members.
     pub fn delete_layer(&mut self, params: DeleteLayerParams) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
+        let layer = params.layer;
         self.edit(Edit::DeleteLayer { layer }).map(drop)
     }
 
-    /// Wrap layer `layer_idx` in a new group; returns the header index.
-    pub fn group_layer(&mut self, params: GroupLayerParams) -> Result<usize, String> {
-        let layer = self.layer_id(params.layer_idx)?;
+    /// Wrap layer `params.layer` in a new group; returns the header's id.
+    pub fn group_layer(&mut self, params: GroupLayerParams) -> Result<LayerId, String> {
+        let layer = params.layer;
         let header = self.edit(Edit::GroupLayer { layer })?;
-        Ok(self.layer_index(header.expect("grouping creates a header")))
+        Ok(header.expect("grouping creates a header"))
     }
 
     /// Dissolve a group: its members stay in place, ungrouped.
     pub fn ungroup(&mut self, params: UngroupParams) -> Result<(), String> {
-        let group = self.layer_id(params.group_idx)?;
+        let group = params.group;
         self.edit(Edit::Ungroup { group }).map(drop)
     }
 
     pub fn set_group_collapsed(&mut self, params: GroupCollapsedParams) -> Result<(), String> {
-        let group = self.layer_id(params.group_idx)?;
+        let group = params.group;
         self.edit(Edit::SetGroupCollapsed {
             group,
             collapsed: params.collapsed,
@@ -193,32 +195,29 @@ impl EditorState {
         .map(drop)
     }
 
-    /// Layers panel up / down arrow ([`Edit::StepLayer`]). Returns the
-    /// layer's new index, or `None` when it cannot move further.
-    pub fn step_layer(&mut self, params: StepLayerParams) -> Result<Option<usize>, String> {
-        let layer = self.layer_id(params.layer_idx)?;
-        self.moved(layer, Edit::StepLayer { layer, up: params.up })
+    /// Layers panel up / down arrow ([`Edit::StepLayer`]). Returns whether
+    /// the layer moved (it cannot move past the ends).
+    pub fn step_layer(&mut self, params: StepLayerParams) -> Result<bool, String> {
+        let layer = params.layer;
+        self.moved(Edit::StepLayer { layer, up: params.up })
     }
 
-    /// Returns the layer's new index, or `None` when the move is a no-op
-    /// (the layer stays at `from_idx` and nothing changed).
-    pub fn move_layer(
-        &mut self,
-        params: MoveLayerParams,
-    ) -> Result<Option<usize>, String> {
-        let layer = self.layer_id(params.from_idx)?;
-        if params.to_idx > self.doc.stack().layers().len() {
+    /// Returns whether the layer moved (dropping it where it is does not).
+    pub fn move_layer(&mut self, params: MoveLayerParams) -> Result<bool, String> {
+        if params.to > self.doc.stack().layers().len() {
             return Err("target index out of bounds".into());
         }
-        self.moved(layer, Edit::MoveLayer { layer, to: params.to_idx })
+        self.moved(Edit::MoveLayer {
+            layer: params.layer,
+            to: params.to,
+        })
     }
 
-    /// Apply the move `edit` of `layer`; its new index, or `None` when it
-    /// did not move.
-    fn moved(&mut self, layer: LayerId, edit: Edit) -> Result<Option<usize>, String> {
+    /// Apply the move `edit`; whether it changed the document.
+    fn moved(&mut self, edit: Edit) -> Result<bool, String> {
         let revision = self.doc.revision();
         self.edit(edit)?;
-        Ok((self.doc.revision() != revision).then(|| self.layer_index(layer)))
+        Ok(self.doc.revision() != revision)
     }
 
     /// The document's edits (everything but the base image layer) as JSON:

@@ -447,6 +447,7 @@ impl Store {
         let Some((layer_idx, _)) = self.adjustment_layer() else {
             return;
         };
+        let layer = self.layer_id_at(layer_idx);
         let values = self
             .stack
             .as_mut()
@@ -458,7 +459,7 @@ impl Store {
         if field.value(values) == value {
             return;
         }
-        let params = field.apply(values, value, layer_idx);
+        let params = field.apply(values, value, layer);
         self.queue_edit(move |st| st.apply_edit(params));
         cx.notify();
     }

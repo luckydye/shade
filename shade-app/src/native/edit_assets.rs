@@ -217,7 +217,7 @@ impl App {
         &self,
         bytes: Vec<u8>,
         file_name: Option<String>,
-    ) -> Result<usize, String> {
+    ) -> Result<shade_lib::LayerId, String> {
         let (hash, image) = self.store_image_asset(bytes, file_name.clone()).await?;
         let name = file_name.map(|name| {
             std::path::Path::new(&name)

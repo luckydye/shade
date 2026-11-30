@@ -6,6 +6,7 @@ import type {
   ArtboardBackgroundColor,
   BlendMode,
   ImageTransformValues,
+  LayerId,
   LayerKind,
   MaskParamsInfo,
   TextLayerValues,
@@ -13,6 +14,7 @@ import type {
 import type { CropAspectRatioPreset } from "./crop-aspect";
 
 export interface LayerInfo {
+  id: LayerId;
   kind: LayerKind;
   name?: string | null;
   visible: boolean;
@@ -79,7 +81,9 @@ export interface EditorState {
   previewRenderWidth: number;
   previewRenderHeight: number;
   previewContentVersion: number;
-  selectedLayerIdx: number;
+  selectedLayerId: LayerId | null;
+  /** Index of the selected layer in `layers`, derived from `selectedLayerId`; -1 if none. */
+  readonly selectedLayerIdx: number;
   selectedLayerPart: "layer" | "mask";
   isLoading: boolean;
   webgpuAvailable: boolean;
@@ -110,7 +114,10 @@ export const [state, setState] = createStore<EditorState>({
   previewRenderWidth: 0,
   previewRenderHeight: 0,
   previewContentVersion: 0,
-  selectedLayerIdx: -1,
+  selectedLayerId: null,
+  get selectedLayerIdx() {
+    return this.layers.findIndex((layer: LayerInfo) => layer.id === this.selectedLayerId);
+  },
   selectedLayerPart: "layer",
   isLoading: false,
   webgpuAvailable: true,
@@ -134,8 +141,8 @@ export const [activeAdjustmentSliderId, setActiveAdjustmentSliderId] = createSig
 export const [viewportToneSample, setViewportToneSample] = createSignal<number | null>(
   null,
 );
-export const [whiteBalancePickerLayerIdx, setWhiteBalancePickerLayerIdx] = createSignal<
-  number | null
+export const [whiteBalancePickerLayerId, setWhiteBalancePickerLayerId] = createSignal<
+  LayerId | null
 >(null);
 export const [cropAspectRatioPreset, setCropAspectRatioPreset] =
   createSignal<CropAspectRatioPreset>("free");
@@ -178,31 +185,35 @@ export function moveArtboardBy(id: string, deltaX: number, deltaY: number) {
   });
 }
 
-export function resolveSelectedLayerIdx(layers: LayerInfo[], currentIdx: number) {
-  if (currentIdx >= 0 && currentIdx < layers.length) {
-    return currentIdx;
+/** The selected layer if it still exists, else the topmost adjustment layer, else the top layer. */
+export function resolveSelectedLayerId(
+  layers: LayerInfo[],
+  currentId: LayerId | null,
+): LayerId | null {
+  if (layers.some((layer) => layer.id === currentId)) {
+    return currentId;
   }
   for (let idx = layers.length - 1; idx >= 0; idx -= 1) {
     if (layers[idx].kind === "adjustment") {
-      return idx;
+      return layers[idx].id;
     }
   }
-  return layers.length - 1;
+  return layers.at(-1)?.id ?? null;
 }
 
 export function resolveSelectedLayerPart(
   layers: LayerInfo[],
-  currentIdx: number,
-  nextIdx: number,
+  currentId: LayerId | null,
+  nextId: LayerId | null,
   currentPart: EditorState["selectedLayerPart"],
 ) {
   if (currentPart === "layer") {
     return "layer";
   }
-  if (nextIdx !== currentIdx) {
+  if (nextId !== currentId) {
     return "layer";
   }
-  return layers[nextIdx]?.has_mask ? "mask" : "layer";
+  return layers.find((layer) => layer.id === nextId)?.has_mask ? "mask" : "layer";
 }
 
 export function getLayerDefaultName(kind: LayerInfo["kind"]) {
@@ -282,6 +293,15 @@ export function setSelectedArtboardBackground(color: ArtboardBackgroundColor | n
     "backgroundColor",
     color,
   );
+}
+
+/** Index of layer `id` in the current stack; throws if it is gone. */
+export function getLayerIdx(id: LayerId) {
+  const idx = state.layers.findIndex((layer) => layer.id === id);
+  if (idx < 0) {
+    throw new Error(`layer ${id} is not in the stack`);
+  }
+  return idx;
 }
 
 /** Index of the (single) image layer, or -1 if none. */

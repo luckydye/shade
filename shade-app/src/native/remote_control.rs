@@ -463,61 +463,65 @@ impl App {
                 let layer_index = self
                     .edit(|st| {
                         let added = st.add_layer(kind)?;
-                        let Some(position) = position else {
-                            return Ok(added);
-                        };
-                        let moved = st.move_layer(MoveLayerParams {
-                            from_idx: added,
-                            to_idx: position,
-                        })?;
-                        Ok(moved.unwrap_or(added))
+                        if let Some(position) = position {
+                            st.move_layer(MoveLayerParams {
+                                layer: added,
+                                to: position,
+                            })?;
+                        }
+                        Ok(st.doc.layer_index(added).expect("the added layer exists"))
                     })
                     .await?;
                 self.layer_result(layer_index)
             }
             "delete_layer" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 self.edit(|st| {
                     if layer_kind(st, layer_idx)?.is_base_image() {
                         return Err("cannot delete the base image layer".into());
                     }
-                    st.delete_layer(DeleteLayerParams { layer_idx })
+                    st.delete_layer(DeleteLayerParams { layer })
                 })
                 .await?;
                 Ok(json!({ "layerCount": self.editor().doc.stack().layers().len() }))
             }
             "move_layer" => {
                 let params = MoveLayerParams {
-                    from_idx: index(&args, "fromIndex")?,
-                    to_idx: index(&args, "toIndex")?,
+                    layer: self.layer_at(index(&args, "fromIndex")?)?,
+                    to: index(&args, "toIndex")?,
                 };
                 self.edit(|st| st.move_layer(params)).await?;
                 Ok(json!({ "layers": self.editor().layer_stack_info().layers }))
             }
             "set_layer_visible" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let visible = optional_boolean(&args, "visible")?
                     .ok_or("visible must be a boolean")?;
-                self.edit(|st| st.set_layer_visible(LayerVisibility { layer_idx, visible }))
+                self.edit(|st| st.set_layer_visible(LayerVisibility { layer, visible }))
                     .await?;
                 self.layer_result(layer_idx)
             }
             "set_layer_opacity" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let opacity = number(&args, "opacity")? as f32;
-                self.edit(|st| st.set_layer_opacity(LayerOpacityParams { layer_idx, opacity }))
+                self.edit(|st| st.set_layer_opacity(LayerOpacityParams { layer, opacity }))
                     .await?;
                 self.layer_result(layer_idx)
             }
             "rename_layer" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let name = optional_string(&args, "name")?;
-                self.edit(|st| st.rename_layer(RenameLayerParams { layer_idx, name }))
+                self.edit(|st| st.rename_layer(RenameLayerParams { layer, name }))
                     .await?;
                 self.layer_result(layer_idx)
             }
             "apply_layer_edit" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let op = string(&args, "op")?;
                 let values = match args.get("values") {
                     Some(Value::Object(values)) => values.clone(),
@@ -536,7 +540,7 @@ impl App {
                     };
                     let current = to_json(adjustment_values(ops))?;
                     let mut params = Map::new();
-                    params.insert("layer_idx".into(), json!(layer_idx));
+                    params.insert("layer".into(), json!(layer));
                     params.insert("op".into(), json!(op));
                     for (input, field) in fields {
                         let current_value = current
@@ -577,11 +581,12 @@ impl App {
             }
             "set_layer_mask" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let kind = string(&args, "kind")?;
                 let coordinate = |key| number(&args, key).map(|v| Some(v as f32));
                 let gradient = match kind.as_str() {
                     "linear" => Some(GradientMaskParams {
-                        layer_idx,
+                        layer,
                         kind: GradientKind::Linear,
                         x1: coordinate("x1")?,
                         y1: coordinate("y1")?,
@@ -592,7 +597,7 @@ impl App {
                         radius: None,
                     }),
                     "radial" => Some(GradientMaskParams {
-                        layer_idx,
+                        layer,
                         kind: GradientKind::Radial,
                         x1: None,
                         y1: None,
@@ -610,9 +615,9 @@ impl App {
                     match gradient {
                         Some(params) => st.apply_gradient_mask(params),
                         None if kind == "remove" => {
-                            st.remove_mask(RemoveMaskParams { layer_idx })
+                            st.remove_mask(RemoveMaskParams { layer })
                         }
-                        None => st.create_brush_mask(CreateBrushMaskParams { layer_idx }),
+                        None => st.create_brush_mask(CreateBrushMaskParams { layer }),
                     }
                 })
                 .await?;
@@ -620,8 +625,9 @@ impl App {
             }
             "paint_brush_mask" => {
                 let layer_idx = index(&args, "layerIndex")?;
+                let layer = self.layer_at(layer_idx)?;
                 let params = StampBrushMaskParams {
-                    layer_idx,
+                    layer,
                     cx: number(&args, "cx")? as f32,
                     cy: number(&args, "cy")? as f32,
                     radius: number(&args, "radius")? as f32,
@@ -630,7 +636,7 @@ impl App {
                 };
                 self.edit(|st| {
                     require_adjustment_layer(st, layer_idx)?;
-                    let mask = st.doc.stack().layers()[layer_idx].mask;
+                    let mask = st.entry(layer)?.mask;
                     let is_brush = mask
                         .and_then(|id| st.doc.stack().mask_params().get(&id))
                         .is_some_and(|params| matches!(params, shade_lib::MaskParams::Brush { .. }));
@@ -644,6 +650,15 @@ impl App {
             }
             _ => Err(format!("unknown remote control tool: {name}")),
         }
+    }
+
+    /// The id of the layer at `layer_index`: the tool API addresses layers by
+    /// index, the editor by id.
+    pub fn layer_at(&self, layer_index: usize) -> Result<shade_lib::LayerId, String> {
+        self.editor()
+            .doc
+            .layer_id(layer_index)
+            .ok_or_else(|| "layer index is out of bounds".into())
     }
 
     pub fn layer_result(&self, layer_index: usize) -> Result<Value, String> {

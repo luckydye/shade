@@ -14,6 +14,7 @@ import type {
   ArtboardBackgroundColor,
   ColorValues,
   ColorWheelValues,
+  LayerId,
   ImageTransformValues,
 } from "../types";
 import {
@@ -35,9 +36,9 @@ import {
   type LayerInfo,
   setCropAspectRatioPreset,
   setIsDrawerOpen,
-  setWhiteBalancePickerLayerIdx,
+  setWhiteBalancePickerLayerId,
   state,
-  whiteBalancePickerLayerIdx,
+  whiteBalancePickerLayerId,
 } from "../utils/editor-store";
 import { useLayerStack } from "../utils/use-layer-stack";
 import { useOpenImage } from "../utils/use-open-image";
@@ -284,13 +285,13 @@ function formatRating(value: number | null | undefined) {
 export const Inspector: Component = () => {
   const layers = useLayerStack();
   const [layerFocusOverrides, setLayerFocusOverrides] = createSignal(
-    new Map<number, MobileLayerFocus>(),
+    new Map<LayerId, MobileLayerFocus>(),
   );
   const [curvePointCache, setCurvePointCache] = createSignal(
-    new Map<number, ControlPoint[]>(),
+    new Map<LayerId, ControlPoint[]>(),
   );
   const [lsCurvePointCache, setLsCurvePointCache] = createSignal(
-    new Map<number, ControlPoint[]>(),
+    new Map<LayerId, ControlPoint[]>(),
   );
   createEffect(
     on(
@@ -394,7 +395,7 @@ export const Inspector: Component = () => {
       return;
     }
     await layers.moveLayer(
-      fromIdx,
+      state.layers[fromIdx].id,
       target.position === "before" ? target.layerIdx + 1 : target.layerIdx,
     );
   };
@@ -522,10 +523,10 @@ export const Inspector: Component = () => {
   const applyCurves = (points: readonly ControlPoint[]) => {
     const normalizedPoints = normalizePoints(points);
     setCurvePointCache((prev) =>
-      new Map(prev).set(state.selectedLayerIdx, normalizedPoints),
+      new Map(prev).set(state.selectedLayerId!, normalizedPoints),
     );
     return layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
+      layer: state.selectedLayerId,
       op: "curves",
       curve_points: normalizedPoints,
     });
@@ -534,10 +535,10 @@ export const Inspector: Component = () => {
   const applyLsCurve = (points: readonly ControlPoint[]) => {
     const normalizedPoints = normalizeLsPoints(points);
     setLsCurvePointCache((prev) =>
-      new Map(prev).set(state.selectedLayerIdx, normalizedPoints),
+      new Map(prev).set(state.selectedLayerId!, normalizedPoints),
     );
     return layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
+      layer: state.selectedLayerId,
       op: "ls_curve",
       curve_points: normalizedPoints,
     });
@@ -546,7 +547,7 @@ export const Inspector: Component = () => {
   const applyHsl = (next: Partial<ReturnType<typeof hsl>>) => {
     const current = hsl();
     return layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
+      layer: state.selectedLayerId,
       op: "hsl",
       red_hue: next.red_hue ?? current.red_hue,
       red_sat: next.red_sat ?? current.red_sat,
@@ -564,7 +565,7 @@ export const Inspector: Component = () => {
     selectedAdjustmentLayerOrThrow();
     const t = tone();
     void layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
+      layer: state.selectedLayerId,
       op: "tone",
       exposure: overrides.exposure ?? t.exposure,
       contrast: overrides.contrast ?? t.contrast,
@@ -580,7 +581,7 @@ export const Inspector: Component = () => {
     selectedAdjustmentLayerOrThrow();
     const c = color();
     void layers.applyEdit({
-      layer_idx: state.selectedLayerIdx,
+      layer: state.selectedLayerId,
       ...colorEditParams({ ...c, ...overrides }),
     });
   };
@@ -934,19 +935,19 @@ export const Inspector: Component = () => {
           type="button"
           onClick={() => {
             selectedAdjustmentLayerOrThrow();
-            setWhiteBalancePickerLayerIdx((idx) =>
-              idx === state.selectedLayerIdx ? null : state.selectedLayerIdx,
+            setWhiteBalancePickerLayerId((id) =>
+              id === state.selectedLayerId ? null : state.selectedLayerId,
             );
           }}
-          aria-pressed={whiteBalancePickerLayerIdx() === state.selectedLayerIdx}
+          aria-pressed={whiteBalancePickerLayerId() === state.selectedLayerId}
           aria-label="Pick neutral white balance"
           title={
-            whiteBalancePickerLayerIdx() === state.selectedLayerIdx
+            whiteBalancePickerLayerId() === state.selectedLayerId
               ? "Cancel white balance picker"
               : "Pick neutral white balance"
           }
           class={`flex h-8 w-8 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active) ${
-            whiteBalancePickerLayerIdx() === state.selectedLayerIdx
+            whiteBalancePickerLayerId() === state.selectedLayerId
               ? "style-surface-active style-text-strong"
               : "style-surface style-text-muted hover:style-text-strong"
           }`}
@@ -993,7 +994,7 @@ export const Inspector: Component = () => {
         onChange={(v) => {
           selectedAdjustmentLayerOrThrow();
           void layers.applyEdit({
-            layer_idx: state.selectedLayerIdx,
+            layer: state.selectedLayerId,
             op: "grain",
             grain_amount: v,
           });
@@ -1011,7 +1012,7 @@ export const Inspector: Component = () => {
         onChange={(v) => {
           selectedAdjustmentLayerOrThrow();
           void layers.applyEdit({
-            layer_idx: state.selectedLayerIdx,
+            layer: state.selectedLayerId,
             op: "grain",
             grain_size: v,
           });
@@ -1032,7 +1033,7 @@ export const Inspector: Component = () => {
       onChange={(v) => {
         selectedAdjustmentLayerOrThrow();
         void layers.applyEdit({
-          layer_idx: state.selectedLayerIdx,
+          layer: state.selectedLayerId,
           op: "vignette",
           vignette_amount: v,
         });
@@ -1052,7 +1053,7 @@ export const Inspector: Component = () => {
       onChange={(v) => {
         selectedAdjustmentLayerOrThrow();
         void layers.applyEdit({
-          layer_idx: state.selectedLayerIdx,
+          layer: state.selectedLayerId,
           op: "glow",
           glow_amount: v,
         });
@@ -1072,7 +1073,7 @@ export const Inspector: Component = () => {
       onChange={(v) => {
         selectedAdjustmentLayerOrThrow();
         void layers.applyEdit({
-          layer_idx: state.selectedLayerIdx,
+          layer: state.selectedLayerId,
           op: "sharpen",
           sharpen_amount: v,
         });
@@ -1093,7 +1094,7 @@ export const Inspector: Component = () => {
         onChange={(v) => {
           selectedAdjustmentLayerOrThrow();
           void layers.applyEdit({
-            layer_idx: state.selectedLayerIdx,
+            layer: state.selectedLayerId,
             op: "denoise",
             denoise_luma_strength: v,
             denoise_chroma_strength: denoise().chroma_strength,
@@ -1112,7 +1113,7 @@ export const Inspector: Component = () => {
         onChange={(v) => {
           selectedAdjustmentLayerOrThrow();
           void layers.applyEdit({
-            layer_idx: state.selectedLayerIdx,
+            layer: state.selectedLayerId,
             op: "denoise",
             denoise_luma_strength: denoise().luma_strength,
             denoise_chroma_strength: v,
@@ -1131,7 +1132,7 @@ export const Inspector: Component = () => {
   const resolvedLayerFocus = (idx: number): MobileLayerFocus =>
     idx === state.selectedLayerIdx && pendingAddedLayerFocus() !== null
       ? pendingAddedLayerFocus()!
-      : (layerFocusOverrides().get(idx) ?? inferFocus(state.layers[idx]));
+      : (layerFocusOverrides().get(state.layers[idx].id) ?? inferFocus(state.layers[idx]));
 
   const selectedFocus = (): MobileLayerFocus =>
     resolvedLayerFocus(state.selectedLayerIdx);
@@ -1230,14 +1231,14 @@ export const Inspector: Component = () => {
     setIsPickerOpen(false);
     setPendingAddedLayerFocus(focus);
     try {
-      const newIdx =
+      const newId =
         focus === "curves"
           ? await layers.addLayer("curves", state.layers.length)
           : focus === "ls_curve"
             ? await layers.addLayer("ls_curve", state.layers.length)
             : await layers.addLayer("adjustment", state.layers.length);
-      setLayerFocusOverrides((prev) => new Map(prev).set(newIdx, focus));
-      layers.select(newIdx);
+      setLayerFocusOverrides((prev) => new Map(prev).set(newId, focus));
+      layers.select(newId);
       setIsDrawerOpen(true);
     } finally {
       setPendingAddedLayerFocus(null);
@@ -1245,7 +1246,7 @@ export const Inspector: Component = () => {
   };
 
   const handleRemoveMask = async (idx: number) => {
-    await layers.removeMask(idx);
+    await layers.removeMask(state.layers[idx].id);
   };
 
   const handleDeleteSelectedLayer = async () => {
@@ -1255,7 +1256,7 @@ export const Inspector: Component = () => {
     if (state.layers[state.selectedLayerIdx]?.kind === "image") {
       throw new Error("cannot delete the image layer");
     }
-    await layers.deleteLayer(state.selectedLayerIdx);
+    await layers.deleteLayer(state.selectedLayerId!);
   };
 
   const topLayerInsertPosition = () => state.layers.length;
@@ -1416,7 +1417,7 @@ export const Inspector: Component = () => {
     if (!layer) {
       throw new Error("cannot rename a missing layer");
     }
-    layers.select(idx);
+    layers.select(layer.id);
     setEditingLayerIdx(idx);
     setEditingLayerName(layer.name ?? "");
   };
@@ -1441,7 +1442,7 @@ export const Inspector: Component = () => {
     if ((layer.name ?? null) === normalizedName) {
       return;
     }
-    await layers.renameLayer(idx, normalizedName);
+    await layers.renameLayer(layer.id, normalizedName);
   };
 
   const ArtboardPanel: Component = () => {
@@ -1551,7 +1552,7 @@ export const Inspector: Component = () => {
       if (!Number.isFinite(value)) {
         return;
       }
-      void layers.setImageTransform(idx(), { ...transform(), [field]: value });
+      void layers.setImageTransform(state.layers[idx()].id, { ...transform(), [field]: value });
     };
     const numericFields: readonly {
       field: "tx" | "ty" | "scale_x" | "scale_y";
@@ -1840,8 +1841,8 @@ export const Inspector: Component = () => {
               type="button"
               onClick={() =>
                 void (action().kind === "ungroup"
-                  ? layers.ungroup(action().idx)
-                  : layers.groupLayer(action().idx))
+                  ? layers.ungroup(state.layers[action().idx].id)
+                  : layers.groupLayer(state.layers[action().idx].id))
               }
               class="grid h-7 grid-cols-[0px_16px_16px_minmax(0,1fr)_24px_20px] items-center gap-2.5 rounded-4xs px-4xs text-left type-body style-text-faint transition-colors hover:style-surface-subtle hover:style-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--style-border-active)"
             >
@@ -1897,7 +1898,7 @@ export const Inspector: Component = () => {
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation();
-                      void layers.setVisible(realIdx, !layer.visible);
+                      void layers.setVisible(layer.id, !layer.visible);
                     }}
                   >
                     {layer.visible ? "●" : "○"}
@@ -1911,7 +1912,7 @@ export const Inspector: Component = () => {
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation();
-                      void layers.setGroupCollapsed(realIdx, !layer.collapsed);
+                      void layers.setGroupCollapsed(layer.id, !layer.collapsed);
                     }}
                   >
                     {layer.collapsed ? "▸" : "▾"}
@@ -1923,7 +1924,7 @@ export const Inspector: Component = () => {
                     <Button
                       type="button"
                       onPointerDown={(event) => event.stopPropagation()}
-                      onClick={() => layers.select(realIdx)}
+                      onClick={() => layers.select(layer.id)}
                       onDblClick={(event) => {
                         event.stopPropagation();
                         startInlineLayerRename(realIdx);
@@ -1974,7 +1975,7 @@ export const Inspector: Component = () => {
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation();
-                      void layers.deleteLayer(realIdx);
+                      void layers.deleteLayer(layer.id);
                     }}
                     class="inline-flex h-4 w-4 items-center justify-center style-text-faint transition-colors hover:style-text focus-visible:outline-none"
                     title="Delete layer"
@@ -1995,7 +1996,7 @@ export const Inspector: Component = () => {
                       ? "style-border-active style-surface-active style-text"
                       : ""
                   }`}
-                  onClick={() => layers.selectMask(realIdx)}
+                  onClick={() => layers.selectMask(layer.id)}
                 >
                   <span class="relative h-full w-4">
                     <svg
@@ -2017,7 +2018,7 @@ export const Inspector: Component = () => {
                   </span>
                   <Button
                     type="button"
-                    onClick={() => layers.selectMask(realIdx)}
+                    onClick={() => layers.selectMask(layer.id)}
                     class="min-w-0 truncate py-5xs text-left font-medium transition-colors hover:style-text focus-visible:outline-none"
                   >
                     {getLayerMaskDisplayName(layer)}
@@ -2028,7 +2029,7 @@ export const Inspector: Component = () => {
                     onClick={(event) => {
                       event.stopPropagation();
                       void layers.setMaskInverted(
-                        realIdx,
+                        layer.id,
                         !layer.mask_inverted,
                       );
                     }}
@@ -2144,7 +2145,7 @@ export const Inspector: Component = () => {
       >
         {(layer) => (
           <ControlSection title="Text">
-            <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+            <TextLayerEditor layer={layer()} />
           </ControlSection>
         )}
       </Show>
@@ -2177,7 +2178,7 @@ export const Inspector: Component = () => {
           }
         >
           {(layer) => (
-            <TextLayerEditor layer={layer()} layerIdx={state.selectedLayerIdx} />
+            <TextLayerEditor layer={layer()} />
           )}
         </Show>
       </div>
@@ -2209,7 +2210,7 @@ export const Inspector: Component = () => {
                     <Button
                       type="button"
                       onClick={() => {
-                        layers.select(idx);
+                        layers.select(state.layers[idx].id);
                         setIsDrawerOpen(true);
                         setIsPickerOpen(false);
                       }}

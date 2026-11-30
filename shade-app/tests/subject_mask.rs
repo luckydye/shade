@@ -62,7 +62,7 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
 
     let mask = |app: &App| {
         let editor = app.editor();
-        let layer = &editor.doc.stack().layers()[adjustment];
+        let layer = editor.entry(adjustment).unwrap();
         let mask_id = layer.mask.expect("subject mask is attached");
         let data = &editor.doc.stack().masks()[&mask_id];
         assert_eq!((data.width, data.height), (width, height));
@@ -100,7 +100,7 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
         let mut editor = app.editor();
         editor
             .set_mask_inverted(shade_app::editor::SetMaskInvertedParams {
-                layer_idx: adjustment,
+                layer: adjustment,
                 inverted: true,
             })
             .expect("invert the mask");
@@ -113,7 +113,7 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
         .await
         .expect("reopen image");
     let editor = app.editor();
-    let layer = &editor.doc.stack().layers()[adjustment];
+    let layer = editor.entry(adjustment).unwrap();
     let mask_id = layer.mask.expect("subject mask survives reload");
     assert!(layer.mask_inverted, "inversion survives reload");
     assert!(matches!(

@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use shade_lib::document::Edit;
 use shade_lib::{
     AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseMode,
-    DenoiseParams, GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
+    DenoiseParams, GlowParams, GrainParams, HslParams, LayerId, SharpenParams, ToneParams,
+    VignetteParams,
 };
 
 /// The adjustment an [`EditParams`] sets. Serialized snake_case (`"tone"`,
@@ -26,7 +27,7 @@ pub enum AdjustmentKind {
 
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct EditParams {
-    pub layer_idx: usize,
+    pub layer: LayerId,
     pub op: AdjustmentKind,
     pub exposure: Option<f32>,
     pub contrast: Option<f32>,
@@ -63,12 +64,12 @@ pub struct EditParams {
     pub denoise_mode: Option<u32>,
 }
 impl EditorState {
-    /// Set the op `params.op` of adjustment layer `params.layer_idx` from
+    /// Set the op `params.op` of adjustment layer `params.layer` from
     /// `params`. Fields `params` leaves out take their neutral values, except
     /// for grain, which keeps the current ones.
     pub fn apply_edit(&mut self, params: EditParams) -> Result<(), String> {
-        let layer = self.layer_id(params.layer_idx)?;
-        let shade_lib::Layer::Adjustment { ops } = &self.doc.stack().layers()[params.layer_idx].layer
+        let layer = params.layer;
+        let shade_lib::Layer::Adjustment { ops } = &self.entry(layer)?.layer
         else {
             return Err("target layer is not editable by apply_edit".into());
         };
