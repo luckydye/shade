@@ -25,10 +25,6 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-### Saved format
-- [ ] Versioned `EditData` with explicit migrations instead of `serde(default)` shims
-- [ ] Fixture files of old saves, loaded in tests
-
 ### Dependencies and portability
 - [ ] `gpu` feature: `Document` without wgpu (server, CLI, wasm without GPU)
 - [ ] Narrow or optional `image` (mask PNGs) and `cosmic-text` (text layout)
@@ -44,6 +40,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] Versioned saves: `EditData` carries `version` 1, `Preset` moves to 2. Saves without a version (including bare layer arrays) and version 1 presets are migrated on the JSON in `document/migrate.rs` before strict parsing; the `serde(default)` shims for old saves are gone. `EditData::parse` / `Preset::parse` read saved edits. Fixtures of each older shape, plus the two presets bundled with the web build, load in `tests/saved_formats.rs` (`d1a48fb`)
 - [x] f32 working textures: unedited sRGB renders bit-exact (was up to 3 codes off), the HDR fixture within one code (was 8); text layer and host output textures stay `Rgba16Float`. About twice the GPU time: a 2560x1600 preview takes 4.6 ms instead of 2.3 ms. Uploads and readbacks go in 64 MiB row bands, so exports of any size fit wgpu's buffer limits, and the renderer's own device requests the adapter's limits instead of the 8192 px default (`b66243a`)
 - [x] GPUI selects layers by `LayerId`: the selection and the edited text layer are ids, resolved against the current stack, so they survive moves and deletes; adding, grouping and the text tool select the new layer by the id the editor returns (`f531bf2`)
 - [x] Upgrade shade-lib to wgpu 30, the version gpui uses: one wgpu in the build. On Android, gpui_wgpu's `WgpuContext` (adapter, `Arc<Device>`, `Arc<Queue>`) fits `Renderer::with_device` directly; on macOS gpui renders through Metal, so there is no device to share. `Error::NoAdapter(cause)` and `Error::Poll` are new (`c4b277c`)
