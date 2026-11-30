@@ -130,8 +130,9 @@ pub enum NewMask {
     Subject { pixels: Vec<u8> },
 }
 
-/// The kind of a [`Layer`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The kind of a [`Layer`]. Serialized lowercase (`"image"`, `"adjustment"`, ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum LayerKind {
     Image,
     Adjustment,

@@ -286,19 +286,14 @@ impl EditorState {
             .iter()
             .map(|l| LayerEntryInfo {
                 id: l.id,
-                kind: match &l.layer {
-                    shade_lib::Layer::Image { .. } => "image".into(),
-                    shade_lib::Layer::Adjustment { .. } => "adjustment".into(),
-                    shade_lib::Layer::Text { .. } => "text".into(),
-                    shade_lib::Layer::Group { .. } => "group".into(),
-                },
+                kind: shade_lib::document::LayerKind::of(&l.layer),
                 base: l.layer.is_base_image(),
                 name: l.name.clone(),
                 visible: l.visible,
                 grouped: l.grouped,
                 collapsed: matches!(l.layer, shade_lib::Layer::Group { collapsed: true }),
                 opacity: l.opacity,
-                blend_mode: format!("{:?}", l.blend_mode),
+                blend_mode: l.blend_mode,
                 has_mask: l.mask.is_some(),
                 mask_inverted: l.mask_inverted,
                 mask_params: l

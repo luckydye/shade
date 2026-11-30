@@ -79,7 +79,7 @@ async fn edits_and_ratings_sync_between_host_and_peer() {
         .await
         .expect("open peer picture");
     let fingerprint = opened.fingerprint.expect("opened image has a fingerprint");
-    peer.edit(|st| st.add_layer("adjustment")).await.expect("edit");
+    peer.edit(|st| st.add_layer(shade_app::editor::NewLayerKind::Adjustment)).await.expect("edit");
     let edit_id = peer
         .load_latest_edit_version(&fingerprint)
         .await

@@ -4,18 +4,20 @@ import type { RenderedTile } from "../../viewport/types";
 import type {
   AdjustmentValues,
   ArtboardBackgroundColor,
+  BlendMode,
   ImageTransformValues,
+  LayerKind,
   MaskParamsInfo,
   TextLayerValues,
 } from "../types";
 import type { CropAspectRatioPreset } from "./crop-aspect";
 
 export interface LayerInfo {
-  kind: "image" | "adjustment" | "text";
+  kind: LayerKind;
   name?: string | null;
   visible: boolean;
   opacity: number;
-  blend_mode?: string;
+  blend_mode?: BlendMode;
   has_mask?: boolean;
   mask_inverted?: boolean;
   mask_params?: MaskParamsInfo | null;

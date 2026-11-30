@@ -47,7 +47,7 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue>
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Mutation {
     AddLayer {
-        kind: String,
+        kind: NewLayerKind,
     },
     DeleteLayer(DeleteLayerParams),
     MoveLayer(MoveLayerParams),
@@ -95,7 +95,7 @@ enum Mutation {
 fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String>, String> {
     let mut mask_errors = Vec::new();
     match mutation {
-        Mutation::AddLayer { kind } => st.add_layer(&kind).map(drop),
+        Mutation::AddLayer { kind } => st.add_layer(kind).map(drop),
         Mutation::DeleteLayer(p) => st.delete_layer(p),
         Mutation::MoveLayer(p) => st.move_layer(p).map(drop),
         Mutation::StepLayer(p) => st.step_layer(p).map(drop),

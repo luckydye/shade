@@ -3,6 +3,7 @@ import { onChannelMessage } from "../bridge/channel";
 import * as bridge from "../bridge/index";
 import type {
   ArtboardBackgroundColor,
+  NewLayerKind,
   ColorWheelValues,
   CurveControlPoint,
   GradientMaskParams,
@@ -377,7 +378,7 @@ async function stampBrushMask(
   await bridge.stampBrushMask(layerIdx, cx, cy, radius, softness, erase);
 }
 
-async function addLayer(kind: string, position: number) {
+async function addLayer(kind: NewLayerKind, position: number) {
   await bridge.addLayer(kind);
   // Rust always appends the new layer, then broadcasts the new stack via
   // LayerStackSnapshot. The bridge mutation awaits the snapshot before

@@ -56,7 +56,7 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
         .await
         .expect("open image");
     let adjustment = app
-        .edit(|state| state.add_layer("adjustment"))
+        .edit(|state| state.add_layer(shade_app::editor::NewLayerKind::Adjustment))
         .await
         .expect("add adjustment layer");
 

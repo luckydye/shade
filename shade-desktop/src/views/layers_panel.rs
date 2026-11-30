@@ -2,6 +2,7 @@
 //! `DesktopLayerList`): add, select, rename, reorder by drag, show/hide,
 //! delete, mask rows with thumbnail, invert and remove. The selected layer's
 //! opacity is a row of the inspector (`Inspector::opacity_row`).
+use shade_app::editor::{LayerKind, MaskKind};
 
 use gpui::{
     div, img, prelude::*, px, Context, Entity, FontWeight, MouseButton, ObjectFit,
@@ -109,7 +110,7 @@ impl LayersPanel {
             .expect("renamed layer exists");
         let (name, placeholder) = (
             layer.name.clone().unwrap_or_default(),
-            default_name(&layer.kind),
+            default_name(layer.kind),
         );
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -150,7 +151,7 @@ impl LayersPanel {
         let store = &self.store;
         let movable = !layer.base;
         let collapsed = layer.collapsed;
-        let chevron = (layer.kind == "group").then(|| {
+        let chevron = (layer.kind == LayerKind::Group).then(|| {
             let store = store.clone();
             div()
                 .id(("group-toggle", idx))
@@ -255,7 +256,7 @@ impl LayersPanel {
             )
             .children(chevron)
             .child(name_cell)
-            .when(layer.kind == "text", |row| {
+            .when(layer.kind == LayerKind::Text, |row| {
                 row.child(type_glyph("T", &style))
             })
             .when(movable, |row| {
@@ -304,14 +305,12 @@ impl LayersPanel {
             .mask_params
             .as_ref()
             .expect("masked layer has mask params")
-            .kind
-            .as_str();
+            .kind;
         let label = match kind {
-            "linear" => "Linear Mask",
-            "radial" => "Radial Mask",
-            "brush" => "Brush Mask",
-            "subject" => "Subject Mask",
-            other => panic!("unknown mask kind: {other}"),
+            MaskKind::Linear => "Linear Mask",
+            MaskKind::Radial => "Radial Mask",
+            MaskKind::Brush => "Brush Mask",
+            MaskKind::Subject => "Subject Mask",
         };
         let thumbnail = state
             .layer_tools
@@ -455,7 +454,7 @@ impl Render for LayersPanel {
         // Header of the group the rows walked so far belong to (top to bottom).
         let mut group: Option<&LayerEntryInfo> = None;
         for (idx, layer) in stack.layers.iter().enumerate().rev() {
-            if layer.kind == "group" {
+            if layer.kind == LayerKind::Group {
                 group = Some(layer);
             } else if !layer.grouped {
                 group = None;
@@ -510,7 +509,7 @@ impl Render for LayersPanel {
         // Bottom index of the selected block (a group spans its members).
         let block_start = |idx: usize| {
             let mut start = idx;
-            if stack.layers[idx].kind == "group" {
+            if stack.layers[idx].kind == LayerKind::Group {
                 while start > 0 && stack.layers[start - 1].grouped {
                     start -= 1;
                 }
@@ -522,10 +521,10 @@ impl Render for LayersPanel {
         let can_down =
             selected.is_some_and(|(idx, layer)| layer.grouped || block_start(idx) > 1);
         let groupable = selected
-            .filter(|(_, layer)| !layer.grouped && layer.kind != "group")
+            .filter(|(_, layer)| !layer.grouped && layer.kind != LayerKind::Group)
             .map(|(idx, _)| idx);
         let group_header = selected
-            .filter(|(_, layer)| layer.kind == "group")
+            .filter(|(_, layer)| layer.kind == LayerKind::Group)
             .map(|(idx, _)| idx);
         let add_store = store.clone();
         let delete_store = store.clone();
@@ -625,13 +624,12 @@ impl Render for LayersPanel {
     }
 }
 
-pub fn default_name(kind: &str) -> &'static str {
+pub fn default_name(kind: LayerKind) -> &'static str {
     match kind {
-        "image" => "Image",
-        "adjustment" => "Adjustment",
-        "text" => "Text",
-        "group" => "Group",
-        other => panic!("unknown layer kind: {other}"),
+        LayerKind::Image => "Image",
+        LayerKind::Adjustment => "Adjustment",
+        LayerKind::Text => "Text",
+        LayerKind::Group => "Group",
     }
 }
 
@@ -641,7 +639,7 @@ pub fn display_name(layer: &LayerEntryInfo) -> String {
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .map_or_else(|| default_name(&layer.kind).to_string(), str::to_string)
+        .map_or_else(|| default_name(layer.kind).to_string(), str::to_string)
 }
 
 pub fn type_glyph(glyph: &'static str, style: &Style) -> impl IntoElement {

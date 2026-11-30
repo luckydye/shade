@@ -54,7 +54,7 @@ impl Store {
             .layers
             .iter()
             .rev()
-            .find(|layer| layer.kind == "adjustment")
+            .find(|layer| layer.kind == shade_app::editor::LayerKind::Adjustment)
             .or(stack.layers.last())
             .map(|layer| layer.id);
     }

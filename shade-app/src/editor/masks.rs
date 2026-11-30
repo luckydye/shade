@@ -2,10 +2,18 @@ use super::state::EditorState;
 use serde::{Deserialize, Serialize};
 use shade_lib::document::{Edit, NewMask};
 
+/// The shape of a gradient mask.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GradientKind {
+    Linear,
+    Radial,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct GradientMaskParams {
     pub layer_idx: usize,
-    pub kind: String,
+    pub kind: GradientKind,
     // linear: x1, y1, x2, y2
     pub x1: Option<f32>,
     pub y1: Option<f32>,
@@ -72,19 +80,18 @@ impl EditorState {
         params: GradientMaskParams,
     ) -> Result<(), String> {
         let layer = self.layer_id(params.layer_idx)?;
-        let mask = match params.kind.as_str() {
-            "linear" => NewMask::Linear {
+        let mask = match params.kind {
+            GradientKind::Linear => NewMask::Linear {
                 x1: params.x1.ok_or("linear gradient requires x1")?,
                 y1: params.y1.ok_or("linear gradient requires y1")?,
                 x2: params.x2.ok_or("linear gradient requires x2")?,
                 y2: params.y2.ok_or("linear gradient requires y2")?,
             },
-            "radial" => NewMask::Radial {
+            GradientKind::Radial => NewMask::Radial {
                 cx: params.cx.ok_or("radial gradient requires cx")?,
                 cy: params.cy.ok_or("radial gradient requires cy")?,
                 radius: params.radius.ok_or("radial gradient requires radius")?,
             },
-            other => return Err(format!("unknown gradient kind: {other}")),
         };
         self.edit(Edit::SetMask { layer, mask }).map(drop)
     }

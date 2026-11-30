@@ -135,8 +135,36 @@ export interface MaskParamsInfo {
   radius?: number | null;
 }
 
+/** shade-app `LayerKind`. */
+export type LayerKind = "image" | "adjustment" | "text" | "group";
+
+/** shade-lib `BlendMode`. */
+export type BlendMode =
+  | "Normal"
+  | "Multiply"
+  | "Screen"
+  | "Overlay"
+  | "SoftLight"
+  | "Luminosity";
+
+/** shade-app `AdjustmentKind`: the adjustment an edit sets. */
+export type AdjustmentKind =
+  | "tone"
+  | "color"
+  | "curves"
+  | "ls_curve"
+  | "vignette"
+  | "sharpen"
+  | "grain"
+  | "glow"
+  | "hsl"
+  | "denoise";
+
+/** shade-app `NewLayerKind`: the op a new adjustment layer starts with. */
+export type NewLayerKind = "adjustment" | "curves" | "ls_curve";
+
 export interface LayerInfo {
-  kind: string;
+  kind: LayerKind;
   name?: string | null;
   visible: boolean;
   /** Member of the nearest group header above it. */
@@ -144,7 +172,7 @@ export interface LayerInfo {
   /** Group headers only: folded in the layers panel. */
   collapsed: boolean;
   opacity: number;
-  blend_mode?: string;
+  blend_mode?: BlendMode;
   has_mask?: boolean;
   mask_inverted?: boolean;
   mask_params?: MaskParamsInfo | null;
@@ -454,7 +482,7 @@ export type StampBrushMaskPayload = Record<string, unknown>;
 /** Pure document mutations, applied by the shared Rust editor core
  * (shade-wasm `Mutation`), which also records the undo history. */
 export type EditorMutationRequest =
-  | { type: "add_layer"; kind: string }
+  | { type: "add_layer"; kind: NewLayerKind }
   | { type: "delete_layer"; layer_idx: number }
   | { type: "move_layer"; from_idx: number; to_idx: number }
   | { type: "group_layer"; layer_idx: number }

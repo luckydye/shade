@@ -10,7 +10,7 @@ pub mod presets;
 pub mod state;
 pub mod text_layers;
 
-pub use edit_apply::EditParams;
+pub use edit_apply::{AdjustmentKind, EditParams};
 pub use layers::*;
 pub use masks::*;
 pub use presets::{bundled_preset_json, BUNDLED_PRESETS};

@@ -3,7 +3,7 @@
 //! `apply_edit`. Mirrors the sliders of shade-web's `Inspector.tsx`.
 
 use gpui::SharedString;
-use shade_app::editor::{AdjustmentValues, EditParams};
+use shade_app::editor::{AdjustmentKind, AdjustmentValues, EditParams};
 use shade_lib::curve::{normalize_points, ControlPoint, CurveRange};
 use shade_lib::{ColorParams, ColorWheel, CurveControlPoint, CurveParams, HslParams};
 
@@ -355,7 +355,7 @@ pub fn op_params(
         AdjustmentOp::Tone => {
             let tone = values.tone.unwrap_or_default();
             EditParams {
-                op: "tone".into(),
+                op: AdjustmentKind::Tone,
                 exposure: Some(tone.exposure),
                 contrast: Some(tone.contrast),
                 blacks: Some(tone.blacks),
@@ -369,7 +369,7 @@ pub fn op_params(
         AdjustmentOp::Color => {
             let color = values.color.unwrap_or_default();
             EditParams {
-                op: "color".into(),
+                op: AdjustmentKind::Color,
                 saturation: Some(color.saturation),
                 vibrancy: Some(color.vibrancy),
                 temperature: Some(color.temperature),
@@ -381,28 +381,28 @@ pub fn op_params(
             }
         }
         AdjustmentOp::Glow => EditParams {
-            op: "glow".into(),
+            op: AdjustmentKind::Glow,
             glow_amount: Some(AdjustmentField::Glow.value(values)),
             ..base
         },
         AdjustmentOp::Vignette => EditParams {
-            op: "vignette".into(),
+            op: AdjustmentKind::Vignette,
             vignette_amount: Some(AdjustmentField::Vignette.value(values)),
             ..base
         },
         AdjustmentOp::Sharpen => EditParams {
-            op: "sharpen".into(),
+            op: AdjustmentKind::Sharpen,
             sharpen_amount: Some(AdjustmentField::Sharpen.value(values)),
             ..base
         },
         AdjustmentOp::Grain => EditParams {
-            op: "grain".into(),
+            op: AdjustmentKind::Grain,
             grain_amount: Some(AdjustmentField::Grain.value(values)),
             grain_size: Some(AdjustmentField::GrainSize.value(values)),
             ..base
         },
         AdjustmentOp::Denoise => EditParams {
-            op: "denoise".into(),
+            op: AdjustmentKind::Denoise,
             denoise_luma_strength: Some(AdjustmentField::DenoiseLuma.value(values)),
             denoise_chroma_strength: Some(AdjustmentField::DenoiseChroma.value(values)),
             denoise_mode: Some(values.denoise.as_ref().map_or(0, |d| d.mode.into())),
@@ -413,7 +413,7 @@ pub fn op_params(
             use AdjustmentField::{HslHue, HslLum, HslSat};
             use HslChannel::{Blue, Green, Red};
             EditParams {
-                op: "hsl".into(),
+                op: AdjustmentKind::Hsl,
                 red_hue: hsl(HslHue, Red),
                 red_sat: hsl(HslSat, Red),
                 red_lum: hsl(HslLum, Red),
@@ -513,10 +513,9 @@ impl CurveKind {
         EditParams {
             layer_idx,
             op: match self {
-                CurveKind::Tone => "curves",
-                CurveKind::Ls => "ls_curve",
-            }
-            .into(),
+                CurveKind::Tone => AdjustmentKind::Curves,
+                CurveKind::Ls => AdjustmentKind::LsCurve,
+            },
             curve_points: Some(points),
             ..Default::default()
         }

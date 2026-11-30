@@ -10,6 +10,7 @@
 //!
 //! It floats on the right of the viewport, along the bottom, or fills a window
 //! of its own (see [`InspectorDock`]); the root view owns where it lives.
+use shade_app::editor::LayerKind;
 
 use std::sync::Arc;
 
@@ -753,20 +754,20 @@ impl Render for Inspector {
         });
 
         let body: Vec<AnyElement> = match layer {
-            Some(layer) if layer.kind == "adjustment" => {
+            Some(layer) if layer.kind == LayerKind::Adjustment => {
                 let values = layer
                     .adjustments
                     .as_ref()
                     .expect("adjustment layer has values");
                 self.adjustment_sections(values, state, style, &entity)
             }
-            Some(layer) if layer.kind == "text" => vec![self.section(
+            Some(layer) if layer.kind == LayerKind::Text => vec![self.section(
                 "Text",
                 style,
                 &entity,
                 vec![vec![self.text_editor.clone().into_any_element()]],
             )],
-            Some(layer) if layer.kind == "group" => Vec::new(),
+            Some(layer) if layer.kind == LayerKind::Group => Vec::new(),
             Some(_) => self.image_sections(state, style, &entity),
             None => Vec::new(),
         };
@@ -1117,7 +1118,7 @@ impl Inspector {
         let layer_idx = state.selected_index()?;
         let layer = state
             .layer_info(layer_idx)
-            .filter(|layer| !layer.base && layer.kind != "group")?;
+            .filter(|layer| !layer.base && layer.kind != LayerKind::Group)?;
         let opacity = layer.opacity;
         let down = entity.clone();
         Some(

@@ -1,9 +1,10 @@
 use super::state::EditorState;
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
+pub use shade_lib::document::LayerKind;
 use shade_lib::document::Edit;
 use shade_lib::{
-    AdjustmentOp, ColorParams, CurveParams, DenoiseParams, GlowParams, GrainParams,
+    AdjustmentOp, BlendMode, ColorParams, CurveParams, DenoiseParams, GlowParams, GrainParams,
     HslParams, LayerId, MaskParams, SharpenParams, ToneParams, VignetteParams,
 };
 
@@ -71,12 +72,11 @@ pub struct StepLayerParams {
 }
 impl EditorState {
     /// Add an adjustment layer of `kind` on top; returns its index.
-    pub fn add_layer(&mut self, kind: &str) -> Result<usize, String> {
+    pub fn add_layer(&mut self, kind: NewLayerKind) -> Result<usize, String> {
         let op = match kind {
-            "adjustment" => AdjustmentOp::Tone(ToneParams::NEUTRAL),
-            "curves" => AdjustmentOp::Curves(CurveParams::default()),
-            "ls_curve" => AdjustmentOp::LsCurve(CurveParams::default()),
-            _ => return Err(format!("unknown layer kind: {kind}")),
+            NewLayerKind::Adjustment => AdjustmentOp::Tone(ToneParams::NEUTRAL),
+            NewLayerKind::Curves => AdjustmentOp::Curves(CurveParams::default()),
+            NewLayerKind::LsCurve => AdjustmentOp::LsCurve(CurveParams::default()),
         };
         let id = self.edit(Edit::AddAdjustmentLayer { ops: vec![op] })?;
         Ok(self.layer_index(id.expect("adding a layer creates one")))
@@ -244,9 +244,29 @@ pub struct LayerStackInfo {
     pub can_undo: bool,
     pub can_redo: bool,
 }
+/// A mask's shape in the host protocol.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MaskKind {
+    Linear,
+    Radial,
+    Brush,
+    Subject,
+}
+
+/// The op a new adjustment layer starts with ([`EditorState::add_layer`]).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NewLayerKind {
+    /// Neutral tone.
+    Adjustment,
+    Curves,
+    LsCurve,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MaskParamsInfo {
-    pub kind: String,
+    pub kind: MaskKind,
     // linear
     pub x1: Option<f32>,
     pub y1: Option<f32>,
@@ -261,7 +281,7 @@ impl From<&MaskParams> for MaskParamsInfo {
     fn from(p: &MaskParams) -> Self {
         match p {
             MaskParams::Linear { x1, y1, x2, y2 } => MaskParamsInfo {
-                kind: "linear".into(),
+                kind: MaskKind::Linear,
                 x1: Some(*x1),
                 y1: Some(*y1),
                 x2: Some(*x2),
@@ -271,7 +291,7 @@ impl From<&MaskParams> for MaskParamsInfo {
                 radius: None,
             },
             MaskParams::Radial { cx, cy, radius } => MaskParamsInfo {
-                kind: "radial".into(),
+                kind: MaskKind::Radial,
                 x1: None,
                 y1: None,
                 x2: None,
@@ -281,7 +301,7 @@ impl From<&MaskParams> for MaskParamsInfo {
                 radius: Some(*radius),
             },
             MaskParams::Brush { .. } => MaskParamsInfo {
-                kind: "brush".into(),
+                kind: MaskKind::Brush,
                 x1: None,
                 y1: None,
                 x2: None,
@@ -291,7 +311,7 @@ impl From<&MaskParams> for MaskParamsInfo {
                 radius: None,
             },
             MaskParams::Subject { .. } => MaskParamsInfo {
-                kind: "subject".into(),
+                kind: MaskKind::Subject,
                 x1: None,
                 y1: None,
                 x2: None,
@@ -307,7 +327,7 @@ impl From<&MaskParams> for MaskParamsInfo {
 pub struct LayerEntryInfo {
     /// Stable across edits and saving, unlike the index.
     pub id: LayerId,
-    pub kind: String,
+    pub kind: LayerKind,
     /// The document's base image layer (kind `image`): it cannot be deleted,
     /// moved or grouped. Added image layers are `false`.
     #[serde(default)]
@@ -319,7 +339,7 @@ pub struct LayerEntryInfo {
     /// Group headers only: folded in the layers panel.
     pub collapsed: bool,
     pub opacity: f32,
-    pub blend_mode: String,
+    pub blend_mode: BlendMode,
     pub has_mask: bool,
     #[serde(default)]
     pub mask_inverted: bool,

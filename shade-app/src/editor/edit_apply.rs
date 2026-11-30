@@ -6,10 +6,28 @@ use shade_lib::{
     DenoiseParams, GlowParams, GrainParams, HslParams, SharpenParams, ToneParams, VignetteParams,
 };
 
+/// The adjustment an [`EditParams`] sets. Serialized snake_case (`"tone"`,
+/// `"ls_curve"`, ...).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AdjustmentKind {
+    #[default]
+    Tone,
+    Color,
+    Curves,
+    LsCurve,
+    Vignette,
+    Sharpen,
+    Grain,
+    Glow,
+    Hsl,
+    Denoise,
+}
+
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct EditParams {
     pub layer_idx: usize,
-    pub op: String, // "tone", "curves", "ls_curve", "color", "vignette", "sharpen", "grain"
+    pub op: AdjustmentKind,
     pub exposure: Option<f32>,
     pub contrast: Option<f32>,
     pub blacks: Option<f32>,
@@ -54,8 +72,8 @@ impl EditorState {
         else {
             return Err("target layer is not editable by apply_edit".into());
         };
-        let op = match params.op.as_str() {
-            "tone" => AdjustmentOp::Tone(ToneParams {
+        let op = match params.op {
+            AdjustmentKind::Tone => AdjustmentOp::Tone(ToneParams {
                 exposure: params.exposure.unwrap_or(0.0),
                 contrast: params.contrast.unwrap_or(0.0),
                 blacks: params.blacks.unwrap_or(0.0),
@@ -64,7 +82,7 @@ impl EditorState {
                 shadows: params.shadows.unwrap_or(0.0),
                 gamma: params.gamma.unwrap_or(1.0),
             }),
-            "color" => AdjustmentOp::Color(ColorParams {
+            AdjustmentKind::Color => AdjustmentOp::Color(ColorParams {
                 saturation: params.saturation.unwrap_or(1.0),
                 vibrancy: params.vibrancy.unwrap_or(0.0),
                 temperature: params.temperature.unwrap_or(0.0),
@@ -73,21 +91,21 @@ impl EditorState {
                 gamma: params.color_gamma.unwrap_or_default(),
                 gain: params.color_gain.unwrap_or_default(),
             }),
-            "curves" => AdjustmentOp::Curves(CurveParams {
+            AdjustmentKind::Curves => AdjustmentOp::Curves(CurveParams {
                 control_points: params.curve_points.ok_or("missing curve_points")?,
             }),
-            "ls_curve" => AdjustmentOp::LsCurve(CurveParams {
+            AdjustmentKind::LsCurve => AdjustmentOp::LsCurve(CurveParams {
                 control_points: params.curve_points.ok_or("missing curve_points")?,
             }),
-            "vignette" => AdjustmentOp::Vignette(VignetteParams {
+            AdjustmentKind::Vignette => AdjustmentOp::Vignette(VignetteParams {
                 amount: params.vignette_amount.unwrap_or(0.0),
                 ..Default::default()
             }),
-            "sharpen" => AdjustmentOp::Sharpen(SharpenParams {
+            AdjustmentKind::Sharpen => AdjustmentOp::Sharpen(SharpenParams {
                 amount: params.sharpen_amount.unwrap_or(0.0),
                 threshold: 0.1,
             }),
-            "grain" => {
+            AdjustmentKind::Grain => {
                 let existing = ops
                     .iter()
                     .find_map(|op| match op {
@@ -101,10 +119,10 @@ impl EditorState {
                     ..existing
                 })
             }
-            "glow" => AdjustmentOp::Glow(GlowParams {
+            AdjustmentKind::Glow => AdjustmentOp::Glow(GlowParams {
                 amount: params.glow_amount.unwrap_or(0.0),
             }),
-            "hsl" => AdjustmentOp::Hsl(HslParams {
+            AdjustmentKind::Hsl => AdjustmentOp::Hsl(HslParams {
                 red_hue: params.red_hue.unwrap_or(0.0),
                 red_sat: params.red_sat.unwrap_or(0.0),
                 red_lum: params.red_lum.unwrap_or(0.0),
@@ -115,12 +133,11 @@ impl EditorState {
                 blue_sat: params.blue_sat.unwrap_or(0.0),
                 blue_lum: params.blue_lum.unwrap_or(0.0),
             }),
-            "denoise" => AdjustmentOp::Denoise(DenoiseParams {
+            AdjustmentKind::Denoise => AdjustmentOp::Denoise(DenoiseParams {
                 luma_strength: params.denoise_luma_strength.unwrap_or(0.0),
                 chroma_strength: params.denoise_chroma_strength.unwrap_or(0.0),
                 mode: DenoiseMode::try_from(params.denoise_mode.unwrap_or(0))?,
             }),
-            _ => return Err(format!("unknown op: {}", params.op)),
         };
         self.edit(Edit::SetAdjustment { layer, op }).map(drop)
     }

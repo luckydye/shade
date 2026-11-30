@@ -270,7 +270,7 @@ pub fn snap_move(
         .iter()
         .enumerate()
         .filter(|(idx, layer)| {
-            *idx != layer_idx && layer.visible && layer.kind == "image"
+            *idx != layer_idx && layer.visible && layer.kind == shade_app::editor::LayerKind::Image
         })
         .map(|(idx, layer)| {
             let t = layer

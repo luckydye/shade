@@ -1517,7 +1517,7 @@ impl Store {
         let layers = &self.stack.as_ref()?.layers;
         let idx = self
             .selected_index()
-            .filter(|&idx| layers.get(idx).is_some_and(|layer| layer.kind == "image"))
+            .filter(|&idx| layers.get(idx).is_some_and(|layer| layer.kind == shade_app::editor::LayerKind::Image))
             .or_else(|| layers.iter().position(|layer| layer.base))?;
         let transform = match &layers[idx].transform {
             Some(t) => ImageTransform {

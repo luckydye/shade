@@ -14,7 +14,8 @@ use image::{Frame, RgbaImage};
 use shade_app::editor::{
     AddFontParams, AddTextLayerParams, CreateBrushMaskParams, DeleteLayerParams,
     FontInfo, GetMaskThumbnailParams, GradientMaskParams, GroupCollapsedParams,
-    GroupLayerParams, LayerOpacityParams, LayerVisibility, MaskParamsInfo,
+    GradientKind, GroupLayerParams, LayerKind, LayerOpacityParams, LayerVisibility, MaskKind,
+    MaskParamsInfo, NewLayerKind,
     MoveLayerParams, RemoveMaskParams, RenameLayerParams, SetMaskInvertedParams,
     SetTextTransformParams, StampBrushMaskParams, StepLayerParams, TextLayerValues,
     TransferMaskParams, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
@@ -52,26 +53,29 @@ pub enum GradientShape {
 impl GradientShape {
     pub fn from_info(info: &MaskParamsInfo) -> Option<Self> {
         let field = |v: Option<f32>| v.expect("gradient mask params are complete");
-        match info.kind.as_str() {
-            "linear" => Some(Self::Linear {
+        match info.kind {
+            MaskKind::Linear => Some(Self::Linear {
                 x1: field(info.x1),
                 y1: field(info.y1),
                 x2: field(info.x2),
                 y2: field(info.y2),
             }),
-            "radial" => Some(Self::Radial {
+            MaskKind::Radial => Some(Self::Radial {
                 cx: field(info.cx),
                 cy: field(info.cy),
                 radius: field(info.radius),
             }),
-            _ => None,
+            MaskKind::Brush | MaskKind::Subject => None,
         }
     }
 
     pub fn params(self, layer_idx: usize) -> GradientMaskParams {
         let mut params = GradientMaskParams {
             layer_idx,
-            kind: String::new(),
+            kind: match self {
+                Self::Linear { .. } => GradientKind::Linear,
+                Self::Radial { .. } => GradientKind::Radial,
+            },
             x1: None,
             y1: None,
             x2: None,
@@ -82,12 +86,10 @@ impl GradientShape {
         };
         match self {
             Self::Linear { x1, y1, x2, y2 } => {
-                params.kind = "linear".into();
                 (params.x1, params.y1, params.x2, params.y2) =
                     (Some(x1), Some(y1), Some(x2), Some(y2));
             }
             Self::Radial { cx, cy, radius } => {
-                params.kind = "radial".into();
                 (params.cx, params.cy, params.radius) =
                     (Some(cx), Some(cy), Some(radius));
             }
@@ -98,7 +100,10 @@ impl GradientShape {
     pub fn info(self) -> MaskParamsInfo {
         let p = self.params(0);
         MaskParamsInfo {
-            kind: p.kind,
+            kind: match p.kind {
+                GradientKind::Linear => MaskKind::Linear,
+                GradientKind::Radial => MaskKind::Radial,
+            },
             x1: p.x1,
             y1: p.y1,
             x2: p.x2,
@@ -346,7 +351,7 @@ impl Store {
         let image = self
             .layer_index(id)
             .and_then(|idx| self.layer_info(idx))
-            .is_some_and(|layer| layer.kind == "image");
+            .is_some_and(|layer| layer.kind == LayerKind::Image);
         if self.canvas.tool == Tool::Subject {
             // Keep picking, but start from clicks on the newly selected layer.
             self.core.app.subject.reset_points();
@@ -363,14 +368,14 @@ impl Store {
             .layer_index(id)
             .and_then(|idx| self.layer_info(idx))
             .and_then(|l| l.mask_params.as_ref())
-            .map(|p| p.kind.as_str());
-        if kind == Some("subject") {
+            .map(|p| p.kind);
+        if kind == Some(MaskKind::Subject) {
             // Continue refining this subject mask with clicks.
             self.set_tool(Tool::Subject, cx);
             return;
         }
         self.put_tool(match kind {
-            Some("brush") => Tool::Brush,
+            Some(MaskKind::Brush) => Tool::Brush,
             Some(_) => Tool::Gradient,
             None => Tool::Select,
         });
@@ -381,7 +386,7 @@ impl Store {
         self.queue_then(
             |app| async move {
                 app.edit(|st| {
-                    let idx = st.add_layer("adjustment")?;
+                    let idx = st.add_layer(NewLayerKind::Adjustment)?;
                     Ok(st.doc.layer_id(idx).expect("the added layer exists"))
                 })
                 .await
@@ -447,7 +452,7 @@ impl Store {
         );
         if self
             .layer_info(layer_idx)
-            .is_some_and(|l| l.kind == "group")
+            .is_some_and(|l| l.kind == LayerKind::Group)
         {
             // A group takes its members along; the next snapshot shows the result.
             self.selected_layer = None;
@@ -918,7 +923,7 @@ impl Store {
         let brush_mask = self
             .layer_info(idx)
             .and_then(|l| l.mask_params.as_ref())
-            .is_some_and(|p| p.kind == "brush");
+            .is_some_and(|p| p.kind == MaskKind::Brush);
         self.canvas.tool == Tool::Brush || (self.layer_tools.mask_selected && brush_mask)
     }
 
@@ -935,7 +940,7 @@ impl Store {
         let has_brush_mask = self
             .layer_info(layer_idx)
             .and_then(|l| l.mask_params.as_ref())
-            .is_some_and(|p| p.kind == "brush");
+            .is_some_and(|p| p.kind == MaskKind::Brush);
         if !has_brush_mask {
             // Queued ahead of the stroke's stamps; committed with the stroke
             // in `end_stroke`.
@@ -946,7 +951,7 @@ impl Store {
             let layer = self.layer_info_mut(layer_idx);
             layer.has_mask = true;
             layer.mask_params = Some(MaskParamsInfo {
-                kind: "brush".into(),
+                kind: MaskKind::Brush,
                 x1: None,
                 y1: None,
                 x2: None,
@@ -1170,7 +1175,7 @@ impl Store {
     pub fn selected_image_layer(&self) -> Option<usize> {
         let idx = self.selected_index()?;
         self.layer_info(idx)
-            .is_some_and(|layer| layer.kind == "image")
+            .is_some_and(|layer| layer.kind == LayerKind::Image)
             .then_some(idx)
     }
 

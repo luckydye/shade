@@ -17,6 +17,7 @@ import type {
   LibraryImage,
   LibraryImageListing,
   MediaLibrary,
+  NewLayerKind,
   MediaRatingParams,
   OpenImageInfo,
   PresetInfo,
@@ -262,7 +263,7 @@ export async function replaceStack(layersJson: string): Promise<void> {
   return;
 }
 
-export async function addLayer(kind: string): Promise<number> {
+export async function addLayer(kind: NewLayerKind): Promise<number> {
   await sendMutation({ type: "add_layer", kind });
   // New layer is always appended; the LayerStackSnapshot will surface the
   // exact index. Callers should use `state.layers.length - 1` after the

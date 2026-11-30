@@ -8,7 +8,7 @@
 //! viewport) are parsed into a [`UiRequest`] the host answers.
 
 use crate::editor::{
-    adjustment_values, CreateBrushMaskParams, DeleteLayerParams, EditParams,
+    adjustment_values, CreateBrushMaskParams, DeleteLayerParams, EditParams, GradientKind,
     GradientMaskParams, LayerOpacityParams, LayerVisibility, MoveLayerParams,
     RemoveMaskParams, RenameLayerParams, SetFrameParams, StampBrushMaskParams,
 };
@@ -225,6 +225,13 @@ pub fn optional_string(args: &Args, key: &str) -> Result<Option<String>, String>
 
 pub fn string(args: &Args, key: &str) -> Result<String, String> {
     optional_string(args, key)?.ok_or_else(|| format!("{key} must be a non-empty string"))
+}
+
+/// Argument `key`, a string naming a variant of `T` (its serde name).
+pub fn variant<T: serde::de::DeserializeOwned>(args: &Args, key: &str) -> Result<T, String> {
+    let name = string(args, key)?;
+    serde_json::from_value(Value::String(name.clone()))
+        .map_err(|_| format!("{key} has no value {name:?}"))
 }
 
 pub fn index(args: &Args, key: &str) -> Result<usize, String> {
@@ -448,14 +455,14 @@ impl App {
                 }))
             }
             "add_layer" => {
-                let kind = string(&args, "kind")?;
+                let kind = variant(&args, "kind")?;
                 let position = args
                     .contains_key("position")
                     .then(|| index(&args, "position"))
                     .transpose()?;
                 let layer_index = self
                     .edit(|st| {
-                        let added = st.add_layer(&kind)?;
+                        let added = st.add_layer(kind)?;
                         let Some(position) = position else {
                             return Ok(added);
                         };
@@ -575,7 +582,7 @@ impl App {
                 let gradient = match kind.as_str() {
                     "linear" => Some(GradientMaskParams {
                         layer_idx,
-                        kind: kind.clone(),
+                        kind: GradientKind::Linear,
                         x1: coordinate("x1")?,
                         y1: coordinate("y1")?,
                         x2: coordinate("x2")?,
@@ -586,7 +593,7 @@ impl App {
                     }),
                     "radial" => Some(GradientMaskParams {
                         layer_idx,
-                        kind: kind.clone(),
+                        kind: GradientKind::Radial,
                         x1: None,
                         y1: None,
                         x2: None,
