@@ -25,11 +25,6 @@ tests only when the user asks.
 
 Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
-### Dependencies and portability
-- [ ] `gpu` feature: `Document` without wgpu (server, CLI, wasm without GPU)
-- [ ] Narrow or optional `image` (mask PNGs) and `cosmic-text` (text layout)
-- [ ] Helpers to build a `FloatImage` from 8-bit sRGB / BGRA input
-
 ### Host integration
 - [ ] Reusable render worker (`Renderer` is not `Sync`; shade-app, shade-wasm and shade-cli each have their own)
 
@@ -40,6 +35,7 @@ Only track embedding work here; unrelated bugs found along the way go elsewhere.
 
 ## Done
 
+- [x] `gpu` feature (default): the `Renderer`, wgpu, bytemuck and futures-channel. Without it shade-lib is the document, saved formats and text layout (`cargo check -p shade-lib --no-default-features`); shade-io and the GPUI crates use it that way, so image decoding builds without wgpu. `image` is narrowed to PNG (mask PNGs); `cosmic-text` stays, since text layers are part of documents, but drops the unused `swash`. `FloatImage::from_srgb8_rgba` / `from_srgb8_bgra` take 8-bit input (`814fec9`)
 - [x] Versioned saves: `EditData` carries `version` 1, `Preset` moves to 2. Saves without a version (including bare layer arrays) and version 1 presets are migrated on the JSON in `document/migrate.rs` before strict parsing; the `serde(default)` shims for old saves are gone. `EditData::parse` / `Preset::parse` read saved edits. Fixtures of each older shape, plus the two presets bundled with the web build, load in `tests/saved_formats.rs` (`d1a48fb`)
 - [x] f32 working textures: unedited sRGB renders bit-exact (was up to 3 codes off), the HDR fixture within one code (was 8); text layer and host output textures stay `Rgba16Float`. About twice the GPU time: a 2560x1600 preview takes 4.6 ms instead of 2.3 ms. Uploads and readbacks go in 64 MiB row bands, so exports of any size fit wgpu's buffer limits, and the renderer's own device requests the adapter's limits instead of the 8192 px default (`b66243a`)
 - [x] GPUI selects layers by `LayerId`: the selection and the edited text layer are ids, resolved against the current stack, so they survive moves and deletes; adding, grouping and the text tool select the new layer by the id the editor returns (`f531bf2`)
