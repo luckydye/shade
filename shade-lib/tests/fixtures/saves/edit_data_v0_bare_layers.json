@@ -1,0 +1,39 @@
+[
+  {
+    "layer": {
+      "Adjustment": {
+        "ops": [
+          {
+            "Tone": {
+              "exposure": 0.5,
+              "contrast": 0.1,
+              "blacks": 0.0,
+              "whites": 0.0,
+              "highlights": 0.0,
+              "shadows": 0.0,
+              "gamma": 1.0
+            }
+          },
+          {
+            "Color": {
+              "saturation": 1.1,
+              "vibrancy": 0.2,
+              "temperature": 0.05,
+              "tint": 0.0
+            }
+          },
+          {
+            "Curves": {
+              "control_points": null
+            }
+          }
+        ]
+      }
+    },
+    "precision": "Half",
+    "blend_mode": "Normal",
+    "opacity": 1.0,
+    "mask": null,
+    "visible": true
+  }
+]

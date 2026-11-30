@@ -228,7 +228,7 @@ impl EditorState {
     }
 
     pub fn replace_stack(&mut self, layers_json: &str) -> Result<Vec<String>, String> {
-        let data = serde_json::from_str(layers_json).map_err(|e| e.to_string())?;
+        let data = shade_lib::document::EditData::parse(layers_json).map_err(|e| e.to_string())?;
         self.replace_document(data)
     }
 }

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.08,
+                "contrast": 0.12,
+                "blacks": -0.03,
+                "whites": 0.04,
+                "highlights": -0.08,
+                "shadows": 0.06,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Color": {
+                "saturation": 0.04,
+                "vibrancy": 0.12,
+                "temperature": 0.08,
+                "tint": 0.01,
+                "lift": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gamma": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gain": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 }
+              }
+            },
+            {
+              "Vignette": {
+                "amount": 0.08,
+                "midpoint": 0.5,
+                "feather": 0.24,
+                "roundness": 1.0
+              }
+            }
+          ]
+        }
+      },
+      "name": "Clean Warm",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    }
+  ],
+  "mask_params": {},
+  "fonts": {}
+}

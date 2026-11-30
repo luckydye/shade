@@ -19,9 +19,11 @@
 
 mod data;
 mod history;
+mod migrate;
 
 pub use data::{EditData, MaskRestoreError, Preset};
 pub use history::{HISTORY_LIMIT, HISTORY_MERGE_MS};
+pub use migrate::{EDIT_DATA_VERSION, PRESET_VERSION};
 
 use crate::{
     AdjustmentOp, AffineTransform, BlendMode, FontId, Frame, Layer, LayerEntry, LayerId,
@@ -169,6 +171,8 @@ pub enum DocumentError {
     /// Masks that could not be restored while loading.
     Masks(Vec<MaskRestoreError>),
     PresetVersion(u32),
+    /// Edits saved by a newer build, in a version this one does not know.
+    EditDataVersion(u32),
     Json(String),
 }
 
@@ -198,6 +202,9 @@ impl fmt::Display for DocumentError {
             }
             DocumentError::PresetVersion(version) => {
                 write!(f, "unsupported preset version: {version}")
+            }
+            DocumentError::EditDataVersion(version) => {
+                write!(f, "unsupported edit data version: {version}")
             }
             DocumentError::Json(error) => write!(f, "invalid JSON: {error}"),
         }

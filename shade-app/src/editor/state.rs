@@ -36,21 +36,9 @@ pub fn texture_id_for_fingerprint(
         .ok_or_else(|| format!("invalid file hash: {fingerprint}"))?;
     u64::from_str_radix(prefix, 16).map_err(|e| e.to_string())
 }
-/// Parse a persisted `layers_json` column.
-///
-/// @deprecated Bare `Vec<LayerEntry>` rows predate `EditData` and are still
-/// accepted so old databases keep loading.
+/// Parse a persisted `layers_json` column, migrating older saves.
 pub fn parse_layer_data(json: &str) -> Result<EditData, String> {
-    let error = match serde_json::from_str::<EditData>(json) {
-        Ok(data) => return Ok(data),
-        Err(error) => error,
-    };
-    if !json.trim_start().starts_with('[') {
-        return Err(error.to_string());
-    }
-    let layers: Vec<shade_lib::LayerEntry> =
-        serde_json::from_str(json).map_err(|e| e.to_string())?;
-    Ok(EditData::from_layers(layers))
+    EditData::parse(json).map_err(|e| e.to_string())
 }
 /// Fail with the mask errors of a document load; called once the rest of the
 /// load is committed, so it surfaces loudly.

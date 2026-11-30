@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.866,
+                "contrast": -0.158,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 0.505
+              }
+            }
+          ]
+        }
+      },
+      "name": null,
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    },
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.0,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Curves": {
+                "control_points": [
+                  {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 64.0,
+                    "y": 0.2509804
+                  },
+                  {
+                    "x": 127.0,
+                    "y": 0.4777018
+                  },
+                  {
+                    "x": 193.0,
+                    "y": 0.7415093
+                  },
+                  {
+                    "x": 232.0,
+                    "y": 0.77615017
+                  },
+                  {
+                    "x": 255.0,
+                    "y": 1.0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "name": "Highlights",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    },
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.0,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Hsl": {
+                "red_hue": -0.03888889,
+                "red_sat": -0.026496405,
+                "red_lum": 0.0,
+                "green_hue": 0.13333334,
+                "green_sat": -0.0015665287,
+                "green_lum": -0.09,
+                "blue_hue": 0.0,
+                "blue_sat": 0.0,
+                "blue_lum": 0.0
+              }
+            }
+          ]
+        }
+      },
+      "name": "HSL",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    },
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.0,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Curves": {
+                "control_points": [
+                  {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 66.0,
+                    "y": 0.22759332
+                  },
+                  {
+                    "x": 128.0,
+                    "y": 0.5019608
+                  },
+                  {
+                    "x": 195.0,
+                    "y": 0.7839084
+                  },
+                  {
+                    "x": 255.0,
+                    "y": 1.0
+                  }
+                ]
+              }
+            },
+            {
+              "LsCurve": {
+                "control_points": [
+                  {
+                    "x": 0.0,
+                    "y": 0.32389322
+                  },
+                  {
+                    "x": 95.0,
+                    "y": 0.9824219
+                  },
+                  {
+                    "x": 128.0,
+                    "y": 1.0
+                  },
+                  {
+                    "x": 168.0,
+                    "y": 0.99799263
+                  },
+                  {
+                    "x": 255.0,
+                    "y": 0.3343099
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "name": "Contrast",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    },
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.658,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Color": {
+                "saturation": 1.0,
+                "vibrancy": 0.0,
+                "temperature": 0.13,
+                "tint": 0.0,
+                "lift": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gamma": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gain": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 }
+              }
+            },
+            {
+              "Curves": {
+                "control_points": [
+                  {
+                    "x": 0.0,
+                    "y": 0.0
+                  },
+                  {
+                    "x": 60.0,
+                    "y": 0.19140625
+                  },
+                  {
+                    "x": 112.0,
+                    "y": 0.40033638
+                  },
+                  {
+                    "x": 194.0,
+                    "y": 0.75981987
+                  },
+                  {
+                    "x": 255.0,
+                    "y": 1.0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "name": null,
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    },
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": 0.0,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "Grain": {
+                "amount": 0.21,
+                "size": 4.4,
+                "roughness": 0.5,
+                "seed": 0.0
+              }
+            },
+            {
+              "Sharpen": {
+                "amount": 0.0,
+                "threshold": 0.1
+              }
+            },
+            {
+              "Vignette": {
+                "amount": 0.04,
+                "midpoint": 0.5,
+                "feather": 0.2,
+                "roundness": 1.0
+              }
+            }
+          ]
+        }
+      },
+      "name": null,
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    }
+  ],
+  "mask_params": {},
+  "fonts": {}
+}

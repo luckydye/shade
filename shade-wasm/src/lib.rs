@@ -137,7 +137,7 @@ fn apply_mutation(st: &mut EditorState, mutation: Mutation) -> Result<Vec<String
             st.apply_preset(preset).map(|e| mask_errors = e)
         }
         Mutation::LoadEditVersion { json } => st
-            .replace_document(serde_json::from_str(&json).map_err(|e| e.to_string())?)
+            .replace_document(EditData::parse(&json).map_err(|e| e.to_string())?)
             .map(|e| mask_errors = e),
         Mutation::Undo => {
             st.doc.undo();
@@ -249,7 +249,7 @@ pub fn parse_preset_json(json: &str) -> Result<String, JsValue> {
 /// Preset JSON holding the edits of a persisted edit version (snapshot).
 #[wasm_bindgen]
 pub fn edit_version_preset_json(json: &str) -> Result<String, JsValue> {
-    let data: EditData = serde_json::from_str(json).map_err(js_err)?;
+    let data = EditData::parse(json).map_err(js_err)?;
     serde_json::to_string(&Preset::from_edit_data(data)).map_err(js_err)
 }
 

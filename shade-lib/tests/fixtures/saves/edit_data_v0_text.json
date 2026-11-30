@@ -1,0 +1,49 @@
+{
+  "layers": [
+    {
+      "layer": {
+        "Text": {
+          "content": {
+            "text": "Hello"
+          },
+          "style": {
+            "font_id": 5000,
+            "size_px": 24.0,
+            "line_height": 1.2,
+            "letter_spacing": 0.0,
+            "weight": 400,
+            "italic": false,
+            "color": [1.0, 1.0, 1.0, 1.0]
+          },
+          "transform": {
+            "tx": 10.0,
+            "ty": 20.0,
+            "scale_x": 1.0,
+            "scale_y": 1.0,
+            "rotation": 0.0
+          }
+        }
+      },
+      "name": null,
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": null,
+      "visible": true
+    }
+  ],
+  "mask_params": {},
+  "fonts": {
+    "5000": {
+      "family": "Uploaded",
+      "blob": "Zm9udC1ieXRlcw==",
+      "blob_hash": 42
+    }
+  },
+  "frame": {
+    "x": 4.0,
+    "y": 4.0,
+    "width": 56.0,
+    "height": 40.0
+  }
+}

@@ -306,6 +306,7 @@ shade_lib::document::Document::with_base_image fn {"inputs":[["base",{"resolved_
 shade_lib::document::DocumentError enum
 shade_lib::document::DocumentError::AlreadyGrouped variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::LayerId","args":null}}]},"discriminant":null}
 shade_lib::document::DocumentError::BaseImageInEdits variant {"kind":"plain","discriminant":null}
+shade_lib::document::DocumentError::EditDataVersion variant {"kind":{"tuple":[{"primitive":"u32"}]},"discriminant":null}
 shade_lib::document::DocumentError::EmptyCanvas variant {"kind":"plain","discriminant":null}
 shade_lib::document::DocumentError::Json variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
 shade_lib::document::DocumentError::MaskSize variant {"kind":{"struct":{"fields":[{"primitive":"u32"},{"primitive":"u32"}],"has_stripped_fields":false}},"discriminant":null}
@@ -366,6 +367,8 @@ shade_lib::document::data::EditData::image_transform field {"resolved_path":{"pa
 shade_lib::document::data::EditData::layers field {"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::LayerEntry","args":null}}}],"constraints":[]}}}}
 shade_lib::document::data::EditData::mask_assets field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::MaskId","args":null}}},{"type":{"resolved_path":{"path":"String","args":null}}}],"constraints":[]}}}}
 shade_lib::document::data::EditData::mask_params field {"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::MaskId","args":null}}},{"type":{"resolved_path":{"path":"crate::MaskParams","args":null}}}],"constraints":[]}}}}
+shade_lib::document::data::EditData::parse fn {"inputs":[["json",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"primitive":"str"}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"DocumentError","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::document::data::EditData::version field {"primitive":"u32"}
 shade_lib::document::data::MaskRestoreError struct
 shade_lib::document::data::MaskRestoreError::error field {"resolved_path":{"path":"crate::Error","args":null}}
 shade_lib::document::data::MaskRestoreError::layer field {"resolved_path":{"path":"crate::LayerId","args":null}}
@@ -379,6 +382,8 @@ shade_lib::document::data::Preset::to_edit_data fn {"inputs":[["self",{"borrowed
 shade_lib::document::data::Preset::version field {"primitive":"u32"}
 shade_lib::document::history::HISTORY_LIMIT constant
 shade_lib::document::history::HISTORY_MERGE_MS constant
+shade_lib::document::migrate::EDIT_DATA_VERSION constant
+shade_lib::document::migrate::PRESET_VERSION constant
 shade_lib::error module
 shade_lib::error::Error enum
 shade_lib::error::Error::Font variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}

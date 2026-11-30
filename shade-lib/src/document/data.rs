@@ -1,6 +1,7 @@
 //! The saved forms of a document's edits: [`EditData`] (an edit version or
 //! snapshot) and [`Preset`] (a portable look).
 
+use super::migrate::{migrate_edit_data, migrate_preset, EDIT_DATA_VERSION, PRESET_VERSION};
 use super::DocumentError;
 use crate::{
     AffineTransform, Error, FontEntry, FontId, Frame, Layer, LayerEntry, LayerId, LayerStack,
@@ -12,27 +13,26 @@ use std::fmt;
 
 /// A document's edits: every layer but the base image (which reloads from its
 /// own source), with what the layers need to render.
+///
+/// Read saved edits with [`EditData::parse`], which migrates older versions;
+/// deserializing directly accepts only the current one.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct EditData {
+    /// Format version, [`EDIT_DATA_VERSION`] when written by this build.
+    pub version: u32,
     /// The layers above the base image, bottom first.
     pub layers: Vec<LayerEntry>,
     /// How each mask in `layers` was made; masks are rebuilt from these.
-    #[serde(default)]
     pub mask_params: HashMap<MaskId, MaskParams>,
-    /// Fonts referenced by text layers, by their original FontId. Defaulted
-    /// for back-compat with snapshots saved before text layers existed.
-    #[serde(default)]
+    /// Fonts referenced by text layers, by their original FontId.
     pub fonts: HashMap<FontId, FontEntry>,
     /// Document output frame (crop / expanded canvas). The image layer is
     /// excluded from persisted layers, so the frame and the image transform are
     /// stored alongside and reapplied on load.
-    #[serde(default)]
     pub frame: Option<Frame>,
     /// Fill behind all layers; `None` is transparent.
-    #[serde(default)]
     pub background_color: Option<[f32; 4]>,
     /// Transform of the base image layer.
-    #[serde(default)]
     pub image_transform: Option<AffineTransform>,
     /// Stored rows only: brush/subject mask PNGs moved to edit assets, by mask
     /// id. Their `mask_params` pixels are empty until loaded back.
@@ -45,9 +45,17 @@ pub struct EditData {
 }
 
 impl EditData {
+    /// Parse saved edits of any version, migrating older ones.
+    pub fn parse(json: &str) -> Result<Self, DocumentError> {
+        let value = serde_json::from_str(json).map_err(|e| DocumentError::Json(e.to_string()))?;
+        serde_json::from_value(migrate_edit_data(value)?)
+            .map_err(|e| DocumentError::Json(e.to_string()))
+    }
+
     /// Edits without layers.
     pub fn from_layers(layers: Vec<LayerEntry>) -> Self {
         Self {
+            version: EDIT_DATA_VERSION,
             layers,
             mask_params: HashMap::new(),
             fonts: HashMap::new(),
@@ -118,24 +126,23 @@ impl fmt::Display for MaskRestoreError {
 }
 
 /// A portable look: the edit layers of a document without its pictures.
+/// Read saved presets with [`Preset::parse`], which migrates older versions.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Preset {
+    /// Format version, [`PRESET_VERSION`] when written by this build.
     pub version: u32,
     pub layers: Vec<LayerEntry>,
-    #[serde(default)]
     pub mask_params: HashMap<MaskId, MaskParams>,
-    #[serde(default)]
     pub fonts: HashMap<FontId, FontEntry>,
 }
 
 impl Preset {
-    /// Parse preset JSON. Image layers are dropped.
+    /// Parse a saved preset of any version, migrating older ones. Image
+    /// layers are dropped.
     pub fn parse(json: &str) -> Result<Self, DocumentError> {
-        let mut preset: Preset =
-            serde_json::from_str(json).map_err(|e| DocumentError::Json(e.to_string()))?;
-        if preset.version != 1 {
-            return Err(DocumentError::PresetVersion(preset.version));
-        }
+        let value = serde_json::from_str(json).map_err(|e| DocumentError::Json(e.to_string()))?;
+        let mut preset: Preset = serde_json::from_value(migrate_preset(value)?)
+            .map_err(|e| DocumentError::Json(e.to_string()))?;
         strip_image_layers(&mut preset.layers, &mut preset.mask_params);
         Ok(preset)
     }
@@ -145,7 +152,7 @@ impl Preset {
     pub fn from_edit_data(mut data: EditData) -> Self {
         strip_image_layers(&mut data.layers, &mut data.mask_params);
         Preset {
-            version: 1,
+            version: PRESET_VERSION,
             layers: data.layers,
             mask_params: data.mask_params,
             fonts: data.fonts,

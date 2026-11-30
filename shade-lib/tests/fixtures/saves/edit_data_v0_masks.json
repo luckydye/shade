@@ -1,0 +1,42 @@
+{
+  "layers": [
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Tone": {
+                "exposure": -0.7,
+                "contrast": 0.0,
+                "blacks": 0.0,
+                "whites": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0,
+                "gamma": 1.0
+              }
+            },
+            {
+              "LsCurve": {}
+            }
+          ]
+        }
+      },
+      "name": "Sky",
+      "precision": "Half",
+      "blend_mode": "Multiply",
+      "opacity": 0.8,
+      "mask": 3,
+      "visible": true
+    }
+  ],
+  "mask_params": {
+    "3": {
+      "Linear": {
+        "x1": 0.0,
+        "y1": 0.0,
+        "x2": 0.0,
+        "y2": 32.0
+      }
+    }
+  }
+}

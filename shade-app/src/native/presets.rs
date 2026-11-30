@@ -105,7 +105,7 @@ impl App {
         Ok(user_preset_info(name, file_created_at_millis(&path)))
     }
     pub fn save_preset_from_json(&self, name: &str, json: &str) -> Result<(), String> {
-        let _file: Preset = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        Preset::parse(json).map_err(|e| e.to_string())?;
         self.write_preset_json(name, json)?;
         self.emit(AppEvent::PresetListChanged);
         Ok(())

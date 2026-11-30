@@ -93,9 +93,7 @@ pub struct TextStyle {
     /// Maximum line width in canvas pixels; `None` disables wrapping.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_width: Option<f32>,
-    #[serde(default)]
     pub align: TextAlign,
-    #[serde(default)]
     pub anchor: TextAnchor,
     /// OpenType weight (100..=900). 400 = regular, 700 = bold.
     pub weight: u16,
@@ -182,10 +180,8 @@ impl<'de> Deserialize<'de> for FontEntry {
         #[derive(Deserialize)]
         struct Raw {
             family: String,
-            #[serde(default)]
             blob: String,
             blob_hash: FontBlobHash,
-            #[serde(default)]
             system: bool,
         }
         let r = Raw::deserialize(d)?;

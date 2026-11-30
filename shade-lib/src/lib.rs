@@ -179,16 +179,11 @@ pub struct ColorParams {
     pub vibrancy: f32,
     pub temperature: f32,
     pub tint: f32,
-    // @deprecated `serde(default)`: edits saved before the color wheels have no
-    // `lift` / `gamma` / `gain` and load with neutral wheels.
     /// Shadows wheel.
-    #[serde(default)]
     pub lift: ColorWheel,
     /// Midtones wheel.
-    #[serde(default)]
     pub gamma: ColorWheel,
     /// Highlights wheel.
-    #[serde(default)]
     pub gain: ColorWheel,
 }
 
@@ -311,17 +306,7 @@ pub use curve::CurveRange;
 /// implied, so no points is the identity curve.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CurveParams {
-    // @deprecated `deserialize_with`: curves saved without control points
-    // (`null`, lookup table only) load as the identity curve.
-    #[serde(default, deserialize_with = "deserialize_control_points")]
     pub control_points: Vec<CurveControlPoint>,
-}
-
-/// @deprecated Reads `null` control points of curves saved as lookup tables only.
-fn deserialize_control_points<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<CurveControlPoint>, D::Error> {
-    Ok(Option::<Vec<CurveControlPoint>>::deserialize(d)?.unwrap_or_default())
 }
 
 impl CurveParams {
@@ -812,12 +797,10 @@ pub struct LayerId(pub u64);
 /// A layer entry in the edit graph with compositing metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerEntry {
-    // @deprecated `serde(default)`: layers saved before layer ids load with id
-    // 0 and get a fresh one from `LayerStack::assign_layer_ids`.
-    #[serde(default)]
+    /// Stable id; 0 (old saves) gets a fresh one from
+    /// `LayerStack::assign_layer_ids`.
     pub id: LayerId,
     pub layer: Layer,
-    #[serde(default)]
     pub name: Option<String>,
     pub precision: LayerPrecision,
     pub blend_mode: BlendMode,
@@ -825,12 +808,9 @@ pub struct LayerEntry {
     pub mask: Option<MaskId>,
     /// Invert the effective mask: sample `1 - mask` when compositing. Lives on
     /// the layer, so replacing the mask content keeps the inversion.
-    #[serde(default)]
     pub mask_inverted: bool,
     pub visible: bool,
-    /// Member of the nearest [`Layer::Group`] above it. `serde(default)`:
-    /// documents saved before layer groups have no groups.
-    #[serde(default)]
+    /// Member of the nearest [`Layer::Group`] above it.
     pub grouped: bool,
 }
 
@@ -892,15 +872,11 @@ pub struct LayerStack {
     /// `None` means the full source image.
     pub(crate) frame: Option<Frame>,
     /// UI-space encoded sRGB RGBA fill behind all layers. `None` is transparent.
-    #[serde(default)]
     pub(crate) background_color: Option<ArtboardBackgroundColor>,
     pub(crate) generation: u64,
-    /// Fonts referenced by `Layer::Text` entries. Defaulted for backward
-    /// compatibility with documents serialized before text layers existed.
-    #[serde(default)]
+    /// Fonts referenced by `Layer::Text` entries.
     pub(crate) fonts: HashMap<FontId, FontEntry>,
     /// The last [`LayerId`] handed out.
-    #[serde(default)]
     next_layer_id: u64,
 }
 
@@ -2109,21 +2085,6 @@ mod tests {
             other => panic!("expected text layer, got {other:?}"),
         }
         assert_eq!(back.fonts[&font_id].blob.as_slice(), b"abc");
-    }
-
-    #[test]
-    fn layer_stack_deserializes_from_legacy_json_without_fonts() {
-        // Documents serialized before text layers had no `fonts` field; the
-        // `#[serde(default)]` attribute must absorb its absence.
-        let legacy = r#"{
-            "layers": [],
-            "masks": {},
-            "mask_params": {},
-            "next_mask_id": 0,
-            "generation": 0
-        }"#;
-        let stack: LayerStack = serde_json::from_str(legacy).unwrap();
-        assert!(stack.fonts.is_empty());
     }
 
     #[test]

@@ -1,0 +1,65 @@
+{
+  "layers": [
+    {
+      "layer": {
+        "Adjustment": {
+          "ops": [
+            {
+              "Color": {
+                "saturation": 0.9,
+                "vibrancy": 0.0,
+                "temperature": 0.0,
+                "tint": 0.0,
+                "lift": { "x": 0.1, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gamma": { "x": 0.0, "y": 0.0, "exposure": 0.0, "saturation": 1.0 },
+                "gain": { "x": 0.0, "y": -0.1, "exposure": 0.0, "saturation": 1.0 }
+              }
+            }
+          ]
+        }
+      },
+      "name": "Warm",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 1.0,
+      "mask": 1,
+      "mask_inverted": true,
+      "visible": true,
+      "grouped": true
+    },
+    {
+      "layer": {
+        "Group": {
+          "collapsed": false
+        }
+      },
+      "name": "Look",
+      "precision": "Half",
+      "blend_mode": "Normal",
+      "opacity": 0.5,
+      "mask": null,
+      "mask_inverted": false,
+      "visible": true,
+      "grouped": false
+    }
+  ],
+  "mask_params": {
+    "1": {
+      "Radial": {
+        "cx": 32.0,
+        "cy": 24.0,
+        "radius": 16.0
+      }
+    }
+  },
+  "fonts": {},
+  "frame": null,
+  "background_color": [0.1, 0.1, 0.1, 1.0],
+  "image_transform": {
+    "tx": 2.0,
+    "ty": 0.0,
+    "scale_x": 1.0,
+    "scale_y": 1.0,
+    "rotation": 0.0
+  }
+}
