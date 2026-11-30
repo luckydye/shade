@@ -83,6 +83,8 @@ shade_lib::DenoiseParams::chroma_strength field {"primitive":"f32"}
 shade_lib::DenoiseParams::luma_strength field {"primitive":"f32"}
 shade_lib::DenoiseParams::mode field {"resolved_path":{"path":"DenoiseMode","args":null}}
 shade_lib::FloatImage struct
+shade_lib::FloatImage::from_srgb8_bgra fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}],["bgra",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"primitive":"u8"}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"Error","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::FloatImage::from_srgb8_rgba fn {"inputs":[["width",{"primitive":"u32"}],["height",{"primitive":"u32"}],["rgba",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"primitive":"u8"}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"generic":"Self"}},{"type":{"resolved_path":{"path":"Error","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
 shade_lib::FloatImage::height field {"primitive":"u32"}
 shade_lib::FloatImage::pixels field {"resolved_path":{"path":"std::sync::Arc","args":{"angle_bracketed":{"args":[{"type":{"slice":{"primitive":"f32"}}}],"constraints":[]}}}}
 shade_lib::FloatImage::width field {"primitive":"u32"}
@@ -387,6 +389,7 @@ shade_lib::document::migrate::PRESET_VERSION constant
 shade_lib::error module
 shade_lib::error::Error enum
 shade_lib::error::Error::Font variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
+shade_lib::error::Error::InvalidImage variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
 shade_lib::error::Error::InvalidMask variant {"kind":{"tuple":[{"resolved_path":{"path":"String","args":null}}]},"discriminant":null}
 shade_lib::error::Error::MissingFont variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::FontId","args":null}}]},"discriminant":null}
 shade_lib::error::Error::MissingSource variant {"kind":{"tuple":[{"resolved_path":{"path":"crate::TextureId","args":null}}]},"discriminant":null}
@@ -512,19 +515,19 @@ shade_lib::text::TextStyle::max_width field {"resolved_path":{"path":"Option","a
 shade_lib::text::TextStyle::new fn {"inputs":[["font_id",{"resolved_path":{"path":"FontId","args":null}}],["size_px",{"primitive":"f32"}]],"output":{"generic":"Self"},"is_c_variadic":false}
 shade_lib::text::TextStyle::size_px field {"primitive":"f32"}
 shade_lib::text::TextStyle::weight field {"primitive":"u16"}
-shade_lib::text_buffer::PlacedGlyph struct
-shade_lib::text_buffer::PlacedGlyph::advance field {"primitive":"f32"}
-shade_lib::text_buffer::PlacedGlyph::color field {"array":{"type":{"primitive":"f32"},"len":"4"}}
-shade_lib::text_buffer::PlacedGlyph::font_id field {"resolved_path":{"path":"crate::text::FontId","args":null}}
-shade_lib::text_buffer::PlacedGlyph::glyph_id field {"primitive":"u16"}
-shade_lib::text_buffer::PlacedGlyph::line_height field {"primitive":"f32"}
-shade_lib::text_buffer::PlacedGlyph::line_top field {"primitive":"f32"}
-shade_lib::text_buffer::PlacedGlyph::size_px field {"primitive":"f32"}
-shade_lib::text_buffer::PlacedGlyph::text_end field {"primitive":"usize"}
-shade_lib::text_buffer::PlacedGlyph::text_start field {"primitive":"usize"}
-shade_lib::text_buffer::PlacedGlyph::weight field {"primitive":"u16"}
-shade_lib::text_buffer::PlacedGlyph::x field {"primitive":"f32"}
-shade_lib::text_buffer::PlacedGlyph::y field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph struct
+shade_lib::text_layout::PlacedGlyph::advance field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph::color field {"array":{"type":{"primitive":"f32"},"len":"4"}}
+shade_lib::text_layout::PlacedGlyph::font_id field {"resolved_path":{"path":"crate::text::FontId","args":null}}
+shade_lib::text_layout::PlacedGlyph::glyph_id field {"primitive":"u16"}
+shade_lib::text_layout::PlacedGlyph::line_height field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph::line_top field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph::size_px field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph::text_end field {"primitive":"usize"}
+shade_lib::text_layout::PlacedGlyph::text_start field {"primitive":"usize"}
+shade_lib::text_layout::PlacedGlyph::weight field {"primitive":"u16"}
+shade_lib::text_layout::PlacedGlyph::x field {"primitive":"f32"}
+shade_lib::text_layout::PlacedGlyph::y field {"primitive":"f32"}
 shade_lib::text_layout::TextBounds struct
 shade_lib::text_layout::TextBounds::height field {"primitive":"f32"}
 shade_lib::text_layout::TextBounds::width field {"primitive":"f32"}
@@ -533,5 +536,5 @@ shade_lib::text_layout::TextBounds::y field {"primitive":"f32"}
 shade_lib::text_layout::TextLayoutEngine struct
 shade_lib::text_layout::TextLayoutEngine::layout fn {"inputs":[["self",{"borrowed_ref":{"lifetime":null,"is_mutable":true,"type":{"generic":"Self"}}}],["content",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"TextContent","args":null}}}}],["style",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"TextStyle","args":null}}}}]],"output":{"resolved_path":{"path":"Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"PlacedGlyph","args":null}}}],"constraints":[]}}}}}],"constraints":[]}}}},"is_c_variadic":false}
 shade_lib::text_layout::TextLayoutEngine::new fn {"inputs":[["fonts",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"FontId","args":null}}},{"type":{"resolved_path":{"path":"FontEntry","args":null}}}],"constraints":[]}}}}}}]],"output":{"generic":"Self"},"is_c_variadic":false}
-shade_lib::text_layout::compute_text_aabb fn {"inputs":[["placed",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"crate::text_buffer::PlacedGlyph","args":null}}}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextBounds","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
-shade_lib::text_layout::layout_text fn {"inputs":[["content",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextContent","args":null}}}}],["style",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextStyle","args":null}}}}],["fonts",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::text::FontId","args":null}}},{"type":{"resolved_path":{"path":"crate::text::FontEntry","args":null}}}],"constraints":[]}}}}}}]],"output":{"resolved_path":{"path":"crate::error::Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::text_buffer::PlacedGlyph","args":null}}}],"constraints":[]}}}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::text_layout::compute_text_aabb fn {"inputs":[["placed",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"slice":{"resolved_path":{"path":"PlacedGlyph","args":null}}}}}]],"output":{"resolved_path":{"path":"Option","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"TextBounds","args":null}}}],"constraints":[]}}}},"is_c_variadic":false}
+shade_lib::text_layout::layout_text fn {"inputs":[["content",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextContent","args":null}}}}],["style",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"crate::text::TextStyle","args":null}}}}],["fonts",{"borrowed_ref":{"lifetime":null,"is_mutable":false,"type":{"resolved_path":{"path":"std::collections::HashMap","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"crate::text::FontId","args":null}}},{"type":{"resolved_path":{"path":"crate::text::FontEntry","args":null}}}],"constraints":[]}}}}}}]],"output":{"resolved_path":{"path":"crate::error::Result","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"Vec","args":{"angle_bracketed":{"args":[{"type":{"resolved_path":{"path":"PlacedGlyph","args":null}}}],"constraints":[]}}}}}],"constraints":[]}}}},"is_c_variadic":false}

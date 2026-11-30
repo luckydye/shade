@@ -29,10 +29,8 @@ use crate::{
         ColorPipeline, CropPipeline, CropUniform, EffectSpace, GlowPipeline,
         GrainPipeline, HslPipeline, LutPipeline, VignettePipeline,
     },
-    preview::{
-        OutputFormat, PixelRect, PreviewEncodePipeline, PreviewQuality, PreviewReadback,
-        Region, RenderOutput, RenderRequest,
-    },
+    preview::{OutputFormat, PixelRect, PreviewQuality, Region, RenderOutput, RenderRequest},
+    preview_encode::{PreviewEncodePipeline, PreviewReadback},
     sharpen2::SharpenTwoPassPipeline,
     text_pipeline::TextPipeline,
     texture_cache::TextureCache,

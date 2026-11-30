@@ -53,35 +53,51 @@
 extern crate self as shade_lib;
 
 pub mod color;
+#[cfg(feature = "gpu")]
 mod color_transform;
+#[cfg(feature = "gpu")]
 mod composite;
+#[cfg(feature = "gpu")]
 mod context;
 pub mod crop;
 pub mod curve;
+#[cfg(feature = "gpu")]
 mod denoise;
 pub mod document;
 pub mod error;
 pub mod geometry;
+#[cfg(feature = "gpu")]
 mod pipeline;
+#[cfg(feature = "gpu")]
 mod pipelines;
 mod preview;
+#[cfg(feature = "gpu")]
+mod preview_encode;
+#[cfg(feature = "gpu")]
 mod renderer;
+#[cfg(feature = "gpu")]
 mod sharpen2;
 mod text;
+#[cfg(feature = "gpu")]
 mod text_buffer;
 mod text_layout;
+#[cfg(feature = "gpu")]
 mod text_outline;
+#[cfg(feature = "gpu")]
 mod text_pipeline;
+#[cfg(feature = "gpu")]
 mod texture_cache;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(feature = "gpu")]
 /// Format of the working textures. f32, so an unedited image renders 8-bit
 /// exact; f16 lost up to 3 codes in saturated highlights.
 pub(crate) const INTERNAL_TEXTURE_FORMAT: wgpu::TextureFormat =
     wgpu::TextureFormat::Rgba32Float;
+#[cfg(feature = "gpu")]
 pub(crate) const WORK_TEXTURE_USAGE: wgpu::TextureUsages =
     wgpu::TextureUsages::TEXTURE_BINDING
         .union(wgpu::TextureUsages::STORAGE_BINDING)
@@ -93,15 +109,19 @@ pub use color::{
     from_acescct_f32, from_linear_srgb_f32, quantize_rgba_f32, to_acescct_f32,
     to_linear_srgb_f32,
 };
+#[cfg(feature = "gpu")]
 pub(crate) use context::GpuContext;
 pub use error::Error;
+#[cfg(feature = "gpu")]
 /// The wgpu version [`Renderer::with_device`] and
 /// [`Renderer::render_to_texture`] use.
 pub use wgpu;
+#[cfg(feature = "gpu")]
 pub(crate) use pipeline::TonePipeline;
 pub use preview::{
     OutputFormat, PixelRect, PreviewQuality, Region, RenderOutput, RenderRequest,
 };
+#[cfg(feature = "gpu")]
 pub use renderer::{Renderer, RendererMemoryStats};
 #[cfg(not(target_arch = "wasm32"))]
 pub use text::DEFAULT_FONT_BYTES;
@@ -109,9 +129,12 @@ pub use text::{
     FontEntry, FontId, TextAlign, TextAnchor, TextContent, TextSpan, TextStyle,
     DEFAULT_FONT_FAMILY, FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
 };
-pub use text_buffer::PlacedGlyph;
-pub use text_layout::{compute_text_aabb, layout_text, TextBounds, TextLayoutEngine};
+pub use text_layout::{
+    compute_text_aabb, layout_text, PlacedGlyph, TextBounds, TextLayoutEngine,
+};
+#[cfg(feature = "gpu")]
 pub(crate) use text_outline::{outline_glyph, DEFAULT_BANDS_PER_AXIS};
+#[cfg(feature = "gpu")]
 pub(crate) use text_buffer::GlyphBufferLayout;
 
 /// JavaScript `Math.round`: rounds half towards +infinity (`-0.5 -> 0`),
@@ -425,6 +448,50 @@ pub struct FloatImage {
     pub pixels: Arc<[f32]>,
     pub width: u32,
     pub height: u32,
+}
+
+impl FloatImage {
+    /// A `width`×`height` image from 8-bit sRGB RGBA pixels (straight alpha),
+    /// e.g. a decoded PNG or JPEG.
+    pub fn from_srgb8_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Self, Error> {
+        Self::from_srgb8(width, height, rgba, [0, 1, 2, 3])
+    }
+
+    /// A `width`×`height` image from 8-bit sRGB BGRA pixels (straight alpha),
+    /// e.g. a captured screen or video frame.
+    pub fn from_srgb8_bgra(width: u32, height: u32, bgra: &[u8]) -> Result<Self, Error> {
+        Self::from_srgb8(width, height, bgra, [2, 1, 0, 3])
+    }
+
+    /// `order` gives the byte of red, green, blue and alpha in each pixel.
+    fn from_srgb8(width: u32, height: u32, bytes: &[u8], order: [usize; 4]) -> Result<Self, Error> {
+        let expected = width as usize * height as usize * 4;
+        if bytes.len() != expected {
+            return Err(Error::InvalidImage(format!(
+                "{} bytes for a {width}x{height} 8-bit image, expected {expected}",
+                bytes.len()
+            )));
+        }
+        let linear = color::linear_srgb_lut_u8();
+        let mut pixels: Vec<f32> = bytes
+            .chunks_exact(4)
+            .flat_map(|pixel| {
+                let [r, g, b, a] = order.map(|i| pixel[i]);
+                [
+                    linear[usize::from(r)],
+                    linear[usize::from(g)],
+                    linear[usize::from(b)],
+                    f32::from(a) / 255.0,
+                ]
+            })
+            .collect();
+        to_acescct_f32(&mut pixels, &ColorSpace::LinearSrgb);
+        Ok(Self {
+            pixels: pixels.into(),
+            width,
+            height,
+        })
+    }
 }
 
 /// A unique identifier for a mask resource.

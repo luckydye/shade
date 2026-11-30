@@ -14,7 +14,7 @@ gpui-kit-assets = "0.9.0"
 rust-embed = { version = "8.11.0", features = ["debug-embed"] }
 shade-gpui = { path = "../shade-gpui" }
 shade-app = { path = "../shade-app" }
-shade-lib = { path = "../shade-lib" }
+shade-lib = { path = "../shade-lib", default-features = false }
 futures = "0.3"
 
 # gpui-pre has no Android platform; there the app runs on `gpui-android`.

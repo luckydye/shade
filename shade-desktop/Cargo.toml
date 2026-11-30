@@ -11,7 +11,7 @@ gpui-component = "0.9.0"
 gpui-kit-assets = "0.9.0"
 shade-gpui = { path = "../shade-gpui" }
 shade-app = { path = "../shade-app" }
-shade-lib = { path = "../shade-lib" }
+shade-lib = { path = "../shade-lib", default-features = false }
 shade-io = { path = "../shade-io" }
 futures = "0.3"
 serde_json = { workspace = true }

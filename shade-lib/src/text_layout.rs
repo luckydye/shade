@@ -15,13 +15,40 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use ttf_parser::{Face, GlyphId, Tag};
 
-/// OpenType weight axis tag (`wght`); see [`crate::text_outline`].
+/// OpenType weight axis tag (`wght`).
 const WGHT_AXIS: Tag = Tag::from_bytes(b"wght");
 
 use crate::text::{
     FontEntry, FontId, TextAlign, TextContent, TextStyle, FALLBACK_FONT_BYTES,
 };
-use crate::text_buffer::PlacedGlyph;
+
+/// Logical placed-glyph used by the layout stage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedGlyph {
+    pub font_id: FontId,
+    pub glyph_id: u16,
+    pub x: f32,
+    pub y: f32,
+    pub size_px: f32,
+    /// Horizontal advance in canvas pixels, including the variable-font
+    /// `wght` advance correction. `x + advance`
+    /// is the pen position of the next glyph, and a tight stand-in for this
+    /// glyph's right edge when computing text bounds.
+    pub advance: f32,
+    /// Top of this glyph's line box in canvas pixels (top-down Y).
+    pub line_top: f32,
+    /// Height of this glyph's line box in canvas pixels.
+    pub line_height: f32,
+    pub color: [f32; 4],
+    /// OpenType `wght` applied to this glyph when extracting its outline from a
+    /// variable font (100..=900). For static fonts this has no effect on the
+    /// outline but still discriminates the glyph cache key, so it should mirror
+    /// the requested weight.
+    pub weight: u16,
+    /// Byte range in the layer's text of the cluster this glyph renders.
+    pub text_start: usize,
+    pub text_end: usize,
+}
 
 /// Stateful layout engine. Owns a `cosmic_text::FontSystem` populated from
 /// shade's [`FontEntry`] map, plus the bidirectional id mapping needed to

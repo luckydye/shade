@@ -3,28 +3,71 @@ name = "shade-lib"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["gpu"]
+# The `Renderer`. Without it, shade-lib is the document, its saved formats and
+# text layout: no wgpu, for servers, CLIs and wasm without a GPU.
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:futures-channel"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-bytemuck = { workspace = true }
-wgpu = { workspace = true }
 log = { workspace = true }
-half = { workspace = true }
 base64 = "0.22"
-image = { workspace = true }
-futures-channel = "0.3"
+# Mask PNGs only.
+image = { version = "0.25", default-features = false, features = ["png"] }
 ttf-parser = "0.25"
-cosmic-text = { version = "0.12", default-features = false, features = ["std", "swash", "shape-run-cache"] }
+cosmic-text = { version = "0.12", default-features = false, features = ["std", "shape-run-cache"] }
+wgpu = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }
+futures-channel = { version = "0.3", optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+half = { workspace = true }
+# Tests and examples read and write JPEG / PNG files.
+image = { workspace = true }
 shade-io = { path = "../shade-io" }
 tokio = { workspace = true }
 
 [[bench]]
 name = "organic_gpu"
 harness = false
+required-features = ["gpu"]
 
 [[bench]]
 name = "preview_interactive"
 harness = false
+required-features = ["gpu"]
+
+[[example]]
+name = "embed"
+required-features = ["gpu"]
+
+[[test]]
+name = "adjustments_snapshots"
+required-features = ["gpu"]
+
+[[test]]
+name = "font_selection_render"
+required-features = ["gpu"]
+
+[[test]]
+name = "host_device"
+required-features = ["gpu"]
+
+[[test]]
+name = "image_layer_overlay"
+required-features = ["gpu"]
+
+[[test]]
+name = "mask_invert"
+required-features = ["gpu"]
+
+[[test]]
+name = "text_layer_e2e"
+required-features = ["gpu"]
+
+[[test]]
+name = "text_stripe_artifact"
+required-features = ["gpu"]
