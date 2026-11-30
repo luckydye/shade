@@ -190,7 +190,7 @@ impl LayersPanel {
                         if event.click_count() >= 2 {
                             this.start_rename(idx, window, cx);
                         } else {
-                            this.store.update(cx, |s, cx| s.select_layer(idx, cx));
+                            this.store.update(cx, |s, cx| s.select_layer(s.layer_id_at(idx), cx));
                         }
                     },
                 ))
@@ -269,7 +269,7 @@ impl LayersPanel {
             })
             .on_click({
                 let store = store.clone();
-                move |_, _, cx| store.update(cx, |s, cx| s.select_layer(idx, cx))
+                move |_, _, cx| store.update(cx, |s, cx| s.select_layer(s.layer_id_at(idx), cx))
             })
             .drag_over::<DraggedLayer>(move |s, _, _, _| s.bg(style.surface_active))
             .on_drop(move |drag: &DraggedLayer, _, cx| {
@@ -421,7 +421,7 @@ impl LayersPanel {
                         remove_store.update(cx, |s, cx| s.remove_mask(idx, cx));
                     }),
             )
-            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.select_mask(idx, cx)))
+            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.select_mask(s.layer_id_at(idx), cx)))
             .on_drag(
                 DraggedMask {
                     idx,
@@ -465,7 +465,7 @@ impl Render for LayersPanel {
                 continue;
             }
             let group_hidden = member_of.is_some_and(|g| !g.visible);
-            let selected = state.selected_layer == Some(idx);
+            let selected = state.selected_index() == Some(idx);
             rows.push(
                 self.render_layer_row(
                     idx,
@@ -490,7 +490,7 @@ impl Render for LayersPanel {
             }
         }
         let selected = state
-            .selected_layer
+            .selected_index()
             .and_then(|idx| Some((idx, stack.layers.get(idx)?)))
             .filter(|(_, layer)| !layer.base);
         let count = stack.layers.len();

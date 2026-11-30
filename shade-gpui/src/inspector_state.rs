@@ -37,8 +37,7 @@ pub const SCOPE_SAMPLE_BUDGET: usize = 160_000;
 impl Store {
     /// Layer the inspector shows: the selected one.
     pub fn inspected_layer(&self) -> Option<usize> {
-        let layers = &self.stack.as_ref()?.layers;
-        self.selected_layer.filter(|&idx| idx < layers.len())
+        self.selected_index()
     }
 
     /// With a stack but no selection (just opened, or the selected layer was
@@ -48,17 +47,16 @@ impl Store {
         let Some(stack) = self.stack.as_ref() else {
             return;
         };
-        if self
-            .selected_layer
-            .is_some_and(|idx| idx < stack.layers.len())
-        {
+        if self.selected_index().is_some() {
             return;
         }
         self.selected_layer = stack
             .layers
             .iter()
-            .rposition(|layer| layer.kind == "adjustment")
-            .or(stack.layers.len().checked_sub(1));
+            .rev()
+            .find(|layer| layer.kind == "adjustment")
+            .or(stack.layers.last())
+            .map(|layer| layer.id);
     }
 
     /// Mutate the inspected adjustment layer's values in place (optimistic)

@@ -26,11 +26,7 @@ impl Overlay for TextOverlay {
         cx: &mut Context<Store>,
     ) -> bool {
         let under = store.text_layer_at(view, pointer.position);
-        if store
-            .layer_tools
-            .editing_text
-            .is_some_and(|editing| under != Some(editing))
-        {
+        if store.layer_tools.editing_text.is_some() && under != store.editing_text_index() {
             store.finish_text_editing(cx);
         }
         if store.canvas.tool == Tool::Text {
@@ -44,12 +40,14 @@ impl Overlay for TextOverlay {
             return false;
         };
         if pointer.click_count >= 2 {
-            store.start_text_editing(idx, cx);
+            let id = store.layer_id_at(idx);
+            store.start_text_editing(id, cx);
             return true;
         }
         let t = &store.text_layer(idx).expect("hit a text layer").transform;
         let origin = (t.tx, t.ty);
-        store.select_layer(idx, cx);
+        let id = store.layer_id_at(idx);
+        store.select_layer(id, cx);
         let bounds = store
             .text_bounds(idx)
             .expect("hit a text layer with bounds");
@@ -119,7 +117,7 @@ impl Overlay for TextOverlay {
         let Some((idx, text)) = store.selected_text_layer() else {
             return;
         };
-        if store.layer_tools.editing_text == Some(idx) {
+        if store.editing_text_index() == Some(idx) {
             return;
         }
         // During a drag, re-rendered bounds arrive late; place the bounds from

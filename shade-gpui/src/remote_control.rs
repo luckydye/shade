@@ -124,7 +124,7 @@ impl Store {
                 if layer_index >= count {
                     return Err("layer index is out of bounds".into());
                 }
-                self.select_layer(layer_index, cx);
+                self.select_layer(self.layer_id_at(layer_index), cx);
             }
             UiRequest::SetViewport {
                 center_x,
@@ -192,7 +192,7 @@ impl Store {
             },
             "selectedLibraryId": self.active_library,
             "sourceName": document.and_then(|doc| doc.source_name.clone()),
-            "selectedLayerIdx": self.selected_layer.map_or(-1, |idx| idx as i64),
+            "selectedLayerIdx": self.selected_index().map_or(-1, |idx| idx as i64),
             "layers": self.stack.as_ref().map(|stack| &stack.layers),
             "frame": self.stack.as_ref().and_then(|stack| stack.frame.as_ref()),
             "canUndo": self.stack.as_ref().is_some_and(|stack| stack.can_undo),

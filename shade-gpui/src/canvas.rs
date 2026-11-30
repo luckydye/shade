@@ -1103,7 +1103,7 @@ impl Store {
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
         self.finish_text_editing(cx);
         if tool == Tool::Subject {
-            if self.selected_layer.is_none() {
+            if self.selected_index().is_none() {
                 self.notify(
                     gpui_component::notification::NotificationType::Warning,
                     "Select a layer to mask the subject onto.",
@@ -1124,7 +1124,7 @@ impl Store {
             return;
         }
         if tool == Tool::Gradient {
-            let Some(idx) = self.selected_layer else {
+            let Some(idx) = self.selected_index() else {
                 return;
             };
             self.ensure_gradient_mask(idx, cx);
@@ -1516,7 +1516,7 @@ impl Store {
     pub fn transform_target(&self) -> Option<(usize, ImageTransform)> {
         let layers = &self.stack.as_ref()?.layers;
         let idx = self
-            .selected_layer
+            .selected_index()
             .filter(|&idx| layers.get(idx).is_some_and(|layer| layer.kind == "image"))
             .or_else(|| layers.iter().position(|layer| layer.base))?;
         let transform = match &layers[idx].transform {

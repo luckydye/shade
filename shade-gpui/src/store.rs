@@ -91,7 +91,8 @@ pub struct Store {
     /// once the drag has applied an edit.
     pub live_edits: Option<bool>,
     /// Layer targeted by layer actions (delete); set by the layers panel.
-    pub selected_layer: Option<usize>,
+    /// The selected layer; it stays selected while layers move around it.
+    pub selected_layer: Option<shade_lib::LayerId>,
     /// Adjustment layer whose white balance the next viewport click picks
     /// (inspector eyedropper); see `Store::pick_white_balance`.
     pub white_balance_picker: Option<usize>,
@@ -504,7 +505,7 @@ impl Store {
 
     /// Delete the selected layer; the base image layer cannot be deleted.
     pub fn delete_layer(&mut self, cx: &mut Context<Self>) {
-        let Some(layer_idx) = self.selected_layer else {
+        let Some(layer_idx) = self.selected_index() else {
             return;
         };
         let stack = self

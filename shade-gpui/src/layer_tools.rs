@@ -20,6 +20,7 @@ use shade_app::editor::{
     TransferMaskParams, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
+use shade_lib::LayerId;
 use crate::canvas_math::freehand::{
     FreehandPoint, FreehandStroke, FreehandStrokeBuilder, FreehandStrokeOptions,
     FreehandStrokeStyle,
@@ -248,7 +249,8 @@ pub struct LayerTools {
     pub gradient_draft: Option<GradientShape>,
     /// A subject pick is running; the tile shows a spinner.
     pub subject_pending: bool,
-    pub editing_text: Option<usize>,
+    /// The text layer being edited.
+    pub editing_text: Option<LayerId>,
     /// A text layer being moved with the select tool.
     pub text_drag: Option<TextDrag>,
     /// Bumped whenever text editing starts; the text overlay reloads its
@@ -264,6 +266,26 @@ impl Store {
 
     pub fn layer_info(&self, idx: usize) -> Option<&shade_app::editor::LayerEntryInfo> {
         self.stack.as_ref()?.layers.get(idx)
+    }
+
+    /// Index of layer `id` in the current stack.
+    pub fn layer_index(&self, id: LayerId) -> Option<usize> {
+        self.stack.as_ref()?.layers.iter().position(|layer| layer.id == id)
+    }
+
+    /// Id of the layer at `idx` in the current stack.
+    pub fn layer_id_at(&self, idx: usize) -> LayerId {
+        self.layer_info(idx).expect("a layer at the index").id
+    }
+
+    /// Index of the selected layer, while it is in the stack.
+    pub fn selected_index(&self) -> Option<usize> {
+        self.layer_index(self.selected_layer?)
+    }
+
+    /// Index of the text layer being edited, while it is in the stack.
+    pub fn editing_text_index(&self) -> Option<usize> {
+        self.layer_index(self.layer_tools.editing_text?)
     }
 
     pub fn layer_info_mut(
@@ -316,13 +338,14 @@ impl Store {
 
     // ── Layers panel ────────────────────────────────────────────────────
 
-    pub fn select_layer(&mut self, idx: usize, cx: &mut Context<Self>) {
-        self.selected_layer = Some(idx);
+    pub fn select_layer(&mut self, id: LayerId, cx: &mut Context<Self>) {
+        self.selected_layer = Some(id);
         self.layer_tools.mask_selected = false;
         // The image layer carries the transform handles; leaving another tool
         // active would hide them.
         let image = self
-            .layer_info(idx)
+            .layer_index(id)
+            .and_then(|idx| self.layer_info(idx))
             .is_some_and(|layer| layer.kind == "image");
         if self.canvas.tool == Tool::Subject {
             // Keep picking, but start from clicks on the newly selected layer.
@@ -333,11 +356,12 @@ impl Store {
         cx.notify();
     }
 
-    pub fn select_mask(&mut self, idx: usize, cx: &mut Context<Self>) {
-        self.selected_layer = Some(idx);
+    pub fn select_mask(&mut self, id: LayerId, cx: &mut Context<Self>) {
+        self.selected_layer = Some(id);
         self.layer_tools.mask_selected = true;
         let kind = self
-            .layer_info(idx)
+            .layer_index(id)
+            .and_then(|idx| self.layer_info(idx))
             .and_then(|l| l.mask_params.as_ref())
             .map(|p| p.kind.as_str());
         if kind == Some("subject") {
@@ -355,8 +379,14 @@ impl Store {
 
     pub fn add_adjustment_layer(&mut self, cx: &mut Context<Self>) {
         self.queue_then(
-            |app| async move { app.edit(|st| st.add_layer("adjustment")).await },
-            |s, idx, cx| s.select_layer(idx, cx),
+            |app| async move {
+                app.edit(|st| {
+                    let idx = st.add_layer("adjustment")?;
+                    Ok(st.doc.layer_id(idx).expect("the added layer exists"))
+                })
+                .await
+            },
+            |s, id, cx| s.select_layer(id, cx),
             cx,
         );
     }
@@ -401,9 +431,10 @@ impl Store {
                         .await
                         .map_err(|e| e.to_string())?
                         .map_err(|e| e.to_string())?;
-                    app.add_image_layer(bytes, name).await
+                    let idx = app.add_image_layer(bytes, name).await?;
+                    Ok(app.editor().doc.layer_id(idx).expect("the added layer exists"))
                 },
-                |s, idx, cx| s.select_layer(idx, cx),
+                |s, id, cx| s.select_layer(id, cx),
                 cx,
             );
         }
@@ -421,19 +452,18 @@ impl Store {
             // A group takes its members along; the next snapshot shows the result.
             self.selected_layer = None;
         } else {
+            let id = self.layer_id_at(layer_idx);
             self.stack
                 .as_mut()
                 .expect("a layer implies a stack")
                 .layers
                 .remove(layer_idx);
-            self.selected_layer = match self.selected_layer {
-                Some(sel) if sel == layer_idx => None,
-                Some(sel) if sel > layer_idx => Some(sel - 1),
-                other => other,
-            };
-        }
-        if self.layer_tools.editing_text == Some(layer_idx) {
-            self.layer_tools.editing_text = None;
+            if self.selected_layer == Some(id) {
+                self.selected_layer = None;
+            }
+            if self.layer_tools.editing_text == Some(id) {
+                self.layer_tools.editing_text = None;
+            }
         }
         self.clear_mask_thumbnails();
         self.queue(move |app| async move {
@@ -447,7 +477,6 @@ impl Store {
     /// layer currently at `to` (`to == len` moves it to the top). Group
     /// membership follows the drop position, so the core decides the result.
     pub fn move_layer(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        let was_selected = self.selected_layer == Some(from);
         self.queue_then(
             move |app| async move {
                 let moved = app.editor().move_layer(MoveLayerParams {
@@ -459,7 +488,8 @@ impl Store {
                 }
                 Ok(moved)
             },
-            move |s, moved, cx| s.select_moved(was_selected, moved, cx),
+            // The selection follows the layer by id; mask thumbnails are by index.
+            |s, _moved, _| s.clear_mask_thumbnails(),
             cx,
         );
     }
@@ -474,35 +504,25 @@ impl Store {
                 }
                 Ok(moved)
             },
-            |s, moved, cx| s.select_moved(true, moved, cx),
+            |s, _moved, _| s.clear_mask_thumbnails(),
             cx,
         );
-    }
-
-    /// Follow a moved layer with the selection.
-    pub fn select_moved(
-        &mut self,
-        was_selected: bool,
-        moved: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        if let (true, Some(idx)) = (was_selected, moved) {
-            self.clear_mask_thumbnails();
-            self.select_layer(idx, cx);
-        }
     }
 
     /// Wrap the selected layer in a new group and select the group.
     pub fn group_selected_layer(&mut self, cx: &mut Context<Self>) {
         let layer_idx = self
-            .selected_layer
+            .selected_index()
             .expect("grouping needs a selected layer");
         self.queue_then(
             move |app| async move {
-                app.edit(|st| st.group_layer(GroupLayerParams { layer_idx }))
-                    .await
+                app.edit(|st| {
+                    let idx = st.group_layer(GroupLayerParams { layer_idx })?;
+                    Ok(st.doc.layer_id(idx).expect("the new group exists"))
+                })
+                .await
             },
-            |s, idx, cx| s.select_layer(idx, cx),
+            |s, id, cx| s.select_layer(id, cx),
             cx,
         );
     }
@@ -585,7 +605,7 @@ impl Store {
         layer.has_mask = false;
         layer.mask_params = None;
         layer.mask_inverted = false;
-        if self.selected_layer == Some(layer_idx) {
+        if self.selected_index() == Some(layer_idx) {
             self.layer_tools.mask_selected = false;
             self.put_tool(Tool::Select);
         }
@@ -602,11 +622,12 @@ impl Store {
         if from == to {
             return;
         }
-        if self.selected_layer == Some(from) && !copy {
+        if self.selected_index() == Some(from) && !copy {
             self.layer_tools.mask_selected = false;
             self.put_tool(Tool::Select);
         }
         self.clear_mask_thumbnails();
+        let to_id = self.layer_id_at(to);
         self.queue_then(
             move |app| async move {
                 app.editor().transfer_mask(TransferMaskParams {
@@ -616,7 +637,7 @@ impl Store {
                 })?;
                 app.commit_editor_change_step().await.map(|_| ())
             },
-            move |s, (), cx| s.select_mask(to, cx),
+            move |s, (), cx| s.select_mask(to_id, cx),
             cx,
         );
         cx.notify();
@@ -773,7 +794,7 @@ impl Store {
     /// Gradient whose handles are shown: the drag draft, else the selected
     /// layer's gradient mask while its mask is selected.
     pub fn active_gradient(&self) -> Option<(usize, GradientShape)> {
-        let idx = self.selected_layer?;
+        let idx = self.selected_index()?;
         if let Some(draft) = self.layer_tools.gradient_draft {
             return Some((idx, draft));
         }
@@ -854,7 +875,7 @@ impl Store {
         positive: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(layer_idx) = self.selected_layer else {
+        let Some(layer_idx) = self.selected_index() else {
             return;
         };
         let at = view.to_artboard(local);
@@ -891,7 +912,7 @@ impl Store {
     /// Brush painting is live when the brush tool is armed on a selected
     /// layer, or the layer's brush mask is selected.
     pub fn brush_active(&self) -> bool {
-        let Some(idx) = self.selected_layer else {
+        let Some(idx) = self.selected_index() else {
             return false;
         };
         let brush_mask = self
@@ -909,7 +930,7 @@ impl Store {
         cx: &mut Context<Self>,
     ) {
         let layer_idx = self
-            .selected_layer
+            .selected_index()
             .expect("brush painting needs a selected layer");
         let has_brush_mask = self
             .layer_info(layer_idx)
@@ -1060,7 +1081,7 @@ impl Store {
     /// mask row is selected, or while painting/picking one.
     pub fn sync_mask_overlay(&mut self, cx: &mut Context<Self>) {
         let idx = self
-            .selected_layer
+            .selected_index()
             .filter(|_| self.mask_overlay_active());
         let has_mask = idx
             .and_then(|idx| self.layer_info(idx))
@@ -1141,13 +1162,13 @@ impl Store {
 
     /// The selected layer, when it is a text layer.
     pub fn selected_text_layer(&self) -> Option<(usize, &TextLayerValues)> {
-        let idx = self.selected_layer?;
+        let idx = self.selected_index()?;
         Some((idx, self.text_layer(idx)?))
     }
 
     /// The selected layer, when it is an image layer.
     pub fn selected_image_layer(&self) -> Option<usize> {
-        let idx = self.selected_layer?;
+        let idx = self.selected_index()?;
         self.layer_info(idx)
             .is_some_and(|layer| layer.kind == "image")
             .then_some(idx)
@@ -1203,10 +1224,10 @@ impl Store {
         })
     }
 
-    pub fn start_text_editing(&mut self, idx: usize, cx: &mut Context<Self>) {
-        self.selected_layer = Some(idx);
+    pub fn start_text_editing(&mut self, id: LayerId, cx: &mut Context<Self>) {
+        self.selected_layer = Some(id);
         self.layer_tools.mask_selected = false;
-        self.layer_tools.editing_text = Some(idx);
+        self.layer_tools.editing_text = Some(id);
         self.layer_tools.text_edit_session += 1;
         self.refresh_fonts(cx);
         cx.notify();
@@ -1327,7 +1348,7 @@ impl Store {
     ) {
         self.put_tool(Tool::Select);
         if let Some(idx) = self.text_layer_at(view, local) {
-            self.start_text_editing(idx, cx);
+            self.start_text_editing(self.layer_id_at(idx), cx);
             return;
         }
         let at = view.to_artboard(local);
@@ -1354,11 +1375,11 @@ impl Store {
                         scale_y: 1.0,
                         rotation: 0.0,
                     })?;
-                    Ok(layer_idx)
+                    Ok(st.doc.layer_id(layer_idx).expect("the added layer exists"))
                 })
                 .await
             },
-            |s, idx, cx| s.start_text_editing(idx, cx),
+            |s, id, cx| s.start_text_editing(id, cx),
             cx,
         );
         cx.notify();

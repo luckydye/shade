@@ -1114,7 +1114,7 @@ impl Inspector {
         style: Style,
         entity: &Entity<Self>,
     ) -> Option<AnyElement> {
-        let layer_idx = state.selected_layer?;
+        let layer_idx = state.selected_index()?;
         let layer = state
             .layer_info(layer_idx)
             .filter(|layer| !layer.base && layer.kind != "group")?;

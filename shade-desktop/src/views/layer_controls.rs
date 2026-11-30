@@ -108,7 +108,7 @@ impl LayerControls {
             TextStyleEditor::new(store.clone(), TextStyleLayout::Quick, window, cx)
         });
         let text_sub = cx.subscribe(&text, |this: &mut Self, text, event, cx| {
-            let Some(idx) = this.store.read(cx).layer_tools.editing_text else {
+            let Some(idx) = this.store.read(cx).editing_text_index() else {
                 return;
             };
             match event {
@@ -145,7 +145,7 @@ impl LayerControls {
     pub fn load_text_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx);
         let session = state.layer_tools.text_edit_session;
-        let Some(idx) = state.layer_tools.editing_text else {
+        let Some(idx) = state.editing_text_index() else {
             return;
         };
         // A just-created layer may not be in the stack yet; retry on the next update.
@@ -180,7 +180,7 @@ impl LayerControls {
         view: &OverlayView,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        let idx = state.layer_tools.editing_text?;
+        let idx = state.editing_text_index()?;
         let layer = state.text_layer(idx)?;
         let layout = layer.layout.as_ref()?;
         let rect = view.rect_to_screen(state.text_bounds(idx)?);
@@ -282,8 +282,7 @@ impl LayerControls {
             return;
         };
         let idx = state
-            .layer_tools
-            .editing_text
+            .editing_text_index()
             .expect("the text field is shown while editing");
         let layout = state
             .text_layer(idx)
