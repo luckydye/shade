@@ -528,6 +528,7 @@ impl Render for LayersPanel {
             .map(|(idx, _)| idx);
         let add_store = store.clone();
         let delete_store = store.clone();
+        let auto_store = store.clone();
         let header = h_flex()
             .h(px(28.))
             .pl(px(4.))
@@ -538,6 +539,16 @@ impl Render for LayersPanel {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(style.text)
                     .child("Layers"),
+            )
+            .child(
+                Button::new("layer-auto")
+                    .ghost()
+                    .small()
+                    .label("Auto")
+                    .tooltip("Auto edit (average of your edits)")
+                    .on_click(move |_, _, cx| {
+                        auto_store.update(cx, |s, cx| s.auto_edit(cx))
+                    }),
             )
             .child(
                 tool("layer-add", IconName::Plus, "Add layer").dropdown_menu(

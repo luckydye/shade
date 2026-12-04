@@ -137,6 +137,19 @@ impl Store {
         );
     }
 
+    /// Replace the open document's edits with the average look, exposure
+    /// adapted to the image.
+    pub fn auto_edit(&mut self, cx: &mut Context<Self>) {
+        self.run_document_op(
+            |app| async move { app.auto_edit().await },
+            |s, _, cx| {
+                s.notify(NotificationType::Success, "Auto edited", cx);
+                s.load_snapshots(cx);
+            },
+            cx,
+        );
+    }
+
     pub fn save_snapshot(&mut self, cx: &mut Context<Self>) {
         self.run_document_op(
             |app| async move { app.save_snapshot().await },

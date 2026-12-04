@@ -3,6 +3,7 @@
 //! of the native app and the web worker. No I/O, no async; hosts wrap these
 //! with persistence and change notification.
 
+pub mod auto;
 pub mod edit_apply;
 pub mod layers;
 pub mod masks;

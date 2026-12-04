@@ -200,6 +200,14 @@ impl App {
         let mask_errors = self.edit(|st| st.apply_preset(file)).await?;
         ensure_masks_restored(mask_errors)
     }
+    /// Replace the open document's edits with the average look, exposure
+    /// adapted to the base image. Its own undo step, so it never merges into
+    /// the edit before it.
+    pub async fn auto_edit(&self) -> crate::Result<()> {
+        let mask_errors = self.editor().auto_edit()?;
+        self.commit_editor_change_step().await?;
+        ensure_masks_restored(mask_errors)
+    }
     /// Apply the preset to the open document as a new snapshot.
     pub async fn apply_preset_snapshot(
         &self,
