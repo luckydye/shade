@@ -4,8 +4,6 @@
 
 <h1 align="center">Shade</h1>
 
-<hr>
-
 <p align="center">
   Photo editor and media library for macOS and Windows.<br>
   Edits stay adjustable. Files stay where they are.
