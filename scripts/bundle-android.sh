@@ -137,9 +137,24 @@ mkdir -p "$WORK/classes"
   $(find "$WORK/classes" -name '*.class')
 (cd "$WORK/apk" && zip -qr ../unsigned.apk lib classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
-# Signed with the SDK's debug key (created by Android Studio / the SDK tools).
-"$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
-  --ks-key-alias androiddebugkey --key-pass pass:android --v4-signing-enabled false \
+# Sign with the configured release keystore, or fall back to the SDK debug key
+# (generating one if it does not exist yet).
+KEYSTORE="${ANDROID_KEYSTORE:-$HOME/.android/debug.keystore}"
+KEYSTORE_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
+KEY_PASS="${ANDROID_KEY_PASS:-$KEYSTORE_PASS}"
+if [[ ! -f "$KEYSTORE" ]]; then
+  if [[ -n "${ANDROID_KEYSTORE:-}" ]]; then
+    echo "missing keystore at $KEYSTORE" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$KEYSTORE")"
+  "$JAVA_HOME/bin/keytool" -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEYSTORE_PASS" \
+    -alias "$KEY_ALIAS" -keypass "$KEY_PASS" -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Android Debug,O=Android,C=US"
+fi
+"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYSTORE_PASS" \
+  --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" --v4-signing-enabled false \
   --out "$OUT/Shade.apk" "$WORK/aligned.apk"
 rm -rf "$WORK"
 echo "$OUT/Shade.apk"
