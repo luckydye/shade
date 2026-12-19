@@ -92,7 +92,7 @@ pub struct Store {
     pub live_edits: Option<bool>,
     /// Layer targeted by layer actions (delete); set by the layers panel.
     /// The selected layer; it stays selected while layers move around it.
-    pub selected_layer: Option<shade_lib::LayerId>,
+    pub selected_layer: Option<libshade::LayerId>,
     /// Adjustment layer whose white balance the next viewport click picks
     /// (inspector eyedropper); see `Store::pick_white_balance`.
     pub white_balance_picker: Option<usize>,
@@ -319,8 +319,8 @@ impl Store {
                 }
                 // Mid-interaction (see `defer_final_preview`) stay interactive.
                 let quality = match self.canvas.final_preview {
-                    Some(_) => shade_lib::PreviewQuality::Interactive,
-                    None => shade_lib::PreviewQuality::Final,
+                    Some(_) => libshade::PreviewQuality::Interactive,
+                    None => libshade::PreviewQuality::Final,
                 };
                 self.request_preview_with(quality, None);
             }

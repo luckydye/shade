@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub use shade_lib::geometry::{Color, FrameRect, Point, Rect, Size};
+pub use libshade::geometry::{Color, FrameRect, Point, Rect, Size};
 
 /// The rect used to compute the fit scale (what "zoom = 1" means).
 pub type FitReference = Rect;

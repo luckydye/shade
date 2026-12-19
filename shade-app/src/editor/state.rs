@@ -8,12 +8,12 @@ use super::text_layers::{
     TextTransformValues,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::document::{Document, Edit, EditData, MaskRestoreError, Preset};
-use shade_lib::{to_acescct_f32, AdjustmentOp, FloatImage, LayerId, LayerStack, ToneParams};
+use libshade::document::{Document, Edit, EditData, MaskRestoreError, Preset};
+use libshade::{to_acescct_f32, AdjustmentOp, FloatImage, LayerId, LayerStack, ToneParams};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub type ImageSources = Arc<HashMap<shade_lib::TextureId, FloatImage>>;
+pub type ImageSources = Arc<HashMap<libshade::TextureId, FloatImage>>;
 
 /// The open document plus what the hosts track around it. Its methods take
 /// layer indices (the hosts' protocol) and apply [`Edit`]s by layer id.
@@ -30,7 +30,7 @@ pub struct EditorState {
 }
 pub fn texture_id_for_fingerprint(
     fingerprint: &str,
-) -> crate::Result<shade_lib::TextureId> {
+) -> crate::Result<libshade::TextureId> {
     let prefix = fingerprint
         .get(..16)
         .ok_or_else(|| format!("invalid file hash: {fingerprint}"))?;
@@ -56,7 +56,7 @@ pub struct PersistedEditVersion {
     pub id: String,
     pub data: EditData,
     /// Decoded pixels of the added image layers, by texture id.
-    pub images: HashMap<shade_lib::TextureId, FloatImage>,
+    pub images: HashMap<libshade::TextureId, FloatImage>,
     /// Edit assets that could not be loaded; the document opens without them.
     pub asset_errors: Vec<String>,
 }
@@ -73,7 +73,7 @@ impl PersistedEditVersion {
 /// Sources for rendering a persisted edit: the base image plus the added
 /// image layers' pixels.
 pub fn persisted_sources(
-    base_texture_id: shade_lib::TextureId,
+    base_texture_id: libshade::TextureId,
     base: FloatImage,
     persisted: Option<&PersistedEditVersion>,
 ) -> ImageSources {
@@ -108,7 +108,7 @@ impl Default for EditorState {
 }
 impl EditorState {
     /// Layer `layer` of the document.
-    pub fn entry(&self, layer: LayerId) -> crate::Result<&shade_lib::LayerEntry> {
+    pub fn entry(&self, layer: LayerId) -> crate::Result<&libshade::LayerEntry> {
         self.doc
             .stack()
             .layers()
@@ -139,7 +139,7 @@ impl EditorState {
         width: u32,
         height: u32,
         source_bit_depth: String,
-        color_space: shade_lib::ColorSpace,
+        color_space: libshade::ColorSpace,
     ) -> LayerInfoResponse {
         // Convert source pixels to ACEScct (the internal working space).
         to_acescct_f32(&mut pixels, &color_space);
@@ -203,7 +203,7 @@ impl EditorState {
     /// stay until another image opens, so undo can bring a removed layer back.
     pub fn add_image_sources(
         &mut self,
-        sources: impl IntoIterator<Item = (shade_lib::TextureId, FloatImage)>,
+        sources: impl IntoIterator<Item = (libshade::TextureId, FloatImage)>,
     ) {
         Arc::make_mut(&mut self.image_sources).extend(sources);
     }
@@ -276,20 +276,20 @@ impl EditorState {
         let has_text = stack
             .layers()
             .iter()
-            .any(|l| matches!(l.layer, shade_lib::Layer::Text { .. }));
+            .any(|l| matches!(l.layer, libshade::Layer::Text { .. }));
         let mut layout_engine =
-            has_text.then(|| shade_lib::TextLayoutEngine::new(stack.fonts()));
+            has_text.then(|| libshade::TextLayoutEngine::new(stack.fonts()));
         let layers = stack
             .layers()
             .iter()
             .map(|l| LayerEntryInfo {
                 id: l.id,
-                kind: shade_lib::document::LayerKind::of(&l.layer),
+                kind: libshade::document::LayerKind::of(&l.layer),
                 base: l.layer.is_base_image(),
                 name: l.name.clone(),
                 visible: l.visible,
                 grouped: l.grouped,
-                collapsed: matches!(l.layer, shade_lib::Layer::Group { collapsed: true }),
+                collapsed: matches!(l.layer, libshade::Layer::Group { collapsed: true }),
                 opacity: l.opacity,
                 blend_mode: l.blend_mode,
                 has_mask: l.mask.is_some(),
@@ -299,7 +299,7 @@ impl EditorState {
                     .and_then(|id| stack.mask_params().get(&id))
                     .map(MaskParamsInfo::from),
                 transform: match &l.layer {
-                    shade_lib::Layer::Image {
+                    libshade::Layer::Image {
                         transform,
                         texture_id,
                         ..
@@ -318,7 +318,7 @@ impl EditorState {
                     _ => None,
                 },
                 text: match &l.layer {
-                    shade_lib::Layer::Text {
+                    libshade::Layer::Text {
                         content,
                         style,
                         transform,
@@ -326,7 +326,7 @@ impl EditorState {
                         let placed = layout_engine.as_mut().and_then(|e| e.layout(content, style).ok());
                         let bounds = placed
                             .as_deref()
-                            .and_then(shade_lib::compute_text_aabb)
+                            .and_then(libshade::compute_text_aabb)
                             .map(|b| TextBoundsValues {
                                 // Keep this as the translated, unrotated layout
                                 // AABB. The viewport applies `transform.rotation`
@@ -350,9 +350,9 @@ impl EditorState {
                                 })
                                 .collect(),
                             empty_line_x: match style.align {
-                                shade_lib::TextAlign::Left | shade_lib::TextAlign::Justify => b.x,
-                                shade_lib::TextAlign::Center => b.x + b.width * 0.5,
-                                shade_lib::TextAlign::Right => b.x + b.width,
+                                libshade::TextAlign::Left | libshade::TextAlign::Justify => b.x,
+                                libshade::TextAlign::Center => b.x + b.width * 0.5,
+                                libshade::TextAlign::Right => b.x + b.width,
                             },
                         });
                         Some(TextLayerValues {
@@ -383,7 +383,7 @@ impl EditorState {
                     _ => None,
                 },
                 adjustments: match &l.layer {
-                    shade_lib::Layer::Adjustment { ops } => Some(adjustment_values(ops)),
+                    libshade::Layer::Adjustment { ops } => Some(adjustment_values(ops)),
                     _ => None,
                 },
             })

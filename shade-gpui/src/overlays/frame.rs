@@ -6,7 +6,7 @@
 //! showing a thirds grid.
 
 use gpui::{App, Context, CursorStyle, Window};
-use shade_lib::crop::{drag_frame_handle, FrameResizeHandle};
+use libshade::crop::{drag_frame_handle, FrameResizeHandle};
 use crate::canvas_math::layer_transform::ROTATION_SNAP_STEP;
 use crate::canvas_math::types::{Point, Rect};
 

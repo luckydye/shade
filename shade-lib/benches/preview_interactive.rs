@@ -1,5 +1,5 @@
-use shade_lib::document::{Document, Edit, NewMask};
-use shade_lib::{
+use libshade::document::{Document, Edit, NewMask};
+use libshade::{
     AdjustmentOp, ColorParams, ColorSpace, FloatImage, HslParams, LayerId, LayerStack,
     OutputFormat, PixelRect, PreviewQuality, RenderRequest, Renderer, TextureId, ToneParams,
 };

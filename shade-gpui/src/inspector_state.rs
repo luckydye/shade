@@ -9,8 +9,8 @@ use std::sync::{Arc, OnceLock};
 use gpui::{Context, ImageId, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 use shade_app::editor::{AdjustmentValues, EditParams, SetArtboardBackgroundParams};
-use shade_lib::LayerId;
-use shade_lib::curve::{
+use libshade::LayerId;
+use libshade::curve::{
     build_luminance_histogram, ControlPoint, LuminanceHistogram,
     DEFAULT_HISTOGRAM_BIN_COUNT,
 };

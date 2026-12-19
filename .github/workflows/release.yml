@@ -24,7 +24,7 @@ jobs:
         run: xcodebuild -downloadComponent MetalToolchain
 
       - name: Build Shade.app
-        run: bash scripts/bundle-macos.sh
+        run: make build
 
       - name: Build dmg
         run: |
@@ -103,7 +103,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
             export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
           fi
-          bash scripts/bundle-android.sh --release
+          make android-build
           cp target/aarch64-linux-android/release/bundle/Shade.apk \
             "Shade-${{ github.ref_name }}-aarch64-linux-android.apk"
 

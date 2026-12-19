@@ -9,7 +9,7 @@ use shade_io::edit_assets::{
     asset_hash, get_edit_assets, has_edit_asset, put_edit_asset, EditAsset,
 };
 use shade_io::p2p::LocalPeerDiscovery;
-use shade_lib::{FloatImage, MaskParams};
+use libshade::{FloatImage, MaskParams};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -94,7 +94,7 @@ pub fn restore_assets(
             Some(asset) => asset.bytes.clone(),
             None => {
                 errors.push(format!("mask {id} is missing its data ({hash})"));
-                shade_lib::MaskData::new_empty(*width, *height).encode_png()
+                libshade::MaskData::new_empty(*width, *height).encode_png()
             }
         };
     }
@@ -216,7 +216,7 @@ impl App {
         &self,
         bytes: Vec<u8>,
         file_name: Option<String>,
-    ) -> crate::Result<shade_lib::LayerId> {
+    ) -> crate::Result<libshade::LayerId> {
         let (hash, image) = self.store_image_asset(bytes, file_name.clone()).await?;
         let name = file_name.map(|name| {
             std::path::Path::new(&name)
@@ -265,8 +265,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shade_lib::document::{Document, Edit, NewMask};
-    use shade_lib::{LayerStack, MaskData};
+    use libshade::document::{Document, Edit, NewMask};
+    use libshade::{LayerStack, MaskData};
 
     fn stack_with_mask_and_font() -> LayerStack {
         let mut doc = Document::with_base_image(1, 4, 4);

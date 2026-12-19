@@ -2,7 +2,7 @@ use crate::error::{Error, Result};
 use futures_channel::oneshot;
 #[cfg(test)]
 use half::f16;
-use shade_lib::{
+use libshade::{
     compute_text_aabb, outline_glyph, AdjustmentOp, AffineTransform, ColorMatrix3x3,
     ColorSpace, CurveRange, FloatImage, GlyphBufferLayout, HslParams, Layer, LayerStack,
     PlacedGlyph,
@@ -94,12 +94,12 @@ pub struct Renderer {
     /// uploaded from. Holding the `Arc` makes every later `Arc::make_mut` on
     /// those pixels (brush stamps) reallocate, so pointer identity is a
     /// reliable version check.
-    pub(crate) mask_textures: RefCell<HashMap<shade_lib::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
+    pub(crate) mask_textures: RefCell<HashMap<libshade::MaskId, (Arc<[u8]>, Arc<wgpu::Texture>)>>,
     /// A group member's mask multiplied with its group's mask, by (member,
     /// group) mask id, with the pixels it was built from.
     pub(crate) combined_mask_textures: RefCell<
         HashMap<
-            (shade_lib::MaskId, shade_lib::MaskId, bool, bool),
+            (libshade::MaskId, libshade::MaskId, bool, bool),
             (Arc<[u8]>, Arc<[u8]>, Arc<wgpu::Texture>),
         >,
     >,
@@ -541,8 +541,8 @@ impl Renderer {
     /// the same id, so the cache holds at most one texture per id.
     pub(crate) fn cached_mask_texture(
         &self,
-        mask_id: shade_lib::MaskId,
-        mask: &shade_lib::MaskData,
+        mask_id: libshade::MaskId,
+        mask: &libshade::MaskData,
     ) -> Arc<wgpu::Texture> {
         let mut cache = self.mask_textures.borrow_mut();
         if let Some((pixels, texture)) = cache.get(&mask_id) {
@@ -729,7 +729,7 @@ impl Renderer {
                                         .group_of(*j)
                                         .is_none_or(|header| stack.layers[header].mask.is_none())
                                     && e.opacity == 1.0
-                                    && e.blend_mode == shade_lib::BlendMode::Normal
+                                    && e.blend_mode == libshade::BlendMode::Normal
                                     && matches!(e.layer, Layer::Adjustment { .. })
                             });
 
@@ -1526,7 +1526,7 @@ mod tests {
         acescct_to_linear_f32, normalize_preview_crop,
         view_uv_mapping, FloatImage, Region, Renderer,
     };
-    use shade_lib::{
+    use libshade::{
         AdjustmentOp, ColorSpace, Frame, GlowParams, LayerStack, MaskData, TextureId,
         ToneParams, VignetteParams,
     };
@@ -2032,7 +2032,7 @@ mod tests {
         sy: f32,
         rot: f32,
     ) {
-        if let shade_lib::Layer::Image { transform, .. } = &mut stack.layers[0].layer {
+        if let libshade::Layer::Image { transform, .. } = &mut stack.layers[0].layer {
             transform.tx = tx;
             transform.ty = ty;
             transform.scale_x = sx;
@@ -2375,7 +2375,7 @@ mod tests {
         let mut stack = LayerStack::new();
         stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Sharpen(
-            shade_lib::SharpenParams {
+            libshade::SharpenParams {
                 amount: 1.0,
                 threshold: 0.0,
             },
@@ -2675,10 +2675,10 @@ mod tests {
         let mut stack = LayerStack::new();
         stack.add_image_layer(1);
         stack.add_adjustment_layer(vec![AdjustmentOp::Denoise(
-            shade_lib::DenoiseParams {
+            libshade::DenoiseParams {
                 luma_strength: 0.8,
                 chroma_strength: 0.6,
-                mode: shade_lib::DenoiseMode::Bilateral,
+                mode: libshade::DenoiseMode::Bilateral,
             },
         )]);
 

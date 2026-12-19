@@ -1,7 +1,7 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
-use shade_lib::document::Edit;
-use shade_lib::{
+use libshade::document::Edit;
+use libshade::{
     AdjustmentOp, ColorParams, ColorWheel, CurveControlPoint, CurveParams, DenoiseMode,
     DenoiseParams, GlowParams, GrainParams, HslParams, LayerId, SharpenParams, ToneParams,
     VignetteParams,
@@ -69,7 +69,7 @@ impl EditorState {
     /// for grain, which keeps the current ones.
     pub fn apply_edit(&mut self, params: EditParams) -> crate::Result<()> {
         let layer = params.layer;
-        let shade_lib::Layer::Adjustment { ops } = &self.entry(layer)?.layer
+        let libshade::Layer::Adjustment { ops } = &self.entry(layer)?.layer
         else {
             return Err("target layer is not editable by apply_edit".into());
         };

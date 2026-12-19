@@ -4,7 +4,7 @@ use crate::{
     load_image_bytes_f32_with_info, load_image_f32_with_info, picture_display_name,
     SourceImageInfo,
 };
-use shade_lib::FloatImage;
+use libshade::FloatImage;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 

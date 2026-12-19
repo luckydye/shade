@@ -1,5 +1,5 @@
 use crate::context::{create_upload_buffer, GpuContext};
-use shade_lib::{ColorMatrix3x3, ColorSpace};
+use libshade::{ColorMatrix3x3, ColorSpace};
 use wgpu::*;
 
 const SHADER: &str = include_str!("../shaders/color_transform.wgsl");

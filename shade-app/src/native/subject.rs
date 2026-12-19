@@ -9,7 +9,7 @@ use crate::editor::ApplySubjectMaskParams;
 use crate::native::app::App;
 use crate::native::paths::models_dir;
 use crate::native::render::{export_render_request, PreviewRenderRequest};
-use shade_lib::{Frame, LayerStack};
+use libshade::{Frame, LayerStack};
 use shade_segmentation::{PickPoint, SubjectPicker};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -185,7 +185,7 @@ impl App {
     /// `layer`. Records its own undo step.
     pub async fn add_subject_point(
         &self,
-        layer: shade_lib::LayerId,
+        layer: libshade::LayerId,
         x: f32,
         y: f32,
         positive: bool,

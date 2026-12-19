@@ -11,8 +11,8 @@
 //! pattern the user sees in the app, so I can iterate on a shader fix
 //! without round-tripping through them each time.
 
-use shade_lib::document::{Document, Edit};
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::{
     AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle, FALLBACK_FONT_BYTES,
     FALLBACK_FONT_FAMILY,
 };

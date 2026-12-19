@@ -537,7 +537,7 @@ impl App {
                     return Err(format!("unknown {op} value: {unknown}").into());
                 }
                 self.edit(|st| {
-                    let shade_lib::Layer::Adjustment { ops } = layer_kind(st, layer_idx)? else {
+                    let libshade::Layer::Adjustment { ops } = layer_kind(st, layer_idx)? else {
                         return Err("target layer must be an adjustment layer".into());
                     };
                     let current = to_json(adjustment_values(ops))?;
@@ -561,7 +561,7 @@ impl App {
             }
             "set_frame" | "set_crop_rect" => {
                 let frame = self.edit(|st| {
-                    let current = st.doc.stack().frame().unwrap_or(shade_lib::Frame {
+                    let current = st.doc.stack().frame().unwrap_or(libshade::Frame {
                         x: 0.0,
                         y: 0.0,
                         width: st.doc.width() as f32,
@@ -641,7 +641,7 @@ impl App {
                     let mask = st.entry(layer)?.mask;
                     let is_brush = mask
                         .and_then(|id| st.doc.stack().mask_params().get(&id))
-                        .is_some_and(|params| matches!(params, shade_lib::MaskParams::Brush { .. }));
+                        .is_some_and(|params| matches!(params, libshade::MaskParams::Brush { .. }));
                     if !is_brush {
                         return Err("target layer does not have a brush mask".into());
                     }
@@ -656,7 +656,7 @@ impl App {
 
     /// The id of the layer at `layer_index`: the tool API addresses layers by
     /// index, the editor by id.
-    pub fn layer_at(&self, layer_index: usize) -> crate::Result<shade_lib::LayerId> {
+    pub fn layer_at(&self, layer_index: usize) -> crate::Result<libshade::LayerId> {
         self.editor()
             .doc
             .layer_id(layer_index)
@@ -686,7 +686,7 @@ impl App {
 pub fn layer_kind(
     st: &crate::editor::EditorState,
     layer_idx: usize,
-) -> crate::Result<&shade_lib::Layer> {
+) -> crate::Result<&libshade::Layer> {
     st.doc.stack()
         .layers()
         .get(layer_idx)
@@ -699,7 +699,7 @@ pub fn require_adjustment_layer(
     layer_idx: usize,
 ) -> crate::Result<()> {
     match layer_kind(st, layer_idx)? {
-        shade_lib::Layer::Adjustment { .. } => Ok(()),
+        libshade::Layer::Adjustment { .. } => Ok(()),
         _ => Err("target layer must be an adjustment layer".into()),
     }
 }

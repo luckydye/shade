@@ -11,8 +11,8 @@ use shade_io::{
 };
 #[cfg(feature = "video")]
 use shade_io::{VideoCodec, VideoDecoder, VideoEncoder};
-use shade_lib::document::{Document, Edit, NewMask};
-use shade_lib::{
+use libshade::document::{Document, Edit, NewMask};
+use libshade::{
     from_acescct_f32, quantize_rgba_f32, to_acescct_f32, AdjustmentOp, ColorParams,
     ColorSpace, FloatImage, GrainParams, LayerStack, OutputFormat, Region, RenderRequest,
     Renderer, SharpenParams, TextureId, ToneParams, VignetteParams,

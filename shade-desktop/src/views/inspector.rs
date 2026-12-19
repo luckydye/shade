@@ -28,7 +28,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable};
 use shade_app::editor::AdjustmentValues;
-use shade_lib::curve::{is_endpoint_point, ControlPoint};
+use libshade::curve::{is_endpoint_point, ControlPoint};
 use shade_gpui::canvas_math::scope::{rgb_to_scope_vector, WheelGeometry, SCOPE_TARGETS};
 use shade_gpui::icons::{
     ICON_DOCK_BOTTOM, ICON_DOCK_RIGHT, ICON_LAYOUT_HORIZONTAL, ICON_LAYOUT_VERTICAL,
@@ -1336,7 +1336,7 @@ impl Inspector {
         &self,
         kind: CurveKind,
         values: &AdjustmentValues,
-        histogram: Option<shade_lib::curve::LuminanceHistogram>,
+        histogram: Option<libshade::curve::LuminanceHistogram>,
         tone_sample: Option<f64>,
         style: Style,
         entity: &Entity<Self>,

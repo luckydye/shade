@@ -1,8 +1,8 @@
 //! A layer mask limits where its adjustment applies; inverting it flips the
 //! applied region. Exercises the composite shader's mask flags end to end.
 
-use shade_lib::document::{Document, Edit, NewMask};
-use shade_lib::{
+use libshade::document::{Document, Edit, NewMask};
+use libshade::{
     AdjustmentOp, FloatImage, LayerStack, RenderRequest, Renderer, TextureId, ToneParams,
 };
 use std::collections::HashMap;

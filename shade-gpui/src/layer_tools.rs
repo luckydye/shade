@@ -21,7 +21,7 @@ use shade_app::editor::{
     TransferMaskParams, UngroupParams, UpdateTextContentParams, UpdateTextStyleParams,
 };
 use shade_app::App;
-use shade_lib::LayerId;
+use libshade::LayerId;
 use crate::canvas_math::freehand::{
     FreehandPoint, FreehandStroke, FreehandStrokeBuilder, FreehandStrokeOptions,
     FreehandStrokeStyle,

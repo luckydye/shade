@@ -12,9 +12,9 @@ change the native one, and ask before touching the web twin as well.
 
 | Front end | Crates | Run |
 | --- | --- | --- |
-| Desktop (primary) | `shade-desktop` (views) on `shade-gpui` (store, canvas, overlays, theme) | `task dev` |
-| Touch (iOS, Android) | `shade-mobile` on `shade-gpui` | `task mobile:dev` |
-| Web | `shade-web` (SolidJS + TS) on `shade-wasm` | `task web:dev` |
+| Desktop (primary) | `shade-desktop` (views) on `shade-gpui` (store, canvas, overlays, theme) | `make dev` |
+| Touch (iOS, Android) | `shade-mobile` on `shade-gpui` | `make mobile-dev` |
+| Web | `shade-web` (SolidJS + TS) on `shade-wasm` | `make web-dev` |
 
 ## Crates
 

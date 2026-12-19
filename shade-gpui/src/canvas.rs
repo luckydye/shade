@@ -19,11 +19,11 @@ use shade_app::editor::{
 use shade_app::media::media_source_name;
 use shade_app::preview::{ArtboardViewport, PreviewCropMessage};
 use shade_app::PreviewFrame;
-use shade_lib::{PixelRect, PreviewQuality};
+use libshade::{PixelRect, PreviewQuality};
 use crate::canvas_math::controls::{
     pan_camera_by_screen_delta, zoom_camera_at_point, ZoomLimits,
 };
-use shade_lib::crop::{
+use libshade::crop::{
     fit_frame_to_aspect_ratio, full_canvas_frame, normalize_frame_rect,
     resolve_crop_aspect_ratio, rotate_frame_quarter, CropAspectRatioPreset,
 };
@@ -159,7 +159,7 @@ pub enum Gesture {
 /// In-progress crop frame drag (see `overlays::frame`).
 pub struct FrameDrag {
     /// The handle resizing the frame; `None` moves the whole frame.
-    pub handle: Option<shade_lib::crop::FrameResizeHandle>,
+    pub handle: Option<libshade::crop::FrameResizeHandle>,
     pub start: Point,
     pub start_frame: Rect,
     pub frame: Rect,
@@ -1590,7 +1590,7 @@ pub fn dirty_pixels(
 }
 
 pub fn image_transform_params(
-    layer: shade_lib::LayerId,
+    layer: libshade::LayerId,
     t: ImageTransform,
 ) -> SetImageTransformParams {
     SetImageTransformParams {

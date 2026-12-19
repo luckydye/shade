@@ -2,8 +2,8 @@
 //! with undo history.
 //!
 //! ```
-//! use shade_lib::document::{Document, Edit};
-//! use shade_lib::{AdjustmentOp, ToneParams};
+//! use libshade::document::{Document, Edit};
+//! use libshade::{AdjustmentOp, ToneParams};
 //!
 //! let mut doc = Document::with_base_image(1, 640, 480);
 //! let layer = doc

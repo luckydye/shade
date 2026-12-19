@@ -11,9 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 snapshot=shade-lib/public-api.txt
 
-RUSTC_BOOTSTRAP=1 cargo rustdoc -q -p shade-lib --lib -- \
+RUSTC_BOOTSTRAP=1 cargo rustdoc -q -p libshade --lib -- \
   -Z unstable-options --output-format json
-json=target/doc/shade_lib.json
+json=target/doc/libshade.json
 
 current=$(jq -r '
   # Signatures without rustdoc ids, which change with unrelated code.

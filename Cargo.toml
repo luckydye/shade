@@ -2,6 +2,12 @@
 members = ["shade-lib", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-segmentation", "shade-gpui", "shade-desktop", "shade-mobile", "vendor/gpui-android", "vendor/gpui-pre-macos"]
 resolver = "2"
 
+[workspace.package]
+license = "Apache-2.0"
+repository = "https://github.com/luckydye/shade"
+homepage = "https://github.com/luckydye/shade"
+edition = "2021"
+
 [workspace.dependencies]
 wgpu = { version = "30", features = ["wgsl"] }
 wasm-bindgen = "0.2"
@@ -41,7 +47,7 @@ opt-level = 3
 # The image pipeline (decode, color conversion, rendering) is per-pixel work:
 # optimize it in dev too. shade-gpui and the apps stay unoptimized for fast
 # UI rebuilds.
-[profile.dev.package.shade-lib]
+[profile.dev.package.libshade]
 opt-level = 3
 debug-assertions = false
 [profile.dev.package.shade-io]

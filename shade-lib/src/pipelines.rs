@@ -359,9 +359,9 @@ struct ColorUniform {
     gain: [f32; 4],
 }
 
-impl From<shade_lib::ColorParams> for ColorUniform {
-    fn from(p: shade_lib::ColorParams) -> Self {
-        let wheel = |w: shade_lib::ColorWheel| [w.x, w.y, w.exposure, w.saturation];
+impl From<libshade::ColorParams> for ColorUniform {
+    fn from(p: libshade::ColorParams) -> Self {
+        let wheel = |w: libshade::ColorWheel| [w.x, w.y, w.exposure, w.saturation];
         Self {
             color: [p.saturation, p.vibrancy, p.temperature, p.tint],
             lift: wheel(p.lift),
@@ -399,7 +399,7 @@ impl ColorPipeline {
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
-        params: shade_lib::ColorParams,
+        params: libshade::ColorParams,
     ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();
@@ -494,7 +494,7 @@ impl VignettePipeline {
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
-        params: shade_lib::VignetteParams,
+        params: libshade::VignetteParams,
         uv_offset: (f32, f32),
         uv_scale: (f32, f32),
     ) -> Texture {
@@ -574,7 +574,7 @@ struct GrainUniform {
 }
 
 impl GrainUniform {
-    fn new(params: shade_lib::GrainParams, effect_space: EffectSpace) -> Self {
+    fn new(params: libshade::GrainParams, effect_space: EffectSpace) -> Self {
         Self {
             grain: [params.amount, params.size, params.roughness, params.seed],
             image_space0: [
@@ -616,7 +616,7 @@ impl GrainPipeline {
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
-        params: shade_lib::GrainParams,
+        params: libshade::GrainParams,
         effect_space: EffectSpace,
     ) -> Texture {
         let device = &ctx.device;
@@ -685,7 +685,7 @@ struct GlowUniform {
 }
 
 impl GlowUniform {
-    fn new(params: shade_lib::GlowParams, effect_space: EffectSpace) -> Self {
+    fn new(params: libshade::GlowParams, effect_space: EffectSpace) -> Self {
         Self {
             glow: [params.amount, effect_space.step_x, effect_space.step_y, 0.0],
             image_space: [
@@ -721,7 +721,7 @@ impl GlowPipeline {
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
-        params: shade_lib::GlowParams,
+        params: libshade::GlowParams,
         effect_space: EffectSpace,
     ) -> Texture {
         let device = &ctx.device;
@@ -777,8 +777,8 @@ struct HslParamsGpu {
     blue: [f32; 4],
 }
 
-impl From<shade_lib::HslParams> for HslParamsGpu {
-    fn from(p: shade_lib::HslParams) -> Self {
+impl From<libshade::HslParams> for HslParamsGpu {
+    fn from(p: libshade::HslParams) -> Self {
         Self {
             red: [p.red_hue, p.red_sat, p.red_lum, 0.0],
             green: [p.green_hue, p.green_sat, p.green_lum, 0.0],
@@ -815,7 +815,7 @@ impl HslPipeline {
         &self,
         ctx: &GpuContext,
         input_tex: &Texture,
-        params: shade_lib::HslParams,
+        params: libshade::HslParams,
     ) -> Texture {
         let device = &ctx.device;
         let size = input_tex.size();

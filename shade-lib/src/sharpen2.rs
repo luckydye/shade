@@ -5,7 +5,7 @@ use crate::{
     INTERNAL_TEXTURE_FORMAT,
 };
 use bytemuck::{Pod, Zeroable};
-use shade_lib::SharpenParams;
+use libshade::SharpenParams;
 use wgpu::*;
 
 const SHADER_H: &str = include_str!("../shaders/sharpen_h.wgsl");

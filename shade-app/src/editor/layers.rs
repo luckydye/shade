@@ -1,9 +1,9 @@
 use super::state::EditorState;
 use super::text_layers::TextLayerValues;
 use serde::{Deserialize, Serialize};
-pub use shade_lib::document::LayerKind;
-use shade_lib::document::Edit;
-use shade_lib::{
+pub use libshade::document::LayerKind;
+use libshade::document::Edit;
+use libshade::{
     AdjustmentOp, BlendMode, ColorParams, CurveParams, DenoiseParams, GlowParams, GrainParams,
     HslParams, LayerId, MaskParams, SharpenParams, ToneParams, VignetteParams,
 };
@@ -90,7 +90,7 @@ impl EditorState {
     pub fn add_image_layer(
         &mut self,
         asset: String,
-        image: shade_lib::FloatImage,
+        image: libshade::FloatImage,
         name: Option<String>,
     ) -> crate::Result<LayerId> {
         let texture_id = super::state::texture_id_for_fingerprint(&asset)?;
@@ -110,7 +110,7 @@ impl EditorState {
         params: SetImageTransformParams,
     ) -> crate::Result<()> {
         let layer = params.layer;
-        let transform = shade_lib::AffineTransform {
+        let transform = libshade::AffineTransform {
             tx: params.tx,
             ty: params.ty,
             scale_x: params.scale_x,
@@ -121,7 +121,7 @@ impl EditorState {
     }
 
     pub fn set_frame(&mut self, params: SetFrameParams) -> crate::Result<()> {
-        self.edit(Edit::SetFrame(shade_lib::Frame {
+        self.edit(Edit::SetFrame(libshade::Frame {
             x: params.x,
             y: params.y,
             width: params.width,
@@ -227,7 +227,7 @@ impl EditorState {
     }
 
     pub fn replace_stack(&mut self, layers_json: &str) -> crate::Result<Vec<String>> {
-        let data = shade_lib::document::EditData::parse(layers_json).map_err(crate::Error::from)?;
+        let data = libshade::document::EditData::parse(layers_json).map_err(crate::Error::from)?;
         self.replace_document(data)
     }
 }

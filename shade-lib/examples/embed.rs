@@ -1,15 +1,15 @@
-//! Embedding shade-lib: decode an image, edit it as a `Document`, render it,
+//! Embedding libshade: decode an image, edit it as a `Document`, render it,
 //! and save the edits so they load again.
 //!
 //! ```sh
-//! cargo run -p shade-lib --example embed -- input.jpg output.png
+//! cargo run -p libshade --example embed -- input.jpg output.png
 //! ```
 //!
 //! Writes `output.png` and the edits next to it as `output.json`.
 
 use anyhow::{ensure, Context, Result};
-use shade_lib::document::{Document, Edit, EditData, NewMask};
-use shade_lib::{
+use libshade::document::{Document, Edit, EditData, NewMask};
+use libshade::{
     AdjustmentOp, ColorParams, FloatImage, RenderRequest, Renderer, TextureId, ToneParams,
 };
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
     };
 
     // Decode. shade-io converts to the ACEScct working space a `FloatImage`
-    // holds; other decoders convert with `shade_lib::to_acescct_f32`.
+    // holds; other decoders convert with `libshade::to_acescct_f32`.
     let (image, _info) = shade_io::load_image_f32_with_info(&input)?;
     let (width, height) = (image.width, image.height);
     let sources: HashMap<TextureId, FloatImage> = HashMap::from([(BASE, image)]);

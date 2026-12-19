@@ -3,7 +3,7 @@ use crate::native::app::App;
 use crate::native::peer_sync::delete_edit_version;
 use crate::native::events::AppEvent;
 use serde::{Deserialize, Serialize};
-use shade_lib::document::Document;
+use libshade::document::Document;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]

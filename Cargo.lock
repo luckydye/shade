@@ -5696,6 +5696,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "libshade"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bytemuck",
+ "cosmic-text 0.12.1",
+ "futures-channel",
+ "half",
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "shade-io",
+ "tokio",
+ "ttf-parser 0.25.1",
+ "wgpu",
+]
+
+[[package]]
 name = "libsql"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9673,12 +9693,12 @@ dependencies = [
  "crossbeam-channel",
  "image",
  "iroh",
+ "libshade",
  "libsql",
  "log",
  "serde",
  "serde_json",
  "shade-io",
- "shade-lib",
  "shade-segmentation",
  "shade-tagging",
  "tokio",
@@ -9695,9 +9715,9 @@ dependencies = [
  "env_logger",
  "exr",
  "image",
+ "libshade",
  "log",
  "shade-io",
- "shade-lib",
  "tempfile",
  "tokio",
 ]
@@ -9714,6 +9734,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
+ "libshade",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -9722,7 +9743,6 @@ dependencies = [
  "shade-app",
  "shade-gpui",
  "shade-io",
- "shade-lib",
 ]
 
 [[package]]
@@ -9733,11 +9753,11 @@ dependencies = [
  "gpui-component",
  "gpui-pre",
  "image",
+ "libshade",
  "serde",
  "serde_json",
  "shade-app",
  "shade-io",
- "shade-lib",
  "smallvec",
  "tokio",
 ]
@@ -9761,6 +9781,7 @@ dependencies = [
  "jpeg-decoder",
  "kamadak-exif",
  "libc",
+ "libshade",
  "libsql",
  "log",
  "ndarray 0.16.1",
@@ -9772,33 +9793,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "shade-lib",
  "socket2 0.6.3",
  "tokio",
  "tokio-stream",
  "uuid",
  "video-rs",
  "wiremock",
-]
-
-[[package]]
-name = "shade-lib"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "bytemuck",
- "cosmic-text 0.12.1",
- "futures-channel",
- "half",
- "image",
- "log",
- "serde",
- "serde_json",
- "shade-io",
- "tokio",
- "ttf-parser 0.25.1",
- "wgpu",
 ]
 
 [[package]]
@@ -9817,6 +9817,7 @@ dependencies = [
  "gpui-pre-platform",
  "jni 0.22.4",
  "libc",
+ "libshade",
  "log",
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
@@ -9825,7 +9826,6 @@ dependencies = [
  "rust-embed",
  "shade-app",
  "shade-gpui",
- "shade-lib",
 ]
 
 [[package]]
@@ -9861,12 +9861,12 @@ dependencies = [
  "getrandom 0.2.17",
  "image",
  "js-sys",
+ "libshade",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
  "shade-app",
  "shade-io",
- "shade-lib",
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",

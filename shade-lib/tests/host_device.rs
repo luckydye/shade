@@ -1,9 +1,9 @@
 //! A host that runs wgpu itself: the renderer works on the host's device and
 //! hands over a texture holding what `render` reads back for the same request.
 
-use shade_lib::document::{Document, Edit};
-use shade_lib::wgpu;
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::wgpu;
+use libshade::{
     AdjustmentOp, ColorMatrix3x3, FloatImage, OutputFormat, RenderRequest,
     Renderer, ToneParams,
 };

@@ -20,8 +20,8 @@
 //! and saving and reloading the edits.
 //!
 //! ```no_run
-//! use shade_lib::document::{Document, Edit};
-//! use shade_lib::{
+//! use libshade::document::{Document, Edit};
+//! use libshade::{
 //!     to_acescct_f32, AdjustmentOp, ColorSpace, FloatImage, RenderRequest, Renderer,
 //!     ToneParams,
 //! };
@@ -50,7 +50,7 @@
 //! # }
 //! ```
 
-extern crate self as shade_lib;
+extern crate self as libshade;
 
 pub mod color;
 #[cfg(feature = "gpu")]
@@ -148,22 +148,26 @@ pub fn js_round(value: f64) -> f64 {
     }
 }
 
-/// Tone adjustment parameters.
+/// Tone adjustment parameters, applied in the ACEScct log working space.
+///
+/// Use [`ToneParams::NEUTRAL`] (or `Default::default()`) as a starting point
+/// and override only the fields you want to change.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ToneParams {
-    /// Exposure offset added to linear pixel values.
+    /// Exposure shift in EV stops (`-5.0..=5.0`, neutral `0.0`).
+    /// Each stop shifts ACEScct values by `1 / 17.52`.
     pub exposure: f32,
-    /// Contrast adjustment, pivoted around 0.18 mid-grey.
+    /// Contrast around 18% mid-grey (`-1.0..=1.0`, neutral `0.0`).
     pub contrast: f32,
-    /// Black level lift.
+    /// Additive shadow-floor offset below mid-grey (`-0.1..=0.1`, neutral `0.0`).
     pub blacks: f32,
-    /// White ceiling lift (highlight-targeted additive, mirrors blacks).
+    /// Additive highlight-ceiling offset above mid-grey (`-0.1..=0.1`, neutral `0.0`).
     pub whites: f32,
-    /// Highlights compression amount.
+    /// Highlight compression in EV stops (`-1.0..=1.0`, neutral `0.0`; positive pulls highlights down).
     pub highlights: f32,
-    /// Shadows lift amount.
+    /// Shadow lift in EV stops (`-1.0..=1.0`, neutral `0.0`; positive lifts shadows).
     pub shadows: f32,
-    /// Gamma exponent applied as pow(rgb, gamma). 1.0 = no change.
+    /// Mid-grey-pivoted gamma exponent (`0.0..=2.0`, neutral `1.0`).
     pub gamma: f32,
 }
 
@@ -198,15 +202,19 @@ impl Default for ToneParams {
 /// returns the neutral parameters for that reason.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ColorParams {
+    /// Global saturation multiplier (`0.0..=2.0`, neutral `1.0`, `0.0` = greyscale).
     pub saturation: f32,
+    /// Vibrancy boost weighted toward less-saturated pixels (`-1.0..=1.0`, neutral `0.0`).
     pub vibrancy: f32,
+    /// White-balance blue/amber shift (`-1.0..=1.0`, neutral `0.0`; positive is warmer).
     pub temperature: f32,
+    /// White-balance green/magenta shift (`-1.0..=1.0`, neutral `0.0`; positive is magenta).
     pub tint: f32,
-    /// Shadows wheel.
+    /// Shadows color wheel.
     pub lift: ColorWheel,
-    /// Midtones wheel.
+    /// Midtones color wheel.
     pub gamma: ColorWheel,
-    /// Highlights wheel.
+    /// Highlights color wheel.
     pub gain: ColorWheel,
 }
 
@@ -214,12 +222,13 @@ pub struct ColorParams {
 /// saturation, applied weighted by the zone (shadows / midtones / highlights).
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ColorWheel {
-    /// Puck in vectorscope coordinates (x = +Cb, y = -Cr), unit disk.
+    /// Puck X in vectorscope coordinates (`+Cb`, `-1.0..=1.0` unit disk, neutral `0.0`).
     pub x: f32,
+    /// Puck Y in vectorscope coordinates (`-Cr`, `-1.0..=1.0` unit disk, neutral `0.0`).
     pub y: f32,
-    /// Exposure in stops.
+    /// Zone exposure offset in EV stops (`-2.0..=2.0`, neutral `0.0`).
     pub exposure: f32,
-    /// Saturation multiplier.
+    /// Zone saturation multiplier (`0.0..=2.0`, neutral `1.0`).
     pub saturation: f32,
 }
 
@@ -266,9 +275,13 @@ impl Default for ColorParams {
 /// Vignette parameters.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VignetteParams {
+    /// Darkening strength (`0.0..=1.0`, default `0.0`; `1.0` = full black corners).
     pub amount: f32,
+    /// Radial falloff midpoint in normalized image coordinates (`0.0..=1.0`, default `0.5`).
     pub midpoint: f32,
+    /// Falloff softness (`0.0..=1.0`, default `0.2`).
     pub feather: f32,
+    /// Aspect ratio of the vignette (`1.0` = circular, `< 1.0` = elliptical, default `1.0`).
     pub roundness: f32,
 }
 
@@ -283,19 +296,25 @@ impl Default for VignetteParams {
     }
 }
 
-/// Sharpen parameters.
+/// Unsharp-mask sharpen parameters.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SharpenParams {
+    /// Sharpening strength (`0.0..=1.0`, default `0.0`).
     pub amount: f32,
+    /// Minimum edge magnitude before sharpening engages (`0.0..=1.0`, default `0.0`).
     pub threshold: f32,
 }
 
-/// Film grain parameters.
+/// Film grain parameters (per-channel Perlin gradient noise).
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GrainParams {
+    /// Grain intensity (`0.0..=1.0`, default `0.0`).
     pub amount: f32,
+    /// Grain particle size in image pixels (`1.0..=8.0`, default `1.0`).
     pub size: f32,
+    /// Tonal rolloff weighting (`0.0..=1.0`, default `0.5`; higher concentrates grain in midtones).
     pub roughness: f32,
+    /// Noise seed (arbitrary `f32` bit-cast into the hash, default `0.0`).
     pub seed: f32,
 }
 
@@ -313,6 +332,7 @@ impl Default for GrainParams {
 /// Highlight glow / film halation parameters.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlowParams {
+    /// Bloom intensity and spread (`0.0..=1.0`, default `0.0`).
     pub amount: f32,
 }
 
@@ -405,18 +425,28 @@ impl From<DenoiseMode> for u32 {
     }
 }
 
-/// Per-color HSL adjustment parameters (red, green, blue ranges).
+/// Per-color HSL adjustment parameters for red, green, and blue ranges.
+///
+/// Every field is in `-1.0..=1.0` with neutral `0.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct HslParams {
-    /// Hue shift for reds (-1 to 1, scaled to ±180° in the shader).
+    /// Hue shift for reds (`-1.0..=1.0`, scaled to ±180° in the shader).
     pub red_hue: f32,
+    /// Saturation offset for reds (`-1.0..=1.0`, neutral `0.0`).
     pub red_sat: f32,
+    /// Luminance offset for reds (`-1.0..=1.0`, neutral `0.0`).
     pub red_lum: f32,
+    /// Hue shift for greens (`-1.0..=1.0`, scaled to ±180° in the shader).
     pub green_hue: f32,
+    /// Saturation offset for greens (`-1.0..=1.0`, neutral `0.0`).
     pub green_sat: f32,
+    /// Luminance offset for greens (`-1.0..=1.0`, neutral `0.0`).
     pub green_lum: f32,
+    /// Hue shift for blues (`-1.0..=1.0`, scaled to ±180° in the shader).
     pub blue_hue: f32,
+    /// Saturation offset for blues (`-1.0..=1.0`, neutral `0.0`).
     pub blue_sat: f32,
+    /// Luminance offset for blues (`-1.0..=1.0`, neutral `0.0`).
     pub blue_lum: f32,
 }
 

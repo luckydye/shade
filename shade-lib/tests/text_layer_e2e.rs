@@ -8,8 +8,8 @@
 //! Skips gracefully when no GPU adapter or no system font is available,
 //! mirroring the pattern in `crop_rotation_e2e.rs`.
 
-use shade_lib::document::{Document, Edit};
-use shade_lib::{AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle};
+use libshade::document::{Document, Edit};
+use libshade::{AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle};
 use std::collections::HashMap;
 use std::sync::Arc;
 

@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use shade_lib::ToneParams;
+use libshade::ToneParams;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType,

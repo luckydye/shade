@@ -17,8 +17,8 @@ use crate::views::menu::AnimatedDropdownMenu;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, Sizable};
 use shade_app::editor::TextBoundsValues;
-use shade_lib::crop::CROP_ASPECT_RATIO_OPTIONS;
-use shade_lib::geometry::{Point, Rect};
+use libshade::crop::CROP_ASPECT_RATIO_OPTIONS;
+use libshade::geometry::{Point, Rect};
 
 use crate::views::editor::{TOOL_BAR_BOTTOM, TOOL_BAR_HEIGHT};
 use crate::views::inspector_widgets::{slider_bar, SliderBar};

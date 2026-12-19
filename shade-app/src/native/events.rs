@@ -2,7 +2,7 @@
 
 use crate::editor::{LayerInfoResponse, LayerStackInfo};
 use crate::native::media_libraries::MediaLibrary;
-use shade_lib::{PixelRect, PreviewQuality};
+use libshade::{PixelRect, PreviewQuality};
 
 #[derive(Debug)]
 pub enum AppEvent {

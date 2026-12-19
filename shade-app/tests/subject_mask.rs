@@ -68,7 +68,7 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
         assert_eq!((data.width, data.height), (width, height));
         assert!(matches!(
             editor.doc.stack().mask_params()[&mask_id],
-            shade_lib::MaskParams::Subject { .. }
+            libshade::MaskParams::Subject { .. }
         ));
         data.pixels.to_vec()
     };
@@ -118,6 +118,6 @@ async fn clicking_the_subject_installs_and_refines_its_mask() {
     assert!(layer.mask_inverted, "inversion survives reload");
     assert!(matches!(
         editor.doc.stack().mask_params()[&mask_id],
-        shade_lib::MaskParams::Subject { .. }
+        libshade::MaskParams::Subject { .. }
     ));
 }

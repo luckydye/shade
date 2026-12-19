@@ -1,7 +1,7 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
-use shade_lib::document::Edit;
-use shade_lib::LayerId;
+use libshade::document::Edit;
+use libshade::LayerId;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct AddTextLayerParams {
@@ -61,29 +61,29 @@ where
 {
     Option::<f32>::deserialize(d).map(Some)
 }
-pub fn parse_text_align(s: &str) -> crate::Result<shade_lib::TextAlign> {
+pub fn parse_text_align(s: &str) -> crate::Result<libshade::TextAlign> {
     Ok(match s {
-        "left" => shade_lib::TextAlign::Left,
-        "center" => shade_lib::TextAlign::Center,
-        "right" => shade_lib::TextAlign::Right,
-        "justify" => shade_lib::TextAlign::Justify,
+        "left" => libshade::TextAlign::Left,
+        "center" => libshade::TextAlign::Center,
+        "right" => libshade::TextAlign::Right,
+        "justify" => libshade::TextAlign::Justify,
         other => return Err(format!("unknown text align: {other}").into()),
     })
 }
-pub fn parse_text_anchor(s: &str) -> crate::Result<shade_lib::TextAnchor> {
+pub fn parse_text_anchor(s: &str) -> crate::Result<libshade::TextAnchor> {
     Ok(match s {
-        "top-left" => shade_lib::TextAnchor::TopLeft,
-        "top-center" => shade_lib::TextAnchor::TopCenter,
-        "top-right" => shade_lib::TextAnchor::TopRight,
-        "center-left" => shade_lib::TextAnchor::CenterLeft,
-        "center" => shade_lib::TextAnchor::Center,
-        "center-right" => shade_lib::TextAnchor::CenterRight,
-        "bottom-left" => shade_lib::TextAnchor::BottomLeft,
-        "bottom-center" => shade_lib::TextAnchor::BottomCenter,
-        "bottom-right" => shade_lib::TextAnchor::BottomRight,
-        "baseline-left" => shade_lib::TextAnchor::BaselineLeft,
-        "baseline-center" => shade_lib::TextAnchor::BaselineCenter,
-        "baseline-right" => shade_lib::TextAnchor::BaselineRight,
+        "top-left" => libshade::TextAnchor::TopLeft,
+        "top-center" => libshade::TextAnchor::TopCenter,
+        "top-right" => libshade::TextAnchor::TopRight,
+        "center-left" => libshade::TextAnchor::CenterLeft,
+        "center" => libshade::TextAnchor::Center,
+        "center-right" => libshade::TextAnchor::CenterRight,
+        "bottom-left" => libshade::TextAnchor::BottomLeft,
+        "bottom-center" => libshade::TextAnchor::BottomCenter,
+        "bottom-right" => libshade::TextAnchor::BottomRight,
+        "baseline-left" => libshade::TextAnchor::BaselineLeft,
+        "baseline-center" => libshade::TextAnchor::BaselineCenter,
+        "baseline-right" => libshade::TextAnchor::BaselineRight,
         other => return Err(format!("unknown text anchor: {other}").into()),
     })
 }
@@ -131,7 +131,7 @@ impl EditorState {
         params: UpdateTextStyleParams,
     ) -> crate::Result<()> {
         let layer = params.layer;
-        let shade_lib::Layer::Text { style, .. } = &self.entry(layer)?.layer
+        let libshade::Layer::Text { style, .. } = &self.entry(layer)?.layer
         else {
             return Err("target layer is not a text layer".into());
         };
@@ -174,7 +174,7 @@ impl EditorState {
         params: SetTextTransformParams,
     ) -> crate::Result<()> {
         let layer = params.layer;
-        let transform = shade_lib::AffineTransform {
+        let transform = libshade::AffineTransform {
             tx: params.tx,
             ty: params.ty,
             scale_x: params.scale_x,
@@ -349,27 +349,27 @@ pub struct TextTransformValues {
     pub scale_y: f32,
     pub rotation: f32,
 }
-pub fn text_align_str(a: shade_lib::TextAlign) -> &'static str {
+pub fn text_align_str(a: libshade::TextAlign) -> &'static str {
     match a {
-        shade_lib::TextAlign::Left => "left",
-        shade_lib::TextAlign::Center => "center",
-        shade_lib::TextAlign::Right => "right",
-        shade_lib::TextAlign::Justify => "justify",
+        libshade::TextAlign::Left => "left",
+        libshade::TextAlign::Center => "center",
+        libshade::TextAlign::Right => "right",
+        libshade::TextAlign::Justify => "justify",
     }
 }
-pub fn text_anchor_str(a: shade_lib::TextAnchor) -> &'static str {
+pub fn text_anchor_str(a: libshade::TextAnchor) -> &'static str {
     match a {
-        shade_lib::TextAnchor::TopLeft => "top-left",
-        shade_lib::TextAnchor::TopCenter => "top-center",
-        shade_lib::TextAnchor::TopRight => "top-right",
-        shade_lib::TextAnchor::CenterLeft => "center-left",
-        shade_lib::TextAnchor::Center => "center",
-        shade_lib::TextAnchor::CenterRight => "center-right",
-        shade_lib::TextAnchor::BottomLeft => "bottom-left",
-        shade_lib::TextAnchor::BottomCenter => "bottom-center",
-        shade_lib::TextAnchor::BottomRight => "bottom-right",
-        shade_lib::TextAnchor::BaselineLeft => "baseline-left",
-        shade_lib::TextAnchor::BaselineCenter => "baseline-center",
-        shade_lib::TextAnchor::BaselineRight => "baseline-right",
+        libshade::TextAnchor::TopLeft => "top-left",
+        libshade::TextAnchor::TopCenter => "top-center",
+        libshade::TextAnchor::TopRight => "top-right",
+        libshade::TextAnchor::CenterLeft => "center-left",
+        libshade::TextAnchor::Center => "center",
+        libshade::TextAnchor::CenterRight => "center-right",
+        libshade::TextAnchor::BottomLeft => "bottom-left",
+        libshade::TextAnchor::BottomCenter => "bottom-center",
+        libshade::TextAnchor::BottomRight => "bottom-right",
+        libshade::TextAnchor::BaselineLeft => "baseline-left",
+        libshade::TextAnchor::BaselineCenter => "baseline-center",
+        libshade::TextAnchor::BaselineRight => "baseline-right",
     }
 }

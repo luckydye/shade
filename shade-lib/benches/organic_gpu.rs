@@ -1,5 +1,5 @@
-use shade_lib::document::{Document, Edit};
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::{
     AdjustmentOp, ColorParams, DenoiseMode, DenoiseParams, FloatImage, Frame, GlowParams,
     GrainParams, HslParams, LayerStack, Region, RenderRequest, Renderer, RendererMemoryStats,
     SharpenParams, TextureId, ToneParams, VignetteParams,

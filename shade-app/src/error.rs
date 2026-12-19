@@ -1,6 +1,6 @@
 //! Errors returned by shade-app.
 
-use shade_lib::document::DocumentError;
+use libshade::document::DocumentError;
 use std::fmt;
 
 /// Why a shade-app operation failed.
@@ -9,7 +9,7 @@ pub enum Error {
     /// The document rejected an edit or a saved document.
     Document(DocumentError),
     /// Rendering, or building render input, failed in shade-lib.
-    Render(shade_lib::Error),
+    Render(libshade::Error),
     Io(std::io::Error),
     Json(serde_json::Error),
     /// A library database operation failed.
@@ -95,7 +95,7 @@ macro_rules! from {
 
 from! {
     DocumentError => Document,
-    shade_lib::Error => Render,
+    libshade::Error => Render,
     std::io::Error => Io,
     serde_json::Error => Json,
     #[cfg(feature = "native")]

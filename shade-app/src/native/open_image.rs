@@ -118,7 +118,7 @@ impl App {
                 width,
                 height,
                 "8-bit".into(),
-                shade_lib::ColorSpace::Srgb,
+                libshade::ColorSpace::Srgb,
             )
         })
     }

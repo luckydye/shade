@@ -5,7 +5,7 @@ use crate::native::app::App;
 use crate::native::events::{
     AppHost, PreviewFrame,
 };
-use shade_lib::{
+use libshade::{
     ColorSpace, FloatImage, LayerStack, OutputFormat, PixelRect, PreviewQuality, Region,
     RenderRequest, Renderer,
 };
@@ -51,7 +51,7 @@ pub fn render_viewport_pixels(
     runtime: &tokio::runtime::Runtime,
     renderer: &Renderer,
     stack: &LayerStack,
-    sources: &HashMap<shade_lib::TextureId, FloatImage>,
+    sources: &HashMap<libshade::TextureId, FloatImage>,
     canvas_width: u32,
     canvas_height: u32,
     quality: PreviewQuality,
@@ -92,7 +92,7 @@ pub fn render_rgba8(
     runtime: &tokio::runtime::Runtime,
     renderer: &Renderer,
     stack: &LayerStack,
-    sources: &HashMap<shade_lib::TextureId, FloatImage>,
+    sources: &HashMap<libshade::TextureId, FloatImage>,
     canvas_width: u32,
     canvas_height: u32,
     request: &PreviewRenderRequest,

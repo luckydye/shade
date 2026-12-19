@@ -1,7 +1,7 @@
 use super::state::EditorState;
 use serde::{Deserialize, Serialize};
-use shade_lib::document::{Edit, NewMask};
-use shade_lib::LayerId;
+use libshade::document::{Edit, NewMask};
+use libshade::LayerId;
 
 /// The shape of a gradient mask.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

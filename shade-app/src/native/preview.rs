@@ -10,7 +10,7 @@
 //! work that hasn't started yet. Hosts discard stale frames by `generation`.
 
 use crate::native::app::App;
-use shade_lib::{PixelRect, PreviewQuality, Region};
+use libshade::{PixelRect, PreviewQuality, Region};
 use crate::native::render::{PreviewRenderRequest, RenderJob};
 
 #[derive(Clone, Debug)]

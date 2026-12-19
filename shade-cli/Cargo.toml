@@ -12,7 +12,7 @@ path = "src/main.rs"
 video = ["shade-io/ffmpeg"]
 
 [dependencies]
-shade-lib = { path = "../shade-lib" }
+libshade = { path = "../shade-lib" }
 shade-io = { path = "../shade-io" }
 clap = { workspace = true }
 anyhow = { workspace = true }

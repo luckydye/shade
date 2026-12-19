@@ -5,7 +5,7 @@
 // the NLM mode is a single tiled compute pass.
 
 use bytemuck::{Pod, Zeroable};
-use shade_lib::DenoiseParams;
+use libshade::DenoiseParams;
 use wgpu::*;
 
 use crate::{
@@ -315,7 +315,7 @@ impl DenoisePipeline {
             BufferUsages::UNIFORM,
         );
 
-        if params.mode == shade_lib::DenoiseMode::NonLocalMeans {
+        if params.mode == libshade::DenoiseMode::NonLocalMeans {
             return self.run_nlm(ctx, input_tex, w, h, &params_buf);
         }
 

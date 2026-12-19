@@ -1,8 +1,8 @@
 //! Auto edit: the average look of the user's edit history, with the exposure
 //! adapted to the picture.
 
-use shade_lib::document::{Document, Edit, Preset};
-use shade_lib::{
+use libshade::document::{Document, Edit, Preset};
+use libshade::{
     from_acescct_f32, AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams,
     DenoiseMode, DenoiseParams, FloatImage, HslParams, Layer, ToneParams, VignetteParams,
 };

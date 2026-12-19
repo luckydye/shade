@@ -1,6 +1,6 @@
 //! What the renderer renders: requests, output formats and pixel rects.
 
-use shade_lib::{ColorMatrix3x3, ColorSpace};
+use libshade::{ColorMatrix3x3, ColorSpace};
 
 /// Edge length of the tile grid dirty rects are snapped to.
 pub const PREVIEW_TILE_SIZE: u32 = 512;

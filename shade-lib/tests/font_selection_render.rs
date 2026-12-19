@@ -3,8 +3,8 @@
 //! still shape with THAT font. cosmic-text's default_font_match_key only
 //! considers weight_diff==0 faces, so without passing each face's own weight as
 //! Attrs::weight, picking Noto silently rendered Inter (same pixels).
-use shade_lib::document::{Document, Edit};
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::{
     AffineTransform, FloatImage, RenderRequest, Renderer, TextStyle, DEFAULT_FONT_BYTES,
     DEFAULT_FONT_FAMILY, FALLBACK_FONT_BYTES, FALLBACK_FONT_FAMILY,
 };

@@ -4,7 +4,7 @@ use crate::{
     color_transform::ColorTransformUniform, context::create_upload_buffer,
     preview::PixelRect, GpuContext,
 };
-use shade_lib::ColorSpace;
+use libshade::ColorSpace;
 use wgpu::*;
 
 const SHADER: &str = include_str!("../shaders/preview_encode.wgsl");

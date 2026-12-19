@@ -10,9 +10,9 @@ use shade_gpui::canvas_math::snap::*;
 use shade_gpui::canvas_math::transform::*;
 use shade_gpui::canvas_math::types::*;
 use shade_gpui::canvas_math::view::*;
-use shade_lib::crop::*;
-use shade_lib::curve::*;
-use shade_lib::PreviewQuality;
+use libshade::crop::*;
+use libshade::curve::*;
+use libshade::PreviewQuality;
 
 const EPS: f64 = 1e-9;
 

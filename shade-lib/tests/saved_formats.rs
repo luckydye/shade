@@ -2,10 +2,10 @@
 //! saves from before versions (`edit_data_v0_*`) and the presets bundled with
 //! the web build (`preset_v1_*`). Loading needs no GPU.
 
-use shade_lib::document::{
+use libshade::document::{
     Document, DocumentError, EditData, Preset, EDIT_DATA_VERSION, PRESET_VERSION,
 };
-use shade_lib::{AdjustmentOp, BlendMode, ColorWheel, Layer, LayerId, TextAlign};
+use libshade::{AdjustmentOp, BlendMode, ColorWheel, Layer, LayerId, TextAlign};
 use std::collections::HashSet;
 use std::path::Path;
 

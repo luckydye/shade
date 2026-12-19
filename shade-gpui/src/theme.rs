@@ -286,7 +286,7 @@ pub fn ui_font(cx: &mut App) -> gpui::SharedString {
     }
     let registered = cx
         .text_system()
-        .add_fonts(vec![std::borrow::Cow::Borrowed(shade_lib::FALLBACK_FONT_BYTES)]);
+        .add_fonts(vec![std::borrow::Cow::Borrowed(libshade::FALLBACK_FONT_BYTES)]);
     let names = cx.text_system().all_font_names();
     let family = registered.ok().and_then(|()| {
         names

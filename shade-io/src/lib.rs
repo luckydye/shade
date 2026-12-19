@@ -11,11 +11,11 @@ use rawler::{
     rawsource::RawSource,
     RawImage,
 };
-use shade_lib::color::{
+use libshade::color::{
     from_acescct_f32, linear_srgb_lut_u16, linear_srgb_lut_u8, quantize_rgba_f32,
     to_acescct_f32,
 };
-use shade_lib::{ColorSpace, FloatImage};
+use libshade::{ColorSpace, FloatImage};
 use std::path::Path;
 use std::{convert::TryFrom, io::Cursor};
 
@@ -833,8 +833,8 @@ mod tests {
     use rawler::{
         decoders::RawDecodeParams, imgop::develop::RawDevelop, rawsource::RawSource,
     };
-    use shade_lib::color::{acescct_to_linear_channel, to_linear_srgb_f32};
-    use shade_lib::ColorSpace;
+    use libshade::color::{acescct_to_linear_channel, to_linear_srgb_f32};
+    use libshade::ColorSpace;
     use std::path::Path;
     use std::time::{Duration, Instant};
 

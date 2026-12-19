@@ -1122,7 +1122,7 @@ impl Store {
             // The whole image: the artboard clips it to its (maybe cropped) frame.
             artboard.backdrop = Some(Preview {
                 image,
-                region: shade_lib::crop::full_canvas_frame(
+                region: libshade::crop::full_canvas_frame(
                     artboard.width,
                     artboard.height,
                 ),

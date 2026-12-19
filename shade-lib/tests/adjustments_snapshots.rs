@@ -1,5 +1,5 @@
-use shade_lib::document::{Document, Edit};
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::{
     AdjustmentOp, ColorParams, ColorSpace, CurveControlPoint, CurveParams, DenoiseMode,
     DenoiseParams, FloatImage, GlowParams, GrainParams, HslParams, RenderRequest,
     Renderer, SharpenParams, ToneParams, VignetteParams,
@@ -257,7 +257,7 @@ fn load_fixture_rgba(path: &Path) -> (Vec<u8>, u32, u32) {
 
 fn expected_srgb_from_working(image: &FloatImage) -> (Vec<u8>, u32, u32) {
     let mut pixels = image.pixels.to_vec();
-    shade_lib::from_acescct_f32(&mut pixels, &ColorSpace::Srgb);
+    libshade::from_acescct_f32(&mut pixels, &ColorSpace::Srgb);
     let bytes = pixels
         .chunks_exact(4)
         .flat_map(|chunk| {

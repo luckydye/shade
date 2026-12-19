@@ -4,7 +4,7 @@
 //! Scope space: Rec.709 Cb (x, right) / -Cr (y, down), normalized so the
 //! primaries land near the unit circle.
 
-use shade_lib::curve::clamp;
+use libshade::curve::clamp;
 
 pub const MAX_CHROMA: f64 = 0.596;
 pub const DEFAULT_SCOPE_SIZE: usize = 288;

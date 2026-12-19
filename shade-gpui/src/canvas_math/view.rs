@@ -3,13 +3,13 @@
 //! is the stable source image bounds (not the output frame).
 
 use super::controls::{zoom_camera_at_point, ZoomLimits};
-use shade_lib::js_round;
+use libshade::js_round;
 use super::transform::compute_fit_scale;
 use super::types::{
     Artboard, FitReference, FrameRect, Point, Rect, Size, ViewportCamera,
 };
 use serde::{Deserialize, Serialize};
-use shade_lib::PreviewQuality;
+use libshade::PreviewQuality;
 
 pub const INTERACTIVE_SCALE: f64 = 0.33;
 pub const MIN_ZOOM: f64 = 0.1;

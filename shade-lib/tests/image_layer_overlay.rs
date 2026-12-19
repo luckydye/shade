@@ -2,8 +2,8 @@
 //! transform places it, and an adjustment above it applies to everything
 //! below: the added image and the base image around it.
 
-use shade_lib::document::{Document, Edit};
-use shade_lib::{
+use libshade::document::{Document, Edit};
+use libshade::{
     AdjustmentOp, AffineTransform, FloatImage, LayerId, LayerStack, RenderRequest, Renderer,
     TextureId, ToneParams,
 };

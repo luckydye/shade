@@ -1,7 +1,7 @@
 //! Building a `FloatImage` from 8-bit sRGB input matches converting the same
 //! pixels as floats.
 
-use shade_lib::{to_acescct_f32, ColorSpace, Error, FloatImage};
+use libshade::{to_acescct_f32, ColorSpace, Error, FloatImage};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 16;

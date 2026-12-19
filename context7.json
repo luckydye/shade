@@ -1,0 +1,20 @@
+{
+  "projectTitle": "Shade",
+  "description": "Open-source, non-destructive GPU photo editing engine in Rust (wgpu / WebGPU) with ACEScct f32 color pipeline, layers, masks, text, and 10 GPU adjustments.",
+  "folders": [
+    "docs",
+    "shade-lib/examples"
+  ],
+  "excludeFolders": [
+    "vendor",
+    "target",
+    "models",
+    "shade-lib/tests/fixtures",
+    "shade-lib/tests/snapshots"
+  ],
+  "rules": [
+    "Pixels in FloatImage are RGBA f32 in ACEScct working space; convert 8-bit sRGB with FloatImage::from_srgb8_rgba or FloatImage::from_srgb8_bgra, or f32 buffers with to_acescct_f32.",
+    "Always mutate documents through Document::apply(Edit::...) using stable LayerIds rather than mutating LayerStack directly.",
+    "Use ToneParams::NEUTRAL and ColorParams::NEUTRAL (not zeroed structs) because gamma and saturation are 1.0 when neutral."
+  ]
+}
