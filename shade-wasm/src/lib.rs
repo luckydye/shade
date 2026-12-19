@@ -1,6 +1,10 @@
 //! Web host of the shared editor core: a [`shade_app::editor::EditorState`]
-//! driven through JSON mutations from the web worker, the GPU renderer, and
-//! the pure `shade-lib` math the main-thread UI calls directly.
+//! driven through JSON mutations from the web worker, the GPU renderer, the
+//! pure `libshade` math the main-thread UI calls directly, and the public
+//! [`sdk`] (`ShadeDocument` / `ShadeRenderer`) TypeScript API.
+
+pub mod sdk;
+pub use sdk::{neutral_color, neutral_color_wheel, neutral_tone, ShadeDocument, ShadeRenderer};
 
 use js_sys::{Object, Reflect, Uint8Array};
 use serde::Deserialize;

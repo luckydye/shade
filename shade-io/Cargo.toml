@@ -29,13 +29,9 @@ ffmpeg = ["dep:video-rs", "dep:ndarray"]
 
 [dependencies]
 libshade = { path = "../shade-lib", default-features = false }
+libshade-decode = { path = "../shade-decode" }
 image = { workspace = true }
-# JPEG decoding at reduced scale, for thumbnails (`image` decodes at full size).
-jpeg-decoder = "0.3"
-exr = { workspace = true }
 anyhow = { workspace = true }
-rawler = { workspace = true }
-kamadak-exif = "0.6"
 libsql = { version = "0.6", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

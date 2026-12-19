@@ -69,9 +69,15 @@ async fn process(rgba8: &[u8], w: u32, h: u32) -> Result<Vec<u8>, libshade::Erro
 
 ## Key files
 
-- [shade-lib/README.md](shade-lib/README.md): Crate overview and quick start
+- [skills/libshade/SKILL.md](skills/libshade/SKILL.md): Official Agent Skill for building photo editors with `libshade`
+- [shade-lib/README.md](shade-lib/README.md): Rust crate overview and quick start
+- [shade-decode/README.md](shade-decode/README.md): Lightweight JPEG/PNG/TIFF/WebP/EXR decoder & encoder (`libshade-decode`)
+- [shade-wasm/README.md](shade-wasm/README.md): TypeScript / WebGPU SDK (`ShadeDocument`, `ShadeRenderer`)
+- [examples/web-editor/src/main.ts](examples/web-editor/src/main.ts): Minimal browser WebGPU photo editor in ~100 lines
 - [shade-lib/examples/embed.rs](shade-lib/examples/embed.rs): Complete decode -> edit -> mask -> undo -> render -> save/reload example
+- [shade-lib/examples/ai_json_edit.rs](shade-lib/examples/ai_json_edit.rs): AI/JSON-driven non-destructive editing example
+- [shade-lib/examples/wgpu_device.rs](shade-lib/examples/wgpu_device.rs): Embedding with an existing `wgpu` device (`Renderer::with_device` + `render_to_texture`)
 - [shade-lib/src/lib.rs](shade-lib/src/lib.rs): Public types, adjustments, `LayerStack`, `FloatImage`, `MaskData`
 - [shade-lib/src/document/mod.rs](shade-lib/src/document/mod.rs): `Document`, `Edit`, `LayerId`, `EditData`, `Preset`
-- [shade-lib/public-api.txt](shade-lib/public-api.txt): Full checked public API surface of `shade-lib`
+- [shade-lib/public-api.txt](shade-lib/public-api.txt): Full checked public API surface of `libshade`
 - [docs/index.md](docs/index.md): Workspace architecture and optional ONNX models

@@ -95,7 +95,8 @@ cargo run -p libshade --example embed -- input.jpg output.png
 | Crate / Package | Role |
 | --- | --- |
 | [`libshade`](shade-lib/) | **Embeddable core engine** (crates.io: `libshade`): `Document`, `Edit`, `LayerStack`, `Renderer` (`wgpu`), ACEScct color math, curves, crop, text layout. |
-| [`shade-wasm`](shade-wasm/) | WebGPU / WebAssembly bindings for browser & TypeScript hosts (npm: `libshade`). |
+| [`libshade-decode`](shade-decode/) | Lightweight image decoder/encoder (Camera RAW, OpenEXR, JPEG, PNG, TIFF, WebP -> ACEScct `FloatImage`) with zero DB/network/GPU deps. |
+| [`shade-wasm`](shade-wasm/) | Typed WebGPU / WebAssembly SDK (`ShadeDocument`, `ShadeRenderer`) for browser & TypeScript hosts (npm: `libshade`). |
 | [`shade-io`](shade-io/) | Image decoding (JPEG, PNG, TIFF, WebP, EXR, RAW), thumbnails, S3 / CCAPI sources, library DB, peer sync. |
 | [`shade-app`](shade-app/) | Application core (`EditorState`, library management, preview workers) used by Shade's hosts. |
 | [`shade-gpui`](shade-gpui/) | Shared GPUI state, viewport canvas, overlays, and theme for native apps. |
@@ -158,6 +159,9 @@ On Windows, use `Ctrl` in place of `⌘`.
 ## Docs & AI Resources
 
 - [Library embedding guide (`libshade`)](shade-lib/README.md)
+- [WebGPU / TypeScript guide (`libshade` on npm)](shade-wasm/README.md)
+- [Minimal WebGPU browser editor example](examples/web-editor/)
+- [Agent Skill (`skills/libshade/SKILL.md`)](skills/libshade/SKILL.md)
 - [LLM / Agent reference (`llms.txt`)](llms.txt)
 - [Architecture and optional ONNX models](docs/index.md)
 - [UI system](docs/ui-system.md)

@@ -1,0 +1,25 @@
+[package]
+name = "libshade-decode"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/libshade-decode"
+readme = "README.md"
+description = "Lightweight image decoder and encoder (Camera RAW, OpenEXR, JPEG, PNG, TIFF, WebP) for libshade"
+keywords = ["photo-editor", "raw", "exr", "acescct", "libshade"]
+categories = ["graphics", "multimedia::images"]
+
+[features]
+default = ["raw"]
+raw = ["dep:rawler"]
+
+[dependencies]
+libshade = { version = "0.1", path = "../shade-lib", default-features = false }
+image = { workspace = true }
+jpeg-decoder = "0.3"
+exr = { workspace = true }
+rawler = { version = "0.7", optional = true }
+kamadak-exif = "0.6"
+anyhow = { workspace = true }

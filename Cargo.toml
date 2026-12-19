@@ -1,5 +1,5 @@
 [workspace]
-members = ["shade-lib", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-segmentation", "shade-gpui", "shade-desktop", "shade-mobile", "vendor/gpui-android", "vendor/gpui-pre-macos"]
+members = ["shade-lib", "shade-decode", "shade-io", "shade-app", "shade-cli", "shade-wasm", "shade-tagging", "shade-segmentation", "shade-gpui", "shade-desktop", "shade-mobile", "vendor/gpui-android", "vendor/gpui-pre-macos"]
 resolver = "2"
 
 [workspace.package]

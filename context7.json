@@ -3,6 +3,8 @@
   "description": "Open-source, non-destructive GPU photo editing engine in Rust (wgpu / WebGPU) with ACEScct f32 color pipeline, layers, masks, text, and 10 GPU adjustments.",
   "folders": [
     "docs",
+    "skills",
+    "examples",
     "shade-lib/examples"
   ],
   "excludeFolders": [

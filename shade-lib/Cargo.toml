@@ -58,6 +58,14 @@ required-features = ["gpu"]
 name = "embed"
 required-features = ["gpu"]
 
+[[example]]
+name = "ai_json_edit"
+required-features = ["gpu"]
+
+[[example]]
+name = "wgpu_device"
+required-features = ["gpu"]
+
 [[test]]
 name = "adjustments_snapshots"
 required-features = ["gpu"]

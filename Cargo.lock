@@ -5716,6 +5716,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "libshade-decode"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "exr",
+ "image",
+ "jpeg-decoder",
+ "kamadak-exif",
+ "libshade",
+ "rawler",
+]
+
+[[package]]
 name = "libsql"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8580,7 +8593,8 @@ dependencies = [
 [[package]]
 name = "rawler"
 version = "0.7.2"
-source = "git+https://github.com/libshade/dnglab?rev=6818dd8cc8c5c4990c5ce91b35b3c17268a3cf68#6818dd8cc8c5c4990c5ce91b35b3c17268a3cf68"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04f4cc35c23969a4a834e0b117c7da41ace812eb9053b5effc3fc5c77d114677"
 dependencies = [
  "backtrace",
  "bitstream-io",
@@ -9771,24 +9785,21 @@ dependencies = [
  "blake3",
  "bytes",
  "chrono",
- "exr",
  "hex",
  "if-addrs",
  "image",
  "iroh",
  "iroh-blobs",
  "iroh-tickets",
- "jpeg-decoder",
- "kamadak-exif",
  "libc",
  "libshade",
+ "libshade-decode",
  "libsql",
  "log",
  "ndarray 0.16.1",
  "notify 6.1.1",
  "percent-encoding",
  "quick-xml 0.38.4",
- "rawler",
  "reqwest 0.11.27",
  "serde",
  "serde_json",
@@ -9853,7 +9864,7 @@ dependencies = [
 
 [[package]]
 name = "shade-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
