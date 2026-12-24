@@ -18,8 +18,9 @@ use shade_gpui::canvas_math::scope::{
 
 use shade_gpui::theme::{c, Style, FONT_SIZE_SM};
 pub use shade_gpui::widgets::{
-    circle, fill_polygon, paint_color_wheel, paint_curve, slider_track, stroke,
-    ColorWheelGeometry, ColorWheelView, CurveView, SliderBar,
+    circle, fill_polygon, knob, paint_color_wheel, paint_curve, slider_track,
+    slider_travel, stroke, ColorWheelGeometry, ColorWheelView, CurveView, SliderBar,
+    CURVE_WELL_PADDING,
 };
 
 pub type OnDown = Box<dyn Fn(&MouseDownEvent, Bounds<Pixels>, &mut Window, &mut App)>;
@@ -57,7 +58,8 @@ pub fn interactive_canvas(
 }
 
 /// Blender-style bar slider ([`slider_track`]) at the inspector's height;
-/// presses go to `on_down`.
+/// presses go to `on_down` with the bounds as wide as the cap's travel, so
+/// the cap's edge keeps up with the pointer.
 pub fn slider_bar(
     id: impl Into<SharedString>,
     bar: SliderBar,
@@ -69,17 +71,30 @@ pub fn slider_bar(
     slider_track(id, bar, label, value, FONT_SIZE_SM, style)
         .h(SLIDER_HEIGHT)
         .child(
-            interactive_canvas(CursorStyle::ResizeLeftRight, |_, _, _| {}, on_down)
-                .absolute()
-                .size_full(),
+            interactive_canvas(
+                CursorStyle::ResizeLeftRight,
+                |_, _, _| {},
+                Box::new(move |event, mut bounds, window, cx| {
+                    bounds.size.width = slider_travel(bounds.size.width);
+                    on_down(event, bounds, window, cx)
+                }),
+            )
+            .absolute()
+            .size_full(),
         )
 }
 
+/// Curve chart filling its well, whose padding takes presses too: the end
+/// points' knobs reach into it. `on_down` receives the chart's bounds.
 pub fn curve_editor(view: CurveView, style: Style, on_down: OnDown) -> Canvas<Hitbox> {
     interactive_canvas(
         CursorStyle::Crosshair,
-        move |bounds, window, _| paint_curve(bounds, &view, style, window),
-        on_down,
+        move |bounds, window, _| {
+            paint_curve(bounds.inset(CURVE_WELL_PADDING), &view, style, window)
+        },
+        Box::new(move |event, bounds, window, cx| {
+            on_down(event, bounds.inset(CURVE_WELL_PADDING), window, cx)
+        }),
     )
 }
 
@@ -212,13 +227,14 @@ pub fn hsl_wheel(view: WheelView, style: Style, on_down: OnDown) -> Canvas<Hitbo
             for (index, p) in view.points.iter().enumerate() {
                 let pos = g.point_position(*p);
                 let width = if index == view.active { 2.25 } else { 1.75 };
-                circle(
+                knob(
                     window,
                     at(pos.x, pos.y),
                     5.5 + width / 2.,
                     view.colors[index],
                     width,
                     style.vectorscope_point_stroke,
+                    style,
                 );
             }
         },

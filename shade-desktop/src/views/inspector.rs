@@ -51,7 +51,10 @@ use shade_gpui::inspector_state::{
 };
 use shade_gpui::store::{Store, ViewportChanged};
 use shade_gpui::theme::{self, c, radius, spacing, Style, FONT_SIZE_SM};
-use shade_gpui::widgets::{curve_point_at, dragged_curve_point, new_curve_point};
+use shade_gpui::widgets::{
+    curve_point_at, dragged_curve_point, new_curve_point, raised,
+    CURVE_WELL_PADDING,
+};
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
 pub const INSPECTOR_WIDTH: Pixels = px(INSPECTOR_WIDTH_PX);
@@ -1351,8 +1354,7 @@ impl Inspector {
         let labels = (kind == CurveKind::Ls).then(|| {
             h_flex()
                 .justify_between()
-                .px(spacing::XS5)
-                .mt(spacing::XS5)
+                .px(CURVE_WELL_PADDING)
                 .text_size(px(11.))
                 .text_color(style.text_faint)
                 .child("Lum")
@@ -1369,9 +1371,15 @@ impl Inspector {
                     .child(kind.label()),
             )
             .child(
-                v_flex()
+                div()
+                    .bg(style.well)
                     .rounded(radius::SM)
-                    .overflow_hidden()
+                    .w_full()
+                    .h(match (self.dock.horizontal(), kind) {
+                        (true, _) => BOTTOM_CURVE_HEIGHT,
+                        (_, CurveKind::Tone) => TONE_CURVE_SIZE,
+                        (_, CurveKind::Ls) => CURVE_HEIGHT,
+                    })
                     .child(
                         curve_editor(
                             CurveView {
@@ -1388,17 +1396,10 @@ impl Inspector {
                                 });
                             }),
                         )
-                        .w_full()
-                        .h(
-                            match (self.dock.horizontal(), kind) {
-                                (true, _) => BOTTOM_CURVE_HEIGHT,
-                                (_, CurveKind::Tone) => TONE_CURVE_SIZE,
-                                (_, CurveKind::Ls) => CURVE_HEIGHT,
-                            },
-                        ),
-                    )
-                    .children(labels),
+                        .size_full(),
+                    ),
             )
+            .children(labels)
             .into_any_element()
     }
 
@@ -1481,12 +1482,12 @@ impl Inspector {
         let accent = c(channel.accent());
         let toggle = entity.clone();
         let tabs = h_flex()
+            .bg(style.well)
             .flex_1()
             .h(px(28.))
             .p(px(2.))
             .gap(px(2.))
             .rounded(px(8.))
-            .bg(style.surface)
             .children(HslChannel::ALL.map(|tab| {
                 let select = entity.clone();
                 let active = tab == channel;
@@ -1502,8 +1503,8 @@ impl Inspector {
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(active, |d| {
-                        d.bg(c(tab.accent()).opacity(0.15))
-                            .text_color(c(tab.accent()))
+                        let cap = style.cap.blend(c(tab.accent()).opacity(0.15));
+                        raised(d, cap, style).text_color(c(tab.accent()))
                     })
                     .when(!active, |d| {
                         d.text_color(style.text_muted)

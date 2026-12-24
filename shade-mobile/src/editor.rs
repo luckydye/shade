@@ -40,6 +40,7 @@ use shade_gpui::theme::{self, radius, Style};
 use shade_gpui::widgets::{
     curve_point_at, dragged_curve_point, new_curve_point, paint_color_wheel, paint_curve,
     slider_track, ColorWheelGeometry, ColorWheelView, CurveView, SliderBar,
+    CURVE_WELL_PADDING,
 };
 
 /// Zoom steps of a double tap on the stage.
@@ -1325,23 +1326,27 @@ pub fn tone_curve(
     let curve = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, _| {
+            let bounds = bounds.inset(CURVE_WELL_PADDING);
             paint_curve(bounds, &view, style_copy, window);
             on_touch_drag(&hitbox, window, move |event, _, cx| {
                 entity.update(cx, |this, cx| this.drag_curve(event, bounds, cx))
             });
         },
     )
-    .w_full()
-    .h(px(MOBILE_CURVE_HEIGHT));
+    .size_full();
     div()
         .flex()
         .flex_col()
         .child(section_title(kind.label(), style))
         .child(
-            div()
-                .px_4()
-                .py_2()
-                .child(div().rounded(radius::SM).overflow_hidden().child(curve)),
+            div().px_4().py_2().child(
+                div()
+                    .bg(style.well)
+                    .rounded(radius::SM)
+                    .w_full()
+                    .h(px(MOBILE_CURVE_HEIGHT))
+                    .child(curve),
+            ),
         )
 }
 

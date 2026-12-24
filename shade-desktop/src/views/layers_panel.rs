@@ -20,6 +20,7 @@ use shade_app::editor::LayerEntryInfo;
 use shade_gpui::icons::{ICON_IMAGE, ICON_MASK_INVERT, ICON_TRASH};
 use shade_gpui::store::Store;
 use shade_gpui::theme::{radius, spacing, Style};
+use shade_gpui::widgets::raised;
 
 pub const ROW_HEIGHT: gpui::Pixels = px(28.);
 pub const MASK_ROW_HEIGHT: gpui::Pixels = px(28.);
@@ -237,7 +238,7 @@ impl LayersPanel {
             .rounded(radius::SM)
             .map(|row| {
                 if selected {
-                    row.bg(style.surface_active).text_color(style.text)
+                    raised(row, style.cap, style).text_color(style.text)
                 } else {
                     row.text_color(style.text_muted)
                         .hover(|s| s.bg(style.slider_track).text_color(style.text))
@@ -355,8 +356,8 @@ impl LayersPanel {
             .border_1()
             .map(|row| {
                 if selected {
-                    row.border_color(style.border_active)
-                        .bg(style.surface_active)
+                    raised(row, style.cap, style)
+                        .border_color(style.border_active)
                         .text_color(style.text)
                 } else {
                     row.border_color(style.border_subtle)

@@ -15,6 +15,7 @@ use crate::actions::{Export, Open};
 use shade_gpui::icons::{ICON_EXPORT, ICON_OPEN};
 use shade_gpui::store::{Store, View};
 use shade_gpui::theme::{self, radius, spacing, Style};
+use shade_gpui::widgets::raised;
 
 /// Same compact height on every platform.
 pub const TOOLBAR_HEIGHT: Pixels = px(40.);
@@ -212,7 +213,7 @@ pub struct Segment {
     pub on_click: Box<dyn Fn(&mut App)>,
 }
 
-/// Segmented switch: flush segments, the selected one raised.
+/// Segmented switch: a well of flush segments, the selected one raised.
 pub fn segmented(
     style: &Style,
     height: Pixels,
@@ -220,10 +221,10 @@ pub fn segmented(
 ) -> gpui::Div {
     let style = *style;
     h_flex()
+        .bg(style.well)
         .p(px(2.))
         .gap(px(2.))
         .rounded(radius::SM)
-        .bg(style.surface)
         .children(segments.into_iter().map(move |segment| {
             let Segment {
                 id,
@@ -245,10 +246,9 @@ pub fn segmented(
                 .rounded(radius::XS4)
                 .font_weight(FontWeight::MEDIUM)
                 .map(|segment| match (selected, enabled) {
-                    (true, _) => segment
-                        .bg(style.surface_active.opacity(1.4))
-                        .text_color(style.text)
-                        .shadow_xs(),
+                    (true, _) => {
+                        raised(segment, style.cap, style).text_color(style.text)
+                    }
                     (false, true) => segment
                         .cursor_pointer()
                         .text_color(style.text_muted)

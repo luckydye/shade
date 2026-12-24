@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, point, prelude::*, px, quad, relative, size, AnyElement, BorderStyle, Bounds,
-    Div, Hsla, PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
+    div, point, prelude::*, px, quad, relative, size,
+    AnyElement, BorderStyle, Bounds, BoxShadow, Corners, Div, Hsla,
+    PathBuilder, Pixels, RenderImage, SharedString, Stateful, Window,
 };
 use gpui_component::h_flex;
 use libshade::curve::{
@@ -17,6 +18,32 @@ use crate::canvas_math::scope::WheelGeometry;
 
 use crate::adjustments::CurveKind;
 use crate::theme::Style;
+
+/// Raise `element` off its surroundings as a flat cap in the opaque `color`.
+pub fn raised<E: Styled>(element: E, color: Hsla, style: Style) -> E {
+    element.bg(color).shadow(vec![
+        BoxShadow::new(px(0.), px(1.), style.cap_shadow).blur_radius(px(2.))
+    ])
+}
+
+/// A round handle to drag: a [`circle`] casting a shadow.
+pub fn knob(
+    window: &mut Window,
+    center: gpui::Point<Pixels>,
+    radius: f32,
+    fill: Hsla,
+    border: f32,
+    border_color: Hsla,
+    style: Style,
+) {
+    let r = px(radius);
+    window.paint_drop_shadows(
+        Bounds::new(point(center.x - r, center.y - r), size(r * 2., r * 2.)),
+        Corners::all(r),
+        &[BoxShadow::new(px(0.), px(1.), style.cap_shadow).blur_radius(px(3.))],
+    );
+    circle(window, center, radius, fill, border, border_color);
+}
 
 pub fn circle(
     window: &mut Window,
@@ -135,13 +162,14 @@ pub fn paint_color_wheel(
         None,
     );
     let puck = g.puck_position(view.puck.0, view.puck.1);
-    circle(
+    knob(
         window,
         puck,
-        5.,
+        5.5,
         style.text_strong,
         1.5,
         style.vectorscope_point_stroke,
+        style,
     );
 }
 
@@ -152,10 +180,21 @@ pub struct SliderBar {
     pub dragging: bool,
 }
 
-/// Blender-style bar slider, without size or input: a rounded track filled
-/// from the left up to `fraction`, `label` inside on the left and `value` on
-/// the right in `text_size`. Track and fill light up on hover and while
-/// dragging. Each app sets its height and handles input.
+/// Gap between a slider's well and its cap.
+pub const SLIDER_CAP_INSET: Pixels = px(2.);
+/// Width of the cap at the low end of the range, where only its grip shows.
+pub const SLIDER_CAP_MIN_WIDTH: Pixels = px(10.);
+
+/// How far the cap's edge moves over the whole range in a slider `width` wide.
+pub fn slider_travel(width: Pixels) -> Pixels {
+    width - SLIDER_CAP_INSET * 2. - SLIDER_CAP_MIN_WIDTH
+}
+
+/// Blender-style bar slider, without size or input: a well with a raised cap
+/// reaching from the left up to `fraction`, a grip line at the cap's edge,
+/// `label` inside on the left and `value` on the right in `text_size`. Cap and
+/// grip light up on hover and while dragging. Each app sets its height and
+/// handles input.
 pub fn slider_track(
     id: impl Into<SharedString>,
     bar: SliderBar,
@@ -165,23 +204,19 @@ pub fn slider_track(
     style: Style,
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
-    let fill = |alpha: f32| match bar.accent {
-        Some(accent) => accent.opacity(alpha * 2.),
-        None => style.slider_fill.opacity(alpha / 0.2),
+    let tint = |cap: Hsla| match bar.accent {
+        Some(accent) => cap.blend(accent.opacity(0.5)),
+        None => cap,
     };
-    let (track, track_hover, fill_idle, fill_hover) = match bar.dragging {
+    let (track, cap, cap_hover, grip, grip_hover) = match bar.dragging {
         true => (
-            style.slider_track_hover,
-            style.slider_track_hover,
-            fill(0.34),
-            fill(0.34),
+            style.well_hover,
+            tint(style.cap_active),
+            tint(style.cap_active),
+            0.9,
+            0.9,
         ),
-        false => (
-            style.slider_track,
-            style.slider_track_hover,
-            fill(0.2),
-            fill(0.27),
-        ),
+        false => (style.well, tint(style.cap), tint(style.cap_hover), 0.3, 0.65),
     };
     div()
         .id(id.clone())
@@ -190,18 +225,41 @@ pub fn slider_track(
         .w_full()
         .rounded(px(6.))
         .bg(track)
-        .hover(|s| s.bg(track_hover))
+        .hover(|s| s.bg(style.well_hover))
         .child(
+            // The cap's travel; the cap sticks out by its minimum width.
             div()
                 .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .w(relative(bar.fraction))
-                // Clipping by the track is rectangular, so the fill rounds itself.
-                .rounded(px(6.))
-                .bg(fill_idle)
-                .group_hover(id.clone(), |s| s.bg(fill_hover)),
+                .top(SLIDER_CAP_INSET)
+                .bottom(SLIDER_CAP_INSET)
+                .left(SLIDER_CAP_INSET)
+                .right(SLIDER_CAP_INSET + SLIDER_CAP_MIN_WIDTH)
+                .child(
+                    div().relative().h_full().w(relative(bar.fraction)).child(
+                        raised(div(), cap, style)
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .right(-SLIDER_CAP_MIN_WIDTH)
+                            // Concentric with the well's corners.
+                            .rounded(px(4.))
+                            .group_hover(id.clone(), |s| s.bg(cap_hover))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(relative(0.25))
+                                    .bottom(relative(0.25))
+                                    .right(px(3.))
+                                    .w(px(2.))
+                                    .rounded(px(1.))
+                                    .bg(style.cap_grip.opacity(grip))
+                                    .group_hover(id.clone(), |s| {
+                                        s.bg(style.cap_grip.opacity(grip_hover))
+                                    }),
+                            ),
+                    ),
+                ),
         )
         .child(
             h_flex()
@@ -249,8 +307,12 @@ pub fn curve_position(
     )
 }
 
+/// Space between a curve chart and the edges of the well it lies in, so
+/// the end points' knobs fit.
+pub const CURVE_WELL_PADDING: Pixels = px(8.);
+
 /// Paint a curve chart into `bounds`: guides, the histogram, the identity
-/// line, the curve and its points.
+/// line, the curve and its points. The host puts it on `Style::well`.
 pub fn paint_curve(
     bounds: Bounds<Pixels>,
     view: &CurveView,
@@ -259,7 +321,6 @@ pub fn paint_curve(
 ) {
     let (w, h) = (bounds.size.width, bounds.size.height);
     let (left, top) = (bounds.left(), bounds.top());
-    window.paint_quad(gpui::fill(bounds, style.curve_bg));
     for (_, _, value) in libshade::curve::TONE_THRESHOLD_BOUNDARIES {
         let x = left + w * value as f32;
         stroke(
@@ -349,12 +410,17 @@ pub fn paint_curve(
     stroke(window, &path, 1.5, style.curve_stroke, None);
     for p in &view.points {
         let center = curve_position(view.kind, *p, bounds);
-        let fill = if view.dragging == Some(*p) {
-            style.curve_stroke
-        } else {
-            style.curve_bg
-        };
-        circle(window, center, 4.5, fill, 1.5, style.curve_stroke);
+        // The held knob grows.
+        let radius = if view.dragging == Some(*p) { 6.5 } else { 5. };
+        knob(
+            window,
+            center,
+            radius,
+            style.curve_stroke,
+            1.,
+            style.curve_point_stroke,
+            style,
+        );
     }
 }
 
