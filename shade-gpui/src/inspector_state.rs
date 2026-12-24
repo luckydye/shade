@@ -290,7 +290,7 @@ pub struct PreviewScopes {
     /// The image they were computed from.
     pub source: ImageId,
     pub histogram: LuminanceHistogram,
-    /// Wheel background, vectorscope and hue ring, baked for `WHEEL_SIZE`;
+    /// Vectorscope and hue ring, baked for `WHEEL_SIZE`;
     /// only built while the wheel is shown.
     pub wheel: Option<Arc<RenderImage>>,
 }
@@ -347,13 +347,13 @@ pub fn downsample_bgra(
     (sw, sh, rgba)
 }
 
-/// Background disk and hue ring of the wheel bitmap (BGRA8), baked once.
+/// Hue ring of the wheel bitmap (BGRA8), baked once.
 pub fn wheel_base() -> &'static (usize, Vec<u8>) {
     static BASE: OnceLock<(usize, Vec<u8>)> = OnceLock::new();
     BASE.get_or_init(|| bake_wheel_base(WHEEL_SIZE, 0.0))
 }
 
-/// Color wheel disk: hue ring plus a hue field fading in towards the rim.
+/// Color wheel overlay: hue ring plus a hue field fading in towards the rim.
 pub fn color_wheel_image() -> Arc<RenderImage> {
     static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
     IMAGE
@@ -366,8 +366,9 @@ pub fn color_wheel_image() -> Arc<RenderImage> {
         .clone()
 }
 
-/// Dark disk with the hue ring for a wheel of `side` logical pixels (BGRA8);
-/// inside the scope disk the hue blends in by `interior_tint` × radius.
+/// Hue ring for a wheel of `side` logical pixels (BGRA8, straight alpha), to
+/// paint over the wheel's disk; inside the ring the hue fades in by
+/// `interior_tint` × radius.
 pub fn bake_wheel_base(side: f64, interior_tint: f64) -> (usize, Vec<u8>) {
     let size = (side * WHEEL_BITMAP_SCALE) as usize;
     let g = WheelGeometry::new(side);
@@ -379,39 +380,33 @@ pub fn bake_wheel_base(side: f64, interior_tint: f64) -> (usize, Vec<u8>) {
             hue_to_rgb(hue)
         })
         .collect();
+    // Share of a pixel at `distance` beyond the circle of `radius`.
+    let beyond = |distance: f64, radius: f64| {
+        ((distance - radius) * WHEEL_BITMAP_SCALE + 0.5).clamp(0.0, 1.0)
+    };
     let mut pixels = vec![0u8; size * size * 4];
     for y in 0..size {
         for x in 0..size {
             let dx = (x as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
             let dy = (y as f64 + 0.5) / WHEEL_BITMAP_SCALE - g.center;
             let distance = dx.hypot(dy);
-            if distance > g.ring_outer {
-                continue;
-            }
-            let dark = 5.0 / 255.0;
             let angle = dy.atan2(dx).rem_euclid(std::f64::consts::TAU);
             let hue =
                 slots[((angle / std::f64::consts::TAU * 1440.0) as usize).min(1439)];
-            let mix = if distance >= g.ring_inner {
-                0.75
-            } else {
-                interior_tint * (distance / g.scope_radius).min(1.0)
-            };
-            let rgb = hue.map(|h| dark + (h - dark) * mix);
+            let interior = interior_tint * (distance / g.scope_radius).min(1.0);
+            let ring = beyond(distance, g.ring_inner);
+            let alpha = (interior + (0.75 - interior) * ring)
+                * (1.0 - beyond(distance, g.ring_outer));
             let pixel = &mut pixels[(y * size + x) * 4..][..4];
-            pixel.copy_from_slice(&[
-                (rgb[2] * 255.0) as u8,
-                (rgb[1] * 255.0) as u8,
-                (rgb[0] * 255.0) as u8,
-                255,
-            ]);
+            pixel.copy_from_slice(
+                &[hue[2], hue[1], hue[0], alpha].map(|v| (v * 255.0).round() as u8),
+            );
         }
     }
     (size, pixels)
 }
 
-/// Wheel bitmap with the `scope_size`² RGBA vectorscope blended into the
-/// scope disk.
+/// Wheel bitmap with the `scope_size`² RGBA vectorscope inside the hue ring.
 pub fn bake_wheel(scope: &[u8], scope_size: usize) -> Arc<RenderImage> {
     let (size, base) = wheel_base();
     let size = *size;
@@ -430,12 +425,8 @@ pub fn bake_wheel(scope: &[u8], scope_size: usize) -> Arc<RenderImage> {
             let sx = (u as usize).min(scope_size - 1);
             let sy = (v as usize).min(scope_size - 1);
             let src = &scope[(sy * scope_size + sx) * 4..][..4];
-            let alpha = f32::from(src[3]) / 255.0;
-            let dst = &mut pixels[(y * size + x) * 4..][..4];
-            for (d, s) in [(0, 2), (1, 1), (2, 0)] {
-                dst[d] =
-                    (f32::from(dst[d]) * (1.0 - alpha) + f32::from(src[s]) * alpha) as u8;
-            }
+            pixels[(y * size + x) * 4..][..4]
+                .copy_from_slice(&[src[2], src[1], src[0], src[3]]);
         }
     }
     let buffer = RgbaImage::from_raw(size as u32, size as u32, pixels)

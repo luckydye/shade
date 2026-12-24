@@ -1426,6 +1426,10 @@ impl Inspector {
                 image: color_wheel_image(),
                 disk_size: self.color_wheel_size(),
                 puck: (WheelX(zone).value(values), WheelY(zone).value(values)),
+                dragging: matches!(
+                    self.drag,
+                    Some(Drag::WheelPuck { zone: held, .. }) if held == zone
+                ),
             },
             style,
             Box::new(move |event, bounds, _, cx| {

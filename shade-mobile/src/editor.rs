@@ -1137,6 +1137,7 @@ pub fn color_wheels(
             state.field_value(WheelX(zone)),
             state.field_value(WheelY(zone)),
         ),
+        dragging: screen.wheel_drag.is_some(),
     };
     let (entity, style_copy) = (cx.entity(), *style);
     let wheel = canvas(

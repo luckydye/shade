@@ -45,6 +45,25 @@ pub fn knob(
     circle(window, center, radius, fill, border, border_color);
 }
 
+/// The solid [`knob`] of curve points and color wheel pucks; it grows while
+/// held.
+pub fn solid_knob(
+    window: &mut Window,
+    center: gpui::Point<Pixels>,
+    held: bool,
+    style: Style,
+) {
+    knob(
+        window,
+        center,
+        if held { 6.5 } else { 5. },
+        style.curve_stroke,
+        1.,
+        style.curve_point_stroke,
+        style,
+    );
+}
+
 pub fn circle(
     window: &mut Window,
     center: gpui::Point<Pixels>,
@@ -123,10 +142,11 @@ pub struct ColorWheelView {
     pub image: Arc<RenderImage>,
     pub disk_size: f64,
     pub puck: (f32, f32),
+    pub dragging: bool,
 }
 
-/// Paint a color balance wheel into `bounds`: the disk, its axes and the
-/// puck.
+/// Paint a color balance wheel into `bounds`: a recessed disk with the hues
+/// inset into it, its axes and the puck.
 pub fn paint_color_wheel(
     bounds: Bounds<Pixels>,
     view: &ColorWheelView,
@@ -134,6 +154,14 @@ pub fn paint_color_wheel(
     window: &mut Window,
 ) {
     let g = ColorWheelGeometry::new(bounds, view.disk_size);
+    circle(
+        window,
+        g.center,
+        view.disk_size as f32 / 2.,
+        style.well,
+        0.,
+        style.well,
+    );
     window
         .paint_image(
             g.disk_bounds,
@@ -146,7 +174,7 @@ pub fn paint_color_wheel(
         .expect("failed to paint the color wheel");
     let r = px(g.puck_scale());
     let center = g.center;
-    let guide = style.vectorscope_guide_soft;
+    let guide = style.curve_guide;
     stroke(
         window,
         &[point(center.x - r, center.y), point(center.x + r, center.y)],
@@ -162,15 +190,7 @@ pub fn paint_color_wheel(
         None,
     );
     let puck = g.puck_position(view.puck.0, view.puck.1);
-    knob(
-        window,
-        puck,
-        5.5,
-        style.text_strong,
-        1.5,
-        style.vectorscope_point_stroke,
-        style,
-    );
+    solid_knob(window, puck, view.dragging, style);
 }
 
 pub struct SliderBar {
@@ -410,17 +430,7 @@ pub fn paint_curve(
     stroke(window, &path, 1.5, style.curve_stroke, None);
     for p in &view.points {
         let center = curve_position(view.kind, *p, bounds);
-        // The held knob grows.
-        let radius = if view.dragging == Some(*p) { 6.5 } else { 5. };
-        knob(
-            window,
-            center,
-            radius,
-            style.curve_stroke,
-            1.,
-            style.curve_point_stroke,
-            style,
-        );
+        solid_knob(window, center, view.dragging == Some(*p), style);
     }
 }
 

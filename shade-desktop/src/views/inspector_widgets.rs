@@ -123,18 +123,18 @@ pub fn hsl_wheel(view: WheelView, style: Style, on_down: OnDown) -> Canvas<Hitbo
                 let unit = hue_to_scope_unit_vector(hue);
                 at(g.center + radius * unit.x, g.center + radius * unit.y)
             };
-            match &view.image {
-                Some(image) => window
+            circle(
+                window,
+                at(g.center, g.center),
+                g.center as f32,
+                style.vectorscope_bg,
+                0.,
+                style.vectorscope_bg,
+            );
+            if let Some(image) = &view.image {
+                window
                     .paint_image(bounds, bounds, px(0.).into(), image.clone(), 0, false)
-                    .expect("failed to paint the vectorscope"),
-                None => circle(
-                    window,
-                    at(g.center, g.center),
-                    g.ring_outer as f32,
-                    c(0x050505),
-                    0.,
-                    c(0x050505),
-                ),
+                    .expect("failed to paint the vectorscope");
             }
             let targets: Vec<_> = SCOPE_TARGETS
                 .iter()
