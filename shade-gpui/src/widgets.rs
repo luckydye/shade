@@ -205,6 +205,9 @@ pub const SLIDER_CAP_INSET: Pixels = px(2.);
 /// Width of the cap at the low end of the range, where only its grip shows.
 pub const SLIDER_CAP_MIN_WIDTH: Pixels = px(10.);
 
+/// Left inset of a slider's label: clear of the cap at its minimum width.
+pub const SLIDER_LABEL_INSET: Pixels = px(16.);
+
 /// How far the cap's edge moves over the whole range in a slider `width` wide.
 pub fn slider_travel(width: Pixels) -> Pixels {
     width - SLIDER_CAP_INSET * 2. - SLIDER_CAP_MIN_WIDTH
@@ -285,7 +288,8 @@ pub fn slider_track(
             h_flex()
                 .absolute()
                 .size_full()
-                .px(px(10.))
+                .pl(SLIDER_LABEL_INSET)
+                .pr(px(10.))
                 .justify_between()
                 .text_size(text_size)
                 .text_color(if bar.dragging {

@@ -50,10 +50,10 @@ use shade_gpui::inspector_state::{
     color_wheel_image, hsl_wheel_points, PreviewScopes, COLOR_WHEEL_SIZE, WHEEL_SIZE,
 };
 use shade_gpui::store::{Store, ViewportChanged};
-use shade_gpui::theme::{self, c, radius, spacing, Style, FONT_SIZE_SM};
+use shade_gpui::theme::{self, c, palette, radius, spacing, Style, FONT_SIZE_SM};
 use shade_gpui::widgets::{
     curve_point_at, dragged_curve_point, new_curve_point, raised,
-    CURVE_WELL_PADDING,
+    CURVE_WELL_PADDING, SLIDER_LABEL_INSET,
 };
 
 pub const INSPECTOR_WIDTH_PX: f32 = 280.;
@@ -63,7 +63,12 @@ pub const PANEL_INSET_PX: f32 = 12.;
 pub const PANEL_INSET: Pixels = px(PANEL_INSET_PX);
 /// Height of the inspector docked at the bottom of the viewport: the panel
 /// header and a section header above a row of controls that fits.
-pub const BOTTOM_DOCK_HEIGHT_PX: f32 = 310.;
+pub const BOTTOM_DOCK_HEIGHT_PX: f32 = 321.;
+/// Dark seam between the section modules of the rack.
+pub const RACK_SEAM: Pixels = px(2.);
+/// Edge of the docked panel below the rack: as high as the panel's round
+/// corners, so the modules can run from side to side with square ones.
+pub const RACK_LIP: Pixels = px(11.);
 /// Width of one column of a section's controls along the bottom.
 pub const BOTTOM_COLUMN_WIDTH: Pixels = px(240.);
 /// Along the bottom the curves and wheels shrink so every column fits the
@@ -766,6 +771,7 @@ impl Render for Inspector {
             }
             Some(layer) if layer.kind == LayerKind::Text => vec![self.section(
                 "Text",
+                None,
                 style,
                 &entity,
                 vec![vec![self.text_editor.clone().into_any_element()]],
@@ -857,6 +863,7 @@ impl Render for Inspector {
                 .into_any_element(),
         };
 
+        let docked = !matches!(self.dock, InspectorDock::Window { .. });
         let content: Vec<AnyElement> = match (self.tab, self.dock.horizontal()) {
             // Along the bottom: the layers in a column on the left, then the
             // sections side by side, their controls in columns that fit the
@@ -886,18 +893,32 @@ impl Render for Inspector {
                             .children(opacity.map(|row| div().flex_none().child(row))),
                     )
                     .child(
-                        div()
-                            .id("inspector-sections")
+                        h_flex()
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .overflow_x_scrollbar()
-                            .child(h_flex().h_full().items_start().children(body)),
+                            .when(docked, |rack| rack.pb(RACK_LIP))
+                            .child(
+                                div()
+                                    .id("inspector-sections")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .bg(style.well)
+                                    .overflow_x_scrollbar()
+                                    .child(
+                                        h_flex()
+                                            .h_full()
+                                            .items_start()
+                                            .gap(RACK_SEAM)
+                                            .children(body),
+                                    ),
+                            ),
                     )
                     .into_any_element()]
             }
-            // One column: the layers stay put above the layer's scrolling
-            // sections.
+            // One column: the layers and the selected one's opacity stay put
+            // above its scrolling sections.
             (InspectorTab::Edit, false) => vec![
                 // The border stays on the outside: inside the scroll area it
                 // would scroll away with the layers.
@@ -914,13 +935,25 @@ impl Render for Inspector {
                             .p(spacing::XS4)
                             .child(self.layers_panel.clone().into_any_element()),
                     )
+                    .children(opacity.map(|row| div().pb(spacing::XS4).child(row)))
                     .into_any_element(),
-                div()
-                    .id("inspector-scroll")
+                v_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(v_flex().children(opacity).children(body))
+                    .when(docked, |rack| rack.pb(RACK_LIP))
+                    .child(
+                        div()
+                            .id("inspector-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .bg(style.well)
+                            .overflow_y_scrollbar()
+                            .child(
+                                v_flex()
+                                    .gap(RACK_SEAM)
+                                    .children(body),
+                            ),
+                    )
                     .into_any_element(),
             ],
             // Presets and snapshots side by side, scrolling sideways.
@@ -944,16 +977,13 @@ impl Render for Inspector {
             .size_full()
             .bg(style.panel)
             .overflow_hidden()
-            .when(
-                !matches!(self.dock, InspectorDock::Window { .. }),
-                |panel| {
-                    panel
-                        .rounded(radius::LG)
-                        .border_1()
-                        .border_color(style.panel_border)
-                        .shadow_lg()
-                },
-            )
+            .when(docked, |panel| {
+                panel
+                    .rounded(radius::LG)
+                    .border_1()
+                    .border_color(style.panel_border)
+                    .shadow_lg()
+            })
             .child(header)
             .children(content);
         let frame = div().children(drag_listener).child(panel);
@@ -1111,7 +1141,7 @@ impl Inspector {
         cx.notify();
     }
 
-    /// Opacity of the selected (non-image) layer, atop the scrolling sections.
+    /// Opacity of the selected (non-image) layer, below the layer list.
     pub fn opacity_row(
         &self,
         state: &Store,
@@ -1127,7 +1157,6 @@ impl Inspector {
         Some(
             div()
                 .px(spacing::XS4)
-                .pt(spacing::XS4)
                 .child(slider_bar(
                     "layer-opacity",
                     SliderBar {
@@ -1219,10 +1248,22 @@ impl Inspector {
                 row(Whites),
             ]],
         };
+        let edited = |fields: &[AdjustmentField]| {
+            Some(fields.iter().any(|field| field.is_edited(values)))
+        };
         vec![
-            self.section("Light", style, entity, light),
+            self.section(
+                "Light",
+                edited(&[Exposure, Gamma, Contrast, Blacks, Whites])
+                    .map(|on| on || CurveKind::Tone.is_edited(values)),
+                style,
+                entity,
+                light,
+            ),
             self.section_with_action(
                 "Color",
+                edited(&[Temperature, Tint, Saturation, Vibrancy])
+                    .map(|on| on || CurveKind::Ls.is_edited(values)),
                 Some(picker.into_any_element()),
                 style,
                 entity,
@@ -1240,6 +1281,7 @@ impl Inspector {
             ),
             self.section(
                 "Color Wheels",
+                edited(&ColorZone::ALL.map(ColorZone::fields).concat()),
                 style,
                 entity,
                 ColorZone::ALL
@@ -1249,12 +1291,19 @@ impl Inspector {
             ),
             self.section(
                 "HSL",
+                edited(
+                    &HslChannel::ALL
+                        .map(|channel| [HslHue(channel), HslSat(channel), HslLum(channel)])
+                        .concat(),
+                ),
                 style,
                 entity,
                 self.hsl_section(values, style, entity),
             ),
             self.section(
                 "Effects",
+                // The grain's size does nothing without grain.
+                edited(&[Glow, Vignette, Sharpen, Grain]),
                 style,
                 entity,
                 vec![vec![
@@ -1267,6 +1316,7 @@ impl Inspector {
             ),
             self.section(
                 "Denoise",
+                edited(&[DenoiseLuma, DenoiseChroma]),
                 style,
                 entity,
                 vec![vec![row(DenoiseLuma), row(DenoiseChroma)]],
@@ -1365,7 +1415,7 @@ impl Inspector {
             .gap(px(6.))
             .child(
                 div()
-                    .pl(px(10.))
+                    .pl(SLIDER_LABEL_INSET)
                     .text_size(FONT_SIZE_SM)
                     .text_color(style.text_muted)
                     .child(kind.label()),
@@ -1693,9 +1743,10 @@ impl Inspector {
                         )
                 }));
         vec![
-            self.section("Artboard", style, entity, artboard),
+            self.section("Artboard", None, style, entity, artboard),
             self.section(
                 "Image",
+                None,
                 style,
                 entity,
                 vec![vec![details.into_any_element()]],
@@ -1711,24 +1762,38 @@ pub fn section_header(title: &'static str, style: Style) -> impl IntoElement {
         .child(title)
 }
 
+/// Status light of a module, a bar like the sliders' grips: lit while the
+/// module changes the image.
+pub fn status_light(on: bool, style: Style) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w(px(3.))
+        .h(px(12.))
+        .rounded(px(1.))
+        .bg(if on { c(palette::BLUE) } else { style.well })
+}
+
 impl Inspector {
-    /// Foldable section: disclosure header, then its controls in `columns`:
-    /// side by side along the bottom, one after another elsewhere. Sections are
-    /// separated by a rule.
+    /// Foldable section, a module of the rack: a header strip, then its
+    /// controls in `columns`: side by side along the bottom, one after another
+    /// elsewhere. `edited` drives the status light of sections that adjust the
+    /// image.
     pub fn section(
         &self,
         title: &'static str,
+        edited: Option<bool>,
         style: Style,
         entity: &Entity<Self>,
         columns: Vec<Vec<AnyElement>>,
     ) -> AnyElement {
-        self.section_with_action(title, None, style, entity, columns)
+        self.section_with_action(title, edited, None, style, entity, columns)
     }
 
     /// `section` with a control at the right end of its header.
     pub fn section_with_action(
         &self,
         title: &'static str,
+        edited: Option<bool>,
         action: Option<AnyElement>,
         style: Style,
         entity: &Entity<Self>,
@@ -1756,31 +1821,33 @@ impl Inspector {
                 .into_any_element(),
         };
         v_flex()
-            .px(spacing::XS4)
-            .py(spacing::XS5)
-            .map(|section| match self.dock.horizontal() {
-                true => section.h_full().border_r_1(),
-                false => section.border_b_1(),
-            })
-            .border_color(style.panel_border)
+            .flex_none()
+            .bg(style.panel)
+            .when(self.dock.horizontal(), |section| section.h_full())
             .child(
                 h_flex()
                     .id(title)
-                    .h(px(28.))
+                    .h(px(30.))
+                    .px(spacing::XS4)
                     .gap(spacing::XS4)
+                    .bg(style.surface)
                     .when(foldable, |header| {
-                        header.cursor_pointer().child(
-                            Icon::new(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .xsmall()
-                            .text_color(style.text_faint),
-                        )
+                        header
+                            .cursor_pointer()
+                            .hover(|s| s.bg(style.surface_hover))
+                            .child(
+                                Icon::new(if open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .xsmall()
+                                .text_color(style.text_faint),
+                            )
                     })
                     .child(div().flex_1().child(section_header(title, style)))
                     .children(action)
+                    .children(edited.map(|on| status_light(on, style)))
                     .when(foldable, |header| {
                         header.on_click(move |_, _, cx| {
                             toggle.update(cx, |this, cx| {
@@ -1796,7 +1863,7 @@ impl Inspector {
                     }),
             )
             .when(open, |section| {
-                section.child(div().pt(px(2.)).pb(spacing::XS5).child(body))
+                section.child(div().px(spacing::XS4).py(px(6.)).child(body))
             })
             .into_any_element()
     }

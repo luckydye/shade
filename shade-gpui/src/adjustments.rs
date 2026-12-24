@@ -252,6 +252,11 @@ impl AdjustmentField {
         }
     }
 
+    /// Whether the field sits off its default by a step or more.
+    pub fn is_edited(self, values: &AdjustmentValues) -> bool {
+        (self.value(values) - self.default_value()).abs() > self.step() * 0.5
+    }
+
     /// `value` rounded to the field's step grid.
     pub fn stepped(self, value: f32) -> f32 {
         let (min, _) = self.range();
@@ -479,6 +484,14 @@ impl CurveKind {
             }
         };
         normalize_points(&points, self.range())
+    }
+
+    /// Whether the curve bends away from the identity.
+    pub fn is_edited(self, values: &AdjustmentValues) -> bool {
+        libshade::curve::build_lut(&self.points(values), self.range())
+            .iter()
+            .zip(self.range().identity_lut())
+            .any(|(y, identity)| (y - identity).abs() > 1e-3)
     }
 
     /// y an endpoint snaps back to on double-click.
