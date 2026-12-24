@@ -13,6 +13,7 @@ use gpui::{
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::v_flex;
 
+use crate::drag_out;
 use crate::views::inspector::PANEL_INSET;
 use crate::views::media_grid::{edited_dot, rating_overlay, thumbnail_picture};
 use shade_gpui::media::{DraggedMedia, Thumbnail};
@@ -105,6 +106,7 @@ impl Render for MediaStrip {
                                 state.thumbnails.entries.get(&item.thumbnail_id());
                             let target = store.clone();
                             let drag_store = store.clone();
+                            let payload_store = store.clone();
                             let drag_image = match thumbnail {
                                 Some(Thumbnail::Ready { image, .. }) => {
                                     Some(image.clone())
@@ -158,6 +160,16 @@ impl Render for MediaStrip {
                                                 store,
                                                 image,
                                             })
+                                        },
+                                    )
+                                    .external_drag_payload(
+                                        move |dragged: &DraggedMedia, window, cx| {
+                                            drag_out::payload(
+                                                &payload_store,
+                                                &dragged.keys,
+                                                window,
+                                                cx,
+                                            )
                                         },
                                     )
                                     .on_click(move |_, _, cx| {
