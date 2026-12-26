@@ -18,8 +18,9 @@ use libshade::{ColorSpace, FloatImage};
 #[cfg(feature = "raw")]
 use rawler::{
     decoders::{Orientation as RawOrientation, RawDecodeParams},
-    imgop::develop::{
-        Intermediate as RawIntermediate, ProcessingStep as RawProcessingStep, RawDevelop,
+    imgop::{
+        develop::{ProcessingStep as RawProcessingStep, RawDevelop},
+        render::RenderedImage,
     },
     rawsource::RawSource,
     RawImage,
@@ -240,7 +241,7 @@ pub fn load_image_bytes_f32_with_info(
             .context("RAW decode failed")?;
         let bit_depth = format!("{}-bit RAW", raw_image.bps);
         let image = working_space_image(
-            develop_raw_image_linear_srgb(&raw_image)?,
+            develop_raw_image_linear_srgb(raw_image)?,
             &ColorSpace::LinearSrgb,
         );
         return Ok((
@@ -392,21 +393,6 @@ fn apply_orientation(image: DynamicImage, orientation: Option<u32>) -> DynamicIm
     }
 }
 
-#[cfg(feature = "raw")]
-fn raw_orientation_to_exif(orientation: RawOrientation) -> Option<u32> {
-    match orientation {
-        RawOrientation::Unknown => None,
-        RawOrientation::Normal => Some(1),
-        RawOrientation::HorizontalFlip => Some(2),
-        RawOrientation::Rotate180 => Some(3),
-        RawOrientation::VerticalFlip => Some(4),
-        RawOrientation::Transpose => Some(5),
-        RawOrientation::Rotate90 => Some(6),
-        RawOrientation::Transverse => Some(7),
-        RawOrientation::Rotate270 => Some(8),
-    }
-}
-
 fn resize_rgba_within(
     rgba: Vec<u8>,
     width: u32,
@@ -552,50 +538,20 @@ fn into_linear_float_image(
 }
 
 #[cfg(feature = "raw")]
-fn develop_raw_image_linear_srgb(raw_image: &RawImage) -> Result<FloatImage> {
-    let developed = RawDevelop {
-        steps: vec![
-            RawProcessingStep::Rescale,
-            RawProcessingStep::Demosaic,
-            RawProcessingStep::CropActiveArea,
-            RawProcessingStep::WhiteBalance,
-            RawProcessingStep::Calibrate,
-            RawProcessingStep::CropDefault,
-        ],
-    }
-    .develop_intermediate(raw_image)
+fn develop_raw_image_linear_srgb(raw_image: RawImage) -> Result<FloatImage> {
+    let orientation = raw_image.orientation.unwrap_or(RawOrientation::Normal);
+    // No TransferFunction step: the values stay linear.
+    let developed = RawDevelop::new_with(&[
+        RawProcessingStep::Rescale,
+        RawProcessingStep::Demosaic,
+        RawProcessingStep::CropActiveArea,
+        RawProcessingStep::WhiteBalance,
+        RawProcessingStep::Calibrate,
+        RawProcessingStep::CropDefault,
+    ])
+    .develop_image(raw_image)
     .context("RAW development failed")?;
-    Ok(match developed {
-        RawIntermediate::ThreeColor(image) => oriented_rgb_f32_to_float_image(
-            image.width,
-            image.height,
-            image.data,
-            raw_image.orientation,
-        ),
-        developed => into_linear_float_image_raw_srgb_oriented(
-            developed.to_dynamic_image().ok_or_else(|| {
-                anyhow!("RAW development produced an invalid image buffer")
-            })?,
-            raw_image.orientation,
-        ),
-    })
-}
-
-#[cfg(feature = "raw")]
-fn into_linear_float_image_raw_srgb_oriented(
-    image: DynamicImage,
-    orientation: RawOrientation,
-) -> FloatImage {
-    match image {
-        DynamicImage::ImageRgb16(image) => {
-            oriented_rgb16_to_linear_float_image(image, orientation)
-        }
-        image => {
-            let image = apply_orientation(image, raw_orientation_to_exif(orientation));
-            let color_type = image.color();
-            into_linear_float_image(image, color_type, &ColorSpace::Srgb)
-        }
-    }
+    oriented_float_image(&developed, orientation)
 }
 
 fn rgba8_to_linear_float_image(image: image::RgbaImage) -> FloatImage {
@@ -670,12 +626,19 @@ fn rgba16_to_linear_float_image(
 }
 
 #[cfg(feature = "raw")]
-fn oriented_rgb_f32_to_float_image(
-    src_width: usize,
-    src_height: usize,
-    src: Vec<[f32; 3]>,
+fn oriented_float_image(
+    image: &RenderedImage,
     orientation: RawOrientation,
-) -> FloatImage {
+) -> Result<FloatImage> {
+    // Channel of each RGB component: monochrome sensors develop to one channel.
+    let rgb = match image.channels {
+        1 => [0, 0, 0],
+        3 => [0, 1, 2],
+        channels => {
+            return Err(anyhow!("RAW development produced {channels} channels"));
+        }
+    };
+    let (src_width, src_height) = (image.width, image.height);
     let (width, height) = match orientation {
         RawOrientation::Transpose
         | RawOrientation::Rotate90
@@ -689,7 +652,7 @@ fn oriented_rgb_f32_to_float_image(
     for sy in 0..src_height {
         for sx in 0..src_width {
             let (dx, dy) = match orientation {
-                RawOrientation::Unknown | RawOrientation::Normal => (sx, sy),
+                RawOrientation::Normal => (sx, sy),
                 RawOrientation::HorizontalFlip => (src_width - 1 - sx, sy),
                 RawOrientation::Rotate180 => (src_width - 1 - sx, src_height - 1 - sy),
                 RawOrientation::VerticalFlip => (sx, src_height - 1 - sy),
@@ -698,68 +661,20 @@ fn oriented_rgb_f32_to_float_image(
                 RawOrientation::Transverse => (src_height - 1 - sy, src_width - 1 - sx),
                 RawOrientation::Rotate270 => (sy, src_width - 1 - sx),
             };
-            let rgb = src[sy * src_width + sx];
+            let src_base = (sy * src_width + sx) * image.channels;
             let dst_base = (dy * dst_width + dx) * 4;
-            pixels[dst_base] = rgb[0];
-            pixels[dst_base + 1] = rgb[1];
-            pixels[dst_base + 2] = rgb[2];
+            pixels[dst_base] = image.data[src_base + rgb[0]];
+            pixels[dst_base + 1] = image.data[src_base + rgb[1]];
+            pixels[dst_base + 2] = image.data[src_base + rgb[2]];
             pixels[dst_base + 3] = 1.0;
         }
     }
 
-    FloatImage {
+    Ok(FloatImage {
         pixels: pixels.into(),
         width,
         height,
-    }
-}
-
-#[cfg(feature = "raw")]
-fn oriented_rgb16_to_linear_float_image(
-    image: image::ImageBuffer<image::Rgb<u16>, Vec<u16>>,
-    orientation: RawOrientation,
-) -> FloatImage {
-    let (src_width, src_height) = image.dimensions();
-    let (width, height) = match orientation {
-        RawOrientation::Transpose
-        | RawOrientation::Rotate90
-        | RawOrientation::Transverse
-        | RawOrientation::Rotate270 => (src_height, src_width),
-        _ => (src_width, src_height),
-    };
-    let src = image.into_raw();
-    let mut pixels = vec![0.0; width as usize * height as usize * 4];
-    let linear_lut = linear_srgb_lut_u16();
-    let dst_width = width as usize;
-    let src_width = src_width as usize;
-    let src_height = src_height as usize;
-
-    for sy in 0..src_height {
-        for sx in 0..src_width {
-            let (dx, dy) = match orientation {
-                RawOrientation::Unknown | RawOrientation::Normal => (sx, sy),
-                RawOrientation::HorizontalFlip => (src_width - 1 - sx, sy),
-                RawOrientation::Rotate180 => (src_width - 1 - sx, src_height - 1 - sy),
-                RawOrientation::VerticalFlip => (sx, src_height - 1 - sy),
-                RawOrientation::Transpose => (sy, sx),
-                RawOrientation::Rotate90 => (src_height - 1 - sy, sx),
-                RawOrientation::Transverse => (src_height - 1 - sy, src_width - 1 - sx),
-                RawOrientation::Rotate270 => (sy, src_width - 1 - sx),
-            };
-            let src_base = (sy * src_width + sx) * 3;
-            let dst_base = (dy * dst_width + dx) * 4;
-            pixels[dst_base] = linear_lut[src[src_base] as usize];
-            pixels[dst_base + 1] = linear_lut[src[src_base + 1] as usize];
-            pixels[dst_base + 2] = linear_lut[src[src_base + 2] as usize];
-            pixels[dst_base + 3] = 1.0;
-        }
-    }
-
-    FloatImage {
-        pixels: pixels.into(),
-        width,
-        height,
-    }
+    })
 }
 
 fn decoder_color_type_label(color_type: image::ColorType) -> &'static str {

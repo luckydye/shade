@@ -20,6 +20,6 @@ libshade = { version = "0.1", path = "../shade-lib", default-features = false }
 image = { workspace = true }
 jpeg-decoder = "0.3"
 exr = { workspace = true }
-rawler = { version = "0.7", optional = true }
+rawler = { workspace = true, optional = true }
 kamadak-exif = "0.6"
 anyhow = { workspace = true }
